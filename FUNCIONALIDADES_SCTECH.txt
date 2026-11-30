@@ -1389,6 +1389,16 @@ Na janela do carrinho:
     * Importar nota/boleto (janela "Lançar Conta a Pagar" preenchida pelo arquivo): o campo Categoria lista as
       categorias reais de saída ativas (inclusive as criadas pelo usuário) e grava o id da categoria; o código antigo
       segue coerente (Impostos continua pedindo o mês de referência da guia).
+    * Leitura automática de boleto e guia de imposto (PDF com texto ou OCR de foto/escaneado): lê pelos rótulos
+      do documento, sem depender do banco ou do modelo. Boleto bancário e arrecadação (48 dígitos): nome e CNPJ/CPF
+      do beneficiário (nunca o pagador nem o CNPJ da própria empresa), vencimento, valor, número do documento e
+      linha digitável (confere os dígitos verificadores). Guias DARF, DAS (Simples), GPS (INSS), GNRE, DAE/DARE,
+      DAM/ISS e FGTS Digital: o órgão vira o fornecedor (Receita Federal, Secretaria da Fazenda da UF,
+      Prefeitura da cidade, INSS, Caixa/FGTS), a categoria vira Impostos e o mês de referência vira a competência
+      da guia. CNPJ já cadastrado em Fornecedores usa o cadastro; nome não lido mas CNPJ lido é completado pela
+      consulta pública de CNPJ. Campo já digitado nunca é sobrescrito e o que não foi lido fica vazio com o aviso
+      "Não consegui ler: ... Preencha à mão.". O campo do documento do fornecedor aceita CNPJ ou CPF.
+      Também corrigido: o fator de vencimento dos boletos emitidos desde 22/02/2025 (base nova) agora dá a data certa.
     * Barra: busca, Status (Todos, Em aberto, Vencido, Pago/Recebido, Cancelado), Cliente/Fornecedor, Categoria,
       Conta, Período por Vencimento ou Competência (de/até; padrão = mês atual; conta sem vencimento sempre
       aparece), "+ Novo lançamento", "Importar nota/boleto" e "Gerar recorrências do mês" (só a pagar).

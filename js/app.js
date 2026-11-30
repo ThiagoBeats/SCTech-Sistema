@@ -16210,7 +16210,7 @@ function _mod11ConvenioBloco(digits) {
 function _fatorParaData(fator) {
     if (!fator) return null;
     const baseClassica = new Date(Date.UTC(1997, 9, 7));
-    const baseNova = new Date(Date.UTC(2022, 1, 22));
+    const baseNova = new Date(Date.UTC(2025, 1, 22) - 1000 * 86400000); // fator 1000 = 22/02/2025
     const dClassica = new Date(baseClassica.getTime() + fator * 86400000);
     const dNova = new Date(baseNova.getTime() + fator * 86400000);
     const hoje = new Date();
@@ -16407,7 +16407,7 @@ function abrirModalContaPagar(modo, manterAnexoPendente) {
                     <input type="text" id="cpm-descricao" placeholder="Ex: Compra de tecido, salário costureira…">
                 </div>
                 <div class="form-group">
-                    <label>CNPJ do Fornecedor <span class="info-tag">opcional</span></label>
+                    <label>CNPJ/CPF do Fornecedor <span class="info-tag">opcional</span></label>
                     <input type="text" id="cpm-cnpj" placeholder="00.000.000/0000-00" maxlength="18" oninput="mascaraCNPJ(this); onCnpjContaPagarInput();">
                     <div id="cpm-cnpj-status" style="font-size:11px;margin-top:3px;min-height:14px"></div>
                 </div>
@@ -16837,16 +16837,41 @@ async function onArquivoContaPagarSelecionado(file) {
     _preencherModalComExtracao(extraidos, file.name);
 }
 
+const _SIGLA_GUIA = { darf: 'DARF', das: 'DAS', gps: 'GPS', gnre: 'GNRE', dae: 'DAE/DARE', dam: 'DAM/ISS', fgts: 'FGTS' };
+function _mascaraDocFornecedor(digitos) {
+    const d = String(digitos || '').replace(/\D/g, '');
+    if (d.length === 11) return d.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4');
+    if (d.length === 14) return d.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, '$1.$2.$3/$4-$5');
+    return d;
+}
 function _preencherModalComExtracao(dados, nomeArquivo) {
-    const set = (id, val) => { if (val === undefined || val === null || val === '') return; const el = document.getElementById(id); if (el) el.value = val; };
+    // So preenche campo vazio: o que a pessoa ja digitou manda, e o que nao foi lido nunca apaga nada.
+    const vazio = el => !!el && !String(el.value || '').trim();
+    const set = (id, val) => { if (val === undefined || val === null || val === '') return; const el = document.getElementById(id); if (vazio(el)) el.value = val; };
     if (dados.ok) {
-        if (dados.cnpj) { set('cpm-cnpj', dados.cnpj); const el = document.getElementById('cpm-cnpj'); if (el) mascaraCNPJ(el); }
+        if (dados.cnpj) set('cpm-cnpj', _mascaraDocFornecedor(dados.cnpj));
         set('cpm-credor', dados.credor || '');
-        if (dados.valor != null) definirCampoMoeda('cpm-valor', dados.valor);
+        if (dados.valor != null && !(lerCampoMoeda('cpm-valor') > 0)) definirCampoMoeda('cpm-valor', dados.valor);
         set('cpm-vencimento', dados.vencimento || '');
-        set('cpm-descricao', dados.credor ? `Nota/Boleto ${dados.credor}` : (dados.tipo === 'nota' ? 'Nota fiscal importada' : 'Boleto importado'));
-        const docEl = document.getElementById('cpm-doc');
-        if (docEl) docEl.value = dados.linhaDigitavel || dados.numeroDocumento || dados.chaveAcesso || '';
+        let desc;
+        if (dados.ehGuia) {
+            const comp = dados.competencia ? ` ${dados.competencia.slice(5, 7)}/${dados.competencia.slice(0, 4)}` : '';
+            desc = `${_SIGLA_GUIA[dados.tipoDoc] || 'Guia'}${comp}${dados.credor ? ' — ' + dados.credor : ''}`;
+        } else if (dados.tipoDoc) {
+            desc = `Boleto${dados.credor ? ' ' + dados.credor : ''}${dados.numeroDocumento ? ' — Doc ' + dados.numeroDocumento : ''}`;
+        } else {
+            desc = dados.credor ? `Nota/Boleto ${dados.credor}` : (dados.tipo === 'nota' ? 'Nota fiscal importada' : 'Boleto importado');
+        }
+        set('cpm-descricao', desc);
+        set('cpm-doc', dados.linhaDigitavel || dados.numeroDocumento || dados.chaveAcesso || '');
+        if (dados.ehGuia) {
+            // Guia de imposto: categoria Impostos + mes de referencia = competencia da guia.
+            const cat = document.getElementById('cpm-categoria');
+            if (cat && cat.value === 'cat_outras_desp' && Array.from(cat.options).some(o => o.value === 'cat_impostos')) cat.value = 'cat_impostos';
+            atualizarMesRefImposto(true);
+            const mes = document.getElementById('cpm-mes-ref');
+            if (mes && dados.competencia && mes.dataset.editado !== '1') { mes.value = dados.competencia; mes.dataset.editado = '1'; }
+        }
     } else {
         set('cpm-descricao', `Documento importado — ${nomeArquivo}`);
     }
@@ -16856,6 +16881,18 @@ function _preencherModalComExtracao(dados, nomeArquivo) {
         helpEl.style.color = 'var(--primary-text)';
         helpEl.textContent = `Preenchido a partir de "${nomeArquivo}". Revise os campos antes de lançar.`;
         if (dados.dupInfo) helpEl.textContent += ` Esta nota possui ${dados.dupInfo} parcela(s) de cobrança — marque "Parcelado?" abaixo se quiser lançar todas.`;
+        if (dados.tipoDoc) {
+            const falta = [];
+            if (vazio(document.getElementById('cpm-credor'))) falta.push('Fornecedor');
+            if (!dados.ehGuia && vazio(document.getElementById('cpm-cnpj'))) falta.push('CPF/CNPJ');
+            if (vazio(document.getElementById('cpm-vencimento'))) falta.push('Vencimento');
+            if (!(lerCampoMoeda('cpm-valor') > 0)) falta.push('Valor');
+            if (vazio(document.getElementById('cpm-doc'))) falta.push('Nº do documento');
+            if (falta.length) {
+                helpEl.style.color = '#B45309';
+                helpEl.textContent += ` Não consegui ler: ${falta.join(', ')}. Preencha à mão.`;
+            }
+        }
     } else if (dados.motivo === 'ocr_falhou') {
         helpEl.style.color = '#F43927';
         helpEl.textContent = `Não foi possível processar a leitura automática (OCR)${dados.detalhe ? ' — ' + dados.detalhe : ''}. O arquivo foi anexado; preencha manualmente.`;
@@ -16929,7 +16966,7 @@ async function _extrairTextoPdf(file) {
     for (let i = 1; i <= pdf.numPages; i++) {
         const pagina = await pdf.getPage(i);
         const conteudo = await pagina.getTextContent();
-        texto += conteudo.items.map(it => it.str).join(' ') + '\n';
+        texto += conteudo.items.map(it => it.str + (it.hasEOL ? '\n' : ' ')).join('') + '\n';
     }
     return texto;
 }
@@ -16939,41 +16976,53 @@ async function _extrairTextoPdf(file) {
 // entre o caminho de PDF-com-texto e os caminhos de OCR (imagem e PDF escaneado).
 async function _extrairCamposGenericos(texto) {
     if (!texto || texto.replace(/\s/g, '').length < 10) return { ok: false, motivo: 'sem_texto' };
+    const cnpjEmpresa = String((getEmpresa() || {}).cnpj || '').replace(/\D/g, '');
 
-    // 1) linha digitável (boleto bancário ou convênio) em qualquer lugar do texto.
-    // Janela generosa: alguns PDFs (ex.: quando o campo usa letter-spacing p/ alinhamento
-    // visual) fazem o pdf.js extrair um espaço entre CADA dígito, dobrando o tamanho do trecho.
-    const candidatosLinha = texto.match(/\d[\d.\s]{35,200}\d/g) || [];
-    for (const cand of candidatosLinha) {
-        const digitos = cand.replace(/\D/g, '');
-        if (digitos.length === 47 || digitos.length === 48) {
-            const dec = decodificarLinhaDigitavel(digitos);
-            if (dec.ok) return { ok: true, tipo: 'boleto', valor: dec.valor, vencimento: dec.vencimento, linhaDigitavel: digitos, credor: dec.banco ? `Boleto ${dec.banco}`.replace('Boleto ', '') : null, cnpj: null };
+    // 1) boleto ou guia de imposto: leitura por rotulos no nucleo (BoletoCore). O pagador e o CNPJ da
+    // propria empresa nunca viram fornecedor.
+    const b = BoletoCore.ler(texto, { cnpjEmpresa });
+    if (b.tipo) {
+        const ehGuia = !['boleto', 'convenio'].includes(b.tipo);
+        let cnpj = b.beneficiario.doc || null, credor = b.beneficiario.nome || null;
+        const digitos = String(cnpj || '').replace(/\D/g, '');
+        // CNPJ ja cadastrado como fornecedor: usa o cadastro (nome certo, sem consulta).
+        const forn = digitos ? (db.fornecedores || []).find(f => String(f.cnpj || '').replace(/\D/g, '') === digitos) : null;
+        if (forn) credor = forn.nome_fantasia || forn.nome || credor;
+        else if (!credor && digitos.length === 14 && !ehGuia) {
+            try {
+                const res = await fetch(`https://publica.cnpj.ws/cnpj/${digitos}`);
+                if (res.ok) { const d = await res.json(); credor = d.estabelecimento?.nome_fantasia || d.razao_social || null; }
+            } catch { /* segue sem nome — usuario preenche */ }
         }
+        return {
+            ok: true, tipo: 'boleto', tipoDoc: b.tipo, ehGuia,
+            cnpj, credor, valor: b.valor, vencimento: b.vencimento, linhaDigitavel: b.linhaDigitavel,
+            numeroDocumento: b.numeroDocumento, competencia: b.competencia, chaveAcesso: null
+        };
     }
 
-    // 2) chave de acesso de NF-e (44 dígitos) — indica DANFE (mesma observação da janela acima)
+    // 2) chave de acesso de NF-e (44 digitos) — indica DANFE. Janela generosa: o pdf.js as vezes poe um
+    // espaco entre CADA digito.
     let chaveAcesso = null;
     for (const cand of (texto.match(/\d[\d.\s]{40,180}\d/g) || [])) {
         const d = cand.replace(/\D/g, '');
         if (d.length === 44) { chaveAcesso = d; break; }
     }
 
-    // 3) CNPJ do emitente — se achar, consulta a mesma API pública já usada no lançamento manual
+    // 3) primeiro CNPJ valido que nao seja o da propria empresa — consulta a API publica ja usada no lancamento manual
     let cnpj = null, credor = null;
-    const cnpjMatch = texto.match(/\d{2}[.\s]?\d{3}[.\s]?\d{3}[\/\s]?\d{4}[-\s]?\d{2}/);
-    if (cnpjMatch) {
-        const digitos = cnpjMatch[0].replace(/\D/g, '');
-        if (validarCNPJ(digitos)) {
-            cnpj = digitos;
-            try {
-                const res = await fetch(`https://publica.cnpj.ws/cnpj/${digitos}`);
-                if (res.ok) { const d = await res.json(); credor = d.estabelecimento?.nome_fantasia || d.razao_social || null; }
-            } catch { /* segue sem nome — usuário preenche */ }
-        }
+    for (const m of (texto.match(/\d{2}[.\s]?\d{3}[.\s]?\d{3}[\/\s]?\d{4}[-\s]?\d{2}/g) || [])) {
+        const digitos = m.replace(/\D/g, '');
+        if (!validarCNPJ(digitos) || digitos === cnpjEmpresa) continue;
+        cnpj = digitos;
+        try {
+            const res = await fetch(`https://publica.cnpj.ws/cnpj/${digitos}`);
+            if (res.ok) { const d = await res.json(); credor = d.estabelecimento?.nome_fantasia || d.razao_social || null; }
+        } catch { /* segue sem nome — usuario preenche */ }
+        break;
     }
 
-    // 4) valor em reais no texto (ex.: "R$ 1.234,56") — só usado se não veio de linha digitável
+    // 4) valor em reais no texto (ex.: "R$ 1.234,56")
     let valor = null;
     const valorMatch = texto.match(/R\$\s*([\d.]+,\d{2})/);
     if (valorMatch) valor = parseFloat(valorMatch[1].replace(/\./g, '').replace(',', '.'));
