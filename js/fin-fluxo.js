@@ -133,7 +133,7 @@ function _fxAvisosHtml(contas, hoje) {
     return partes.join('');
 }
 
-function _fxCartoesHtml(r, hoje) {
+function _fxCartoesHtml(r, hoje, contas) {
     const k = (id, rotulo, valor, cls, sub) => `<div class="res-kpi" id="fluxo-kpi-${id}"><div class="res-kpi-rotulo">${rotulo}</div><div class="res-kpi-valor ${cls || ''}">${_fxBrl(valor)}</div>${sub || ''}</div>`;
     // Com categoria escolhida nao ha saldo (o saldo e da conta, nao da categoria): Entradas, Saidas e o resultado dela.
     if (finFluxo.categoriaId !== '') {
@@ -143,8 +143,16 @@ function _fxCartoesHtml(r, hoje) {
     }
     let sub = '';
     if (finFluxo.ate > hoje) sub += `<div class="res-var res-var-sem" id="fluxo-previsto">Previsto até ${_fxDm(finFluxo.ate)}: ${_fxBrl(r.previsto.saldoFinal)}</div>`;
-    if (r.aberturas) sub += `<div class="res-var res-var-sem" id="fluxo-abertura">Inclui ${_fxBrl(r.aberturas)} de abertura de conta</div>`;
-    return `<div class="res-kpis fluxo-kpis">${k('inicial', 'Saldo inicial', r.saldoInicial, r.saldoInicial < 0 ? 'res-neg' : '')}
+    // Conta aberta dentro do periodo: o saldo de abertura aparece no Saldo inicial (com a data), nao como entrada.
+    let inicial = r.saldoInicial, subIni = '';
+    if (r.aberturas) {
+        inicial = CaixaCore.arredondar(r.saldoInicial + r.aberturas);
+        const limite = finFluxo.ate < hoje ? finFluxo.ate : hoje;
+        const conjunto = finFluxo.contaId !== '' ? (contas || []).filter(c => CaixaCore.mesmoId(c.id, finFluxo.contaId)) : (contas || []).filter(c => c.ativo !== false);
+        const datas = [...new Set(conjunto.map(c => c.data_saldo_inicial).filter(d => d && d >= finFluxo.de && d <= limite))].sort();
+        subIni = `<div class="res-var res-var-sem" id="fluxo-abertura">Inclui abertura de conta${datas.length ? ' em ' + datas.map(_fxDm).join(', ') : ''}</div>`;
+    }
+    return `<div class="res-kpis fluxo-kpis">${k('inicial', 'Saldo inicial', inicial, inicial < 0 ? 'res-neg' : '', subIni)}
         ${k('entradas', 'Entradas', r.entradas, 'fluxo-ent')}${k('saidas', 'Saídas', r.saidas, 'fluxo-sai')}
         ${k('final', 'Saldo final', r.saldoFinal, r.saldoFinal < 0 ? 'res-neg' : '', sub)}</div>`;
 }

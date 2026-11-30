@@ -52,9 +52,19 @@ test('abas: so Cadastro e Comissoes; a tela traz filtros, cartoes e a tabela', a
     await expect(page.locator('.vend-tab-btn')).toHaveText(['📋 Cadastro', '💰 Comissões']);
     await expect(page.locator('#tab-vend-comissoes')).toHaveClass(/active/);
     await expect(page.locator('#tab-vend-comissoes thead th')).toHaveText(['', 'Data', 'Pedido', 'Cliente', 'Vendedor', 'Valor do pedido', '%', 'Comissão', 'Status', 'Pago em', '']);
-    await expect(page.locator('#com-filtro-vend option')).toHaveText(['Todos', 'Bruno', 'Carla', 'Studio M (arquiteto)']);
+    // As abas Vendedores/Arquitetos continuam visiveis em Comissoes e filtram a lista.
+    await expect(page.locator('.vend-tipo-btn')).toHaveCount(2);
+    await expect(page.locator('.vend-tipo-btn').first()).toBeVisible();
+    await expect(page.locator('.vend-tipo-btn[data-tipo="vendedor"]')).toHaveClass(/active/);
+    await expect(page.locator('#com-filtro-vend option')).toHaveText(['Todos', 'Bruno', 'Carla']);
     await expect(page.locator('#com-filtro-mes option')).toHaveText(['Todos', 'novembro de 2026', 'outubro de 2026']);
-    await expect(page.locator('#tb-comissoes tr')).toHaveCount(6);
+    await expect(page.locator('#tb-comissoes tr')).toHaveCount(5);
+    await page.locator('.vend-tipo-btn[data-tipo="arquiteto"]').click();
+    await expect(page.locator('#tab-vend-comissoes')).toHaveClass(/active/);
+    await expect(page.locator('.vend-tipo-btn').first()).toBeVisible();
+    await expect(page.locator('#com-filtro-vend option')).toHaveText(['Todos', 'Studio M']);
+    await expect(page.locator('#tb-comissoes tr')).toHaveCount(1);
+    await page.locator('.vend-tipo-btn[data-tipo="vendedor"]').click();
     // link antigo ?aba=pendentes cai na tela nova
     await page.goto(BASE + '/vendedores.html?aba=pendentes');
     await expect(page.locator('#tab-vend-comissoes')).toHaveClass(/active/);
@@ -67,7 +77,7 @@ test('filtros vendedor e mes; cartoes batem com as linhas (registrada nao entra)
     await expect(cartao(page, 'Bruno').locator('.com-apagar')).toHaveText('R$ 130,00');
     await expect(cartao(page, 'Bruno').locator('.com-pago')).toHaveText('R$ 30,00');
     await expect(cartao(page, 'Carla').locator('.com-apagar')).toHaveText('R$ 40,00');
-    await expect(cartao(page, 'Studio M').locator('.com-acumulado')).toHaveText('R$ 100,00');
+    await expect(cartao(page, 'Studio M')).toHaveCount(0);
     await expect(linha(page, 26705)).toContainText('Registrada');
     await expect(linha(page, 26705).locator('.com-sel')).toHaveCount(0);
     await expect(linha(page, 26701, 'vendedor')).toContainText('Pendente');
@@ -85,8 +95,10 @@ test('filtros vendedor e mes; cartoes batem com as linhas (registrada nao entra)
     await expect(cartao(page, 'Bruno').locator('.com-acumulado')).toHaveText('R$ 110,00');
     await expect(cartao(page, 'Bruno').locator('.com-apagar')).toHaveText('R$ 80,00');
     await expect(cartao(page, 'Bruno').locator('.com-pago')).toHaveText('R$ 30,00');
-    // Arquiteto no filtro de vendedor
+    // Arquiteto: aba Arquitetos
     await page.selectOption('#com-filtro-mes', '');
+    await page.locator('.vend-tipo-btn[data-tipo="arquiteto"]').click();
+    await expect(cartao(page, 'Studio M').locator('.com-acumulado')).toHaveText('R$ 100,00');
     await page.selectOption('#com-filtro-vend', '3');
     await expect(page.locator('#tb-comissoes tr')).toHaveCount(1);
     await expect(linha(page, 26701, 'arquiteto')).toContainText('R$ 100,00');
@@ -171,7 +183,7 @@ test('sem permissao nao ve os botoes de pagar nem selecionar', async ({ page }) 
         localStorage.setItem('sc_usr', JSON.stringify(u));
     });
     await page.reload();
-    await expect(page.locator('#tb-comissoes tr')).toHaveCount(6);
+    await expect(page.locator('#tb-comissoes tr')).toHaveCount(5);
     await expect(page.locator('#com-btn-pagar')).toBeHidden();
     await expect(page.locator('.com-sel')).toHaveCount(0);
     await expect(page.locator('.com-cartao button')).toHaveCount(0);

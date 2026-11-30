@@ -9463,8 +9463,8 @@ function _preencherFiltrosComissoes() {
     const selM = document.getElementById('com-filtro-mes');
     if (!selV || !selM) return;
     const atualV = selV.value, atualM = selM.value;
-    const lista = (db.vendedores || []).slice().sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
-    selV.innerHTML = '<option value="">Todos</option>' + lista.map(v => `<option value="${escapeHtml(String(v.id))}">${escapeHtml(v.nome)}${tipoDoVendedor(v) === 'arquiteto' ? ' (arquiteto)' : ''}</option>`).join('');
+    const lista = (db.vendedores || []).filter(v => tipoDoVendedor(v) === _tipoVend).sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
+    selV.innerHTML = '<option value="">Todos</option>' + lista.map(v => `<option value="${escapeHtml(String(v.id))}">${escapeHtml(v.nome)}</option>`).join('');
     selV.value = [...selV.options].some(o => o.value === atualV) ? atualV : '';
     const meses = new Set();
     FinanceiroCore.linhasComissoes(db.pedidos, db.vendedores, {}).forEach(l => { if (l.data) meses.add(l.data.slice(0, 7)); });
@@ -9475,7 +9475,9 @@ function _preencherFiltrosComissoes() {
 function _comLinhasFiltradas() {
     const vendedorId = document.getElementById('com-filtro-vend')?.value || '';
     const mes = document.getElementById('com-filtro-mes')?.value || '';
-    const linhas = FinanceiroCore.linhasComissoes(db.pedidos, db.vendedores, { vendedorId, mes, contasPagar: db.contas_pagar });
+    // So o papel da aba escolhida (Vendedores ou Arquitetos).
+    const linhas = FinanceiroCore.linhasComissoes(db.pedidos, db.vendedores, { vendedorId, mes, contasPagar: db.contas_pagar })
+        .filter(l => l.papel === _tipoVend);
     linhas.sort((a, b) => String(b.data || '').localeCompare(String(a.data || '')) || (b.pedidoId - a.pedidoId));
     return linhas;
 }
@@ -9483,7 +9485,8 @@ function _comLinhasFiltradas() {
 function renderComissoes() {
     const tb = document.getElementById('tb-comissoes');
     if (!tb) return;
-    if (!document.getElementById('com-filtro-vend').options.length) _preencherFiltrosComissoes();
+    // Refaz os filtros a cada desenho: a lista de pessoas depende da aba Vendedores/Arquitetos.
+    _preencherFiltrosComissoes();
     const pode = _permiteGerirComissoes();
     const linhas = _comLinhasFiltradas();
     _comLinhasVisiveis = linhas;
@@ -9588,7 +9591,7 @@ function mostrarTabVendedores(tab) {
     _vendLembrarNaUrl('aba', tab);
     if (tab === 'lista')     renderTabelaVendedores();
     if (tab === 'comissoes') renderComissoes();
-    document.querySelector('.vend-tipo-nav')?.classList.toggle('vend-oculto', tab === 'comissoes');
+    // As abas Vendedores/Arquitetos ficam sempre visiveis; em Comissoes elas filtram a lista.
     _tabBackBtn('.vend-sub-nav', _prevTabVend, () => mostrarTabVendedores(_prevTabVend));
 }
 
