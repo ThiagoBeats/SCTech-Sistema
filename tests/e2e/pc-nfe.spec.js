@@ -103,7 +103,7 @@ test('avisos amarelos: emitente diferente do fornecedor e soma diferente do pedi
     const av = page.locator('#pcnfe-avisos .nf-aviso');
     await expect(av).toHaveCount(2);
     await expect(av.nth(0)).toHaveText('O emitente da nota (CNPJ 11.222.333/0001-81) não é o fornecedor deste pedido.');
-    await expect(av.nth(1)).toHaveText('As notas somam R$ 1.000,00 e o pedido R$ 1.500,00.');
+    await expect(av.nth(1)).toHaveText('As notas somam R$ 1.000,00 (com frete e impostos) e o pedido R$ 1.500,00.');
     await expect(page.locator('#pcnfe-salvar')).toBeEnabled();
     await page.locator('#pcnfe-salvar').click();
     await expect(page.locator('#pcnfe-janela .nf-linha')).toHaveCount(1);
@@ -267,4 +267,72 @@ test('390px: janela sem rolagem horizontal e legivel no tema escuro', async ({ p
     expect(m.doc).toBeLessThanOrEqual(m.jan);
     expect(m.box).toBeLessThanOrEqual(m.boxw);
     expect(await page.locator('#pcnfe-janela .nf-box').evaluate(e => getComputedStyle(e).backgroundColor)).not.toBe('rgb(255, 255, 255)');
+});
+
+test('com 2 notas, a chave so vai para a conta de mesmo valor; sem par unico, a conta fica sem chave', async ({ page }) => {
+    const A = NFE_SEMENTE({ chave: '9'.repeat(44), numero: '1', valor: 500 });
+    await abrir(page, [pc(26001, 7, 'Recebido', 1500, { conta_pagar_gerada: true, nfes: [A] })], { sc_cp: [CP({ id: 900, valor: 500 }), CP({ id: 901, valor: 1000 })] });
+    await anexarESalvar(page, 26001);
+    const cps = await ler(page, 'sc_cp');
+    expect(cps.find(c => c.id === 900)).toMatchObject({ chave_acesso: '9'.repeat(44), numero_documento: '1' });
+    expect(cps.find(c => c.id === 901)).toMatchObject({ chave_acesso: CHAVE, numero_documento: '456' });
+});
+
+test('com 2 notas e uma conta unica de valor diferente, nenhuma chave e gravada (nada de adivinhar)', async ({ page }) => {
+    const A = NFE_SEMENTE({ chave: '9'.repeat(44), numero: '1', valor: 500 });
+    await abrir(page, [pc(26001, 7, 'Recebido', 1500, { conta_pagar_gerada: true, nfes: [A] })], { sc_cp: [CP({ id: 900, valor: 1500 })] });
+    await anexarESalvar(page, 26001);
+    expect((await ler(page, 'sc_cp'))[0].chave_acesso).toBeUndefined();
+});
+
+test('Importar nota de um pedido com 2 notas liga a conta que ja tem a chave, nao a da outra nota', async ({ page }) => {
+    const A = NFE_SEMENTE({ id: 112, chave: '9'.repeat(44), numero: '1', valor: 500 });
+    await abrir(page, [pc(26001, 7, 'Recebido', 1500, { conta_pagar_gerada: true, nfes: [A, NFE_SEMENTE()] })],
+        { sc_cp: [CP({ id: 901, valor: 500, chave_acesso: '9'.repeat(44), cnpj_fornecedor: null }), CP({ id: 900, valor: 1000, cnpj_fornecedor: null })] }, '/financeiro.html');
+    await abrirLancamentos(page, 'pagar');
+    await page.evaluate(() => abrirModalContaPagar('arquivo'));
+    await page.locator('#cpi-file-input').setInputFiles(FIX('nfe-compra.xml'));
+    await expect(page.locator('#cpm-descricao')).toBeVisible({ timeout: 8000 });
+    if (!(await page.locator('#cpm-descricao').inputValue())) await page.locator('#cpm-descricao').fill('Compra de tecido');
+    await page.getByRole('button', { name: 'Lançar Conta a Pagar' }).click();
+    await expect(page.locator('#sc-modal-msg')).toContainText('Esta nota já está no pedido de compra #26001');
+    await page.getByRole('button', { name: 'Vincular à conta existente' }).click();
+    await expect.poll(async () => (await ler(page, 'sc_cp')).find(c => c.id === 900).chave_acesso).toBe(CHAVE);
+    expect((await ler(page, 'sc_cp')).find(c => c.id === 901).chave_acesso).toBe('9'.repeat(44));
+    expect(await ler(page, 'sc_cp')).toHaveLength(2);
+});
+
+test('Importar nota sem conta que combine so avisa (nao liga na conta de outro valor)', async ({ page }) => {
+    await abrir(page, [pc(26001, 7, 'Recebido', 1500, { conta_pagar_gerada: true, nfes: [NFE_SEMENTE()] })], { sc_cp: [CP({ valor: 1500, cnpj_fornecedor: null })] }, '/financeiro.html');
+    await abrirLancamentos(page, 'pagar');
+    await page.evaluate(() => abrirModalContaPagar('arquivo'));
+    await page.locator('#cpi-file-input').setInputFiles(FIX('nfe-compra.xml'));
+    await expect(page.locator('#cpm-descricao')).toBeVisible({ timeout: 8000 });
+    if (!(await page.locator('#cpm-descricao').inputValue())) await page.locator('#cpm-descricao').fill('Compra de tecido');
+    await page.getByRole('button', { name: 'Lançar Conta a Pagar' }).click();
+    await expect(page.locator('#sc-modal-msg')).toContainText('não há uma conta a pagar dele que combine com ela');
+    await expect(page.getByRole('button', { name: 'Vincular à conta existente' })).toHaveCount(0);
+});
+
+test('fornecedor sem CNPJ avisa para conferir o emitente; XML de cancelamento tem mensagem propria', async ({ page }) => {
+    await abrir(page, [pc(26001, 7, 'Enviado', 1000)], { sc_forn: [{ id: 7, nome: 'RC Tecidos' }] });
+    await anexar(page, 26001);
+    await expect(page.locator('#pcnfe-avisos .nf-aviso')).toHaveText('O fornecedor deste pedido não tem CNPJ cadastrado; confira o emitente (CNPJ 11.222.333/0001-81).');
+    await expect(page.locator('#pcnfe-salvar')).toBeEnabled();
+    const canc = '<?xml version="1.0"?><procEventoNFe><evento><infEvento><tpEvento>110111</tpEvento><chNFe>' + CHAVE + '</chNFe></infEvento></evento></procEventoNFe>';
+    await page.setInputFiles('#pcnfe-xml', { name: 'canc.xml', mimeType: 'text/xml', buffer: Buffer.from(canc) });
+    await expect(page.locator('#pcnfe-msg-xml')).toHaveText('Este XML é de cancelamento de NF-e, não da nota.');
+});
+
+test('excluir o pedido sem espaco no navegador: o pedido volta e o PDF da NF-e continua guardado', async ({ page }) => {
+    await abrir(page, [pc(26001, 7, 'Rascunho', 1000)]);
+    await anexarESalvar(page, 26001, null, PDF_OK);
+    const nfeId = (await ler(page, 'sc_pc'))[0].nfes[0].id;
+    await page.locator('#pcnfe-janela .modal-close').click();
+    await page.evaluate(() => { const o = Storage.prototype.setItem; Storage.prototype.setItem = function (k, v) { if (String(k).startsWith('sc_')) throw new DOMException('cheio', 'QuotaExceededError'); return o.call(this, k, v); }; });
+    await linha(page, 26001).getByRole('button', { name: '🗑️' }).click();
+    await page.locator('#sc-modal-ok').click();
+    await expect(page.locator('#sc-modal-msg')).toContainText('o espaço do navegador acabou');
+    expect(await idbBytes(page, `pc:26001:${nfeId}`)).toEqual(OITO);
+    expect((await ler(page, 'sc_pc'))).toHaveLength(1);
 });

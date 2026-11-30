@@ -252,16 +252,18 @@
     // Devolve { recusa: texto|null, avisos: [texto] } (avisos deixam salvar; recusa nao).
     function conferirNfePC(nota, { pc, pcs, fornecedorDoc, total }) {
         const fmt = v => (Number(v) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-        if (!nota || nota.tipo !== 'nfe' || nota.cancelada || !nota.numero) return { recusa: 'Este arquivo não é o XML de uma NF-e.', avisos: [] };
+        if (nota && nota.tipo === 'nfe' && nota.cancelada) return { recusa: 'Este XML é de cancelamento de NF-e, não da nota.', avisos: [] };
+        if (!nota || nota.tipo !== 'nfe' || !nota.numero) return { recusa: 'Este arquivo não é o XML de uma NF-e.', avisos: [] };
         if (nota.chave) {
             const dono = (pcs || []).find(p => (p.nfes || []).some(n => n.chave === nota.chave));
             if (dono) return { recusa: String(dono.id) === String(pc && pc.id) ? 'Esta nota já está anexada a este pedido de compra.' : 'Esta nota já está anexada ao pedido de compra #' + dono.id + '.', avisos: [], pcId: dono.id };
         }
         const avisos = [];
         const doc = soDigitos(fornecedorDoc);
-        if (doc && nota.emitente_doc && soDigitos(nota.emitente_doc) !== doc) avisos.push('O emitente da nota (CNPJ ' + mascaraDoc(nota.emitente_doc) + ') não é o fornecedor deste pedido.');
+        if (!doc && nota.emitente_doc) avisos.push('O fornecedor deste pedido não tem CNPJ cadastrado; confira o emitente (CNPJ ' + mascaraDoc(nota.emitente_doc) + ').');
+        else if (doc && nota.emitente_doc && soDigitos(nota.emitente_doc) !== doc) avisos.push('O emitente da nota (CNPJ ' + mascaraDoc(nota.emitente_doc) + ') não é o fornecedor deste pedido.');
         const soma = ((pc && pc.nfes) || []).reduce((s, n) => s + (Number(n.valor) || 0), 0) + (Number(nota.valor) || 0);
-        if (Math.abs(soma - (Number(total) || 0)) > 0.009) avisos.push('As notas somam R$ ' + fmt(soma) + ' e o pedido R$ ' + fmt(total) + '.');
+        if (Math.abs(soma - (Number(total) || 0)) > 0.009) avisos.push('As notas somam R$ ' + fmt(soma) + ' (com frete e impostos) e o pedido R$ ' + fmt(total) + '.');
         return { recusa: null, avisos };
     }
 

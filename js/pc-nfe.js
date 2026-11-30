@@ -195,18 +195,15 @@ async function _pcNfeAoEscolherPdf(input) {
 }
 
 // Grava a chave (e o numero) da NF-e nas contas a pagar do pedido que ainda nao tem chave.
+// Um pedido com 1 nota: todas as contas sem chave. Com 2+ notas: so a conta (ou parcelas) de mesmo valor da nota; sem par unico, fica sem chave.
 function pcLigarNfeContas(pc) {
-    const nfe = (pc.nfes || []).find(n => n.chave);
-    if (!nfe) return false;
-    let mudou = false;
-    (db.contas_pagar || []).forEach(c => {
-        if (c.pedido_compra_id == pc.id && !c.chave_acesso) {
-            c.chave_acesso = nfe.chave;
-            if (!c.numero_documento && nfe.numero) c.numero_documento = String(nfe.numero);
-            mudou = true;
-        }
+    const contasPC = (db.contas_pagar || []).filter(c => c.pedido_compra_id == pc.id);
+    const pares = FinanceiroCore.ligarNfesAContas(contasPC, pc.nfes || [], (pc.nfes || []).length);
+    pares.forEach(({ conta, nfe }) => {
+        conta.chave_acesso = nfe.chave;
+        if (!conta.numero_documento && nfe.numero) conta.numero_documento = String(nfe.numero);
     });
-    return mudou;
+    return pares.length > 0;
 }
 
 async function pcNfeSalvar() {

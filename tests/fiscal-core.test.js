@@ -197,12 +197,21 @@ test('conferirNfePC: emitente, soma, chave repetida e arquivo que nao e NF-e', (
     const outroForn = F.conferirNfePC(nota, { pc, pcs: [pc], fornecedorDoc: '55.666.777/0001-88', total: 1000 });
     assert.deepStrictEqual(outroForn.avisos, ['O emitente da nota (CNPJ 11.222.333/0001-81) não é o fornecedor deste pedido.']);
     const soma = F.conferirNfePC(nota, { pc, pcs: [pc], fornecedorDoc: '11222333000181', total: 1500 });
-    assert.deepStrictEqual(soma.avisos, ['As notas somam R$ 1.000,00 e o pedido R$ 1.500,00.']);
+    assert.deepStrictEqual(soma.avisos, ['As notas somam R$ 1.000,00 (com frete e impostos) e o pedido R$ 1.500,00.']);
     const parcial = { id: 26001, nfes: [{ chave: 'x', valor: 500 }] };
-    assert.deepStrictEqual(F.conferirNfePC(nota, { pc: parcial, pcs: [parcial], fornecedorDoc: '', total: 1500 }).avisos, []);
+    assert.deepStrictEqual(F.conferirNfePC(nota, { pc: parcial, pcs: [parcial], fornecedorDoc: '11222333000181', total: 1500 }).avisos, []);
     const outro = { id: 26002, nfes: [{ chave: nota.chave, valor: 1000 }] };
     const dup = F.conferirNfePC(nota, { pc, pcs: [pc, outro], fornecedorDoc: '', total: 1000 });
     assert.strictEqual(dup.recusa, 'Esta nota já está anexada ao pedido de compra #26002.');
     const venda = F.lerXmlNota('<?xml version="1.0"?><CompNfse><InfNfse><Numero>1</Numero></InfNfse></CompNfse>').nota;
     assert.strictEqual(F.conferirNfePC(venda, { pc, pcs: [pc], fornecedorDoc: '', total: 0 }).recusa, 'Este arquivo não é o XML de uma NF-e.');
+});
+
+test('conferirNfePC: fornecedor sem CNPJ avisa; XML de cancelamento tem mensagem propria', () => {
+    const nota = F.lerXmlNota(fx('nfe-compra.xml')).nota;
+    const pc = { id: 1, nfes: [] };
+    const r = F.conferirNfePC(nota, { pc, pcs: [pc], fornecedorDoc: '', total: 1000 });
+    assert.deepStrictEqual(r.avisos, ['O fornecedor deste pedido não tem CNPJ cadastrado; confira o emitente (CNPJ 11.222.333/0001-81).']);
+    const canc = F.lerXmlNota('<?xml version="1.0"?><procEventoNFe><evento><infEvento><tpEvento>110111</tpEvento><chNFe>' + nota.chave + '</chNFe></infEvento></evento></procEventoNFe>').nota;
+    assert.strictEqual(F.conferirNfePC(canc, { pc, pcs: [pc], fornecedorDoc: '', total: 0 }).recusa, 'Este XML é de cancelamento de NF-e, não da nota.');
 });

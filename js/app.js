@@ -8569,6 +8569,7 @@ function abrirDocModal(htmlContent, titulo, extraToolbar, envio) {
         // Escape fecha so o documento (nao a tela/relatorio que esta por tras dele).
         document.addEventListener('keydown', e => {
             if (e.key !== 'Escape' || !overlay.classList.contains('active')) return;
+            if (document.getElementById('menu-enviar-doc')) return;   // o menu Enviar aberto fecha primeiro; o documento fica
             e.stopImmediatePropagation(); e.preventDefault();
             fecharDocModal();
         }, true);
@@ -10904,6 +10905,8 @@ async function excluirPedidoCompra(id) {
     } else if (!await showConfirm('Excluir este pedido de compra?', '🗑️', 'Excluir', 'Cancelar')) return;
     const pcApagado = db.pedidos_compra.find(p => p.id == id);
     db.pedidos_compra = db.pedidos_compra.filter(p => p.id != id);
+    // So apaga os PDFs depois de a exclusao estar salva (sem espaco, o pedido volta e os PDFs ficam).
+    try { _syncDBBruto(); } catch (e) { salvarERecarregar('Pedido excluído.'); return; }
     // Espera apagar os PDFs: salvarERecarregar recarrega a pagina e abortaria a limpeza.
     if (pcApagado && typeof NfArquivos !== 'undefined') await Promise.all((pcApagado.nfes || []).filter(n => n.tem_pdf).map(n => NfArquivos.apagar(NfArquivos.chavePC(pcApagado.id, n.id)).catch(() => {})));
     salvarERecarregar('Pedido excluído.');
@@ -16707,9 +16710,11 @@ async function adicionarContaPagarManual() {
     if (tipoLancamento !== 'manual' && !parcelado && !recorrente) {
         // Nota ja anexada a um pedido de compra (mesma chave): liga a conta do pedido em vez de duplicar.
         const pcDono = chaveAcesso ? db.pedidos_compra.find(p => (p.nfes || []).some(n => n.chave === chaveAcesso)) : null;
-        const dupPC = pcDono ? db.contas_pagar.find(c => c.pedido_compra_id == pcDono.id && c.status !== 'Cancelado') : null;
+        // Conta que ja tem a chave; senao, a unica conta do pedido sem chave com o mesmo valor; senao so avisa.
+        const contasDoPC = pcDono ? db.contas_pagar.filter(c => c.pedido_compra_id == pcDono.id && c.status !== 'Cancelado') : [];
+        const dupPC = pcDono ? (contasDoPC.find(c => c.chave_acesso === chaveAcesso) || FinanceiroCore.contaUnicaPorValor(contasDoPC, valor)) : null;
         if (pcDono && !dupPC) {
-            const e = await showEscolha(`Esta nota já está no pedido de compra #${formatPedidoId(pcDono.id)}, que ainda não tem conta a pagar. Lançar mesmo assim?`, '🔗', [{ rotulo: 'Lançar como nova conta', valor: 'nova', destaque: true }]);
+            const e = await showEscolha(`Esta nota já está no pedido de compra #${formatPedidoId(pcDono.id)}, mas não há uma conta a pagar dele que combine com ela. Lançar mesmo assim?`, '🔗', [{ rotulo: 'Lançar como nova conta', valor: 'nova', destaque: true }]);
             if (!e) return;
         }
         const dup = dupPC || FinanceiroCore.acharContaDuplicadaNota(db.contas_pagar, { cnpj: cnpjFornecedor, valor });
