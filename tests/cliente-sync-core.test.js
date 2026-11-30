@@ -166,3 +166,29 @@ test('deAgendamento pedido: nome editado no pedido vai ao cadastro, nao fica vaz
     const vazio = S.deAgendamento({ origem: 'pedido', registroAntes: ped(), registroDepois: ped({ clienteNome: '  ' }), cliente: c, db: { clientes: [c] } });
     assert.deepStrictEqual(vazio.clienteSet, {});
 });
+
+test('deAgendamento: campo esvaziado nunca apaga o cadastro; telefone novo sai formatado', () => {
+    const c = cli();
+    const vazio = S.deAgendamento({ origem: 'medicao', registroAntes: med(), registroDepois: med({ clienteTel: '' }), cliente: c, db: { clientes: [c] } });
+    assert.deepStrictEqual(vazio.clienteSet, {});
+    const novo = S.deAgendamento({ origem: 'medicao', registroAntes: med(), registroDepois: med({ clienteTel: '41977773333' }), cliente: c, db: { clientes: [c], medicoes: [med()] } });
+    assert.strictEqual(novo.clienteSet.tel, '(41) 97777-3333');
+    assert.strictEqual(novo.propagar[0].set.clienteTel, '(41) 97777-3333');
+    assert.strictEqual(S.formatarTel('4130001234'), '(41) 3000-1234');
+    assert.strictEqual(S.formatarTel('123'), '123');
+});
+
+test('deAgendamento semEndereco: o endereco da obra nao chega ao cadastro', () => {
+    const c = cli();
+    const r = S.deAgendamento({ origem: 'medicao', registroAntes: med(), registroDepois: med(NOVA), cliente: c, db: { clientes: [c], medicoes: [med()] }, semEndereco: true });
+    assert.deepStrictEqual(r.clienteSet, {});
+    assert.deepStrictEqual(r.propagar, []);
+});
+
+test('clienteDoRegistro: id direto; antigo so com nome exige nome sem homonimo E mesmo telefone', () => {
+    const a = cli(), b = cli({ id: 2, tel: '(41) 90000-0000' });
+    assert.strictEqual(S.clienteDoRegistro({ clienteId: 2, db: { clientes: [a, b] } }), b);
+    assert.strictEqual(S.clienteDoRegistro({ nome: 'maria souza', tel: '41999991111', db: { clientes: [a] } }), a);
+    assert.strictEqual(S.clienteDoRegistro({ nome: 'Maria Souza', tel: '41999991111', db: { clientes: [a, b] } }), null);   // homonimo
+    assert.strictEqual(S.clienteDoRegistro({ nome: 'Maria Souza', tel: '41911111111', db: { clientes: [a] } }), null);      // outro telefone
+});

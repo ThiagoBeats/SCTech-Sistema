@@ -377,6 +377,7 @@ test('instalacoes: editar grava endereco e observacoes no pedido', async ({ page
     await page.fill('#agdf-end-rua', 'Rua Nova, 77');
     await page.fill('#agdf-obs', 'Levar escada');
     await page.click('#agdf-salvar');
+    await page.click('#sc-modal-cancel');   // "Este é o novo endereço do cliente?" -> só desta obra
     await expect(page.locator('#inst-pend-lista')).toContainText('Rua Nova, 77');
     const p = (await lerPed(page)).find(x => x.id === 26010);
     expect(p.inst_endereco).toBe('Rua Nova, 77');

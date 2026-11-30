@@ -99,6 +99,8 @@ test('editar a medicao: endereco igual ao do cliente volta ao cadastro; endereco
     await page.evaluate(() => editarMedicao(101));
     await page.fill('#agdf-end-rua', 'Av. Nova');
     await page.click('#agdf-salvar');
+    await expect(page.locator('#sc-modal-msg')).toContainText('Este é o novo endereço do cliente?');
+    await page.click('#sc-modal-ok');
     await expect.poll(async () => (await lerLS(page, 'sc_cli')).find(c => c.id === 1).rua).toBe('Av. Nova');
     expect((await lerLS(page, 'sc_med')).find(m => m.id === 102).rua).toBe('Rua da Obra Nova');
 });
@@ -108,6 +110,8 @@ test('editar a instalacao: endereco igual ao do cliente volta ao cadastro e segu
     await page.evaluate(() => editarInstalacao(26201));
     await page.fill('#agdf-end-rua', 'Av. Nova');
     await page.click('#agdf-salvar');
+    await expect(page.locator('#sc-modal-msg')).toContainText('Este é o novo endereço do cliente?');
+    await page.click('#sc-modal-ok');
     await expect.poll(async () => (await lerLS(page, 'sc_cli')).find(c => c.id === 1).rua).toBe('Av. Nova');
     expect((await lerLS(page, 'sc_med'))[0].rua).toBe('Av. Nova');
     expect((await lerLS(page, 'sc_ped'))[0].inst_rua).toBe('Av. Nova');
@@ -131,4 +135,42 @@ test('sem nenhuma mudanca de contato o editar do cliente nao mexe nos outros reg
     await editarClienteTela(page, 1, { '#cli-numero': '100' });
     expect(JSON.stringify([await lerLS(page, 'sc_med'), await lerLS(page, 'sc_ped'), await lerLS(page, 'sc_cr')])).toBe(antes);
     expect((await lerLS(page, 'sc_cli')).find(c => c.id === 1).historico).toBeUndefined();
+});
+
+test('editar a medicao para outro endereco e responder "so desta obra": cadastro e outros agendamentos nao mudam', async ({ page }) => {
+    await abrir(page, 'pcp.html?view=medicoes', { sc_med: [med(), med({ id: 102, data: '2026-12-05' })] });
+    await page.evaluate(() => editarMedicao(101));
+    await page.fill('#agdf-end-rua', 'Rua da Obra B');
+    await page.click('#agdf-salvar');
+    await expect(page.locator('#sc-modal-msg')).toContainText('Este é o novo endereço do cliente?');
+    await page.click('#sc-modal-cancel');
+    await expect.poll(async () => (await lerLS(page, 'sc_med')).find(m => m.id === 101).rua).toBe('Rua da Obra B');
+    expect((await lerLS(page, 'sc_med')).find(m => m.id === 102).rua).toBe('Rua XV');
+    const c = (await lerLS(page, 'sc_cli')).find(x => x.id === 1);
+    expect(c.rua).toBe('Rua XV');
+    expect(c.historico).toBeUndefined();
+});
+
+test('editar a instalacao para outra obra e responder "so desta obra": so o pedido muda', async ({ page }) => {
+    await abrir(page, 'pcp.html?view=agenda');
+    await page.evaluate(() => editarInstalacao(26201));
+    await page.fill('#agdf-end-rua', 'Rua da Obra B');
+    await page.click('#agdf-salvar');
+    await page.click('#sc-modal-cancel');
+    await expect.poll(async () => (await lerLS(page, 'sc_ped'))[0].inst_rua).toBe('Rua da Obra B');
+    expect((await lerLS(page, 'sc_cli')).find(c => c.id === 1).rua).toBe('Rua XV');
+    expect((await lerLS(page, 'sc_med'))[0].rua).toBe('Rua XV');
+});
+
+test('telefone apagado na edicao da medicao nao apaga o do cadastro; telefone novo vai formatado', async ({ page }) => {
+    await abrir(page, 'pcp.html?view=medicoes');
+    await page.evaluate(() => editarMedicao(101));
+    await page.fill('#agdf-tel', '');
+    await page.click('#agdf-salvar');
+    await expect.poll(async () => (await lerLS(page, 'sc_med'))[0].clienteTel).toBe('');
+    expect((await lerLS(page, 'sc_cli')).find(c => c.id === 1).tel).toBe('(41) 99999-1111');
+    await page.evaluate(() => editarMedicao(101));
+    await page.fill('#agdf-tel', '41977773333');
+    await page.click('#agdf-salvar');
+    await expect.poll(async () => (await lerLS(page, 'sc_cli')).find(c => c.id === 1).tel).toBe('(41) 97777-3333');
 });

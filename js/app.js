@@ -3048,20 +3048,23 @@ function _clienteHistorico(cli, campos, onde) {
     if (!Array.isArray(cli.historico)) cli.historico = [];
     cli.historico.push({ em: Date.now(), por: getUsuarioLogado()?.id || null, acao: 'editado', detalhe: ClienteSync.rotuloDosCampos(campos) + ' ' + onde });
 }
-// Cliente do registro: pelo id; registro antigo so com nome, pelo nome + telefone (se for unico).
+// Cliente do registro: pelo id; registro antigo so com nome, pelo nome (sem homonimo) + telefone.
 function _clienteDoRegistro(clienteId, nome, tel) {
-    if (clienteId != null) return db.clientes.find(c => c.id == clienteId) || null;
-    const dig = v => String(v || '').replace(/\D/g, '');
-    const ach = db.clientes.filter(c => nome && String(c.nome || '').trim().toLowerCase() === String(nome).trim().toLowerCase() && dig(c.tel) === dig(tel));
-    return ach.length === 1 ? ach[0] : null;
+    return ClienteSync.clienteDoRegistro({ clienteId, nome, tel, db });
 }
 // Agendamento (medicao/instalacao) editado: contato vai para o cadastro e dele para o resto; o endereco so
 // volta quando era o do cliente. Devolve as chaves a gravar alem da do proprio registro (vazio = nada mudou).
-function _clienteSincDoRegistro(origem, antesReg, depoisReg, onde) {
+async function _clienteSincDoRegistro(origem, antesReg, depoisReg, onde) {
     if (typeof ClienteSync === 'undefined') return [];
     const cli = _clienteDoRegistro(depoisReg.clienteId, antesReg.clienteNome, antesReg.clienteTel);
     if (!cli) return [];
-    const r = ClienteSync.deAgendamento({ origem, registroAntes: antesReg, registroDepois: depoisReg, cliente: cli, db });
+    let r = ClienteSync.deAgendamento({ origem, registroAntes: antesReg, registroDepois: depoisReg, cliente: cli, db });
+    // O endereco era o do cliente e mudou: pode ser o novo endereco dele ou so uma obra em outro lugar. Pergunta.
+    if (r.campos.includes('endereco')) {
+        const novo = await showConfirm('Este é o novo endereço do cliente?\n\nSe for só o endereço desta obra, o cadastro de ' + (cli.nome || 'cliente') + ' e os outros agendamentos ficam como estão.',
+            '📍', 'Sim, atualizar o cliente', 'Não, é só desta obra');
+        if (!novo) r = ClienteSync.deAgendamento({ origem, registroAntes: antesReg, registroDepois: depoisReg, cliente: cli, db, semEndereco: true });
+    }
     if (!r.campos.length) return [];
     Object.assign(cli, r.clienteSet);
     _clienteHistorico(cli, r.campos, onde);
@@ -13268,7 +13271,7 @@ function editarMedicao(id) {
         { id: 'hora', label: 'Horário',     tipo: 'time', valor: m.hora },
         { id: 'dur',  label: 'Duração do serviço', tipo: 'duracao', valor: m.duracao },
         { id: 'obs',  label: 'Observações', tipo: 'textarea', valor: m.obs, largo: true },
-    ], v => {
+    ], async v => {
         const atual = (db.medicoes || []).find(x => x.id == id);   // relido na validacao
         if (!atual) return;
         const antes = _medAntesAceite(atual);
@@ -13278,7 +13281,7 @@ function editarMedicao(id) {
         _medDefinirResponsavel(atual, v.usu.pessoa);
         _medFecharReagendar(atual);
         _aceiteAplicar(atual, 'aceite', antes, atual.usuario_id, atual.data, atual.hora);
-        const extra = _clienteSincDoRegistro('medicao', antesReg, atual, `na medição #${atual.id}`);
+        const extra = await _clienteSincDoRegistro('medicao', antesReg, atual, `na medição #${atual.id}`);
         _medAtualizar(extra.length ? ['sc_med', ...extra] : null);
         toast(_agdNotaDesloc('Agendamento atualizado!'), 'success');
         abrirDetalheMedicao(id);
@@ -13297,7 +13300,7 @@ function reagendarMedicao(id) {
         { id: 'data', label: 'Nova data', tipo: 'date', valor: m.data, obrig: true },
         { id: 'hora', label: 'Horário',   tipo: 'time', valor: m.hora },
         { id: 'obs',  label: 'Observações', tipo: 'textarea', valor: m.obs, largo: true },
-    ], v => {
+    ], async v => {
         const atual = (db.medicoes || []).find(x => x.id == id);
         if (!atual) return;
         const antes = _medAntesAceite(atual);
@@ -13311,7 +13314,7 @@ function reagendarMedicao(id) {
         _medDefinirResponsavel(atual, v.usu.pessoa);
         _medFecharReagendar(atual);
         _aceiteAplicar(atual, 'aceite', antes, atual.usuario_id, atual.data, atual.hora);
-        const extra = _clienteSincDoRegistro('medicao', antesReg, atual, `na medição #${atual.id}`);
+        const extra = await _clienteSincDoRegistro('medicao', antesReg, atual, `na medição #${atual.id}`);
         _medAtualizar(extra.length ? ['sc_med', ...extra] : null);
         toast(_agdNotaDesloc('Visita reagendada!'), 'success');
         abrirDetalheMedicao(id);
@@ -13884,7 +13887,7 @@ async function _instGravarEdicao(id, v, titulo) {
     p.inst_obs     = v.obs;
     definirInstalador(p, v.usu.pessoa);
     _aceiteAplicar(p, 'inst_aceite', antes, p.usuario_instalacao_id, v.data, v.hora);
-    const extra = _clienteSincDoRegistro('instalacao', antesReg, p, `na instalação do pedido #${formatPedidoId(p.id)}`);
+    const extra = await _clienteSincDoRegistro('instalacao', antesReg, p, `na instalação do pedido #${formatPedidoId(p.id)}`);
     _instAtualizar(extra.length ? ['sc_ped', ...extra] : null);
     toast(_agdNotaDesloc(titulo), 'success');
     _lembreteInstVoltar(() => abrirDetalheInstalacao(id));
@@ -18973,9 +18976,16 @@ function renderDashboardFinanceiro() {
     }
 
     // ── TOP 10 CLIENTES ───────────────────────────────────────────
+    // Agrupa por cliente (id do lancamento ou do pedido; sem id, pelo nome): cliente renomeado nao aparece duas vezes.
     const cliMap = {};
-    db.contas_receber.filter(cr=>cr.status==='Pago'&&cr.cliente_nome).forEach(cr=>{ cliMap[cr.cliente_nome]=(cliMap[cr.cliente_nome]||0)+cr.valor; });
-    const topCli = Object.entries(cliMap).sort(([,a],[,b])=>b-a).slice(0,10);
+    db.contas_receber.filter(cr=>cr.status==='Pago'&&cr.cliente_nome).forEach(cr=>{
+        const idCli = cr.cliente_id != null ? cr.cliente_id : db.pedidos.find(p=>p.id==cr.pedido_id)?.clienteId;
+        const cad = idCli != null ? db.clientes.find(c=>c.id==idCli) : null;
+        const k = cad ? 'id:' + cad.id : 'nome:' + cr.cliente_nome;
+        if (!cliMap[k]) cliMap[k] = { nome: cad ? cad.nome : cr.cliente_nome, v: 0 };
+        cliMap[k].v += cr.valor;
+    });
+    const topCli = Object.values(cliMap).map(x=>[x.nome, x.v]).sort(([,a],[,b])=>b-a).slice(0,10);
     const ctxTop = document.getElementById('chart-fin-top-clientes');
     if (ctxTop) {
         if (_chartFinTopClientes) _chartFinTopClientes.destroy();

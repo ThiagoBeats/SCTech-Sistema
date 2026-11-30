@@ -43,6 +43,23 @@
         return o;
     }
 
+    // Mesma mascara do app: 10 ou 11 digitos viram (DD) NNNN-NNNN / (DD) NNNNN-NNNN; o resto fica como digitado.
+    function formatarTel(v) {
+        const d = dig(v);
+        if (d.length === 11) return '(' + d.slice(0, 2) + ') ' + d.slice(2, 7) + '-' + d.slice(7);
+        if (d.length === 10) return '(' + d.slice(0, 2) + ') ' + d.slice(2, 6) + '-' + d.slice(6);
+        return t(v);
+    }
+
+    // Cliente de um registro antigo (sem id): nome unico no cadastro (sem homonimo) E mesmo telefone; senao null.
+    function clienteDoRegistro({ clienteId, nome, tel, db }) {
+        const lista = (db && db.clientes) || [];
+        if (clienteId != null) return lista.find(c => mesmoId(c.id, clienteId)) || null;
+        if (!t(nome)) return null;
+        const mesmos = lista.filter(c => norm(c.nome) === norm(nome));
+        return mesmos.length === 1 && dig(mesmos[0].tel) === dig(tel) ? mesmos[0] : null;
+    }
+
     function campoMudou(campo, a, b) {
         if (campo === 'tel' || campo === 'cpf') return dig(a) !== dig(b);
         if (campo === 'email') return norm(a) !== norm(b);
@@ -152,21 +169,22 @@
     // O registro (medicao, instalacao ou pedido) foi editado: o que vai para o cadastro e dele para o resto.
     // -> { clienteSet, propagar, campos }. Contato (nome/tel/email/documento) vai sempre que mudou na edicao;
     // endereco so quando o endereco ANTES da edicao era o do cliente (endereco de obra fica no agendamento).
-    function deAgendamento({ origem, registroAntes, registroDepois, cliente, db }) {
+    // semEndereco: o usuario disse que o endereco e so desta obra -> o cadastro nao recebe endereco.
+    function deAgendamento({ origem, registroAntes, registroDepois, cliente, db, semEndereco }) {
         const antes = _registro(origem, registroAntes), depois = _registro(origem, registroDepois);
         const cli = cliente || {}, base = db || {};
         const clienteSet = {};
         ['nome', 'tel', 'email', 'cpf'].forEach(k => {
             if (depois[k] === undefined || !campoMudou(k, antes[k], depois[k])) return;
             if (!campoMudou(k, cli[k], depois[k])) return;           // o cadastro ja esta assim
-            if (k === 'nome' && !t(depois.nome)) return;             // nome nunca fica vazio
+            if (!t(depois[k])) return;                               // campo esvaziado no agendamento nunca apaga o cadastro
             if (k === 'cpf' && dig(depois.cpf) && (base.clientes || []).some(c => !mesmoId(c.id, cli.id) && dig(c.cpf) === dig(depois.cpf))) return;   // documento de outro cliente
-            clienteSet[k] = t(depois[k]);
+            clienteSet[k] = k === 'tel' ? formatarTel(depois[k]) : t(depois[k]);
         });
         const pCli = partesDe(cli);
         // Instalacao sem endereco proprio seguia o do cliente: o "antes" era o do cliente.
         const endAntes = antes.endereco || (origem !== 'medicao' ? pCli : undefined);
-        if (depois.endereco && endAntes && _chaveEndereco(endAntes) !== _chaveEndereco(depois.endereco) && mesmoEndereco(endAntes, pCli)) {
+        if (!semEndereco && depois.endereco && endAntes && _chaveEndereco(endAntes) !== _chaveEndereco(depois.endereco) && mesmoEndereco(endAntes, pCli)) {
             const p = depois.endereco;
             CHAVES_PARTES.forEach(k => { clienteSet[k] = k === 'cep' ? dig(p[k]).slice(0, 8) : (p[k] == null ? '' : p[k]); });
             clienteSet.end = EC.textoEndereco(p);
@@ -177,7 +195,7 @@
         return { clienteSet, propagar, campos };
     }
 
-    const api = { planoDeSincronia, deAgendamento, mesmoEndereco, camposAlterados, rotuloDosCampos, partesDe };
+    const api = { clienteDoRegistro, formatarTel, planoDeSincronia, deAgendamento, mesmoEndereco, camposAlterados, rotuloDosCampos, partesDe };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     if (raiz) raiz.ClienteSync = api;
 
