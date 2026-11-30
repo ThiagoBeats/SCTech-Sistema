@@ -99,7 +99,7 @@
     function base(tipo, o) {
         return Object.assign({
             tipo, numero: '', serie: '', chave: '', codigo_verificacao: null, data_emissao: '', valor: 0,
-            emitente_doc: '', tomador_doc: '', tomador_nome: '', cancelada: false
+            emitente_doc: '', emitente_nome: '', tomador_doc: '', tomador_nome: '', cancelada: false
         }, o);
     }
 
@@ -128,6 +128,7 @@
                     data_emissao: dia(primeiro(txt(nfe, 'ide', 'dhEmi'), txt(nfe, 'ide', 'dEmi'))),
                     valor: num(txt(nfe, 'total', 'ICMSTot', 'vNF')),
                     emitente_doc: soDigitos(primeiro(txt(nfe, 'emit', 'CNPJ'), txt(nfe, 'emit', 'CPF'))),
+                    emitente_nome: txt(nfe, 'emit', 'xNome'),
                     tomador_doc: soDigitos(primeiro(txt(nfe, 'dest', 'CNPJ'), txt(nfe, 'dest', 'CPF'))),
                     tomador_nome: txt(nfe, 'dest', 'xNome')
                 })
@@ -246,7 +247,25 @@
         return av;
     }
 
-    const api = { lerXmlNota, dadosNotaDoPedido, conferir, tipoPadrao, AVISO_MANUAL };
+    // NF-e anexada a um pedido de compra. `pc` = pedido; `pcs` = todos os pedidos de compra (para achar a chave em outro);
+    // `fornecedorDoc` = CNPJ do fornecedor do pedido; `total` = total do pedido.
+    // Devolve { recusa: texto|null, avisos: [texto] } (avisos deixam salvar; recusa nao).
+    function conferirNfePC(nota, { pc, pcs, fornecedorDoc, total }) {
+        const fmt = v => (Number(v) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        if (!nota || nota.tipo !== 'nfe' || nota.cancelada || !nota.numero) return { recusa: 'Este arquivo não é o XML de uma NF-e.', avisos: [] };
+        if (nota.chave) {
+            const dono = (pcs || []).find(p => (p.nfes || []).some(n => n.chave === nota.chave));
+            if (dono) return { recusa: String(dono.id) === String(pc && pc.id) ? 'Esta nota já está anexada a este pedido de compra.' : 'Esta nota já está anexada ao pedido de compra #' + dono.id + '.', avisos: [], pcId: dono.id };
+        }
+        const avisos = [];
+        const doc = soDigitos(fornecedorDoc);
+        if (doc && nota.emitente_doc && soDigitos(nota.emitente_doc) !== doc) avisos.push('O emitente da nota (CNPJ ' + mascaraDoc(nota.emitente_doc) + ') não é o fornecedor deste pedido.');
+        const soma = ((pc && pc.nfes) || []).reduce((s, n) => s + (Number(n.valor) || 0), 0) + (Number(nota.valor) || 0);
+        if (Math.abs(soma - (Number(total) || 0)) > 0.009) avisos.push('As notas somam R$ ' + fmt(soma) + ' e o pedido R$ ' + fmt(total) + '.');
+        return { recusa: null, avisos };
+    }
+
+    const api = { lerXmlNota, dadosNotaDoPedido, conferir, conferirNfePC, tipoPadrao, AVISO_MANUAL };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     if (raiz) raiz.FiscalCore = api;
 

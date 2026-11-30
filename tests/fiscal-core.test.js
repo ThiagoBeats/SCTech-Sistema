@@ -179,3 +179,30 @@ test('dadosNotaDoPedido: sem misturar fontes de endereco', () => {
     assert.strictEqual(sem.tomador.cidade, 'Londrina');
     assert.strictEqual(sem.tomador.cep, '86000000');
 });
+
+test('lerXmlNota: NF-e de compra traz emitente (nome e CNPJ)', () => {
+    const r = F.lerXmlNota(fx('nfe-compra.xml'));
+    assert.strictEqual(r.ok, true);
+    assert.strictEqual(r.nota.numero, '456');
+    assert.strictEqual(r.nota.emitente_doc, '11222333000181');
+    assert.strictEqual(r.nota.emitente_nome, 'Tecidos Fornecedor Exemplo Ltda');
+    assert.strictEqual(r.nota.valor, 1000);
+});
+
+test('conferirNfePC: emitente, soma, chave repetida e arquivo que nao e NF-e', () => {
+    const nota = F.lerXmlNota(fx('nfe-compra.xml')).nota;
+    const pc = { id: 26001, nfes: [] };
+    const ok = F.conferirNfePC(nota, { pc, pcs: [pc], fornecedorDoc: '11.222.333/0001-81', total: 1000 });
+    assert.deepStrictEqual(ok, { recusa: null, avisos: [] });
+    const outroForn = F.conferirNfePC(nota, { pc, pcs: [pc], fornecedorDoc: '55.666.777/0001-88', total: 1000 });
+    assert.deepStrictEqual(outroForn.avisos, ['O emitente da nota (CNPJ 11.222.333/0001-81) não é o fornecedor deste pedido.']);
+    const soma = F.conferirNfePC(nota, { pc, pcs: [pc], fornecedorDoc: '11222333000181', total: 1500 });
+    assert.deepStrictEqual(soma.avisos, ['As notas somam R$ 1.000,00 e o pedido R$ 1.500,00.']);
+    const parcial = { id: 26001, nfes: [{ chave: 'x', valor: 500 }] };
+    assert.deepStrictEqual(F.conferirNfePC(nota, { pc: parcial, pcs: [parcial], fornecedorDoc: '', total: 1500 }).avisos, []);
+    const outro = { id: 26002, nfes: [{ chave: nota.chave, valor: 1000 }] };
+    const dup = F.conferirNfePC(nota, { pc, pcs: [pc, outro], fornecedorDoc: '', total: 1000 });
+    assert.strictEqual(dup.recusa, 'Esta nota já está anexada ao pedido de compra #26002.');
+    const venda = F.lerXmlNota('<?xml version="1.0"?><CompNfse><InfNfse><Numero>1</Numero></InfNfse></CompNfse>').nota;
+    assert.strictEqual(F.conferirNfePC(venda, { pc, pcs: [pc], fornecedorDoc: '', total: 0 }).recusa, 'Este arquivo não é o XML de uma NF-e.');
+});

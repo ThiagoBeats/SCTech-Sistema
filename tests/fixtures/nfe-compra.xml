@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<nfeProc xmlns="http://www.portalfiscal.inf.br/nfe" versao="4.00">
+  <NFe>
+    <infNFe Id="NFe35261111222333000181550010000004561000004560" versao="4.00">
+      <ide>
+        <cUF>35</cUF>
+        <natOp>Venda de mercadoria</natOp>
+        <mod>55</mod>
+        <serie>1</serie>
+        <nNF>456</nNF>
+        <dhEmi>2026-11-24T09:30:00-03:00</dhEmi>
+      </ide>
+      <emit>
+        <CNPJ>11222333000181</CNPJ>
+        <xNome>Tecidos Fornecedor Exemplo Ltda</xNome>
+      </emit>
+      <dest>
+        <CNPJ>12345678000195</CNPJ>
+        <xNome>Cortinas Exemplo Ltda</xNome>
+      </dest>
+      <det nItem="1">
+        <prod><xProd>Tecido linho 280cm</xProd><qCom>10.0000</qCom><vProd>1000.00</vProd></prod>
+      </det>
+      <total>
+        <ICMSTot><vProd>1000.00</vProd><vNF>1000.00</vNF></ICMSTot>
+      </total>
+    </infNFe>
+  </NFe>
+  <protNFe versao="4.00">
+    <infProt><nProt>135260000045600</nProt><cStat>100</cStat></infProt>
+  </protNFe>
+</nfeProc>
