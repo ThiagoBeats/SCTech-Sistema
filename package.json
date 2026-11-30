@@ -4,6 +4,7 @@
   "private": true,
   "description": "Sistema de gestao para cortineiros - HTML/CSS/JS sem build",
   "scripts": {
+    "start": "node servidor/servidor.js --abrir",
     "test": "node --test"
   }
 }
