@@ -98,6 +98,7 @@ test('instalacao: partes vem do cliente e gravam inst_*; editar a instalacao mud
     await expect(page.locator('#agdf-end-rua')).toHaveValue('Rua das Flores');
     await page.fill('#agdf-end-numero', '99');
     await page.click('#agdf-salvar');
+    await page.click('#sc-modal-cancel');   // "Este é o novo endereço do cliente?" -> só desta obra
     await expect.poll(async () => (await lerLS(page, 'sc_ped'))[0].inst_numero).toBe('99');
 });
 
