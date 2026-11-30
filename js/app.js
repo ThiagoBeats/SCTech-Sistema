@@ -3060,7 +3060,7 @@ async function _clienteSincDoRegistro(origem, antesReg, depoisReg, onde) {
     if (!cli) return [];
     let r = ClienteSync.deAgendamento({ origem, registroAntes: antesReg, registroDepois: depoisReg, cliente: cli, db });
     // O endereco era o do cliente e mudou: pode ser o novo endereco dele ou so uma obra em outro lugar. Pergunta.
-    if (r.campos.includes('endereco')) {
+    if (r.campos.includes('endereco') && !r.soCidade) {
         const novo = await showConfirm('Este é o novo endereço do cliente?\n\nSe for só o endereço desta obra, o cadastro de ' + (cli.nome || 'cliente') + ' e os outros agendamentos ficam como estão.',
             '📍', 'Sim, atualizar o cliente', 'Não, é só desta obra');
         if (!novo) r = ClienteSync.deAgendamento({ origem, registroAntes: antesReg, registroDepois: depoisReg, cliente: cli, db, semEndereco: true });

@@ -189,10 +189,13 @@
             CHAVES_PARTES.forEach(k => { clienteSet[k] = k === 'cep' ? dig(p[k]).slice(0, 8) : (p[k] == null ? '' : p[k]); });
             clienteSet.end = EC.textoEndereco(p);
         }
+        // So completou a cidade que faltava (mesmo endereco): nao e "outro endereco", nao precisa perguntar.
+        const soCidade = !!(depois.endereco && endAntes && !t(endAntes.cidade) && t(depois.endereco.cidade)
+            && norm(EC.textoEndereco(endAntes)) === norm(EC.textoEndereco(depois.endereco)));
         const campos = ['nome', 'tel', 'email', 'cpf'].filter(k => k in clienteSet);
         if ('rua' in clienteSet) campos.push('endereco');
         const propagar = campos.length ? planoDeSincronia({ clienteAntes: cli, clienteDepois: Object.assign({}, cli, clienteSet), db: base }) : [];
-        return { clienteSet, propagar, campos };
+        return { clienteSet, propagar, campos, soCidade };
     }
 
     const api = { clienteDoRegistro, formatarTel, planoDeSincronia, deAgendamento, mesmoEndereco, camposAlterados, rotuloDosCampos, partesDe };

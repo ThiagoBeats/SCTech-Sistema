@@ -72,6 +72,7 @@ test('instalacao: a cidade vem do cliente e e salva como inst_cidade; editar mud
     await expect(page.locator('#agdf-end-cidade')).toHaveValue('Curitiba');
     await page.fill('#agdf-end-cidade', 'Colombo');
     await page.click('#agdf-salvar');
+    await page.click('#sc-modal-cancel');   // "Este é o novo endereço do cliente?" -> só desta obra
     await expect.poll(async () => (await lerLS(page, 'sc_ped'))[0].inst_cidade).toBe('Colombo');
 });
 

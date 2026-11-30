@@ -192,3 +192,13 @@ test('clienteDoRegistro: id direto; antigo so com nome exige nome sem homonimo E
     assert.strictEqual(S.clienteDoRegistro({ nome: 'Maria Souza', tel: '41999991111', db: { clientes: [a, b] } }), null);   // homonimo
     assert.strictEqual(S.clienteDoRegistro({ nome: 'Maria Souza', tel: '41911111111', db: { clientes: [a] } }), null);      // outro telefone
 });
+
+test('deAgendamento: so completar a cidade que faltava marca soCidade (sem pergunta); outro endereco nao', () => {
+    const c = { id: 1, nome: 'Ana', tel: '1', end: 'Rua X, 10' };
+    const antes = { id: 5, clienteId: 1, clienteNome: 'Ana', clienteTel: '1', endereco: 'Rua X, 10' };
+    const r = S.deAgendamento({ origem: 'medicao', registroAntes: antes, registroDepois: Object.assign({}, antes, { cidade: 'Pinhais' }), cliente: c, db: { clientes: [c] } });
+    assert.strictEqual(r.soCidade, true);
+    assert.strictEqual(r.clienteSet.cidade, 'Pinhais');
+    const outro = S.deAgendamento({ origem: 'medicao', registroAntes: antes, registroDepois: Object.assign({}, antes, { rua: 'Rua Y', numero: '1', cidade: 'Pinhais' }), cliente: c, db: { clientes: [c] } });
+    assert.strictEqual(outro.soCidade, false);
+});
