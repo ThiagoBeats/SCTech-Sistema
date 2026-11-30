@@ -910,6 +910,28 @@ Integração com outros módulos:
   - Telefone gera link automático de WhatsApp na agenda de instalações
   - Clientes são selecionáveis nos formulários de pedido e medição
 
+Cliente sincronizado no sistema todo (o cadastro é a fonte única):
+  - Nome, telefone, e-mail e documento (CPF/CNPJ) valem em todo o sistema. Salvar
+    a edição do cliente atualiza, de uma vez, as medições e os pedidos dele, e as
+    contas a receber ainda em aberto (nome). Registro antigo, sem o vínculo com o
+    cliente, só é atualizado quando o nome e o telefone antigos batem e nenhum
+    outro cliente tem o mesmo nome; na dúvida, não mexe.
+  - Endereço novo do cliente vai para as medições e instalações ainda não
+    realizadas que usavam o endereço antigo dele. Endereço de obra diferente,
+    medição realizada/cancelada e pedido já instalado ficam como estão.
+  - O caminho inverso: mudar telefone ou endereço ao editar uma medição, ou o
+    endereço ao editar/reagendar uma instalação, leva a mudança ao cadastro e
+    dele aos demais registros. O endereço só volta ao cliente quando o endereço
+    antes da edição era o do cliente (endereço de obra fica só no agendamento).
+    Agendar pela primeira vez nunca altera o cadastro.
+  - Não mudam (documentos já emitidos): notas fiscais (tomador gravado), fechamentos
+    do mês, histórico/eventos, contas a receber já pagas ou canceladas (nome
+    histórico; o vínculo com o cliente continua). Propostas, OS, etiquetas, rotas
+    e agenda leem o cadastro na hora.
+  - Cada mudança fica no histórico do cliente ("Telefone alterado na medição #N").
+    Uma só gravação por ação, só nas chaves tocadas (clientes, medições,
+    pedidos, contas a receber).
+
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
  6. CADASTRO / CATÁLOGO (catalogo.html)

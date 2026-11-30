@@ -3032,6 +3032,42 @@ function escapeHtml(s) {
     return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 }
 
+// --- SINCRONIA DO CLIENTE (cadastro = fonte unica; ver js/cliente-sync-core.js) ---
+// Aplica o plano ({chave,id,set}) nos registros em memoria e devolve as chaves tocadas.
+function _clienteAplicarPlano(plano) {
+    const tabelas = { sc_med: db.medicoes, sc_ped: db.pedidos, sc_cr: db.contas_receber };
+    const chaves = new Set();
+    (plano || []).forEach(a => {
+        const r = (tabelas[a.chave] || []).find(x => x.id == a.id);
+        if (r) { Object.assign(r, a.set); chaves.add(a.chave); }
+    });
+    return [...chaves];
+}
+function _clienteHistorico(cli, campos, onde) {
+    if (!campos.length) return;
+    if (!Array.isArray(cli.historico)) cli.historico = [];
+    cli.historico.push({ em: Date.now(), por: getUsuarioLogado()?.id || null, acao: 'editado', detalhe: ClienteSync.rotuloDosCampos(campos) + ' ' + onde });
+}
+// Cliente do registro: pelo id; registro antigo so com nome, pelo nome + telefone (se for unico).
+function _clienteDoRegistro(clienteId, nome, tel) {
+    if (clienteId != null) return db.clientes.find(c => c.id == clienteId) || null;
+    const dig = v => String(v || '').replace(/\D/g, '');
+    const ach = db.clientes.filter(c => nome && String(c.nome || '').trim().toLowerCase() === String(nome).trim().toLowerCase() && dig(c.tel) === dig(tel));
+    return ach.length === 1 ? ach[0] : null;
+}
+// Agendamento (medicao/instalacao) editado: contato vai para o cadastro e dele para o resto; o endereco so
+// volta quando era o do cliente. Devolve as chaves a gravar alem da do proprio registro (vazio = nada mudou).
+function _clienteSincDoRegistro(origem, antesReg, depoisReg, onde) {
+    if (typeof ClienteSync === 'undefined') return [];
+    const cli = _clienteDoRegistro(depoisReg.clienteId, antesReg.clienteNome, antesReg.clienteTel);
+    if (!cli) return [];
+    const r = ClienteSync.deAgendamento({ origem, registroAntes: antesReg, registroDepois: depoisReg, cliente: cli, db });
+    if (!r.campos.length) return [];
+    Object.assign(cli, r.clienteSet);
+    _clienteHistorico(cli, r.campos, onde);
+    return ['sc_cli', ..._clienteAplicarPlano(r.propagar)];
+}
+
 // --- CLIENTES ---
 async function salvarCliente() {
     if (!await exigirPermissao('clientes', 'completo')) return;
@@ -3051,9 +3087,19 @@ async function salvarCliente() {
     }
     if (editandoIdCliente) {
         const idx = db.clientes.findIndex(c => c.id == editandoIdCliente);
-        if (idx !== -1) db.clientes[idx] = { ...db.clientes[idx], nome, tel, email, cpf, ...campos };
+        if (idx === -1) { cancelarEdicaoCliente(); return; }
+        const antes = db.clientes[idx];
+        const depois = { ...antes, nome, tel, email, cpf, ...campos };
+        // O cadastro manda: o que mudou vai para medicoes, pedidos e contas a receber em aberto ligados ao cliente.
+        const camposAlt = ClienteSync.camposAlterados(antes, depois);
+        const plano = ClienteSync.planoDeSincronia({ clienteAntes: antes, clienteDepois: depois, db });
+        db.clientes[idx] = depois;
+        const chaves = ['sc_cli', ..._clienteAplicarPlano(plano)];
+        _clienteHistorico(depois, camposAlt, 'em Clientes');
         cancelarEdicaoCliente();
-        salvarERecarregar('Cliente atualizado!');
+        if (!_gravarChaves(chaves, { silencioso: true })) { await showAlert(MSG_SEM_ESPACO, '⚠️'); window.location.reload(); return; }
+        toastReload('Cliente atualizado!');
+        window.location.reload();
     } else {
         db.clientes.push({ id: Date.now(), nome, tel, email, cpf, ...campos });
         salvarERecarregar('Cliente cadastrado!');
@@ -13082,8 +13128,8 @@ function _medPill(m, hoje) {
     return _aceitePend(m.aceite) ? 'aceite' : 'agendado';
 }
 
-function _medAtualizar() {
-    syncDB();
+function _medAtualizar(chaves) {
+    if (chaves) _gravarChaves(chaves); else syncDB();
     renderMedicoes();
     renderDashboardMedicoes();
     renderAgenda();   // a disponibilidade e compartilhada
@@ -13226,12 +13272,14 @@ function editarMedicao(id) {
         const atual = (db.medicoes || []).find(x => x.id == id);   // relido na validacao
         if (!atual) return;
         const antes = _medAntesAceite(atual);
+        const antesReg = { ...atual };
         atual.clienteTel = v.tel; Object.assign(atual, v.end, { endereco: EnderecoCore.textoEndereco(v.end) }); atual.data = v.data; atual.hora = v.hora;
         atual.duracao = v.dur; atual.obs = v.obs;
         _medDefinirResponsavel(atual, v.usu.pessoa);
         _medFecharReagendar(atual);
         _aceiteAplicar(atual, 'aceite', antes, atual.usuario_id, atual.data, atual.hora);
-        _medAtualizar();
+        const extra = _clienteSincDoRegistro('medicao', antesReg, atual, `na medição #${atual.id}`);
+        _medAtualizar(extra.length ? ['sc_med', ...extra] : null);
         toast(_agdNotaDesloc('Agendamento atualizado!'), 'success');
         abrirDetalheMedicao(id);
     }, () => abrirDetalheMedicao(id), _medDisp(id));
@@ -13253,6 +13301,7 @@ function reagendarMedicao(id) {
         const atual = (db.medicoes || []).find(x => x.id == id);
         if (!atual) return;
         const antes = _medAntesAceite(atual);
+        const antesReg = { ...atual };
         if (v.data !== atual.data || v.hora !== (atual.hora || '')) {
             if (!atual.historico) atual.historico = [];
             _agdRegistrar(atual.historico, 'reagendado', { de: { data: atual.data, hora: atual.hora || '' }, para: { data: v.data, hora: v.hora } });
@@ -13262,7 +13311,8 @@ function reagendarMedicao(id) {
         _medDefinirResponsavel(atual, v.usu.pessoa);
         _medFecharReagendar(atual);
         _aceiteAplicar(atual, 'aceite', antes, atual.usuario_id, atual.data, atual.hora);
-        _medAtualizar();
+        const extra = _clienteSincDoRegistro('medicao', antesReg, atual, `na medição #${atual.id}`);
+        _medAtualizar(extra.length ? ['sc_med', ...extra] : null);
         toast(_agdNotaDesloc('Visita reagendada!'), 'success');
         abrirDetalheMedicao(id);
     }, () => abrirDetalheMedicao(id), _medDisp(id));
@@ -13505,8 +13555,8 @@ function _instDiaRealizado(p) {
 
 // A agenda e o Kanban ficam na mesma pagina: o que muda o pedido aqui
 // (agendar, confirmar, reagendar, cancelar) redesenha os dois, sem recarregar.
-function _instAtualizar() {
-    syncDB();
+function _instAtualizar(chaves) {
+    if (chaves) _gravarChaves(chaves); else syncDB();
     renderAgenda();
     renderMedicoes();   // a disponibilidade e compartilhada
     renderKanban();
@@ -13821,6 +13871,7 @@ async function _instGravarEdicao(id, v, titulo) {
     p = db.pedidos.find(x => x.id == id);
     if (!p || !_instPendente(p)) { await showAlert('Esta instalação não está mais agendada.', '⚠️'); fecharModalAgenda(); _agdRedesenharAgendas(); return; }
     const antes = { uid: p.usuario_instalacao_id || null, data: p.data_entrega, hora: p.inst_hora || '' };
+    const antesReg = { ...p };
     if (v.data !== p.data_entrega || v.hora !== (p.inst_hora || '')) {
         if (!p.inst_historico) p.inst_historico = [];
         _agdRegistrar(p.inst_historico, 'reagendado', { de: { data: p.data_entrega || '', hora: p.inst_hora || '' }, para: { data: v.data, hora: v.hora } });
@@ -13833,7 +13884,8 @@ async function _instGravarEdicao(id, v, titulo) {
     p.inst_obs     = v.obs;
     definirInstalador(p, v.usu.pessoa);
     _aceiteAplicar(p, 'inst_aceite', antes, p.usuario_instalacao_id, v.data, v.hora);
-    _instAtualizar();
+    const extra = _clienteSincDoRegistro('instalacao', antesReg, p, `na instalação do pedido #${formatPedidoId(p.id)}`);
+    _instAtualizar(extra.length ? ['sc_ped', ...extra] : null);
     toast(_agdNotaDesloc(titulo), 'success');
     _lembreteInstVoltar(() => abrirDetalheInstalacao(id));
 }
