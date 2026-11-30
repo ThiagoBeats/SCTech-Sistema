@@ -8517,6 +8517,12 @@ function abrirDocModal(htmlContent, titulo, extraToolbar, envio) {
             </div>`;
         document.body.appendChild(overlay);
         overlay.addEventListener('click', e => { if (e.target === overlay) fecharDocModal(); });
+        // Escape fecha so o documento (nao a tela/relatorio que esta por tras dele).
+        document.addEventListener('keydown', e => {
+            if (e.key !== 'Escape' || !overlay.classList.contains('active')) return;
+            e.stopImmediatePropagation(); e.preventDefault();
+            fecharDocModal();
+        }, true);
     }
     document.getElementById('doc-modal-topbar-title').textContent = titulo || 'Documento';
     const paper = document.getElementById('doc-modal-paper');
@@ -12079,7 +12085,7 @@ function enderecoCamposHtml(prefixo, opts) {
         <div class="form-group"><label for="${p}-numero">Número</label><input type="text" id="${p}-numero" placeholder="Ex.: 100"></div>
         <div class="form-group"><label for="${p}-complemento">Complemento</label><input type="text" id="${p}-complemento" placeholder="Ex.: apto 12"></div>
         <div class="form-group"><label for="${p}-bairro">Bairro</label><input type="text" id="${p}-bairro"></div>
-        <div class="form-group"><label for="${p}-cidade">Cidade</label><input type="text" id="${p}-cidade" placeholder="Ex.: Curitiba"></div>
+        <div class="form-group"><label for="${p}-cidade">Cidade <span style="color:var(--danger)">*</span></label><input type="text" id="${p}-cidade" placeholder="Ex.: Curitiba"></div>
         <div class="form-group"><label for="${p}-uf">Estado</label><select id="${p}-uf">${ufs}</select></div>
     </div>`;
 }
@@ -12326,6 +12332,7 @@ function _agdFormulario(titulo, campos, onSalvar, voltar, opts) {
             const el = document.getElementById('agdf-' + c.id);
             el.classList.remove('agd-erro');
             const vazio = c.tipo === 'profissional' ? !_agdLerProf('agdf-' + c.id).chave : !el.value.trim();
+            if (c.cidade && vazio) { el.classList.add('agd-erro'); await showAlert('Informe a cidade.', '⚠️'); el.focus(); return; }
             if (c.obrig && vazio) { el.classList.add('agd-erro'); el.focus(); return; }
         }
         // Os valores sao lidos uma vez, no clique: a conferencia de deslocamento espera a rede
@@ -13222,7 +13229,10 @@ function editarMedicao(id) {
 function reagendarMedicao(id) {
     const m = (db.medicoes || []).find(x => x.id == id);
     if (!m) return;
+    // Agendamento antigo sem cidade: a janela pede a cidade (obrigatoria) e grava no registro.
+    const semCidade = !String(_partesMedConferir(m).cidade || '').trim();
     _agdFormulario('Reagendar visita', [
+        ...(semCidade ? [{ id: 'cid', label: 'Cidade', tipo: 'text', valor: '', obrig: true, cidade: true }] : []),
         { id: 'usu',  label: 'Responsável pela medição', tipo: 'profissional', valor: _medProf(m) },
         { id: 'dur',  label: 'Duração do serviço', tipo: 'duracao', valor: m.duracao },
         { id: 'data', label: 'Nova data', tipo: 'date', valor: m.data, obrig: true },
@@ -13237,6 +13247,7 @@ function reagendarMedicao(id) {
             _agdRegistrar(atual.historico, 'reagendado', { de: { data: atual.data, hora: atual.hora || '' }, para: { data: v.data, hora: v.hora } });
         }
         atual.data = v.data; atual.hora = v.hora; atual.duracao = v.dur; atual.obs = v.obs;
+        if (v.cid) atual.cidade = v.cid;
         _medDefinirResponsavel(atual, v.usu.pessoa);
         _medFecharReagendar(atual);
         _aceiteAplicar(atual, 'aceite', antes, atual.usuario_id, atual.data, atual.hora);
@@ -13794,7 +13805,7 @@ async function _instGravarEdicao(id, v, titulo) {
     // A confirmacao demorou: relê o gravado e confere o conflito de novo antes de gravar.
     const cliEd = db.clientes.find(c => c.id == p.clienteId);
     // Nada que mude o deslocamento (so telefone/observacao): nao confere de novo.
-    const partesEd = v._semMudanca ? undefined : v.end !== undefined ? v.end : _partesInstConferir(p, cliEd);
+    const partesEd = v._semMudanca ? undefined : v.end !== undefined ? v.end : Object.assign({}, _partesInstConferir(p, cliEd), v.cid ? { cidade: v.cid } : {});
     if (v.usu && v.usu.chave && !await _agdValidarDisp({ prof: v.usu.chave, profNome: v.usu.pessoa.nome, data: v.data, hora: v.hora, dur: v.dur || _agdDurPadrao('inst'), ignorar: { tipo: 'inst', id }, partes: partesEd })) { _agdRedesenharAgendas(); return false; }
     p = db.pedidos.find(x => x.id == id);
     if (!p || !_instPendente(p)) { await showAlert('Esta instalação não está mais agendada.', '⚠️'); fecharModalAgenda(); _agdRedesenharAgendas(); return; }
@@ -13804,6 +13815,7 @@ async function _instGravarEdicao(id, v, titulo) {
         _agdRegistrar(p.inst_historico, 'reagendado', { de: { data: p.data_entrega || '', hora: p.inst_hora || '' }, para: { data: v.data, hora: v.hora } });
     }
     if (v.end !== undefined) _instGravarPartes(p, v.end);
+    else if (v.cid) _instGravarPartes(p, Object.assign({}, _instPartes(p, cliEd), { cidade: v.cid }));
     p.data_entrega = v.data;
     p.inst_hora    = v.hora;
     p.inst_duracao = v.dur || _agdDurPadrao('inst');
@@ -13832,7 +13844,10 @@ function editarInstalacao(id) {
 function reagendarInstalacao(id) {
     const p = db.pedidos.find(x => x.id == id);
     if (!p) return;
+    const cliR = db.clientes.find(c => c.id == p.clienteId);
+    const semCidade = !String(_partesInstConferir(p, cliR).cidade || '').trim();
     _agdFormulario('Reagendar instalação', [
+        ...(semCidade ? [{ id: 'cid', label: 'Cidade', tipo: 'text', valor: '', obrig: true, cidade: true }] : []),
         { id: 'usu',  label: 'Profissional', tipo: 'profissional', valor: _instProf(p), obrig: true, vazio: 'Selecione' },
         { id: 'dur',  label: 'Duração do serviço', tipo: 'duracao', valor: p.inst_duracao },
         { id: 'data', label: 'Nova data', tipo: 'date', valor: p.data_entrega, obrig: true },
@@ -16451,7 +16466,7 @@ function abrirModalContaPagar(modo, manterAnexoPendente) {
                 <div class="form-group">
                     <label>Categoria</label>
                     <select id="cpm-categoria" onchange="atualizarMesRefImposto(true)">
-                        ${_opcoesCategoriasReais('saida')}
+                        ${_opcoesCategoriasReais('saida', null, ['cat_taxa_cartao'])}
                     </select>
                 </div>
                 <div class="form-group" id="cpm-mes-ref-grupo" style="display:none">
@@ -17364,15 +17379,16 @@ function _opcoesCategoria(lista) {
 }
 // Categorias reais (db.fin_categorias, ativas) de um tipo: 'saida' (pagamento) ou 'entrada' (recebimento).
 // O valor da opcao e o id da categoria.
-function _opcoesCategoriasReais(tipo, selecionada) {
-    const lista = ((db.fin_categorias && db.fin_categorias.categorias) || []).filter(c => c.tipo === tipo && c.ativo !== false);
+function _opcoesCategoriasReais(tipo, selecionada, excluirIds) {
+    const lista = ((db.fin_categorias && db.fin_categorias.categorias) || []).filter(c => c.tipo === tipo && c.ativo !== false && !(excluirIds || []).includes(c.id));
     const padrao = selecionada || (tipo === 'entrada' ? 'cat_outras_rec' : 'cat_outras_desp');
     return lista.map(c => `<option value="${escapeHtml(String(c.id))}"${String(c.id) === padrao ? ' selected' : ''}>${escapeHtml(c.nome)}</option>`).join('');
 }
 // Codigo antigo (contas_pagar.categoria) coerente com a categoria escolhida: cat_impostos -> 'imposto', etc.
 function _categoriaLegadoDe(categoriaId) {
-    const mapa = FinCatCore.MAPA_LEGADO;
-    return Object.keys(mapa).find(k => mapa[k] === categoriaId) || 'outro';
+    // So Impostos tem codigo proprio (mes de referencia da guia); o resto fica 'outro' e o categoria_id leva a categoria real.
+    // Assim Taxas de cartao/Comissoes escolhidas a mao nao disparam as regras automaticas desses codigos.
+    return categoriaId === 'cat_impostos' ? 'imposto' : 'outro';
 }
 // Os selects de categoria da pagina vem vazios no HTML; preenche uma vez.
 function preencherCategoriasFinanceiro() {

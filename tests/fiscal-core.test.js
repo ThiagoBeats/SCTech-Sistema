@@ -166,3 +166,16 @@ test('lerXmlNota: DOCTYPE com subconjunto interno e ">" em atributo', () => {
     assert.strictEqual(r.ok, true);
     assert.strictEqual(r.nota.numero, '456');
 });
+
+test('dadosNotaDoPedido: sem misturar fontes de endereco', () => {
+    const parcial = { id: 1, nome: 'Maria', cpf: '123.456.789-09', rua: 'Rua A', numero: '10' };
+    const p = { id: 7, valor: 100, inst_rua: 'Av. Obra', inst_cidade: 'Londrina', inst_uf: 'PR', inst_cep: '86000-000' };
+    const d = F.dadosNotaDoPedido({ pedido: p, cliente: parcial, empresa, tipo: 'nfe' });
+    assert.strictEqual(d.tomador.rua, 'Rua A');
+    assert.strictEqual(d.tomador.cidade, '');
+    assert.strictEqual(d.tomador.cep, '');
+    const sem = F.dadosNotaDoPedido({ pedido: p, cliente: { id: 2, nome: 'Joao' }, empresa, tipo: 'nfe' });
+    assert.strictEqual(sem.tomador.rua, 'Av. Obra');
+    assert.strictEqual(sem.tomador.cidade, 'Londrina');
+    assert.strictEqual(sem.tomador.cep, '86000000');
+});

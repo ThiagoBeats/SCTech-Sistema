@@ -13,7 +13,7 @@ function dia(offset) {
 }
 
 const MED = () => [
-    { id: 1, clienteNome: 'Carlos Souza',  clienteTel: '44987654321', endereco: 'Rua das Flores, 320', data: dia(5), hora: '09:30', status: 'Agendado', obs: 'Portão azul' },
+    { id: 1, clienteNome: 'Carlos Souza',  clienteTel: '44987654321', endereco: 'Rua das Flores, 320', cidade: 'Curitiba', data: dia(5), hora: '09:30', status: 'Agendado', obs: 'Portão azul' },
     { id: 2, clienteNome: 'Ana Paula Lima', clienteTel: '44991234567', endereco: 'Av. das Palmeiras, 1000', cidade: 'Curitiba', data: dia(5), hora: '08:00', status: 'Agendado' },
     { id: 3, clienteNome: 'Maria Oliveira', endereco: 'Av. Brasil, 250', data: dia(-2), hora: '14:00', status: 'Agendado' },
     { id: 4, clienteNome: 'Juliana Martins', endereco: 'Av. Central, 500', data: dia(-20), hora: '09:00', status: 'Realizado' },

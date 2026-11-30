@@ -191,7 +191,7 @@ test('evento com data invalida e ignorado pelo lembrete (nada roda no clique)', 
 
 // ── 6. Destinado editando o proprio pendente = aceitou ──
 test('Maria reagenda a propria medicao pendente: vira aceita e o Admin recebe "aceitou"', async ({ page }) => {
-    const med = { id: 777, clienteId: 1, clienteNome: 'Ana Paula Lima', endereco: 'Av. das Palmeiras, 1000', rua: 'Av. das Palmeiras', numero: '1000',
+    const med = { id: 777, clienteId: 1, clienteNome: 'Ana Paula Lima', endereco: 'Av. das Palmeiras, 1000', rua: 'Av. das Palmeiras', numero: '1000', cidade: 'Curitiba',
         data: AMANHA, hora: '10:00', duracao: 60, status: 'Agendado', usuario_id: 2, agendado_por: 1, aceite: { status: 'pendente', por: 1, em: 1 } };
     await semear(page, { sc_med: [med] }, MARIA);
     await page.goto(BASE + '/pcp.html?view=medicoes');

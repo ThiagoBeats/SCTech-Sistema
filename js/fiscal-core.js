@@ -206,17 +206,16 @@
         // cadastro antigo (texto livre) vai inteiro na rua.
         const t = v => String(v == null ? '' : v).trim();
         const doPed = { rua: p.inst_rua, numero: p.inst_numero, complemento: p.inst_complemento, bairro: p.inst_bairro, cidade: p.inst_cidade, uf: p.inst_uf, cep: p.inst_cep };
-        const base = c.rua ? c : (p.inst_rua ? doPed : { rua: c.rua !== undefined ? '' : (c.end || p.inst_endereco || '') });
-        const parte = k => t(base[k]) || t(c[k]) || t(doPed[k]);
+        // Um bloco so: o do cliente se ele tem qualquer endereco; so sem nenhum, o da instalacao do pedido (sem misturar campos).
+        const clienteTemEnd = [c.rua, c.end, c.cidade, c.cep].some(x => t(x));
+        const base = clienteTemEnd ? Object.assign({}, c, { rua: c.rua !== undefined ? c.rua : (c.end || '') }) : (t(p.inst_rua) || t(p.inst_endereco) ? (p.inst_rua !== undefined ? doPed : { rua: p.inst_endereco, cidade: p.inst_cidade }) : {});
         const rua = t(base.rua), numero = t(base.numero), complemento = t(base.complemento), bairro = t(base.bairro);
-        const endereco = base === c || base === doPed
-            ? [rua && numero ? rua + ', ' + numero : rua, complemento, bairro].filter(Boolean).join(' - ')
-            : (rua || t(c.end));
+        const endereco = [rua && numero ? rua + ', ' + numero : rua, complemento, bairro].filter(Boolean).join(' - ');
         return {
             tipo,
             tomador: {
                 nome: c.nome || p.clienteNome || '', doc: docDoCliente(c), endereco, rua, numero, complemento, bairro,
-                cidade: parte('cidade'), uf: parte('uf').toUpperCase(), cep: soDigitos(parte('cep')), email: c.email || ''
+                cidade: t(base.cidade), uf: t(base.uf).toUpperCase(), cep: soDigitos(base.cep), email: c.email || ''
             },
             itens, valor_total: valorTotal, observacoes: 'Pedido #' + p.id,
             pedido_id: p.id == null ? null : p.id, cliente_id: c.id != null ? c.id : (p.clienteId != null ? p.clienteId : null)

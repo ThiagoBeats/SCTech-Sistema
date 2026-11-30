@@ -105,11 +105,13 @@ test('Lancar conta a pagar: categorias = categorias de saida ativas (inclui as d
     await abrirLancamentos(page, 'pagar');
     await page.evaluate(() => abrirModalContaPagar());
     const opcoes = await page.locator('#cpm-categoria option').evaluateAll(l => l.map(o => [o.value, o.textContent]));
-    const esperado = await page.evaluate(() => db.fin_categorias.categorias.filter(c => c.tipo === 'saida' && c.ativo !== false).map(c => [c.id, c.nome]));
+    const esperado = await page.evaluate(() => db.fin_categorias.categorias.filter(c => c.tipo === 'saida' && c.ativo !== false && c.id !== 'cat_taxa_cartao').map(c => [c.id, c.nome]));
     expect(opcoes).toEqual(esperado);
     expect(opcoes.map(o => o[0])).toContain('cat_u_1');
     expect(opcoes.map(o => o[0])).not.toContain('cat_u_2');
     expect(opcoes.map(o => o[0])).not.toContain('cat_vendas');
+    expect(opcoes.map(o => o[0]), 'taxa de cartao e gerada pelo sistema').not.toContain('cat_taxa_cartao');
+    expect(opcoes.map(o => o[0])).toContain('cat_comissoes');
     await page.fill('#cpm-descricao', 'Caixas');
     await page.fill('#cpm-valor', '80,00');
     await page.fill('#cpm-vencimento', '2026-12-10');
@@ -117,6 +119,17 @@ test('Lancar conta a pagar: categorias = categorias de saida ativas (inclui as d
     await page.click('button:has-text("Lançar Conta a Pagar")');
     await expect.poll(async () => (await ler(page, 'sc_cp') || []).length).toBe(1);
     expect((await ler(page, 'sc_cp'))[0]).toMatchObject({ categoria_id: 'cat_u_1', categoria: 'outro' });
+    // Comissoes escolhida a mao: codigo antigo 'outro', sem regra automatica de comissao
+    await page.goto(BASE + '/financeiro.html');
+    await abrirLancamentos(page, 'pagar');
+    await page.evaluate(() => abrirModalContaPagar());
+    await page.fill('#cpm-descricao', 'Comissao Bia');
+    await page.fill('#cpm-valor', '100,00');
+    await page.fill('#cpm-vencimento', '2026-12-15');
+    await page.selectOption('#cpm-categoria', 'cat_comissoes');
+    await page.click('button:has-text("Lançar Conta a Pagar")');
+    await expect.poll(async () => (await ler(page, 'sc_cp') || []).length).toBe(2);
+    expect((await ler(page, 'sc_cp'))[1]).toMatchObject({ categoria_id: 'cat_comissoes', categoria: 'outro' });
     // Impostos: codigo antigo 'imposto' e mes de referencia
     await page.goto(BASE + '/financeiro.html');
     await abrirLancamentos(page, 'pagar');
@@ -127,8 +140,8 @@ test('Lancar conta a pagar: categorias = categorias de saida ativas (inclui as d
     await page.selectOption('#cpm-categoria', 'cat_impostos');
     await expect(page.locator('#cpm-mes-ref')).toHaveValue('2026-11');
     await page.click('button:has-text("Lançar Conta a Pagar")');
-    await expect.poll(async () => (await ler(page, 'sc_cp') || []).length).toBe(2);
-    expect((await ler(page, 'sc_cp'))[1]).toMatchObject({ categoria_id: 'cat_impostos', categoria: 'imposto', mes_referencia: '2026-11' });
+    await expect.poll(async () => (await ler(page, 'sc_cp') || []).length).toBe(3);
+    expect((await ler(page, 'sc_cp'))[2]).toMatchObject({ categoria_id: 'cat_impostos', categoria: 'imposto', mes_referencia: '2026-11' });
 });
 
 test('cliente: sem cidade nao salva ("Informe a cidade." e foco); com cidade salva; editar sem cidade bloqueia', async ({ page }) => {
@@ -242,4 +255,45 @@ test('Emitir nota: tomador vem com rua, numero, complemento, bairro, cidade, UF,
     await expect(page.locator('#nf-tom-cidade')).toHaveValue('Londrina');
     await expect(page.locator('#nf-tom-uf')).toHaveValue('PR');
     await expect(page.locator('#nf-tom-cep')).toHaveValue('86000000');
+});
+
+test('reagendar sem cidade pede a cidade (obrigatoria) e grava; com cidade nada muda', async ({ page }) => {
+    const ped = { id: 26200, clienteId: 1, clienteNome: 'Ana', status: 'Pronto p/ Instalação', inst_agendado: true, data_entrega: '2027-01-12', inst_hora: '10:00', inst_duracao: 60, usuario_instalacao_id: 1, valor: 900, amb: 'Sala', inst_rua: 'Rua Y', inst_numero: '2' };
+    const med = (id, cidade) => ({ id, clienteId: 1, clienteNome: 'Ana', clienteTel: '1', endereco: 'Rua X, 10', ...(cidade ? { cidade } : {}), data: '2027-01-15', hora: '09:00', duracao: 60, status: 'Agendado', usuario_id: 1 });
+    await entrar(page, BASE, { sc_cli: [{ id: 1, nome: 'Ana', tel: '1', end: 'Rua X, 10' }], sc_ped: [ped], sc_med: [med(5), med(6, 'Curitiba')] });
+    await page.goto(BASE + '/pcp.html?view=medicoes');
+    await page.evaluate(() => reagendarMedicao(6));
+    await expect(page.locator('#agdf-cid')).toHaveCount(0);
+    await page.evaluate(() => fecharModalAgenda());
+    await page.evaluate(() => reagendarMedicao(5));
+    await page.fill('#agdf-data', '2027-01-20');
+    await page.click('#agdf-salvar');
+    await expect(page.locator('#sc-modal-msg')).toHaveText('Informe a cidade.');
+    await page.locator('#sc-modal-ok').click();
+    await expect(page.locator('#agdf-cid')).toBeFocused();
+    expect((await ler(page, 'sc_med')).find(m => m.id === 5).data).toBe('2027-01-15');
+    await page.fill('#agdf-cid', 'Pinhais');
+    await page.click('#agdf-salvar');
+    await expect.poll(async () => (await ler(page, 'sc_med')).find(m => m.id === 5).cidade).toBe('Pinhais');
+    await page.goto(BASE + '/pcp.html?view=agenda');
+    await page.evaluate(() => reagendarInstalacao(26200));
+    await page.click('#agdf-salvar');
+    await expect(page.locator('#sc-modal-msg')).toHaveText('Informe a cidade.');
+    await page.locator('#sc-modal-ok').click();
+    await page.fill('#agdf-cid', 'Colombo');
+    await page.click('#agdf-salvar');
+    await expect.poll(async () => (await ler(page, 'sc_ped'))[0].inst_cidade).toBe('Colombo');
+});
+
+test('Cidade tem marcador de obrigatorio e Escape no documento fecha so o documento', async ({ page }) => {
+    await entrar(page, BASE, {});
+    await page.goto(BASE + '/clientes.html');
+    await expect(page.locator('label[for="cli-cidade"] span')).toHaveText('*');
+    await abrirDre(page);
+    await page.locator('#dre-btn-relatorios').click();
+    await page.locator('#dre-rel-imprimir').click();
+    await expect(page.locator('#doc-modal-overlay')).toHaveClass(/active/);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#doc-modal-overlay')).not.toHaveClass(/active/);
+    await expect(page.locator('#dre-rel-overlay')).toBeVisible();
 });
