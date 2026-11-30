@@ -13,8 +13,8 @@ function dia(offset) {
 }
 
 const MED = () => [
-    { id: 1, clienteNome: 'Carlos Souza',  clienteTel: '44987654321', endereco: 'Rua das Flores, 320', data: dia(5), hora: '09:30', status: 'Agendado', obs: 'Portão azul' },
-    { id: 2, clienteNome: 'Ana Paula Lima', clienteTel: '44991234567', endereco: 'Av. das Palmeiras, 1000', data: dia(5), hora: '08:00', status: 'Agendado' },
+    { id: 1, clienteNome: 'Carlos Souza',  clienteTel: '44987654321', endereco: 'Rua das Flores, 320', cidade: 'Curitiba', data: dia(5), hora: '09:30', status: 'Agendado', obs: 'Portão azul' },
+    { id: 2, clienteNome: 'Ana Paula Lima', clienteTel: '44991234567', endereco: 'Av. das Palmeiras, 1000', cidade: 'Curitiba', data: dia(5), hora: '08:00', status: 'Agendado' },
     { id: 3, clienteNome: 'Maria Oliveira', endereco: 'Av. Brasil, 250', data: dia(-2), hora: '14:00', status: 'Agendado' },
     { id: 4, clienteNome: 'Juliana Martins', endereco: 'Av. Central, 500', data: dia(-20), hora: '09:00', status: 'Realizado' },
     { id: 5, clienteNome: 'João Silva',      endereco: 'Rua das Acácias, 45', data: dia(-3), hora: '10:20', status: 'Realizado' },
@@ -32,7 +32,7 @@ const PED = () => [
 async function abrir(page, view, extras) {
     await entrar(page, BASE, {
         sc_med: MED(), sc_ped: PED(),
-        sc_cli: [{ id: 1, nome: 'Pedro Alves', tel: '44990001111', end: 'Rua A, 1' }, { id: 2, nome: 'Bruna Costa', tel: '44990002222' }],
+        sc_cli: [{ id: 1, nome: 'Pedro Alves', tel: '44990001111', end: 'Rua A, 1', cidade: 'Curitiba' }, { id: 2, nome: 'Bruna Costa', tel: '44990002222', cidade: 'Curitiba' }],
         ...(extras || {}),
     });
     await page.goto(BASE + '/pcp.html?view=' + view);
@@ -81,6 +81,7 @@ test('medicoes: agendar uma visita a coloca na coluna da esquerda, sem recarrega
     await page.fill('#med-data', dia(2));
     await page.fill('#med-hora', '18:50');
     await page.fill('#med-rua', 'Rua Laura, 139');
+    await page.fill('#med-cidade', 'Curitiba');
     await page.click('button:has-text("Agendar Visita")');
     await expect(page.locator('#med-pend-lista')).toContainText('Euclides Genésio');
     await expect(page.locator('#med-pend-count')).toHaveText('4 agendamentos');

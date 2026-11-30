@@ -14,8 +14,8 @@ const USUARIOS = () => [
     { id: 3, nome: 'Vera Vendas', email: 'vera@sctech.local', papel_id: 1, ativo: true, permissoes_extras: {}, senha_hash: '' },
 ];
 const CLI = () => [
-    { id: 1, nome: 'Ana Paula Lima', tel: '44991234567', end: 'Av. das Palmeiras, 1000' },
-    { id: 2, nome: 'Bruno Souza', tel: '44990000000', end: 'Rua B, 20' },
+    { id: 1, nome: 'Ana Paula Lima', tel: '44991234567', end: 'Av. das Palmeiras, 1000', cidade: 'Curitiba' },
+    { id: 2, nome: 'Bruno Souza', tel: '44990000000', end: 'Rua B, 20', cidade: 'Curitiba' },
 ];
 
 // Instalacao em 10/11/2026, das 09:00 as 11:00, instalador Carlos (2), pedido criado pela Vera (3).

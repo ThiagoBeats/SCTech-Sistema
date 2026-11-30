@@ -169,7 +169,7 @@ function _dreMatrizExcel(modo, tab, rotuloTotal) {
     aoa.pctCel = [];
     linhas.forEach(({ l, cel }) => {
         cel.forEach((c, j) => { if (c.pct && c.num != null) aoa.pctCel.push([aoa.length, j + 1]); });
-        aoa.push([' '.repeat(l.nivel * 2) + l.rotulo + (l.inativa ? ' (inativa)' : '')].concat(cel.map(c => c.num == null ? '' : c.num)));
+        aoa.push([' '.repeat(l.nivel * 2) + (l.tipo === 'grupo' || l.tipo === 'subgrupo' ? String(l.rotulo).toLocaleUpperCase('pt-BR') : l.rotulo) + (l.inativa ? ' (inativa)' : '')].concat(cel.map(c => c.num == null ? '' : c.num)));
     });
     return aoa;
 }
@@ -195,30 +195,31 @@ async function _dreBaixarExcel(nome, aba, aoa) {
     } catch (e) { toast('Não foi possível gerar a planilha.', 'error', 5000); }
 }
 
-// Janela de impressao (documento claro, paisagem): empresa, titulo, linha de dados (html) e o corpo (html).
+// Documento de impressao (claro, paisagem): empresa, titulo, linha de dados (html) e o corpo (html).
+// Abre na janela de documentos do sistema (abrirDocModal), como proposta/OS, e nao em outra aba.
 // Usada pela DRE e pelos relatorios do Fluxo de caixa.
 function _dreAbrirImpressao(titulo, metaHtml, corpoHtml, dicaPdf) {
     const emp = getEmpresa();
     const nomeEmp = emp.nome_fantasia || emp.razao_social || 'SCTech';
-    const html = `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8"><title>${escapeHtml(titulo)}</title><style>
-        @page { size: A4 landscape; margin: 12mm; }
-        body { font-family: Arial, Helvetica, sans-serif; color: #1a1a1a; background: #fff; font-size: 11px; margin: 0; padding: 12px; }
-        h1 { font-size: 16px; margin: 0; } h2 { font-size: 14px; margin: 10px 0 2px; }
-        .meta { color: #555; margin-bottom: 8px; }
-        table { border-collapse: collapse; width: 100%; } th, td { border-bottom: 1px solid #ddd; padding: 3px 6px; } thead th { background: #E8EBEF; }
-        .dica { background: #FFF8E1; border: 1px solid #F0D98A; padding: 6px 10px; margin-bottom: 10px; border-radius: 4px; }
-        @media print { .no-print { display: none !important; } }
-    </style></head><body><div class="doc-claro">
+    const html = `<style>
+        .dre-doc { font-family: Arial, Helvetica, sans-serif; color: #1a1a1a; background: #fff; font-size: 11px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        .dre-doc h1 { font-size: 16px; margin: 0; } .dre-doc h2 { font-size: 14px; margin: 10px 0 2px; }
+        .dre-doc .meta { color: #555; margin-bottom: 8px; }
+        .dre-doc table { border-collapse: collapse; width: 100%; } .dre-doc th, .dre-doc td { border-bottom: 1px solid #ddd; padding: 3px 6px; color: #1a1a1a; } .dre-doc thead th { background: #E8EBEF; }
+        .dre-doc .dica { background: #FFF8E1; border: 1px solid #F0D98A; padding: 6px 10px; margin-bottom: 10px; border-radius: 4px; }
+        @media print { .dre-doc .no-print { display: none !important; } }
+    </style><div class="doc-claro dre-doc" data-paisagem="1">
         ${dicaPdf ? `<div class="dica no-print">Escolha 'Salvar como PDF' na impressora.</div>` : ''}
         <h1>${escapeHtml(nomeEmp)}</h1>
         <h2>${escapeHtml(titulo)}</h2>
         <div class="meta">${metaHtml}</div>
         ${corpoHtml}
-    </div><script>window.onload = function () { window.print(); };<\/script></body></html>`;
-    const w = window.open('', '_blank');
-    if (!w) { toast('Permita pop-ups para imprimir.', 'info'); return; }
-    w.document.write(html);
-    w.document.close();
+    </div>`;
+    abrirDocModal(html, titulo);
+    const ov = document.getElementById('doc-modal-overlay');
+    if (ov) ov.classList.add('doc-modal-alto');
+    const paper = document.getElementById('doc-modal-paper');
+    if (paper) paper.classList.add('doc-paisagem');
 }
 
 // Janela de impressao da DRE / analises: tabela toda expandida.
@@ -233,12 +234,15 @@ function _dreImprimir(titulo, regime, periodoTxt, modo, tab, rotuloTotal, dicaPd
         h2 = '<tr>' + cab.map(c => th(c.sub)).join('') + '</tr>';
     } else h1 += cab.map(c => th(c.grupo)).join('');
     const corpo = linhas.map(({ l, cel }) => {
-        const forte = l.tipo === 'grupo' || l.tipo === 'calculada';
+        const forte = l.tipo === 'calculada';
+        const estilo = l.tipo === 'grupo' ? 'font-weight:800;text-transform:uppercase;background:#BFD2C7;'
+            : l.tipo === 'subgrupo' ? 'font-weight:700;text-transform:uppercase;background:#E0EBE5;'
+            : forte ? 'font-weight:700;background:#F0F2F5;' : '';
         const tds = cel.map(c => {
             const cor = c.neg || c.fav === false ? '#C0392B' : c.fav === true ? '#1E8449' : '';
             return `<td style="text-align:right;white-space:nowrap;${cor ? 'color:' + cor + ';' : ''}">${escapeHtml(c.txt)}</td>`;
         }).join('');
-        return `<tr style="${forte ? 'font-weight:700;background:#F0F2F5;' : ''}${l.chave === 'liquido' ? 'background:#E3F4E6;' : ''}"><td style="padding-left:${6 + l.nivel * 16}px">${escapeHtml(l.rotulo)}${l.inativa ? ' (inativa)' : ''}</td>${tds}</tr>`;
+        return `<tr style="${estilo}${l.chave === 'liquido' ? 'background:#E3F4E6;' : ''}"><td style="padding-left:${6 + l.nivel * 16}px">${escapeHtml(l.rotulo)}${l.inativa ? ' (inativa)' : ''}</td>${tds}</tr>`;
     }).join('');
     _dreAbrirImpressao(titulo, `Regime: ${escapeHtml(regime)} &nbsp;·&nbsp; Período: ${escapeHtml(periodoTxt)}`,
         `<table><thead><tr>${h1}</tr>${h2}</thead><tbody>${corpo}</tbody></table>`, dicaPdf);

@@ -3041,6 +3041,7 @@ async function salvarCliente() {
     const tel   = document.getElementById('cli-tel')?.value.trim()   || '';
     const email = document.getElementById('cli-email')?.value.trim() || '';
     const partes = enderecoLer('cli');
+    if (!partes.cidade) { await _avisoCidade('cli'); return; }
     const end = EnderecoCore.textoEndereco(partes);
     const campos = { ...partes, end };
     if (cpf) {
@@ -8516,9 +8517,17 @@ function abrirDocModal(htmlContent, titulo, extraToolbar, envio) {
             </div>`;
         document.body.appendChild(overlay);
         overlay.addEventListener('click', e => { if (e.target === overlay) fecharDocModal(); });
+        // Escape fecha so o documento (nao a tela/relatorio que esta por tras dele).
+        document.addEventListener('keydown', e => {
+            if (e.key !== 'Escape' || !overlay.classList.contains('active')) return;
+            e.stopImmediatePropagation(); e.preventDefault();
+            fecharDocModal();
+        }, true);
     }
     document.getElementById('doc-modal-topbar-title').textContent = titulo || 'Documento';
     const paper = document.getElementById('doc-modal-paper');
+    paper.classList.remove('doc-paisagem');
+    overlay.classList.remove('doc-modal-alto');
     paper.innerHTML = htmlContent;
     iniciarAssinaturaPads(paper);
     preencherCodigosDocumento(paper);
@@ -8578,8 +8587,17 @@ async function imprimirDocModal() {
     printRoot.innerHTML = '';
     printRoot.appendChild(clone);
     document.body.classList.add('doc-modal-printing');
+    // Documento em paisagem (DRE, relatorios do Fluxo): pagina A4 deitada so durante a impressao.
+    let estiloPagina = null;
+    if (paper.querySelector('[data-paisagem]')) {
+        estiloPagina = document.createElement('style');
+        estiloPagina.id = 'doc-print-page';
+        estiloPagina.textContent = '@page { size: A4 landscape; margin: 12mm; }';
+        document.head.appendChild(estiloPagina);
+    }
     window.print();
     window.addEventListener('afterprint', function cleanup() {
+        if (estiloPagina) estiloPagina.remove();
         document.body.classList.remove('doc-modal-printing');
         printRoot.innerHTML = '';
         window.removeEventListener('afterprint', cleanup);
@@ -11816,6 +11834,7 @@ async function _salvarMedicao() {
     const prof = _agdLerProf('med-prof');
     if (!data) { await showAlert('Informe a data da visita.', '⚠️'); return; }
     if (!partes.rua) { await showAlert('Informe o endereço da visita.', '⚠️'); return; }
+    if (!partes.cidade) { await _avisoCidade('med'); return; }
 
     // Com profissional definido a visita ocupa a agenda dele: precisa de
     // horário e é conferida de novo contra instalações e medições já gravadas.
@@ -12066,7 +12085,7 @@ function enderecoCamposHtml(prefixo, opts) {
         <div class="form-group"><label for="${p}-numero">Número</label><input type="text" id="${p}-numero" placeholder="Ex.: 100"></div>
         <div class="form-group"><label for="${p}-complemento">Complemento</label><input type="text" id="${p}-complemento" placeholder="Ex.: apto 12"></div>
         <div class="form-group"><label for="${p}-bairro">Bairro</label><input type="text" id="${p}-bairro"></div>
-        <div class="form-group"><label for="${p}-cidade">Cidade</label><input type="text" id="${p}-cidade" placeholder="Ex.: Curitiba"></div>
+        <div class="form-group"><label for="${p}-cidade">Cidade <span style="color:var(--danger)">*</span></label><input type="text" id="${p}-cidade" placeholder="Ex.: Curitiba"></div>
         <div class="form-group"><label for="${p}-uf">Estado</label><select id="${p}-uf">${ufs}</select></div>
     </div>`;
 }
@@ -12078,6 +12097,7 @@ function enderecoAnexar(prefixo) {
     const cep = document.getElementById(prefixo + '-cep');
     if (!cep || cep.dataset.endLigado) return;
     cep.dataset.endLigado = '1';
+    document.getElementById(prefixo + '-cidade')?.addEventListener('input', e => e.target.classList.remove('agd-erro'));
     cep.addEventListener('input', () => {
         const m = EnderecoCore.mascaraCep(cep.value);
         if (m !== cep.value) cep.value = m;
@@ -12089,6 +12109,13 @@ function enderecoAnexar(prefixo) {
         if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); buscarEnderecoCep(prefixo); }
     });
     _enderecoBotaoCep(prefixo);
+}
+// Cidade e obrigatoria no cliente e nos agendamentos (a rota e o fiscal dependem dela).
+async function _avisoCidade(prefixo) {
+    const el = document.getElementById(prefixo + '-cidade');
+    if (el) el.classList.add('agd-erro');
+    await showAlert('Informe a cidade.', '⚠️');
+    if (el) el.focus();
 }
 function enderecoLer(prefixo) {
     const v = id => (document.getElementById(prefixo + '-' + id)?.value || '').trim();
@@ -12297,11 +12324,15 @@ function _agdFormulario(titulo, campos, onSalvar, voltar, opts) {
                 const rua = document.getElementById('agdf-' + c.id + '-rua');
                 rua.classList.remove('agd-erro');
                 if (c.obrig && !rua.value.trim()) { rua.classList.add('agd-erro'); rua.focus(); return; }
+                const cid = document.getElementById('agdf-' + c.id + '-cidade');
+                cid.classList.remove('agd-erro');
+                if (!cid.value.trim()) { await _avisoCidade('agdf-' + c.id); return; }
                 continue;
             }
             const el = document.getElementById('agdf-' + c.id);
             el.classList.remove('agd-erro');
             const vazio = c.tipo === 'profissional' ? !_agdLerProf('agdf-' + c.id).chave : !el.value.trim();
+            if (c.cidade && vazio) { el.classList.add('agd-erro'); await showAlert('Informe a cidade.', '⚠️'); el.focus(); return; }
             if (c.obrig && vazio) { el.classList.add('agd-erro'); el.focus(); return; }
         }
         // Os valores sao lidos uma vez, no clique: a conferencia de deslocamento espera a rede
@@ -13198,7 +13229,10 @@ function editarMedicao(id) {
 function reagendarMedicao(id) {
     const m = (db.medicoes || []).find(x => x.id == id);
     if (!m) return;
+    // Agendamento antigo sem cidade: a janela pede a cidade (obrigatoria) e grava no registro.
+    const semCidade = !String(_partesMedConferir(m).cidade || '').trim();
     _agdFormulario('Reagendar visita', [
+        ...(semCidade ? [{ id: 'cid', label: 'Cidade', tipo: 'text', valor: '', obrig: true, cidade: true }] : []),
         { id: 'usu',  label: 'Responsável pela medição', tipo: 'profissional', valor: _medProf(m) },
         { id: 'dur',  label: 'Duração do serviço', tipo: 'duracao', valor: m.duracao },
         { id: 'data', label: 'Nova data', tipo: 'date', valor: m.data, obrig: true },
@@ -13213,6 +13247,7 @@ function reagendarMedicao(id) {
             _agdRegistrar(atual.historico, 'reagendado', { de: { data: atual.data, hora: atual.hora || '' }, para: { data: v.data, hora: v.hora } });
         }
         atual.data = v.data; atual.hora = v.hora; atual.duracao = v.dur; atual.obs = v.obs;
+        if (v.cid) atual.cidade = v.cid;
         _medDefinirResponsavel(atual, v.usu.pessoa);
         _medFecharReagendar(atual);
         _aceiteAplicar(atual, 'aceite', antes, atual.usuario_id, atual.data, atual.hora);
@@ -13634,10 +13669,11 @@ async function _salvarAgendamentoInstalacao() {
     if (!prof.chave) faltando.push(['prof', 'o profissional']);
     if (!v.data)     faltando.push(['data', 'a data']);
     if (!v.hora)     faltando.push(['hora', 'o horário']);
+    if (!v.end.cidade) { campos.cidade = document.getElementById('inst-cidade'); faltando.push(['cidade', 'a cidade']); }
     if (faltando.length) {
         faltando.forEach(([k]) => campos[k]?.classList.add('agd-erro'));
-        campos[faltando[0][0]]?.focus();
         await showAlert(`Informe ${faltando.map(f => f[1]).join(', ')}.`, '⚠️');
+        campos[faltando[0][0]]?.focus();
         return;
     }
 
@@ -13769,7 +13805,7 @@ async function _instGravarEdicao(id, v, titulo) {
     // A confirmacao demorou: relê o gravado e confere o conflito de novo antes de gravar.
     const cliEd = db.clientes.find(c => c.id == p.clienteId);
     // Nada que mude o deslocamento (so telefone/observacao): nao confere de novo.
-    const partesEd = v._semMudanca ? undefined : v.end !== undefined ? v.end : _partesInstConferir(p, cliEd);
+    const partesEd = v._semMudanca ? undefined : v.end !== undefined ? v.end : Object.assign({}, _partesInstConferir(p, cliEd), v.cid ? { cidade: v.cid } : {});
     if (v.usu && v.usu.chave && !await _agdValidarDisp({ prof: v.usu.chave, profNome: v.usu.pessoa.nome, data: v.data, hora: v.hora, dur: v.dur || _agdDurPadrao('inst'), ignorar: { tipo: 'inst', id }, partes: partesEd })) { _agdRedesenharAgendas(); return false; }
     p = db.pedidos.find(x => x.id == id);
     if (!p || !_instPendente(p)) { await showAlert('Esta instalação não está mais agendada.', '⚠️'); fecharModalAgenda(); _agdRedesenharAgendas(); return; }
@@ -13779,6 +13815,7 @@ async function _instGravarEdicao(id, v, titulo) {
         _agdRegistrar(p.inst_historico, 'reagendado', { de: { data: p.data_entrega || '', hora: p.inst_hora || '' }, para: { data: v.data, hora: v.hora } });
     }
     if (v.end !== undefined) _instGravarPartes(p, v.end);
+    else if (v.cid) _instGravarPartes(p, Object.assign({}, _instPartes(p, cliEd), { cidade: v.cid }));
     p.data_entrega = v.data;
     p.inst_hora    = v.hora;
     p.inst_duracao = v.dur || _agdDurPadrao('inst');
@@ -13807,7 +13844,10 @@ function editarInstalacao(id) {
 function reagendarInstalacao(id) {
     const p = db.pedidos.find(x => x.id == id);
     if (!p) return;
+    const cliR = db.clientes.find(c => c.id == p.clienteId);
+    const semCidade = !String(_partesInstConferir(p, cliR).cidade || '').trim();
     _agdFormulario('Reagendar instalação', [
+        ...(semCidade ? [{ id: 'cid', label: 'Cidade', tipo: 'text', valor: '', obrig: true, cidade: true }] : []),
         { id: 'usu',  label: 'Profissional', tipo: 'profissional', valor: _instProf(p), obrig: true, vazio: 'Selecione' },
         { id: 'dur',  label: 'Duração do serviço', tipo: 'duracao', valor: p.inst_duracao },
         { id: 'data', label: 'Nova data', tipo: 'date', valor: p.data_entrega, obrig: true },
@@ -16426,7 +16466,7 @@ function abrirModalContaPagar(modo, manterAnexoPendente) {
                 <div class="form-group">
                     <label>Categoria</label>
                     <select id="cpm-categoria" onchange="atualizarMesRefImposto(true)">
-                        ${_opcoesCategoria(CATEGORIAS_CONTA_PAGAR)}
+                        ${_opcoesCategoriasReais('saida', null, ['cat_taxa_cartao'])}
                     </select>
                 </div>
                 <div class="form-group" id="cpm-mes-ref-grupo" style="display:none">
@@ -16460,7 +16500,7 @@ function _mesRefImposto(vencimento) {
 function atualizarMesRefImposto(mudouCategoria) {
     const grupo = document.getElementById('cpm-mes-ref-grupo'), campo = document.getElementById('cpm-mes-ref');
     if (!grupo || !campo) return;
-    const imposto = document.getElementById('cpm-categoria')?.value === 'imposto';
+    const imposto = document.getElementById('cpm-categoria')?.value === 'cat_impostos';
     grupo.style.display = imposto ? '' : 'none';
     if (!imposto) { campo.value = ''; delete campo.dataset.editado; return; }
     if (campo.dataset.editado !== '1' || !campo.value) {
@@ -16560,7 +16600,8 @@ async function adicionarContaPagarManual() {
     const credor      = document.getElementById('cpm-credor')?.value.trim() || '';
     const valor       = lerCampoMoeda('cpm-valor') || 0;
     const vencimento  = document.getElementById('cpm-vencimento')?.value;
-    const categoria   = document.getElementById('cpm-categoria')?.value || 'outro';
+    const categoriaId = document.getElementById('cpm-categoria')?.value || 'cat_outras_desp';
+    const categoria   = _categoriaLegadoDe(categoriaId);
     const mesRefDigitado = document.getElementById('cpm-mes-ref')?.value || '';
     const pedidoId    = document.getElementById('cpm-pedido')?.value || '';
     const docRaw      = document.getElementById('cpm-doc')?.value.trim() || '';
@@ -16653,7 +16694,7 @@ async function adicionarContaPagarManual() {
             somaLancada += valorFinal;
             db.contas_pagar.push(finCompletarLancamento('cp', {
                 id: paiId + i + 1, pedido_id: pedidoId ? parseInt(pedidoId) : null,
-                tipo: 'variavel', categoria, descricao: `${descricao} (parcela ${i + 1}/${numParcelas})`,
+                tipo: 'variavel', categoria, categoria_id: categoriaId, descricao: `${descricao} (parcela ${i + 1}/${numParcelas})`,
                 credor_nome: credor, valor: valorFinal, data_vencimento: vencParcela,
                 data_pagamento: null, status: 'Pendente',
                 lancamento_pai_id: paiId, parcelado: true, numero_parcelas: numParcelas, parcela_atual: i + 1,
@@ -16668,14 +16709,14 @@ async function adicionarContaPagarManual() {
         const dfId = Date.now();
         db.despesas_fixas.push({
             id: dfId, descricao, valor, dia_vencimento: new Date(vencimento + 'T12:00:00').getDate(),
-            categoria, categoria_id: FinCatCore.categoriaDoLegado({ categoria }, 'pagar'), ativo: true, periodicidade, data_inicio: vencimento, data_fim: dataFim || null,
+            categoria, categoria_id: categoriaId, ativo: true, periodicidade, data_inicio: vencimento, data_fim: dataFim || null,
             credor_nome: credor, cnpj_fornecedor: cnpjFornecedor || null
         });
         const ocorrencias = gerarOcorrenciasRecorrentes(vencimento, periodicidade, dataFim);
         ocorrencias.forEach((venc, i) => {
             db.contas_pagar.push(finCompletarLancamento('cp', {
                 id: dfId + i + 1, pedido_id: pedidoId ? parseInt(pedidoId) : null,
-                tipo: 'fixo', categoria, descricao, credor_nome: credor,
+                tipo: 'fixo', categoria, categoria_id: categoriaId, descricao, credor_nome: credor,
                 valor, data_vencimento: venc, data_pagamento: null, status: 'Pendente',
                 lancamento_pai_id: dfId, recorrente: true, periodicidade,
                 ...mesRefDe(venc), ...camposDoc
@@ -16687,7 +16728,7 @@ async function adicionarContaPagarManual() {
 
     db.contas_pagar.push(finCompletarLancamento('cp', {
         id: Date.now(), pedido_id: pedidoId ? parseInt(pedidoId) : null,
-        tipo: 'variavel', categoria, descricao, credor_nome: credor,
+        tipo: 'variavel', categoria, categoria_id: categoriaId, descricao, credor_nome: credor,
         valor, data_vencimento: vencimento, data_pagamento: null, status: 'Pendente',
         ...mesRefDe(vencimento), ...camposDoc
     }, null, detalheCriado));
@@ -17335,6 +17376,19 @@ const CATEGORIAS_CONTA_PAGAR = [['tecido', 'Tecido / Material'], ['instalador', 
 const CATEGORIAS_DESPESA_FIXA = [['aluguel', 'Aluguel'], ['salario', 'Salário'], ['conta', 'Conta (luz, internet…)'], CATEGORIA_IMPOSTO, ['outro', 'Outro']];
 function _opcoesCategoria(lista) {
     return lista.map(([valor, rotulo]) => `<option value="${valor}">${escapeHtml(rotulo)}</option>`).join('');
+}
+// Categorias reais (db.fin_categorias, ativas) de um tipo: 'saida' (pagamento) ou 'entrada' (recebimento).
+// O valor da opcao e o id da categoria.
+function _opcoesCategoriasReais(tipo, selecionada, excluirIds) {
+    const lista = ((db.fin_categorias && db.fin_categorias.categorias) || []).filter(c => c.tipo === tipo && c.ativo !== false && !(excluirIds || []).includes(c.id));
+    const padrao = selecionada || (tipo === 'entrada' ? 'cat_outras_rec' : 'cat_outras_desp');
+    return lista.map(c => `<option value="${escapeHtml(String(c.id))}"${String(c.id) === padrao ? ' selected' : ''}>${escapeHtml(c.nome)}</option>`).join('');
+}
+// Codigo antigo (contas_pagar.categoria) coerente com a categoria escolhida: cat_impostos -> 'imposto', etc.
+function _categoriaLegadoDe(categoriaId) {
+    // So Impostos tem codigo proprio (mes de referencia da guia); o resto fica 'outro' e o categoria_id leva a categoria real.
+    // Assim Taxas de cartao/Comissoes escolhidas a mao nao disparam as regras automaticas desses codigos.
+    return categoriaId === 'cat_impostos' ? 'imposto' : 'outro';
 }
 // Os selects de categoria da pagina vem vazios no HTML; preenche uma vez.
 function preencherCategoriasFinanceiro() {

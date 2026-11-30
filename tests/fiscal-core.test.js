@@ -97,7 +97,7 @@ test('dadosNotaDoPedido: itens e total', () => {
     assert.strictEqual(d.itens[0].descricao, 'Cortina — Sala (Linho)');
     assert.strictEqual(d.valor_total, 3450);
     assert.strictEqual(d.itens.reduce((s, i) => s + i.valor_total, 0), 3450);
-    assert.deepStrictEqual(d.tomador, { nome: 'Maria da Silva', doc: '12345678909', endereco: 'Rua A, 10 - Centro', cidade: 'Campinas', uf: 'SP', cep: '13000000', email: 'm@x.com' });
+    assert.deepStrictEqual(d.tomador, { nome: 'Maria da Silva', doc: '12345678909', endereco: 'Rua A, 10 - Centro', rua: 'Rua A', numero: '10', complemento: '', bairro: 'Centro', cidade: 'Campinas', uf: 'SP', cep: '13000000', email: 'm@x.com' });
 });
 
 test('dadosNotaDoPedido: NFS-e com instalacao ganha item de servico; soma fecha ao centavo', () => {
@@ -165,4 +165,17 @@ test('lerXmlNota: DOCTYPE com subconjunto interno e ">" em atributo', () => {
     const r = F.lerXmlNota(x);
     assert.strictEqual(r.ok, true);
     assert.strictEqual(r.nota.numero, '456');
+});
+
+test('dadosNotaDoPedido: sem misturar fontes de endereco', () => {
+    const parcial = { id: 1, nome: 'Maria', cpf: '123.456.789-09', rua: 'Rua A', numero: '10' };
+    const p = { id: 7, valor: 100, inst_rua: 'Av. Obra', inst_cidade: 'Londrina', inst_uf: 'PR', inst_cep: '86000-000' };
+    const d = F.dadosNotaDoPedido({ pedido: p, cliente: parcial, empresa, tipo: 'nfe' });
+    assert.strictEqual(d.tomador.rua, 'Rua A');
+    assert.strictEqual(d.tomador.cidade, '');
+    assert.strictEqual(d.tomador.cep, '');
+    const sem = F.dadosNotaDoPedido({ pedido: p, cliente: { id: 2, nome: 'Joao' }, empresa, tipo: 'nfe' });
+    assert.strictEqual(sem.tomador.rua, 'Av. Obra');
+    assert.strictEqual(sem.tomador.cidade, 'Londrina');
+    assert.strictEqual(sem.tomador.cep, '86000000');
 });

@@ -39,9 +39,8 @@ const STUB = `window.XLSX = { utils: { book_new: () => ({ abas: [] }),
 async function abrir(page, dados, antes) {
     await page.clock.setFixedTime(HOJE);
     await page.addInitScript(() => {
-        window.__html = '';
         window.__aberturas = 0;
-        window.open = () => { window.__aberturas++; return { document: { write: h => { window.__html += h; }, close() {} } }; };
+        window.open = () => { window.__aberturas++; return null; };
     });
     await page.route(/cdn\.jsdelivr\.net\/npm\/xlsx/, r => r.fulfill({ contentType: 'application/javascript', body: STUB }));
     await entrar(page, BASE, dados || DADOS);
@@ -377,13 +376,17 @@ test('relatorio Evolucao mensal do saldo: 12 meses ate o mes atual', async ({ pa
 test('relatorio: PDF e Imprimir abrem a janela clara; periodo invalido avisa; Escape fecha', async ({ page }) => {
     await abrirRel(page);
     await page.locator('#fluxo-rel-pdf').click();
+    await expect(page.locator('#doc-modal-overlay')).toHaveClass(/active/);
+    await page.evaluate(() => fecharDocModal());
     await page.locator('#fluxo-rel-imprimir').click();
-    expect(await page.evaluate(() => window.__aberturas)).toBe(2);
-    const html = await page.evaluate(() => window.__html);
+    await expect(page.locator('#doc-modal-overlay')).toHaveClass(/active/);
+    expect(await page.evaluate(() => window.__aberturas), 'nada de nova aba').toBe(0);
+    const html = await page.evaluate(() => document.getElementById('doc-modal-paper')?.innerHTML || '');
     expect(html).toContain('doc-claro');
     expect(html).toContain('Entradas e saídas por categoria');
     expect(html).toContain('Aluguel');
-    expect(html.match(/Salvar como PDF/g)).toHaveLength(1);
+    expect(html).not.toContain('Salvar como PDF');
+    await page.evaluate(() => fecharDocModal());
     await page.fill('#fluxo-rel-ate', '2026-10-01');
     await page.locator('#fluxo-rel-ate').dispatchEvent('change');
     await expect(page.locator('#fluxo-rel-corpo')).toContainText('Período inválido');

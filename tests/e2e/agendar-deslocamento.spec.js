@@ -7,7 +7,7 @@ const { entrar } = require('./ajuda.js');
 
 const BASE = process.env.BASE || 'http://localhost:8131';
 const DIA = '2026-11-25';
-const GEO = { 'rua a, 1': [-25.41, -49.21], 'rua b, 2': [-25.42, -49.22] };
+const GEO = { 'rua a, 1': [-25.41, -49.21], 'rua b, 2': [-25.42, -49.22], 'rua a, 1, curitiba': [-25.41, -49.21], 'rua b, 2, curitiba': [-25.42, -49.22] };
 
 async function simularRede(page, est) {
     await page.route('**/nominatim.openstreetmap.org/**', route => {
@@ -23,10 +23,10 @@ async function simularRede(page, est) {
 }
 
 const CLI = () => [
-    { id: 1, nome: 'Maria Silva', tel: '', end: 'Rua A, 1' },
-    { id: 2, nome: 'Pedro Souza', tel: '', end: 'Rua B, 2' },
+    { id: 1, nome: 'Maria Silva', tel: '', end: 'Rua A, 1', cidade: 'Curitiba' },
+    { id: 2, nome: 'Pedro Souza', tel: '', end: 'Rua B, 2', cidade: 'Curitiba' },
 ];
-const MED = () => [{ id: 1, clienteId: 1, clienteNome: 'Maria Silva', clienteTel: '', endereco: 'Rua A, 1', data: DIA, hora: '13:00', duracao: 60, status: 'Agendado', usuario_id: 1, obs: '' }];
+const MED = () => [{ id: 1, clienteId: 1, clienteNome: 'Maria Silva', clienteTel: '', endereco: 'Rua A, 1', cidade: 'Curitiba', data: DIA, hora: '13:00', duracao: 60, status: 'Agendado', usuario_id: 1, obs: '' }];
 const lerMeds = page => page.evaluate(() => JSON.parse(localStorage.getItem('sc_med')) || []);
 
 async function abrir(page, est, extras) {
@@ -124,7 +124,7 @@ test('duplo clique em Agendar Visita grava uma vez so', async ({ page }) => {
 
 // --- Fix wave: valores lidos no clique, registro antigo, sem mudanca ---------------------
 
-const MED2 = () => [...MED(), { id: 2, clienteId: 2, clienteNome: 'Pedro Souza', clienteTel: '1111', endereco: 'Rua B, 2', data: DIA, hora: '16:00', duracao: 60, status: 'Agendado', usuario_id: 1, obs: '' }];
+const MED2 = () => [...MED(), { id: 2, clienteId: 2, clienteNome: 'Pedro Souza', clienteTel: '1111', endereco: 'Rua B, 2', cidade: 'Curitiba', data: DIA, hora: '16:00', duracao: 60, status: 'Agendado', usuario_id: 1, obs: '' }];
 
 test('conferencia lenta: Salvar fica travado e vale o horario do clique, mesmo mudando o campo no meio', async ({ page }) => {
     await abrir(page, { min: 5, lento: 1500 }, { sc_med: MED2() });

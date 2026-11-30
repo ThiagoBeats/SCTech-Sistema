@@ -7,7 +7,7 @@ const { entrar } = require('./ajuda.js');
 const BASE = process.env.BASE || 'http://localhost:8131';
 const J = page => page.locator('#agenda-janela');
 const EMP = (extra) => ({ razao_social: 'CORTINAS SC LTDA', uf: 'SP', ...(extra || {}) });
-const CLI = () => [{ id: 1, nome: 'Ana Paula Lima', tel: '44991234567', end: 'Av. das Palmeiras, 1000' }];
+const CLI = () => [{ id: 1, nome: 'Ana Paula Lima', tel: '44991234567', end: 'Av. das Palmeiras, 1000', cidade: 'Curitiba' }];
 const USU = () => [
     { id: 1, nome: 'Teste', email: 'teste@sctech.local', papel_id: 1, ativo: true, permissoes_extras: {}, senha_hash: '' },
     { id: 2, nome: 'Maria Souza', email: 'maria@sctech.local', papel_id: 6, ativo: true, permissoes_extras: {}, senha_hash: '' },
