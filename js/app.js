@@ -9631,6 +9631,17 @@ function mascaraCPF(el) {
     el.value = v;
 }
 
+// Campo de documento do fornecedor: CPF (ate 11 digitos) ou CNPJ (12 a 14), pela quantidade de digitos.
+function mascaraCnpjCpf(el) {
+    const d = el.value.replace(/\D/g, '').slice(0, 14);
+    if (d.length <= 11) {
+        let v = d;
+        if (v.length > 9)      v = v.replace(/^(\d{3})(\d{3})(\d{3})(\d{0,2})/, '$1.$2.$3-$4');
+        else if (v.length > 6) v = v.replace(/^(\d{3})(\d{3})(\d{0,3})/, '$1.$2.$3');
+        else if (v.length > 3) v = v.replace(/^(\d{3})(\d{0,3})/, '$1.$2');
+        el.value = v;
+    } else mascaraCNPJ(el);
+}
 function mascaraCNPJ(el) {
     let v = el.value.replace(/\D/g, '').slice(0, 14);
     if (v.length > 12)     v = v.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{0,2})/, '$1.$2.$3/$4-$5');
@@ -16207,18 +16218,7 @@ function _mod11ConvenioBloco(digits) {
 // Fator de vencimento: dias corridos desde uma data-base. A FEBRABAN trocou a base em 22/02/2025
 // (a base de 1997 estava perto de estourar o campo de 4 dígitos). Escolhemos a base cujo resultado
 // cai numa janela plausível (evita confundir uma data de 1998 com uma de 2028, por exemplo).
-function _fatorParaData(fator) {
-    if (!fator) return null;
-    const baseClassica = new Date(Date.UTC(1997, 9, 7));
-    const baseNova = new Date(Date.UTC(2025, 1, 22) - 1000 * 86400000); // fator 1000 = 22/02/2025
-    const dClassica = new Date(baseClassica.getTime() + fator * 86400000);
-    const dNova = new Date(baseNova.getTime() + fator * 86400000);
-    const hoje = new Date();
-    const dentroFaixa = dt => { const anos = (dt - hoje) / (365 * 86400000); return anos > -3 && anos < 6; };
-    if (dentroFaixa(dNova)) return dNova.toISOString().split('T')[0];
-    if (dentroFaixa(dClassica)) return dClassica.toISOString().split('T')[0];
-    return dNova.toISOString().split('T')[0];
-}
+function _fatorParaData(fator) { return BoletoCore.fatorParaData(fator, new Date()); }
 function _decodificarBoletoBancario(d) {
     const c1 = d.slice(0, 9), dv1 = d[9];
     const c2 = d.slice(10, 20), dv2 = d[20];
@@ -16408,7 +16408,7 @@ function abrirModalContaPagar(modo, manterAnexoPendente) {
                 </div>
                 <div class="form-group">
                     <label>CNPJ/CPF do Fornecedor <span class="info-tag">opcional</span></label>
-                    <input type="text" id="cpm-cnpj" placeholder="00.000.000/0000-00" maxlength="18" oninput="mascaraCNPJ(this); onCnpjContaPagarInput();">
+                    <input type="text" id="cpm-cnpj" placeholder="CNPJ ou CPF" maxlength="18" oninput="mascaraCnpjCpf(this); onCnpjContaPagarInput();">
                     <div id="cpm-cnpj-status" style="font-size:11px;margin-top:3px;min-height:14px"></div>
                 </div>
                 <div class="form-group">
@@ -16527,6 +16527,10 @@ async function onCnpjContaPagarInput() {
     const statusEl = document.getElementById('cpm-cnpj-status');
     if (!el || !statusEl) return;
     const digits = el.value.replace(/\D/g, '');
+    if (digits.length === 11) {
+        statusEl.innerHTML = BoletoCore.validarCPF(digits) ? '' : '<span style="color:#F43927">⚠️ CPF inválido — confira os dígitos.</span>';
+        return;
+    }
     if (digits.length !== 14) { statusEl.textContent = ''; return; }
     if (!validarCNPJ(digits)) { statusEl.innerHTML = '<span style="color:#F43927">⚠️ CNPJ inválido — confira os dígitos.</span>'; return; }
     statusEl.innerHTML = '<span style="color:#8F8F8F">⏳ Consultando...</span>';
@@ -16616,8 +16620,9 @@ async function adicionarContaPagarManual() {
     if (!descricao)  { await showAlert('Informe a descrição.', '⚠️'); return; }
     if (!(valor > 0)) { await showAlert('Informe o valor.', '⚠️'); return; }
     if (!vencimento) { await showAlert('Informe a data de vencimento.', '⚠️'); return; }
-    if (cnpjFornecedor.replace(/\D/g, '').length === 14 && !validarCNPJ(cnpjFornecedor)) {
-        if (!await showConfirm('O CNPJ informado parece inválido (dígito verificador não confere). Deseja lançar mesmo assim?', '⚠️', 'Lançar mesmo assim', 'Corrigir')) return;
+    const docForn = cnpjFornecedor.replace(/\D/g, '');
+    if ((docForn.length === 14 && !validarCNPJ(docForn)) || (docForn.length === 11 && !BoletoCore.validarCPF(docForn))) {
+        if (!await showConfirm('O CNPJ/CPF informado parece inválido (dígito verificador não confere). Deseja lançar mesmo assim?', '⚠️', 'Lançar mesmo assim', 'Corrigir')) return;
     }
     if (parcelado && numParcelas < 2) { await showAlert('Informe um número de parcelas maior que 1.', '⚠️'); return; }
 

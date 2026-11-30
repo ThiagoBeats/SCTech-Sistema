@@ -53,14 +53,17 @@
         return dv >= 10 ? 0 : dv;
     }
     const DIA = 86400000;
-    // Fator de vencimento. Base antiga: 07/10/1997. Desde 22/02/2025 o fator recomeca em 1000.
+    // Fator de vencimento (FEBRABAN). Base antiga: 07/10/1997 (fator 1000 = 03/07/2000). Desde 22/02/2025 o fator
+    // recomeca em 1000 (base 22/02/2025). Fator < 1000 e invalido; 0 = sem vencimento. Dois ciclos podem dar a
+    // mesma data-fator: escolhe o que cai na janela de -3 a +6 anos de hoje; fora dela, boleto vencido (ciclo
+    // antigo, no passado) tem preferencia sobre uma data no futuro distante.
     function fatorParaData(fator, hoje) {
-        if (!fator) return null;
+        if (!fator || fator < 1000) return null;
         const ref = (hoje instanceof Date ? hoje : new Date()).getTime();
         const antiga = new Date(Date.UTC(1997, 9, 7) + fator * DIA);
         const nova = new Date(Date.UTC(2025, 1, 22) + (fator - 1000) * DIA);
         const ok = dt => { const a = (dt.getTime() - ref) / (365 * DIA); return a > -3 && a < 6; };
-        const esc = ok(nova) ? nova : ok(antiga) ? antiga : nova;
+        const esc = ok(nova) ? nova : ok(antiga) ? antiga : (antiga.getTime() < ref ? antiga : nova);
         return esc.toISOString().slice(0, 10);
     }
     function decodificarLinha(raw, hoje) {
@@ -105,6 +108,11 @@
     }
 
     // ---------- texto ----------
+    // pdf.js/OCR as vezes poe espaco entre cada digito e em volta de . , / ("1 8 / 1 2 / 2 0 2 6").
+    function compactar(s) {
+        const um = /(?<!\d)(\d)[ \t]+(?=\d(?!\d))/g;
+        return s.replace(/(\d)\s*([.,\/])\s*(?=\d)/g, '$1$2').replace(um, '$1').replace(um, '$1');
+    }
     // Mesma extensao do original, sem acento e em minusculas (para casar rotulos).
     function semAcento(s) {
         let o = '';
@@ -143,11 +151,13 @@
     // proximas `max` linhas, desde que a linha COMECE pelo valor (evita pegar o valor de outro campo).
     function porRotulo(ctx, rotulos, parse, opts) {
         const max = (opts && opts.max) || 2;
+        const nLin = Math.min(ctx.n.length, 6000);
         for (const re of rotulos) {
-            for (let i = 0; i < ctx.n.length; i++) {
-                const g = new RegExp(re.source, 'g');
-                let m;
-                while ((m = g.exec(ctx.n[i]))) {
+            const g = new RegExp(re.source, 'g');
+            for (let i = 0; i < nLin; i++) {
+                g.lastIndex = 0;
+                let m, achados = 0;
+                while ((m = g.exec(ctx.n[i])) && achados++ < 20) {
                     const antes = ctx.n[i].slice(Math.max(0, m.index - 12), m.index);
                     if (/(apos|ate|antes d)\w*\s+(o|a|do|da)?\s*$/.test(antes)) continue;
                     const fim = m.index + m[0].length;
@@ -167,15 +177,23 @@
     }
 
     // ---------- tipo de documento ----------
+    // Guia so com cabecalho forte do proprio titulo — nunca palavra solta (Sefaz, ISS, DAM, GPS...),
+    // que aparece em DANFE, NFS-e e ate no nome de fornecedores.
     function detectarTipo(n) {
-        if (/documento de arrecadacao de receitas federais|\bdarf\b/.test(n)) return 'darf';
-        if (/documento de arrecadacao do simples nacional|pgdas|\bdas\b[^\n]{0,60}simples|simples nacional[^\n]{0,60}\bdas\b/.test(n)) return 'das';
-        if (/guia da previdencia social|\bgps\b/.test(n)) return 'gps';
-        if (/\bgnre\b|guia nacional de recolhimento de tributos estaduais/.test(n)) return 'gnre';
-        if (/fgts digital|guia de recolhimento do fgts|\bgrf\b|\bgfd\b|\bfgts\b[^\n]{0,60}(guia|recolhimento)/.test(n)) return 'fgts';
-        if (/documento de arrecadacao (?:de receitas )?estadual|\bdare?\b\s*[-–:]|\bdae\b|\bdare\b|secretaria (?:de estado )?da fazenda|\bsefaz\b/.test(n)) return 'dae';
-        if (/documento de arrecadacao municipal|\bdam\b|guia de recolhimento do iss|prefeitura[^\n]{0,80}\biss\b|\biss\b[^\n]{0,80}prefeitura/.test(n)) return 'dam';
+        if (/documento de arrecadacao de receitas federais/.test(n)) return 'darf';
+        if (/documento de arrecadacao do simples nacional|\bpgdas(?:-d)?\b/.test(n)) return 'das';
+        if (/guia da previdencia social/.test(n)) return 'gps';
+        if (/guia nacional de recolhimento de tributos estaduais/.test(n)) return 'gnre';
+        if (/\bfgts digital\b|guia de recolhimento do fgts|guia de recolhimento rescisorio do fgts/.test(n)) return 'fgts';
+        if (/documento de arrecadacao (?:de receitas )?estadual|\bdare?\b[^\n]{0,30}documento de arrecadacao|documento de arrecadacao[^\n]{0,30}\bdare?\b/.test(n)) return 'dae';
+        if (/documento de arrecadacao municipal|guia de recolhimento do iss/.test(n)) return 'dam';
         return null;
+    }
+    // DANFE / NF-e em PDF: nunca e boleto nem guia (segue o caminho da nota: chave + emitente).
+    function ehDanfe(n, texto) {
+        if (/\bdanfe\b|documento auxiliar da nota fiscal/.test(n)) return true;
+        for (const c of (texto.match(/\d[\d.\s]{40,180}\d/g) || [])) if (soDigitos(c).length === 44) return true;
+        return false;
     }
 
     const UFS = {
@@ -210,10 +228,10 @@
     }
 
     // ---------- beneficiario de boleto ----------
-    const reStop = /(?<![a-z])(?:agencia|codigo d[oa] (?:beneficiario|cedente)|nosso numero|pagador|sacado|sacador|vencimento|data d[eo]|valor|local de pagamento|uso do banco|carteira|especie|n[ºo°.]{0,2}\s*d[oe] documento|numero d[oe] documento|aceite|instrucoes|autenticacao)(?![a-z])/;
+    const reStop = /(?<![a-z])(?:agencia|codigo d[oa] (?:beneficiario|cedente)|nosso numero|pagador|sacado|sacador|vencimento|data d[eo]|valor|local de pagamento|uso do banco|carteira|especie|n[ºo°.]{0,2}\s*(?:d[oe]\s+)?documento|numero d[oe] documento|beneficiario final|aceite|instrucoes|autenticacao)(?![a-z])/;
     const reDocLabel = /(?:cnpj|cpf)(?:\s*\/\s*(?:cnpj|cpf))?/;
-    const reCnpjG = /(?<!\d)\d{2}[.\s]?\d{3}[.\s]?\d{3}[\/\s]?\d{4}[-\s]?\d{2}(?!\d)/g;
-    const reCpfG = /(?<!\d)\d{3}[.\s]?\d{3}[.\s]?\d{3}[-\s]?\d{2}(?!\d)/g;
+    const reCnpjG = /(?<!\d)\d{2}[.\s]*\d{3}[.\s]*\d{3}[\/\s]*\d{4}[-\s]*\d{2}(?!\d)/g;
+    const reCpfG = /(?<!\d)\d{3}[.\s]*\d{3}[.\s]*\d{3}[-\s]*\d{2}(?!\d)/g;
 
     function docsEm(texto) {
         const out = [];
@@ -249,12 +267,16 @@
         return { nome, doc: doc ? doc.doc : null };
     }
     function beneficiarioPorRotulo(ctx, empresaDoc) {
-        const reRot = /(?:beneficiario(?:\s+final)?|cedente|favorecido)(?![a-z])/g;
-        for (let i = 0; i < ctx.n.length; i++) {
+        // Com "Beneficiario final" no documento, ele e o fornecedor (o outro costuma ser intermediario).
+        return beneficiarioComRotulo(ctx, empresaDoc, /beneficiario\s+final(?![a-z])/g)
+            || beneficiarioComRotulo(ctx, empresaDoc, /(?:beneficiario|cedente|favorecido)(?![a-z])/g);
+    }
+    function beneficiarioComRotulo(ctx, empresaDoc, reRot) {
+        for (let i = 0; i < Math.min(ctx.n.length, 6000); i++) {
             reRot.lastIndex = 0; let m;
             while ((m = reRot.exec(ctx.n[i]))) {
                 const antes = ctx.n[i].slice(Math.max(0, m.index - 22), m.index);
-                if (/(codigo|agencia)\s*(\/|d[oe])?\s*(d[oe]\s*)?$/.test(antes) || /sacador\s*\/?\s*(avalista)?\s*$/.test(antes)) continue;
+                if (/responsabilidade\s+d[oe]\s+$/.test(antes) || /(codigo|agencia)\s*(\/|d[oe])?\s*(d[oe]\s*)?$/.test(antes) || /sacador\s*\/?\s*(avalista)?\s*$/.test(antes)) continue;
                 let trecho = ctx.l[i].slice(m.index + m[0].length);
                 for (let k = 1; k <= 3 && i + k < ctx.l.length; k++) {
                     const ln = ctx.n[i + k].trim();
@@ -314,17 +336,19 @@
         opts = opts || {};
         const hoje = opts.hoje instanceof Date ? opts.hoje : new Date();
         const empresaDoc = soDigitos(opts.cnpjEmpresa);
-        const bruto = String(texto == null ? '' : texto).normalize('NFC').replace(/ /g, ' ');
+        const bruto = String(texto == null ? '' : texto).slice(0, 400000).normalize('NFC').replace(/ /g, ' ');
         const vazio = { tipo: null, linhaDigitavel: null, valor: null, vencimento: null, numeroDocumento: null, beneficiario: { nome: null, doc: null }, competencia: null, confianca: { valor: null, vencimento: null, beneficiario: null } };
         if (bruto.replace(/\s/g, '').length < 10) return vazio;
 
-        const l = bruto.split(/\r?\n/);
+        const l = bruto.split(/\r?\n/).map(compactar);
         const n = l.map(semAcento);
         const ctx = { l, n };
         const nTudo = n.join('\n');
 
+        if (ehDanfe(nTudo, bruto)) return vazio;
         const cod = acharLinhaDigitavel(bruto, hoje);
-        const guia = detectarTipo(nTudo);
+        // Boleto bancario valido (47 digitos) e sempre boleto; guia so em arrecadacao (48) ou sem linha bancaria.
+        const guia = cod && cod.tipo === 'boleto' ? null : detectarTipo(nTudo);
         let tipo = guia || (cod ? cod.tipo : null);
         if (!tipo && /beneficiario|cedente/.test(nTudo) && /pagador|sacado/.test(nTudo)) tipo = 'boleto';
 
@@ -345,7 +369,7 @@
             else { const v = vLabel(); if (v != null) { r.valor = v; r.confianca.valor = 'media'; } }
         }
         // vencimento
-        const vc = porRotulo(ctx, R.vencimento, parseData);
+        const vc = porRotulo(ctx, tipo === 'das' ? [/pagar ate/].concat(R.vencimento) : R.vencimento, parseData);
         if (vc) { r.vencimento = vc; r.confianca.vencimento = 'alta'; }
         else if (cod && cod.vencimento) { r.vencimento = cod.vencimento; r.confianca.vencimento = 'media'; }
         // numero
@@ -369,7 +393,7 @@
         return r;
     }
 
-    const api = { ler, validarCPF, validarCNPJ, decodificarLinha, fatorParaData, semAcento };
+    const api = { ler, compactar, validarCPF, validarCNPJ, decodificarLinha, fatorParaData, semAcento };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     if (raiz) raiz.BoletoCore = api;
 

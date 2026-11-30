@@ -186,3 +186,66 @@ test('texto sem nada: tudo null', () => {
 test('linha digitavel com digito verificador errado e ignorada', () => {
     assert.strictEqual(B.decodificarLinha('34191090081234567890312345678903116640000123457'), null);
 });
+
+const OP = { cnpjEmpresa: EMPRESA, hoje: HOJE };
+
+test('DANFE (rodape "Sefaz Autorizadora") nunca vira guia: ler devolve vazio e o app segue o caminho da nota', () => {
+    const danfe = [
+        'DANFE', 'Documento Auxiliar da Nota Fiscal Eletrônica', 'EMITENTE: TECIDOS ALVORADA COMÉRCIO LTDA',
+        'CNPJ 45.012.345/0001-01', 'CHAVE DE ACESSO', '3526 1145 0123 4500 0101 5500 1000 0001 2310 0000 1237',
+        'VALOR TOTAL DA NOTA 1.234,56', 'Consulta de autenticidade no portal nacional da NF-e ou no site da Sefaz Autorizadora'
+    ].join('\n');
+    const r = B.ler(danfe, OP);
+    assert.strictEqual(r.tipo, null);
+    assert.strictEqual(r.valor, null);
+    assert.strictEqual(r.beneficiario.nome, null);
+    // sem a palavra DANFE e sem chave, so o rodape "Sefaz" tambem nao e guia
+    assert.strictEqual(B.ler('Nota fiscal de serviços\nPrefeitura Municipal de Campinas - ISS retido\nSefaz Autorizadora\nValor total 100,00', OP).tipo, null);
+});
+
+test('boleto bancario valido e sempre boleto, mesmo com GPS/DAE/DAS no nome ou nas instrucoes', () => {
+    const t = fx('boleto-itau-pj.txt').replace('TECIDOS ALVORADA COMÉRCIO LTDA', 'GPS Comércio Ltda') + '\nPagar na Sefaz ou DAE - guia da previdência social - simples nacional DAS';
+    const r = B.ler(t, OP);
+    assert.strictEqual(r.tipo, 'boleto');
+    assert.strictEqual(r.beneficiario.nome, 'GPS Comércio Ltda');
+    assert.strictEqual(r.beneficiario.doc, '45012345000101');
+    assert.strictEqual(r.vencimento, '2026-12-18');
+});
+
+test('espacos entre digitos (letter-spacing do pdf.js): data, valor e CNPJ', () => {
+    assert.strictEqual(B.compactar('1 8 / 1 2 / 2 0 2 6'), '18/12/2026');
+    const t = 'Beneficiário\nLoja Teste Ltda\nCNPJ 4 5 . 0 1 2 . 3 4 5 / 0 0 0 1 - 0 1\nVencimento\n1 8 / 1 2 / 2 0 2 6\nValor do Documento\n1 . 2 3 4 , 5 6\nPagador\nCortinas';
+    const r = B.ler(t, OP);
+    assert.strictEqual(r.vencimento, '2026-12-18');
+    assert.strictEqual(r.valor, 1234.56);
+    assert.strictEqual(r.beneficiario.doc, '45012345000101');
+    assert.strictEqual(r.beneficiario.nome, 'Loja Teste Ltda');
+    assert.strictEqual(B.ler('Beneficiário Loja Y CNPJ 45.012.345/0001-01\nValor do documento\n1 . 234 , 56\nPagador x', OP).valor, 1234.56);
+});
+
+test('DAS: "Pagar ate" vale mais que "Data de vencimento"', () => {
+    const t = fx('das.txt').replace('Data de Vencimento\nPagar até 21/12/2026', 'Data de Vencimento\n20/12/2026\nPagar até 21/12/2026');
+    assert.ok(t.includes('20/12/2026'));
+    assert.strictEqual(B.ler(t, OP).vencimento, '2026-12-21');
+});
+
+test('beneficiario final apos intermediario: usa o final, sem rotulo no nome', () => {
+    const t = 'Beneficiário\nBANCO INTERMEDIÁRIO SA\nCNPJ 46.123.456/0001-40\nBeneficiário Final\nFORNECEDOR REAL LTDA\nCNPJ 45.012.345/0001-01\nVencimento 18/12/2026\nValor do documento 99,00\nPagador\nCortinas';
+    const r = B.ler(t, OP);
+    assert.strictEqual(r.beneficiario.nome, 'FORNECEDOR REAL LTDA');
+    assert.strictEqual(r.beneficiario.doc, '45012345000101');
+    const u = B.ler('Beneficiário Loja Beta LTDA Nº Documento 123 Vencimento 10/12/2026 Valor do documento 5,00 Pagador Cortinas', OP);
+    assert.strictEqual(u.beneficiario.nome, 'Loja Beta LTDA');
+});
+
+test('fator de vencimento: < 1000 invalido; vencido ha mais de 3 anos usa o ciclo antigo', () => {
+    assert.strictEqual(B.fatorParaData(500, HOJE), null);
+    assert.strictEqual(B.fatorParaData(0, HOJE), null);
+    assert.ok(B.fatorParaData(9500, HOJE) < '2026-11-30');
+});
+
+test('texto enorme/patologico nao trava', () => {
+    const t0 = Date.now();
+    B.ler('vencimento '.repeat(50000), OP);
+    assert.ok(Date.now() - t0 < 3000);
+});

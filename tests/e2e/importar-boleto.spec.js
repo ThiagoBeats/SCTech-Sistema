@@ -164,3 +164,26 @@ test('leitura real do PDF abortada (pdf.js indisponivel): o modal abre e funcion
     expect(cp.credor_nome).toBe('Manual Ltda');
     expect(cp.valor).toBe(50);
 });
+
+test('CPF do beneficiario continua mascarado como CPF ao digitar; CPF invalido avisa', async ({ page }) => {
+    await abrir(page, fx('boleto-bradesco-pf.txt'));
+    await anexar(page);
+    expect(await v(page, 'cpm-cnpj')).toBe('123.456.789-09');
+    await page.locator('#cpm-cnpj').press('End');
+    await page.locator('#cpm-cnpj').press('Backspace');
+    await page.locator('#cpm-cnpj').press('Backspace');
+    await page.locator('#cpm-cnpj').pressSequentially('10');
+    expect(await v(page, 'cpm-cnpj')).toBe('123.456.789-10');
+    await expect(page.locator('#cpm-cnpj-status')).toContainText('CPF inválido');
+});
+
+test('DANFE em PDF (rodape Sefaz Autorizadora): segue o caminho da nota com chave e emitente, sem virar guia', async ({ page }) => {
+    const danfe = 'DANFE\nDocumento Auxiliar da Nota Fiscal Eletrônica\nEMITENTE TECIDOS ALVORADA COMÉRCIO LTDA CNPJ 45.012.345/0001-01\nCHAVE DE ACESSO\n3526 1145 0123 4500 0101 5500 1000 0001 2310 0000 1237\nVALOR TOTAL DA NOTA R$ 1.234,56\nConsulta no site da Sefaz Autorizadora\n';
+    await abrir(page, danfe);
+    await anexar(page);
+    expect(await v(page, 'cpm-categoria')).not.toBe('cat_impostos');
+    expect(await v(page, 'cpm-cnpj')).toBe('45.012.345/0001-01');
+    expect(await v(page, 'cpm-credor')).toBe('ALVORADA MOCK LTDA');
+    expect(await valor(page)).toBe(1234.56);
+    expect(await v(page, 'cpm-doc')).toBe('35261145012345000101550010000001231000001237');
+});
