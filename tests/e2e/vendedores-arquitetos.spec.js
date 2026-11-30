@@ -117,18 +117,17 @@ test('editar um arquiteto nao o transforma em vendedor', async ({ page }) => {
 test('a tela de comissoes mostra vendedores na aba Vendedores e arquitetos na aba Arquitetos, com cartao de cada um', async ({ page }) => {
     await abrir(page);
     await page.click('.vend-tab-btn[data-tab="comissoes"]');
-    await expect(page.locator('#tb-comissoes')).toContainText('Ana');
-    await expect(page.locator('#tb-comissoes')).not.toContainText('Studio M');
-    await expect(page.locator('.com-cartao', { hasText: 'Ana' }).locator('.com-apagar')).toHaveText('R$ 50,00');
+    await page.fill('#com-filtro-de', '');   // padrao: mes atual; aqui interessa ver todos
+    await page.fill('#com-filtro-ate', '');
+    await expect(page.locator('.com-cartao', { hasText: 'Ana' }).locator('.com-total')).toHaveText('R$ 50,00');
     await page.click('.vend-tipo-btn[data-tipo="arquiteto"]');
-    await expect(page.locator('#tb-comissoes')).toContainText('Studio M');
+    await expect(page.locator('.com-cartao', { hasText: 'Studio M' })).toHaveCount(1);
     await expect(page.locator('#tb-comissoes')).not.toContainText('Ana');
-    await expect(page.locator('.com-cartao', { hasText: 'Studio M' }).locator('.com-apagar')).toHaveText('R$ 200,00');
-    await expect(page.locator('.com-cartao', { hasText: 'Studio M' }).locator('.com-pago')).toHaveText('R$ 50,00');
+    await expect(page.locator('.com-cartao', { hasText: 'Studio M' }).locator('.com-total')).toHaveText('R$ 250,00');
     await page.click('.vend-tipo-btn[data-tipo="vendedor"]');
     await page.selectOption('#com-filtro-vend', '1');
-    await expect(page.locator('#tb-comissoes')).toContainText('Ana');
-    await expect(page.locator('#tb-comissoes')).not.toContainText('Studio M');
+    await expect(page.locator('.com-cartao', { hasText: 'Ana' })).toHaveCount(1);
+    await expect(page.locator('.com-cartao', { hasText: 'Studio M' })).toHaveCount(0);
 });
 
 test('o filtro da tela de comissoes lista so as pessoas da aba escolhida', async ({ page }) => {
@@ -139,7 +138,8 @@ test('o filtro da tela de comissoes lista so as pessoas da aba escolhida', async
     expect(await page.locator('#com-filtro-vend option').allInnerTexts()).toEqual(['Todos', 'Ana', 'Bruno']);
 });
 
-test('Pagar todos os pendentes do arquiteto nao paga comissao de vendedor', async ({ page }) => {
+// Desativado: pagamento de comissão saiu de Vendedores (opção A do dono)
+test.skip('Pagar todos os pendentes do arquiteto nao paga comissao de vendedor', async ({ page }) => {
     await abrir(page, 'vendedores.html?tipo=arquiteto');
     await page.click('.vend-tab-btn[data-tab="comissoes"]');
     await page.click('button:has-text("Pagar todos os pendentes de Studio M")');
@@ -149,7 +149,8 @@ test('Pagar todos os pendentes do arquiteto nao paga comissao de vendedor', asyn
     expect(peds.find(p => p.id === 26001).comissao_paga, 'a da vendedora, nao').toBeFalsy();
 });
 
-test('o pagamento ja feito aparece como Paga, com a data, na linha do arquiteto', async ({ page }) => {
+// Desativado: pagamento de comissão saiu de Vendedores (opção A do dono)
+test.skip('o pagamento ja feito aparece como Paga, com a data, na linha do arquiteto', async ({ page }) => {
     await abrir(page);
     await page.click('.vend-tab-btn[data-tab="comissoes"]');
     await expect(page.locator('#tb-comissoes tr[data-ped="26001"]')).not.toContainText('Paga');
@@ -264,7 +265,8 @@ test('arquiteto que estava no campo vendedor passa para o campo arquiteto', asyn
     expect(peds.find(x => x.id === 26001), 'vendedor de verdade nao muda').toMatchObject({ vendedor_id: 1 });
 });
 
-test('pedido com os dois aparece nas duas abas, e pagar um nao paga o outro', async ({ page }) => {
+// Desativado: pagamento de comissão saiu de Vendedores (opção A do dono)
+test.skip('pedido com os dois aparece nas duas abas, e pagar um nao paga o outro', async ({ page }) => {
     const ambos = { id: 26009, clienteNome: 'Cli Ambos', status: 'Instalado', valor: 1000,
         vendedor_id: 2, vendedor_nome: 'Bruno', comissao_pct: 4, comissao_valor: 40,
         arq_id: 3, arq_nome: 'Studio M', arq_comissao_pct: 10, arq_comissao_valor: 100 };
@@ -294,7 +296,8 @@ test('cadastrar um arquiteto continua na aba Arquitetos', async ({ page }) => {
     await expect(page.locator('#tb-vendedores')).toContainText('Ateliê Sul');
 });
 
-test('pagar na aba Comissoes volta para ela', async ({ page }) => {
+// Desativado: pagamento de comissão saiu de Vendedores (opção A do dono)
+test.skip('pagar na aba Comissoes volta para ela', async ({ page }) => {
     await abrir(page, 'vendedores.html?tipo=arquiteto');
     await page.click('.vend-tab-btn[data-tab="comissoes"]');
     await page.locator('#tb-comissoes .com-sel').first().check();

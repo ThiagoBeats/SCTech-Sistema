@@ -79,7 +79,8 @@ test('cartao so oferece conta maquininha (receber)', async ({ page }) => {
     expect(await linha.locator('.baixa-conta option').allTextContents()).toEqual(['— sem conta —', 'Caixa', 'Banco', 'Maquininha']);
 });
 
-test('pagar comissao gera saida e desfazer devolve a pendente', async ({ page }) => {
+// Desativado: pagamento de comissão saiu de Vendedores (opção A do dono)
+test.skip('pagar comissao gera saida e desfazer devolve a pendente', async ({ page }) => {
     await entrar(page, BASE, { sc_cli: CLI, sc_vend: VEND, sc_contas_fin: CONTAS, sc_meios_pag: MEIOS, sc_ped: [pedido()] });
     await page.goto(BASE + '/vendedores.html?aba=comissoes');
     await page.locator('#tb-comissoes .com-sel').first().check();
@@ -134,7 +135,8 @@ test('estornar no A Pagar e excluir pago/taxa de cartao sao bloqueados', async (
     expect(await ler(page, 'sc_mov_fin')).toEqual([]);
 });
 
-test('pagar varias comissoes de uma vez, mesma data e conta', async ({ page }) => {
+// Desativado: pagamento de comissão saiu de Vendedores (opção A do dono)
+test.skip('pagar varias comissoes de uma vez, mesma data e conta', async ({ page }) => {
     const peds = [pedido({ id: 26401 }), pedido({ id: 26402, comissao_valor: 70 })];
     await entrar(page, BASE, { sc_cli: CLI, sc_vend: VEND, sc_contas_fin: CONTAS, sc_meios_pag: MEIOS, sc_ped: peds });
     await page.goto(BASE + '/vendedores.html?aba=comissoes');

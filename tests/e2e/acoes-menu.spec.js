@@ -40,14 +40,14 @@ test('clientes: ⋮ com editar e excluir funcionando', async ({ page }) => {
     await expect(page.locator('#tb-clientes')).not.toContainText('Beto Lima');
 });
 
-test('vendedores: colunas Situacao e Acoes separadas, ⋮ funciona', async ({ page }) => {
+test('vendedores: colunas Comissao total e Acoes separadas, ⋮ funciona', async ({ page }) => {
     await entrar(page, BASE, { sc_vend: [{ id: 2, nome: 'Bruno', comissao_pct: 4, tipo: 'vendedor' }] });
     await page.goto(BASE + '/vendedores.html');
     const ths = page.locator('#tb-vendedores').locator('..').locator('thead th');
-    await expect(ths).toHaveText(['Nome', 'Comissão', 'Telefone', 'Pedidos', 'Situação', 'Ações']);
+    await expect(ths).toHaveText(['Nome', 'Comissão', 'Telefone', 'Pedidos', 'Comissão total', 'Ações']);
     const linha = page.locator('#tb-vendedores tr', { hasText: 'Bruno' });
     await expect(linha.locator('td')).toHaveCount(6);
-    await expect(linha.locator('td').nth(4)).toContainText('Em dia');
+    await expect(linha.locator('td').nth(4)).toContainText('R$ 0,00');
     await linha.locator('button[aria-label="Ações"]').click();
     await expect(itens(page)).toHaveText([/Editar$/, /Excluir$/]);
     await itens(page).filter({ hasText: 'Editar' }).click();

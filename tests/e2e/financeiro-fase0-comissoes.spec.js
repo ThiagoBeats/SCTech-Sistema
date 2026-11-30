@@ -34,7 +34,8 @@ test('instalar deixa uma comissao pendente por papel, sem criar conta a pagar', 
     expect(n).toEqual([1, 0]);
 });
 
-test('pagar comissao na tela de vendedores gera a saida e marca o pedido', async ({ page }) => {
+// Desativado: pagamento de comissão saiu de Vendedores (opção A do dono)
+test.skip('pagar comissao na tela de vendedores gera a saida e marca o pedido', async ({ page }) => {
     await entrar(page, BASE, { sc_cli: CLI, sc_vend: VEND, sc_contas_fin: CONTAS, sc_ped: [pedido({ status: 'Instalado' })] });
     await page.goto(BASE + '/vendedores.html?aba=comissoes');
     await page.locator('#tb-comissoes tr[data-papel="vendedor"] .com-sel').check();
@@ -58,7 +59,8 @@ test('pagar comissao na tela de vendedores gera a saida e marca o pedido', async
     await expect(page.locator('#tb-comissoes tr[data-papel="vendedor"]')).toContainText('R$ 50,00');
 });
 
-test('a comissao nao aparece em A Pagar; pagar na tela de vendedores tira da lista de pendentes', async ({ page }) => {
+// Desativado: pagamento de comissão saiu de Vendedores (opção A do dono)
+test.skip('a comissao nao aparece em A Pagar; pagar na tela de vendedores tira da lista de pendentes', async ({ page }) => {
     await entrar(page, BASE, { sc_cli: CLI, sc_vend: VEND, sc_contas_fin: CONTAS, sc_ped: [pedido({ status: 'Instalado' })] });
     await page.goto(BASE + '/vendedores.html?aba=comissoes');
     await expect(page.locator('#tb-comissoes tr:has-text("Bruno")')).toContainText('Pendente');
@@ -77,7 +79,8 @@ test('a comissao nao aparece em A Pagar; pagar na tela de vendedores tira da lis
     await expect(page.locator('#tb-comissoes tr:has-text("Bruno") .com-sel')).toHaveCount(0);
 });
 
-test('pagar todas da pessoa', async ({ page }) => {
+// Desativado: pagamento de comissão saiu de Vendedores (opção A do dono)
+test.skip('pagar todas da pessoa', async ({ page }) => {
     const peds = [pedido({ id: 26401, status: 'Instalado' }), pedido({ id: 26402, status: 'Instalado', vendedor_id: 9, vendedor_nome: 'Outro', comissao_valor: 70 }),
         pedido({ id: 26403, status: 'Instalado', comissao_valor: 30 })];
     await entrar(page, BASE, { sc_cli: CLI, sc_vend: [...VEND, { id: 9, nome: 'Outro', comissao_pct: 7, tipo: 'vendedor' }], sc_contas_fin: CONTAS, sc_ped: peds });
@@ -113,7 +116,8 @@ test('Pagar no A Pagar nao usa prompt', async ({ page }) => {
     expect((await lerChave(page, 'sc_cp'))[0].forma_pagamento).toBeTruthy();
 });
 
-test('pagar comissao exige permissao (vendedores ou contas a pagar)', async ({ page }) => {
+// Desativado: pagamento de comissão saiu de Vendedores (opção A do dono)
+test.skip('pagar comissao exige permissao (vendedores ou contas a pagar)', async ({ page }) => {
     await entrar(page, BASE, { sc_cli: CLI, sc_vend: VEND, sc_ped: [pedido({ status: 'Instalado' })] });
     await page.evaluate(() => {
         const u = JSON.parse(localStorage.getItem('sc_usr'));

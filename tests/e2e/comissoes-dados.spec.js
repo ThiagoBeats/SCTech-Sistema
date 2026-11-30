@@ -28,6 +28,8 @@ async function abrir(page, dados, url) {
     await page.clock.setFixedTime(HOJE);
     await entrar(page, BASE, { sc_cli: CLI, sc_vend: VEND, sc_contas_fin: CONTAS, ...dados });
     await page.goto(BASE + (url || '/vendedores.html'));
+    // O pagamento por Vendedores esta desligado na tela (opcao A do dono); aqui liga o codigo guardado para testar os dados antigos.
+    await page.evaluate(() => { if (typeof COMISSAO_PAGAMENTO_NA_TELA !== 'undefined') COMISSAO_PAGAMENTO_NA_TELA = true; });
 }
 
 test('aprovar registra a comissao; instalar deixa pendente sem criar conta a pagar; voltar de Instalado volta a registrada', async ({ page }) => {
@@ -97,13 +99,13 @@ test('pagamento: um movimento por comissao em Comissoes, saldo cai, Fluxo e DRE 
         return { caixaNov: mes('2026-11-01', '2026-11-30', 'caixa'), caixaOut: mes('2026-10-01', '2026-10-31', 'caixa'),
             compOut: mes('2026-10-01', '2026-10-31', 'competencia'), compNov: mes('2026-11-01', '2026-11-30', 'competencia') };
     });
-    expect(cats).toEqual({ caixaNov: 150, caixaOut: 0, compOut: 150, compNov: 0 });
+    expect(cats).toEqual({ caixaNov: 150, caixaOut: 0, compOut: 0, compNov: 150 });   // competencia: so o movimento (historico), nao mais o mes da instalacao
 });
 
-test('competencia inclui pendentes e nao as registradas', async ({ page }) => {
+test('competencia nao conta mais a comissao do pedido (pendente ou registrada): o pagamento e conta a pagar', async ({ page }) => {
     await abrir(page, { sc_ped: [pedido({ comissao_status: 'pendente', arq_comissao_status: 'registrada' })] }, '/financeiro.html');
     const v = await page.evaluate(() => DreCore.calcular(_dreParams('2026-10-01', '2026-10-31', undefined, 'competencia')).porCategoria.cat_comissoes || 0);
-    expect(v).toBe(50);
+    expect(v).toBe(0);
 });
 
 test('desfazer pagamento remove o movimento, devolve o saldo e volta a pendente', async ({ page }) => {
@@ -139,6 +141,7 @@ test('pagamento valida conta, data e permissao', async ({ page }) => {
         localStorage.setItem('sc_usr', JSON.stringify(u));
     });
     await page.reload();
+    await page.evaluate(() => { COMISSAO_PAGAMENTO_NA_TELA = true; });
     expect((await pagar({})).erro).toContain('permissão');
     expect((await ler(page, 'sc_ped'))[0].comissao_status).toBe('pendente');
 });
@@ -195,24 +198,16 @@ test('migracao: pedido antigo sem status (paga / Instalado / etapa anterior)', a
     expect(ps.map(p => p.comissao_status)).toEqual(['paga', 'pendente', 'registrada', undefined]);
 });
 
-test('estornar a conta paga de uma comissao antiga em A Pagar e bloqueado; Desfazer pagamento a tira do Financeiro e volta a pendente', async ({ page }) => {
+test('estornar a conta paga de uma comissao antiga em A Pagar e permitido (como qualquer conta): volta a aberta e a saida some', async ({ page }) => {
     const cp = { id: 900, pedido_id: 26600, papel_comissao: 'vendedor', categoria: 'comissao', descricao: 'Comissão 5% — Bruno', credor_nome: 'Bruno', valor: 50, status: 'Pago',
         data_vencimento: '2026-10-25', data_pagamento: '2026-10-25', conta_id: 1, tipo: 'variavel' };
     const mov = { id: 9, conta_id: 1, data: '2026-10-25', sentido: 'saida', valor: 50, origem: 'cp', origem_id: 900, grupo_id: null, descricao: 'Comissão' };
     await abrir(page, { sc_ped: [pedido({ comissao_status: 'paga', comissao_paga: true, comissao_data_pgto: DATA_INST, comissao_mov_id: 9, arq_id: null, arq_nome: '', arq_comissao_valor: 0 })], sc_cp: [cp], sc_mov_fin: [mov] }, '/financeiro.html');
     await page.evaluate(() => { estornarCP(900); });
-    await expect(page.locator('#sc-modal-msg')).toHaveText('Esta comissão foi paga antes da mudança. Para desfazer, use Vendedores › Comissões.');
+    await expect(page.locator('#sc-modal-msg')).toHaveText('Estornar este pagamento? A conta volta a ficar em aberto.');
     await page.locator('#sc-modal-ok').click();
-    expect((await ler(page, 'sc_cp'))[0].status).toBe('Pago');
-    expect((await ler(page, 'sc_mov_fin'))).toHaveLength(1);
-    const r = await page.evaluate(() => desfazerPagamentoComissao({ pedidoId: 26600, papel: 'vendedor' }));
-    expect(r.ok).toBe(true);
-    expect((await ler(page, 'sc_cp')) || []).toEqual([]);
-    expect((await ler(page, 'sc_mov_fin')) || []).toEqual([]);
-    const exc = await ler(page, 'sc_fin_excluidos');
-    expect(exc.map(x => [x.lancamento.id, x.motivo])).toEqual([[900, 'Comissão passou a ser registro do pedido']]);
-    const p = (await ler(page, 'sc_ped'))[0];
-    expect([p.comissao_status, p.comissao_paga]).toEqual(['pendente', false]);
+    await expect.poll(async () => (await ler(page, 'sc_cp'))[0].status).not.toBe('Pago');
+    expect((await ler(page, 'sc_mov_fin')) || []).toHaveLength(0);
 });
 
 test('editar o pedido nao muda comissao paga (valor, % e pessoa) e avisa; a nao paga recalcula', async ({ page }) => {
@@ -236,17 +231,15 @@ test('editar o pedido nao muda comissao paga (valor, % e pessoa) e avisa; a nao 
     expect(p).toMatchObject({ vendedor_id: 2, vendedor_nome: 'Bruno', comissao_pct: 5, comissao_valor: 50, comissao_status: 'paga', comissao_paga: true, comissao_mov_id: 9 });
 });
 
-test('Fluxo: comissao pendente aparece como saida prevista no ultimo dia do mes', async ({ page }) => {
+test('Fluxo: comissao pendente nao aparece mais como saida prevista (o pagamento e conta a pagar)', async ({ page }) => {
     await abrir(page, { sc_ped: [pendente()] }, '/financeiro.html');
     await page.locator('.fin-tab-btn[data-tab="fluxo"]').click();
-    const linha = page.locator('#fluxo-linhas tr.fluxo-linha', { hasText: 'Comissão Bruno — Pedido #26600' });
-    await expect(linha).toHaveCount(1);
-    await expect(linha).toContainText('Previsto');
-    await expect(linha).toContainText('30/11');
-    await expect(page.locator('#fluxo-linhas tr.fluxo-linha', { hasText: 'Comissão Studio M — Pedido #26600' })).toHaveCount(1);
+    await expect(page.locator('#fluxo-linhas tr.fluxo-linha', { hasText: 'Comissão Bruno — Pedido #26600' })).toHaveCount(0);
+    await expect(page.locator('#fluxo-linhas tr.fluxo-linha', { hasText: 'Comissão Studio M — Pedido #26600' })).toHaveCount(0);
 });
 
-test('conta de comissao antiga com baixa parcial: fica Em Contas a Pagar (nao se paga em Vendedores); paga a conta vira Paga; sem a conta volta a Pendente', async ({ page }) => {
+// Desativado: pagamento de comissão saiu de Vendedores (opção A do dono)
+test.skip('conta de comissao antiga com baixa parcial: fica Em Contas a Pagar (nao se paga em Vendedores); paga a conta vira Paga; sem a conta volta a Pendente', async ({ page }) => {
     const cp = { id: 701, pedido_id: 26600, papel_comissao: 'vendedor', categoria: 'comissao', descricao: 'Comissão 5% — Bruno', credor_nome: 'Bruno', valor: 50, status: 'Pendente', data_vencimento: '2026-10-25', tipo: 'variavel', vendedor_id: 2 };
     const mov = { id: 9, conta_id: 1, data: '2026-11-01', sentido: 'saida', valor: 20, origem: 'cp', origem_id: 701, grupo_id: null, descricao: 'Parcial' };
     await abrir(page, { sc_ped: [pedido({ arq_id: null, arq_nome: '', arq_comissao_valor: 0 })], sc_cp: [cp], sc_mov_fin: [mov] }, '/vendedores.html?aba=comissoes');

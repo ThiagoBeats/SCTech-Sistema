@@ -124,7 +124,8 @@ test.skip('Hoje: quem so ve A Receber nao ve as tarefas de A Pagar (e o contrari
 });
 
 // ---- Fase 1: comissao antiga paga sem conta a pagar ----
-test('comissao antiga paga sem conta a pagar ganha Estornar e volta a pendente', async ({ page }) => {
+// Desativado: pagamento de comissão saiu de Vendedores (opção A do dono)
+test.skip('comissao antiga paga sem conta a pagar ganha Estornar e volta a pendente', async ({ page }) => {
     await entrar(page, BASE, {
         sc_cli: [{ id: 1, nome: 'Ana' }], sc_vend: [{ id: 2, nome: 'Bruno', comissao_pct: 5, tipo: 'vendedor' }],
         sc_ped: [{ id: 26400, clienteId: 1, clienteNome: 'Ana', status: 'Instalado', financeiro_gerado: true, valor: 1000, valor_recebido: 1000,

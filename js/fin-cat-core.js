@@ -257,7 +257,6 @@
     const ehComissao = reg => !!reg && (!!reg.papel_comissao || reg.categoria === 'comissao_rt');
 
     function podeCancelar(reg) {
-        if (ehComissao(reg) && !(reg.status === 'Cancelado')) return { ok: false, motivo: 'Comissão: ajuste no pedido ou no cadastro do vendedor.' };
         if (ehPago(reg)) return { ok: false, motivo: 'Estorne a baixa antes de cancelar.' };
         if (reg && reg.status === 'Cancelado') return { ok: false, motivo: 'Este lançamento já está cancelado.' };
         return { ok: true, motivo: '' };

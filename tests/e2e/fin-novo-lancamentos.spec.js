@@ -416,14 +416,14 @@ test('parcela antiga de pedido (sem parcela_tipo) nao tem Excluir e o valor fica
     await expect(page.locator('#lf-valor')).toBeDisabled();
 });
 
-test('comissao gerada nao oferece Cancelar na tela', async ({ page }) => {
+test('comissao gerada oferece Cancelar (nao Excluir) na tela', async ({ page }) => {
     const com = { id: 14, tipo: 'variavel', categoria: 'comissao', papel_comissao: 'vendedor', pedido_id: 26300, credor_nome: 'Vera', descricao: 'Comissao do pedido', valor: 300, status: 'Pendente', data_vencimento: '2026-11-29', data_competencia: '2026-11-29', categoria_id: 'cat_comissoes', data_pagamento: null, historico: hist() };
     await abrir(page, { sc_cp: CP.concat([com]) }, 'pagar');
     const acoes = await acoesDaLinha(page, linha(page, 'pagar', 'Comissao do pedido'));
-    expect(acoes).not.toContain('Cancelar');
+    expect(acoes).toContain('Cancelar');
     expect(acoes).not.toContain('Excluir');
     expect(await acoesDaLinha(page, linha(page, 'pagar', 'Tecido'))).toContain('Cancelar');
     const r = await page.evaluate(() => cancelarLancamento('cp', 14, 'x'));
-    expect(r).toBe(false);
-    expect((await ler(page, 'sc_cp')).find(c => c.id === 14).status).toBe('Pendente');
+    expect(r).toBe(true);
+    expect(await page.evaluate(() => db.contas_pagar.find(c => c.id === 14).status)).toBe('Cancelado');
 });

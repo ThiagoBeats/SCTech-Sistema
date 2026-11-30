@@ -68,7 +68,8 @@ test('A Receber: desmarcar o unico item continua bloqueando com "Marque pelo men
 });
 
 // ---- 3. Comissao antiga de arquiteto paga por conta comissao_rt ----
-test('desfazer pagamento de comissao antiga de arquiteto (comissao_rt) tira a conta e o movimento e deixa pagar de novo', async ({ page }) => {
+// Desativado: pagamento de comissão saiu de Vendedores (opção A do dono)
+test.skip('desfazer pagamento de comissao antiga de arquiteto (comissao_rt) tira a conta e o movimento e deixa pagar de novo', async ({ page }) => {
     await entrar(page, BASE, {
         sc_cli: CLI,
         sc_vend: [{ id: 3, nome: 'Studio M', comissao_pct: 10, tipo: 'arquiteto' }],
