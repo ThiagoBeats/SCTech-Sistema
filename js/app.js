@@ -9166,6 +9166,9 @@ function importarDados(event) {
             }
             // Gravou: o que era dos dados anteriores (copia, revisao e avisos) sai.
             ['sc_fin_backup_fase0', 'sc_fin_revisar', 'sc_fin_backup_falhou', 'sc_fin_migracao_erro', CHAVE_FIN_BACKUP_V3, CHAVE_FIN_V4_FALHOU, CHAVE_FIN_V4_ERRO].forEach(k => localStorage.removeItem(k));
+            // A sessao acompanha os usuarios recem-gravados ja aqui: a gravacao dos PDFs abaixo e assincrona e, se a pagina fosse fechada ou recarregada no meio, a sessao ficaria de um usuario que nao existe mais.
+            if (sessaoNova) sessionStorage.setItem('sc_user', JSON.stringify(sessaoNova));
+            else if (encerrarSessao) sessionStorage.removeItem('sc_user');
             // Sem PDFs a guardar nem a manter, limpa os antigos e espera terminar: recarregar no meio abortaria a limpeza.
             if (typeof NfArquivos !== 'undefined' && !pdfsNotas.length && !(pdfsNotas.manter || []).length) { try { await NfArquivos.limpar(); } catch (e) { /* segue */ } }
             else if (typeof NfArquivos !== 'undefined') {
@@ -9177,8 +9180,6 @@ function importarDados(event) {
                     await showAlert(`${falhas.length} PDF(s) não puderam ser guardados neste navegador.`, '⚠️');
                 }
             }
-            if (sessaoNova) sessionStorage.setItem('sc_user', JSON.stringify(sessaoNova));
-            else if (encerrarSessao) sessionStorage.removeItem('sc_user');
             if (acessosIgnorados) await showAlert('Dados importados. Usuários e acessos não foram importados: só o Administrador importa usuários.', 'ℹ️');
             toastReload('Dados importados com sucesso!', 'info');
             window.location.reload();
