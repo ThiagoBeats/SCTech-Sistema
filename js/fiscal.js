@@ -159,6 +159,49 @@
             });
             return lista;
         },
+        // PDFs das NF-e dos pedidos de compra (pc.nfes[]): chave no IndexedDB = 'pc:<pcId>:<nfeId>'. Mesmo formato do backup das notas.
+        chavePC: (pcId, nfeId) => 'pc:' + pcId + ':' + nfeId,
+        async paraBackupPC(pcs) {
+            NfArquivos.falhasBackup = NfArquivos.falhasBackup || 0;
+            return Promise.all((pcs || []).map(async pc => {
+                if (!pc || !Array.isArray(pc.nfes) || !pc.nfes.length) return pc;
+                const c = Object.assign({}, pc);
+                c.nfes = await Promise.all(pc.nfes.map(async n => {
+                    const x = Object.assign({}, n);
+                    if (n && n.tem_pdf) {
+                        let bytes = null;
+                        try { bytes = await NfArquivos.ler(NfArquivos.chavePC(pc.id, n.id)); } catch (e) { bytes = null; }
+                        if (bytes && ehPdf(bytes)) x.pdf = 'data:application/pdf;base64,' + paraBase64(bytes);
+                        else { x.pdf_no_backup = false; NfArquivos.falhasBackup++; }
+                    }
+                    return x;
+                }));
+                return c;
+            }));
+        },
+        // Importacao: tira os PDFs inline das NF-e dos pedidos; devolve [{ id: chave, bytes }] (lista.manter = chaves a preservar).
+        separarDoBackupPC(pcs) {
+            const lista = [], manter = [];
+            lista.manter = manter;
+            (pcs || []).forEach(pc => {
+                if (!pc || typeof pc !== 'object') return;
+                if (!Array.isArray(pc.nfes)) { delete pc.nfes; return; }
+                pc.nfes = pc.nfes.filter(n => n && typeof n === 'object');
+                pc.nfes.forEach(n => {
+                    const chave = NfArquivos.chavePC(pc.id, n.id);
+                    let bytes = null;
+                    const m = typeof n.pdf === 'string' ? DATA_PDF.exec(n.pdf) : null;
+                    if (m) { try { bytes = deBase64(m[1]); } catch (e) { bytes = null; } }
+                    delete n.pdf;
+                    const mantem = n.tem_pdf === true && n.pdf_no_backup === false;
+                    delete n.pdf_no_backup;
+                    if (bytes && ehPdf(bytes)) { lista.push({ id: chave, bytes }); n.tem_pdf = true; n.pdf_tamanho = bytes.length; }
+                    else if (mantem) manter.push(chave);
+                    else { n.tem_pdf = false; n.pdf_nome = ''; delete n.pdf_tamanho; }
+                });
+            });
+            return lista;
+        },
         // Notas antigas (PDF inline no sc_nf): leva o PDF para o IndexedDB e tira do sc_nf. Falhando, nao mexe em nada.
         async migrar() {
             if (typeof db === 'undefined' || !Array.isArray(db.notas_fiscais)) return;

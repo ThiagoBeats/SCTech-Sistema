@@ -1197,6 +1197,28 @@ Tabela de pedidos de compra:
     N contas a pagar dele?" (com 1 conta: "a conta a pagar dele") e exclui o
     pedido junto com elas
 
+NF-e anexada ao pedido de compra (botão "🧾 NF-e" na linha do pedido e no documento do pedido):
+  - Abre "NF-e do pedido de compra #N" com as notas anexadas (número/série, data,
+    valor, emitente) e as ações Ver PDF, Baixar XML, Remover (pede confirmação) e
+    Anexar NF-e. Um pedido pode ter várias notas (entrega parcial). Pedido Enviado
+    ou Recebido (bloqueado) continua aceitando anexar: nota é documento, não altera o pedido.
+  - Anexar: o XML da NF-e 4.00 é obrigatório (lê número, série, chave, data, valor e
+    emitente); o PDF/DANFE é opcional (até 1 MB; só aceita arquivo que é PDF de verdade).
+    Quem tem acesso completo a Fornecedores ou ao A Pagar anexa e remove; quem vê o
+    pedido vê as notas.
+  - Conferência (avisos amarelos, deixa salvar): emitente diferente do CNPJ do
+    fornecedor do pedido; soma das notas diferente do total do pedido. Recusa: chave
+    já anexada a outro pedido ("Esta nota já está anexada ao pedido de compra #N."),
+    ou a este mesmo pedido, e arquivo que não é XML de NF-e.
+  - O PDF fica guardado no navegador (IndexedDB), fora do cadastro; o backup exportado
+    leva os PDFs dos pedidos de compra e a importação os devolve. Excluir o pedido apaga
+    as notas e os PDFs dele.
+  - Na lista, o pedido mostra o selo "🧾 NF-e nº X".
+  - Contas a pagar: se o pedido já tem conta a pagar (ou ganha depois), as contas dele
+    ainda sem chave recebem a chave de acesso e o número da nota. No "Importar
+    nota", uma nota cuja chave já está num pedido de compra avisa "Esta nota já está
+    no pedido de compra #N" e oferece ligar à conta dele em vez de criar outra.
+
 ── 9.3 ABA: NOVO PEDIDO DE COMPRA ──────────────────────────────────────────────
 
 Formulário:

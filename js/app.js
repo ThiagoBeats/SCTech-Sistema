@@ -3060,7 +3060,7 @@ async function _clienteSincDoRegistro(origem, antesReg, depoisReg, onde) {
     if (!cli) return [];
     let r = ClienteSync.deAgendamento({ origem, registroAntes: antesReg, registroDepois: depoisReg, cliente: cli, db });
     // O endereco era o do cliente e mudou: pode ser o novo endereco dele ou so uma obra em outro lugar. Pergunta.
-    if (r.campos.includes('endereco')) {
+    if (r.campos.includes('endereco') && !r.soCidade) {
         const novo = await showConfirm('Este é o novo endereço do cliente?\n\nSe for só o endereço desta obra, o cadastro de ' + (cli.nome || 'cliente') + ' e os outros agendamentos ficam como estão.',
             '📍', 'Sim, atualizar o cliente', 'Não, é só desta obra');
         if (!novo) r = ClienteSync.deAgendamento({ origem, registroAntes: antesReg, registroDepois: depoisReg, cliente: cli, db, semEndereco: true });
@@ -8569,6 +8569,7 @@ function abrirDocModal(htmlContent, titulo, extraToolbar, envio) {
         // Escape fecha so o documento (nao a tela/relatorio que esta por tras dele).
         document.addEventListener('keydown', e => {
             if (e.key !== 'Escape' || !overlay.classList.contains('active')) return;
+            if (document.getElementById('menu-enviar-doc')) return;   // o menu Enviar aberto fecha primeiro; o documento fica
             e.stopImmediatePropagation(); e.preventDefault();
             fecharDocModal();
         }, true);
@@ -9011,6 +9012,8 @@ async function exportarDados() {
     const dados = _dadosExportacao(localStorage.getItem('sc_fin_migracao') === '1');
     // Os PDFs das notas ficam no IndexedDB: entram no arquivo do backup.
     if (typeof NfArquivos !== 'undefined') { try { dados.notas_fiscais = await NfArquivos.paraBackup(dados.notas_fiscais); } catch (e) { /* segue sem os PDFs */ } }
+    // PDFs das NF-e anexadas aos pedidos de compra tambem vao no arquivo.
+    if (typeof NfArquivos !== 'undefined') { try { dados.pedidos_compra = await NfArquivos.paraBackupPC(dados.pedidos_compra); } catch (e) { /* segue sem os PDFs */ } }
     _baixarJSON(dados, `sctech_backup_${hojeLocal()}.json`);
     toast('Backup exportado com sucesso!');
     const semPdf = typeof NfArquivos !== 'undefined' ? NfArquivos.falhasBackup || 0 : 0;
@@ -9056,6 +9059,12 @@ function importarDados(event) {
             db.notas_fiscais  = Array.isArray(dados.notas_fiscais) ? dados.notas_fiscais.filter(n => n && typeof n === 'object') : [];
             // PDFs das notas (do arquivo, inline) vao para o IndexedDB depois da gravacao; no sc_nf ficam so os dados.
             const pdfsNotas = typeof NfArquivos !== 'undefined' ? NfArquivos.separarDoBackup(db.notas_fiscais) : [];
+            // Idem para as NF-e dos pedidos de compra: entram na mesma lista e em `manter` (gravarVarios apaga o que nao estiver la).
+            if (typeof NfArquivos !== 'undefined') {
+                const pdfsPC = NfArquivos.separarDoBackupPC(db.pedidos_compra);
+                pdfsPC.forEach(x => pdfsNotas.push(x));
+                (pdfsPC.manter || []).forEach(k => pdfsNotas.manter.push(k));
+            }
             // Tudo numa gravacao so (dados, marca da Fase 0, metas, orcamentos, empresa e
             // planos): se faltar espaco no meio, o que ja foi gravado volta ao anterior e a
             // migracao nunca roda sobre dados misturados.
@@ -9157,18 +9166,20 @@ function importarDados(event) {
             }
             // Gravou: o que era dos dados anteriores (copia, revisao e avisos) sai.
             ['sc_fin_backup_fase0', 'sc_fin_revisar', 'sc_fin_backup_falhou', 'sc_fin_migracao_erro', CHAVE_FIN_BACKUP_V3, CHAVE_FIN_V4_FALHOU, CHAVE_FIN_V4_ERRO].forEach(k => localStorage.removeItem(k));
+            // A sessao acompanha os usuarios recem-gravados ja aqui: a gravacao dos PDFs abaixo e assincrona e, se a pagina fosse fechada ou recarregada no meio, a sessao ficaria de um usuario que nao existe mais.
+            if (sessaoNova) sessionStorage.setItem('sc_user', JSON.stringify(sessaoNova));
+            else if (encerrarSessao) sessionStorage.removeItem('sc_user');
             // Sem PDFs a guardar nem a manter, limpa os antigos e espera terminar: recarregar no meio abortaria a limpeza.
             if (typeof NfArquivos !== 'undefined' && !pdfsNotas.length && !(pdfsNotas.manter || []).length) { try { await NfArquivos.limpar(); } catch (e) { /* segue */ } }
             else if (typeof NfArquivos !== 'undefined') {
                 const falhas = await NfArquivos.gravarVarios(pdfsNotas, pdfsNotas.manter);
                 if (falhas.length) {
                     db.notas_fiscais.forEach(n => { if (falhas.some(id => String(id) === String(n.id))) { n.tem_pdf = false; n.pdf_nome = ''; delete n.pdf_tamanho; } });
-                    _gravarChaves(['sc_nf'], { silencioso: true });
+                    db.pedidos_compra.forEach(pc => (pc.nfes || []).forEach(n => { if (falhas.some(id => String(id) === NfArquivos.chavePC(pc.id, n.id))) { n.tem_pdf = false; n.pdf_nome = ''; delete n.pdf_tamanho; } }));
+                    _gravarChaves(['sc_nf', 'sc_pc'], { silencioso: true });
                     await showAlert(`${falhas.length} PDF(s) não puderam ser guardados neste navegador.`, '⚠️');
                 }
             }
-            if (sessaoNova) sessionStorage.setItem('sc_user', JSON.stringify(sessaoNova));
-            else if (encerrarSessao) sessionStorage.removeItem('sc_user');
             if (acessosIgnorados) await showAlert('Dados importados. Usuários e acessos não foram importados: só o Administrador importa usuários.', 'ℹ️');
             toastReload('Dados importados com sucesso!', 'info');
             window.location.reload();
@@ -10489,9 +10500,10 @@ function renderListaPedidosCompra() {
             <td style="font-size:12px;color:#8F8F8F;white-space:nowrap">${data}</td>
             <td style="text-align:center">${p.itens.length}</td>
             <td>R$ ${total.toFixed(2)}</td>
-            <td><span class="status-tag ${cls}">${p.status}</span>${p.status === 'Recebido' && !p.conta_pagar_gerada
+            <td><span class="status-tag ${cls}">${p.status}</span>${(p.nfes || []).length ? `<div class="pc-nfe-selo" style="font-size:11px;color:#1B7F3B;margin-top:4px">🧾 NF-e nº ${escapeHtml((p.nfes || []).map(n => n.numero).join(', '))}</div>` : ''}${p.status === 'Recebido' && !p.conta_pagar_gerada
                 ? `<div style="font-size:11px;color:#F43927;margin-top:4px">sem conta a pagar</div>` : ''}</td>
             <td>
+                ${typeof abrirNfePC === 'function' ? `<button class="btn btn-outline btn-sm pc-nfe-btn" onclick="abrirNfePC(${p.id})" title="NF-e do pedido de compra">🧾 NF-e</button>` : ''}
                 ${p.status === 'Recebido' && !p.conta_pagar_gerada ? `<button class="btn btn-success btn-sm" onclick="gerarContaPagarPCManual(${p.id})" style="margin-right:4px">Gerar conta</button>` : ''}
                 ${p.status === 'Rascunho' ? `<button class="btn btn-success btn-sm pc-enviar-btn" onclick="enviarPedidoCompra(${p.id})" style="margin-right:4px">📨 Enviar</button>` : ''}
                 <select onchange="atualizarStatusPC(${p.id},this.value)" style="padding:4px 6px;border:1px solid var(--border-strong);border-radius:4px;font-size:12px;margin-right:4px">
@@ -10867,6 +10879,7 @@ function gerarContaPagarPC(pc, opcoes) {
         }, { origem: 'compra', dataCompra }, `Gerado pelo ${rotulo.charAt(0).toLowerCase() + rotulo.slice(1)}`));
     });
     pc.conta_pagar_gerada = true;
+    if (typeof pcLigarNfeContas === 'function') pcLigarNfeContas(pc);   // NF-e ja anexada ao pedido: a chave vai para as contas
     syncDB();
     toast('Conta a pagar gerada!', 'success', 2000);
     renderListaPedidosCompra();
@@ -10891,7 +10904,12 @@ async function excluirPedidoCompra(id) {
         if (!await showConfirm(msg, '🗑️', 'Excluir', 'Cancelar')) return;
         db.contas_pagar = db.contas_pagar.filter(c => !(c.pedido_compra_id != null && c.pedido_compra_id == id));
     } else if (!await showConfirm('Excluir este pedido de compra?', '🗑️', 'Excluir', 'Cancelar')) return;
+    const pcApagado = db.pedidos_compra.find(p => p.id == id);
     db.pedidos_compra = db.pedidos_compra.filter(p => p.id != id);
+    // So apaga os PDFs depois de a exclusao estar salva (sem espaco, o pedido volta e os PDFs ficam).
+    try { _syncDBBruto(); } catch (e) { salvarERecarregar('Pedido excluído.'); return; }
+    // Espera apagar os PDFs: salvarERecarregar recarrega a pagina e abortaria a limpeza.
+    if (pcApagado && typeof NfArquivos !== 'undefined') await Promise.all((pcApagado.nfes || []).filter(n => n.tem_pdf).map(n => NfArquivos.apagar(NfArquivos.chavePC(pcApagado.id, n.id)).catch(() => {})));
     salvarERecarregar('Pedido excluído.');
 }
 
@@ -11048,7 +11066,8 @@ function exportarHistoricoPDF() {
 }
 
 function abrirPedidoCompra(id) {
-    abrirDocModal(gerarHTMLPedidoCompra(id), 'Pedido de Compra', '', envioPedidoCompra(id));
+    const btnNfe = typeof abrirNfePC === 'function' ? `<button class="doc-modal-btn pc-nfe-doc-btn" onclick="abrirNfePC(${Number(id)})">🧾 NF-e</button>` : '';
+    abrirDocModal(gerarHTMLPedidoCompra(id), 'Pedido de Compra', btnNfe, envioPedidoCompra(id));
 }
 
 // Clicar no numero do pedido abre ele no formulario, para corrigir os itens ou
@@ -16690,10 +16709,20 @@ async function adicionarContaPagarManual() {
     // Nota/boleto importado do mesmo fornecedor e valor de uma compra ja lancada:
     // oferece juntar na conta existente em vez de pagar duas vezes.
     if (tipoLancamento !== 'manual' && !parcelado && !recorrente) {
-        const dup = FinanceiroCore.acharContaDuplicadaNota(db.contas_pagar, { cnpj: cnpjFornecedor, valor });
+        // Nota ja anexada a um pedido de compra (mesma chave): liga a conta do pedido em vez de duplicar.
+        const pcDono = chaveAcesso ? db.pedidos_compra.find(p => (p.nfes || []).some(n => n.chave === chaveAcesso)) : null;
+        // Conta que ja tem a chave; senao, a unica conta do pedido sem chave com o mesmo valor; senao so avisa.
+        const contasDoPC = pcDono ? db.contas_pagar.filter(c => c.pedido_compra_id == pcDono.id && c.status !== 'Cancelado') : [];
+        const dupPC = pcDono ? (contasDoPC.find(c => c.chave_acesso === chaveAcesso) || FinanceiroCore.contaUnicaPorValor(contasDoPC, valor)) : null;
+        if (pcDono && !dupPC) {
+            const e = await showEscolha(`Esta nota já está no pedido de compra #${formatPedidoId(pcDono.id)}, mas não há uma conta a pagar dele que combine com ela. Lançar mesmo assim?`, '🔗', [{ rotulo: 'Lançar como nova conta', valor: 'nova', destaque: true }]);
+            if (!e) return;
+        }
+        const dup = dupPC || FinanceiroCore.acharContaDuplicadaNota(db.contas_pagar, { cnpj: cnpjFornecedor, valor });
         if (dup) {
             const escolha = await showEscolha(
-                `Já existe uma conta a pagar desta compra (${dup.descricao}, R$ ${Number(dup.valor).toFixed(2)}). Esta nota é a mesma compra?`,
+                pcDono ? `Esta nota já está no pedido de compra #${formatPedidoId(pcDono.id)} (${dup.descricao}, R$ ${Number(dup.valor).toFixed(2)}). Ligar à conta dele em vez de duplicar?`
+                       : `Já existe uma conta a pagar desta compra (${dup.descricao}, R$ ${Number(dup.valor).toFixed(2)}). Esta nota é a mesma compra?`,
                 '🔗',
                 [{ rotulo: 'Vincular à conta existente', valor: 'vincular', destaque: true }, { rotulo: 'Lançar como nova conta', valor: 'nova' }]);
             if (!escolha) return;

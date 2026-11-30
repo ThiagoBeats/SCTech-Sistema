@@ -279,3 +279,17 @@ test('Cancelado fora de saldoEmAberto, resultadoPedido e acharContaDuplicadaNota
     const plano = F.planoMigracaoFase0({ pedidos: [], contas_receber: [{ id: 5, pedido_id: 99, valor: 10, status: 'Cancelado' }], contas_pagar: [], vendedores: [], hoje: '2026-11-24', rotuloPedido: p => '#' + p.id });
     assert.deepStrictEqual(plano.removerCR, []);
 });
+
+test('ligarNfesAContas: 1 nota liga todas as contas; 2+ notas so por valor, sem adivinhar', () => {
+    const cp = (id, valor, extra) => Object.assign({ id, valor, status: 'Pendente' }, extra || {});
+    const A = { chave: 'A', valor: 100 }, B = { chave: 'B', valor: 200 };
+    assert.strictEqual(F.ligarNfesAContas([cp(1, 50), cp(2, 50)], [A], 1).length, 2);
+    const r = F.ligarNfesAContas([cp(1, 100), cp(2, 200)], [A, B], 2);
+    assert.deepStrictEqual(r.map(x => [x.conta.id, x.nfe.chave]), [[1, 'A'], [2, 'B']]);
+    assert.strictEqual(F.ligarNfesAContas([cp(1, 300)], [A, B], 2).length, 0);                  // conta unica de 300: nada
+    assert.strictEqual(F.ligarNfesAContas([cp(1, 100), cp(2, 100)], [A, B], 2).length, 0);      // dois pares possiveis
+    const par = F.ligarNfesAContas([cp(1, 120, { lancamento_pai_id: 9 }), cp(2, 80, { lancamento_pai_id: 9 })], [A, B], 2);
+    assert.deepStrictEqual(par.map(x => [x.conta.id, x.nfe.chave]), [[1, 'B'], [2, 'B']]);
+    assert.strictEqual(F.contaUnicaPorValor([cp(1, 100), cp(2, 200, { chave_acesso: 'x' })], 200), null);
+    assert.strictEqual(F.contaUnicaPorValor([cp(1, 100), cp(2, 200)], 200).id, 2);
+});

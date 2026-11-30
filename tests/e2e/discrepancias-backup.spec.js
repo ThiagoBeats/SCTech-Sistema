@@ -6,10 +6,15 @@ const { entrar } = require('./ajuda.js');
 const BASE = process.env.BASE || 'http://localhost:8211';
 const YY = String(new Date().getFullYear()).slice(-2);
 const ID1 = parseInt(YY + '001');
-const importar = async (page, dados) => {
+const importar = async (page, dados, { semEspera = false } = {}) => {
+    await page.evaluate(() => { window.__marca = 1; });
     await page.evaluate(json =>
         importarDados({ target: { files: [new File([json], 'b.json')], value: '' } }), JSON.stringify(dados));
     await page.locator('#sc-modal-ok').click();   // confirma "Importar"
+    // a importacao grava, espera o IndexedDB e so entao recarrega: espera a recarga terminar (marca some) antes de seguir
+    if (semEspera) return;   // ha um aviso extra a confirmar antes da recarga
+    await expect.poll(() => page.evaluate(() => window.__marca).catch(() => 'navegando')).toBeUndefined();
+    await page.waitForLoadState('load');
 };
 
 test('exportar, limpar e importar: o usuario extra entra e os numeros nao repetem', async ({ page }) => {
@@ -191,7 +196,7 @@ test('Gerente importa backup com usuarios: usuarios e papeis ficam, ninguem vira
         clientes: [{ id: 77, nome: 'Cliente do backup' }],
         usuarios: [U(1, 'teste@sctech.local', { papel_id: 3 }), U(2, 'intruso@x.com', { papel_id: 3 })],
         papeis: [{ id: 3, nome: 'Vendedor/Atendimento', permissoes: {} }],
-    }));
+    }), { semEspera: true });
     await expect(page.locator('#sc-modal-msg')).toHaveText('Dados importados. Usuários e acessos não foram importados: só o Administrador importa usuários.');
     await page.locator('#sc-modal-ok').click();
     await page.waitForURL(/index\.html/);

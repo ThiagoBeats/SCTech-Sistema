@@ -200,6 +200,43 @@
         }) || null;
     }
 
+    // Contas (parcelas de um mesmo lancamento contam juntas) como "unidades" com o valor somado.
+    function unidadesDeContas(contas) {
+        const mapa = new Map(), lista = [];
+        (contas || []).forEach(c => {
+            if (c.lancamento_pai_id != null) {
+                if (!mapa.has(c.lancamento_pai_id)) { const u = { contas: [], valor: 0 }; mapa.set(c.lancamento_pai_id, u); lista.push(u); }
+                const u = mapa.get(c.lancamento_pai_id); u.contas.push(c); u.valor += Number(c.valor) || 0;
+            } else lista.push({ contas: [c], valor: Number(c.valor) || 0 });
+        });
+        return lista;
+    }
+    // Casa as notas de um pedido de compra com as contas dele ainda sem chave, sem adivinhar.
+    // 1 nota so: todas as contas sem chave. 2+ notas: a nota so vai para a conta (ou parcelas) de mesmo valor, e so se
+    // for o unico par possivel nos dois sentidos. Devolve [{ conta, nfe }].
+    function ligarNfesAContas(contasPC, nfes, totalNotas) {
+        const semChave = (contasPC || []).filter(c => _naoCancelado(c) && !c.chave_acesso);
+        const notas = (nfes || []).filter(n => n && n.chave && !(contasPC || []).some(c => c.chave_acesso === n.chave));
+        const res = [];
+        if ((totalNotas == null ? (nfes || []).length : totalNotas) === 1) {
+            if (notas.length) semChave.forEach(conta => res.push({ conta, nfe: notas[0] }));
+            return res;
+        }
+        const unidades = unidadesDeContas(semChave);
+        const casa = (u, n) => Math.abs(u.valor - (Number(n.valor) || 0)) < 0.01;
+        notas.forEach(n => {
+            const us = unidades.filter(u => casa(u, n));
+            if (us.length !== 1 || notas.filter(m => casa(us[0], m)).length !== 1) return;
+            us[0].contas.forEach(conta => res.push({ conta, nfe: n }));
+        });
+        return res;
+    }
+    // Conta (unidade) do pedido sem chave que combina so com este valor; null se nao houver uma unica.
+    function contaUnicaPorValor(contasPC, valor) {
+        const us = unidadesDeContas((contasPC || []).filter(c => _naoCancelado(c) && !c.chave_acesso)).filter(u => Math.abs(u.valor - (Number(valor) || 0)) < 0.01);
+        return us.length === 1 ? us[0].contas[0] : null;
+    }
+
     // Data local 'YYYY-MM-DD' de um evento em epoch ms (igual a toLocaleDateString('sv-SE')).
     // Uma data ja em ISO passa direto; vazio ou invalido da null.
     function dataLocalISO(v) {
@@ -479,7 +516,7 @@
 
     const api = {
         CAMPOS_COMISSAO, arredondar, somarDias, entradaPctDoNome, planejarParcelas, totalRecebido, saldoEmAberto,
-        tecidosDoPedido, custoSnapshotPedido, resultadoPedido, contasComissaoDoPedido, parcelasCompra, acharContaDuplicadaNota,
+        tecidosDoPedido, custoSnapshotPedido, resultadoPedido, contasComissaoDoPedido, parcelasCompra, acharContaDuplicadaNota, unidadesDeContas, ligarNfesAContas, contaUnicaPorValor,
         dataLocalISO, planoMigracaoFase0, somarMesesData,
         CAMPOS_COMISSAO_REG, STATUS_COMISSAO, MOTIVO_COMISSAO_V2, temComissao, statusEsperadoComissao, sincronizarStatusComissoes, papelDaContaComissao,
         comissoesContaveis, comissoesPendentesPrevistas, linhasComissoes, totaisComissoes, planoMigracaoComissao
