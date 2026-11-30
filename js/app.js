@@ -3041,6 +3041,7 @@ async function salvarCliente() {
     const tel   = document.getElementById('cli-tel')?.value.trim()   || '';
     const email = document.getElementById('cli-email')?.value.trim() || '';
     const partes = enderecoLer('cli');
+    if (!partes.cidade) { await _avisoCidade('cli'); return; }
     const end = EnderecoCore.textoEndereco(partes);
     const campos = { ...partes, end };
     if (cpf) {
@@ -8519,6 +8520,8 @@ function abrirDocModal(htmlContent, titulo, extraToolbar, envio) {
     }
     document.getElementById('doc-modal-topbar-title').textContent = titulo || 'Documento';
     const paper = document.getElementById('doc-modal-paper');
+    paper.classList.remove('doc-paisagem');
+    overlay.classList.remove('doc-modal-alto');
     paper.innerHTML = htmlContent;
     iniciarAssinaturaPads(paper);
     preencherCodigosDocumento(paper);
@@ -8578,8 +8581,17 @@ async function imprimirDocModal() {
     printRoot.innerHTML = '';
     printRoot.appendChild(clone);
     document.body.classList.add('doc-modal-printing');
+    // Documento em paisagem (DRE, relatorios do Fluxo): pagina A4 deitada so durante a impressao.
+    let estiloPagina = null;
+    if (paper.querySelector('[data-paisagem]')) {
+        estiloPagina = document.createElement('style');
+        estiloPagina.id = 'doc-print-page';
+        estiloPagina.textContent = '@page { size: A4 landscape; margin: 12mm; }';
+        document.head.appendChild(estiloPagina);
+    }
     window.print();
     window.addEventListener('afterprint', function cleanup() {
+        if (estiloPagina) estiloPagina.remove();
         document.body.classList.remove('doc-modal-printing');
         printRoot.innerHTML = '';
         window.removeEventListener('afterprint', cleanup);
@@ -11816,6 +11828,7 @@ async function _salvarMedicao() {
     const prof = _agdLerProf('med-prof');
     if (!data) { await showAlert('Informe a data da visita.', '⚠️'); return; }
     if (!partes.rua) { await showAlert('Informe o endereço da visita.', '⚠️'); return; }
+    if (!partes.cidade) { await _avisoCidade('med'); return; }
 
     // Com profissional definido a visita ocupa a agenda dele: precisa de
     // horário e é conferida de novo contra instalações e medições já gravadas.
@@ -12078,6 +12091,7 @@ function enderecoAnexar(prefixo) {
     const cep = document.getElementById(prefixo + '-cep');
     if (!cep || cep.dataset.endLigado) return;
     cep.dataset.endLigado = '1';
+    document.getElementById(prefixo + '-cidade')?.addEventListener('input', e => e.target.classList.remove('agd-erro'));
     cep.addEventListener('input', () => {
         const m = EnderecoCore.mascaraCep(cep.value);
         if (m !== cep.value) cep.value = m;
@@ -12089,6 +12103,13 @@ function enderecoAnexar(prefixo) {
         if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); buscarEnderecoCep(prefixo); }
     });
     _enderecoBotaoCep(prefixo);
+}
+// Cidade e obrigatoria no cliente e nos agendamentos (a rota e o fiscal dependem dela).
+async function _avisoCidade(prefixo) {
+    const el = document.getElementById(prefixo + '-cidade');
+    if (el) el.classList.add('agd-erro');
+    await showAlert('Informe a cidade.', '⚠️');
+    if (el) el.focus();
 }
 function enderecoLer(prefixo) {
     const v = id => (document.getElementById(prefixo + '-' + id)?.value || '').trim();
@@ -12297,6 +12318,9 @@ function _agdFormulario(titulo, campos, onSalvar, voltar, opts) {
                 const rua = document.getElementById('agdf-' + c.id + '-rua');
                 rua.classList.remove('agd-erro');
                 if (c.obrig && !rua.value.trim()) { rua.classList.add('agd-erro'); rua.focus(); return; }
+                const cid = document.getElementById('agdf-' + c.id + '-cidade');
+                cid.classList.remove('agd-erro');
+                if (!cid.value.trim()) { await _avisoCidade('agdf-' + c.id); return; }
                 continue;
             }
             const el = document.getElementById('agdf-' + c.id);
@@ -13634,10 +13658,11 @@ async function _salvarAgendamentoInstalacao() {
     if (!prof.chave) faltando.push(['prof', 'o profissional']);
     if (!v.data)     faltando.push(['data', 'a data']);
     if (!v.hora)     faltando.push(['hora', 'o horário']);
+    if (!v.end.cidade) { campos.cidade = document.getElementById('inst-cidade'); faltando.push(['cidade', 'a cidade']); }
     if (faltando.length) {
         faltando.forEach(([k]) => campos[k]?.classList.add('agd-erro'));
-        campos[faltando[0][0]]?.focus();
         await showAlert(`Informe ${faltando.map(f => f[1]).join(', ')}.`, '⚠️');
+        campos[faltando[0][0]]?.focus();
         return;
     }
 
@@ -16426,7 +16451,7 @@ function abrirModalContaPagar(modo, manterAnexoPendente) {
                 <div class="form-group">
                     <label>Categoria</label>
                     <select id="cpm-categoria" onchange="atualizarMesRefImposto(true)">
-                        ${_opcoesCategoria(CATEGORIAS_CONTA_PAGAR)}
+                        ${_opcoesCategoriasReais('saida')}
                     </select>
                 </div>
                 <div class="form-group" id="cpm-mes-ref-grupo" style="display:none">
@@ -16460,7 +16485,7 @@ function _mesRefImposto(vencimento) {
 function atualizarMesRefImposto(mudouCategoria) {
     const grupo = document.getElementById('cpm-mes-ref-grupo'), campo = document.getElementById('cpm-mes-ref');
     if (!grupo || !campo) return;
-    const imposto = document.getElementById('cpm-categoria')?.value === 'imposto';
+    const imposto = document.getElementById('cpm-categoria')?.value === 'cat_impostos';
     grupo.style.display = imposto ? '' : 'none';
     if (!imposto) { campo.value = ''; delete campo.dataset.editado; return; }
     if (campo.dataset.editado !== '1' || !campo.value) {
@@ -16560,7 +16585,8 @@ async function adicionarContaPagarManual() {
     const credor      = document.getElementById('cpm-credor')?.value.trim() || '';
     const valor       = lerCampoMoeda('cpm-valor') || 0;
     const vencimento  = document.getElementById('cpm-vencimento')?.value;
-    const categoria   = document.getElementById('cpm-categoria')?.value || 'outro';
+    const categoriaId = document.getElementById('cpm-categoria')?.value || 'cat_outras_desp';
+    const categoria   = _categoriaLegadoDe(categoriaId);
     const mesRefDigitado = document.getElementById('cpm-mes-ref')?.value || '';
     const pedidoId    = document.getElementById('cpm-pedido')?.value || '';
     const docRaw      = document.getElementById('cpm-doc')?.value.trim() || '';
@@ -16653,7 +16679,7 @@ async function adicionarContaPagarManual() {
             somaLancada += valorFinal;
             db.contas_pagar.push(finCompletarLancamento('cp', {
                 id: paiId + i + 1, pedido_id: pedidoId ? parseInt(pedidoId) : null,
-                tipo: 'variavel', categoria, descricao: `${descricao} (parcela ${i + 1}/${numParcelas})`,
+                tipo: 'variavel', categoria, categoria_id: categoriaId, descricao: `${descricao} (parcela ${i + 1}/${numParcelas})`,
                 credor_nome: credor, valor: valorFinal, data_vencimento: vencParcela,
                 data_pagamento: null, status: 'Pendente',
                 lancamento_pai_id: paiId, parcelado: true, numero_parcelas: numParcelas, parcela_atual: i + 1,
@@ -16668,14 +16694,14 @@ async function adicionarContaPagarManual() {
         const dfId = Date.now();
         db.despesas_fixas.push({
             id: dfId, descricao, valor, dia_vencimento: new Date(vencimento + 'T12:00:00').getDate(),
-            categoria, categoria_id: FinCatCore.categoriaDoLegado({ categoria }, 'pagar'), ativo: true, periodicidade, data_inicio: vencimento, data_fim: dataFim || null,
+            categoria, categoria_id: categoriaId, ativo: true, periodicidade, data_inicio: vencimento, data_fim: dataFim || null,
             credor_nome: credor, cnpj_fornecedor: cnpjFornecedor || null
         });
         const ocorrencias = gerarOcorrenciasRecorrentes(vencimento, periodicidade, dataFim);
         ocorrencias.forEach((venc, i) => {
             db.contas_pagar.push(finCompletarLancamento('cp', {
                 id: dfId + i + 1, pedido_id: pedidoId ? parseInt(pedidoId) : null,
-                tipo: 'fixo', categoria, descricao, credor_nome: credor,
+                tipo: 'fixo', categoria, categoria_id: categoriaId, descricao, credor_nome: credor,
                 valor, data_vencimento: venc, data_pagamento: null, status: 'Pendente',
                 lancamento_pai_id: dfId, recorrente: true, periodicidade,
                 ...mesRefDe(venc), ...camposDoc
@@ -16687,7 +16713,7 @@ async function adicionarContaPagarManual() {
 
     db.contas_pagar.push(finCompletarLancamento('cp', {
         id: Date.now(), pedido_id: pedidoId ? parseInt(pedidoId) : null,
-        tipo: 'variavel', categoria, descricao, credor_nome: credor,
+        tipo: 'variavel', categoria, categoria_id: categoriaId, descricao, credor_nome: credor,
         valor, data_vencimento: vencimento, data_pagamento: null, status: 'Pendente',
         ...mesRefDe(vencimento), ...camposDoc
     }, null, detalheCriado));
@@ -17335,6 +17361,18 @@ const CATEGORIAS_CONTA_PAGAR = [['tecido', 'Tecido / Material'], ['instalador', 
 const CATEGORIAS_DESPESA_FIXA = [['aluguel', 'Aluguel'], ['salario', 'Salário'], ['conta', 'Conta (luz, internet…)'], CATEGORIA_IMPOSTO, ['outro', 'Outro']];
 function _opcoesCategoria(lista) {
     return lista.map(([valor, rotulo]) => `<option value="${valor}">${escapeHtml(rotulo)}</option>`).join('');
+}
+// Categorias reais (db.fin_categorias, ativas) de um tipo: 'saida' (pagamento) ou 'entrada' (recebimento).
+// O valor da opcao e o id da categoria.
+function _opcoesCategoriasReais(tipo, selecionada) {
+    const lista = ((db.fin_categorias && db.fin_categorias.categorias) || []).filter(c => c.tipo === tipo && c.ativo !== false);
+    const padrao = selecionada || (tipo === 'entrada' ? 'cat_outras_rec' : 'cat_outras_desp');
+    return lista.map(c => `<option value="${escapeHtml(String(c.id))}"${String(c.id) === padrao ? ' selected' : ''}>${escapeHtml(c.nome)}</option>`).join('');
+}
+// Codigo antigo (contas_pagar.categoria) coerente com a categoria escolhida: cat_impostos -> 'imposto', etc.
+function _categoriaLegadoDe(categoriaId) {
+    const mapa = FinCatCore.MAPA_LEGADO;
+    return Object.keys(mapa).find(k => mapa[k] === categoriaId) || 'outro';
 }
 // Os selects de categoria da pagina vem vazios no HTML; preenche uma vez.
 function preencherCategoriasFinanceiro() {

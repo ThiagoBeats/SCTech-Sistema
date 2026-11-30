@@ -17,7 +17,7 @@ const USUARIOS = () => [
     { id: 1, nome: 'Teste', email: 'teste@sctech.local', papel_id: 1, ativo: true, permissoes_extras: {}, senha_hash: '' },
     { id: 2, nome: 'Maria', email: 'maria@sctech.local', papel_id: 1, ativo: true, permissoes_extras: {}, senha_hash: '' },
 ];
-const CLI = () => [{ id: 1, nome: 'Ana Paula Lima', tel: '44991234567', end: 'Av. das Palmeiras, 1000' }];
+const CLI = () => [{ id: 1, nome: 'Ana Paula Lima', tel: '44991234567', end: 'Av. das Palmeiras, 1000', cidade: 'Curitiba' }];
 const pronto = () => ({ id: 26500, clienteId: 1, clienteNome: 'Ana Paula Lima', status: 'Pronto p/ Instalação', inst_agendado: false, valor: 900, amb: 'Sala' });
 
 const lerMeds = page => page.evaluate(() => JSON.parse(localStorage.getItem('sc_med')) || []);
@@ -232,7 +232,7 @@ test('agendar para si mesmo ou para profissional externo nao pede aceite', async
 });
 
 test('Maria reagendando a propria medicao nao pede aceite (a pendente vira aceita); mudar o horario de outro usuario pede de novo', async ({ page }) => {
-    const med = { id: 777, clienteId: 1, clienteNome: 'Ana Paula Lima', endereco: 'Av. das Palmeiras, 1000', rua: 'Av. das Palmeiras', numero: '1000',
+    const med = { id: 777, clienteId: 1, clienteNome: 'Ana Paula Lima', endereco: 'Av. das Palmeiras, 1000', rua: 'Av. das Palmeiras', numero: '1000', cidade: 'Curitiba',
         data: DIA, hora: '10:00', duracao: 60, status: 'Agendado', usuario_id: 2, aceite: { status: 'aceito', por: 1, em: 1, resp_em: 2 } };
     await abrir(page, 'medicoes', { sc_med: [med] });
     // Admin muda so a observacao: continua aceita

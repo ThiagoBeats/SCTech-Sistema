@@ -16,7 +16,7 @@ function dia(offset) {
     return d.toLocaleDateString('sv-SE');
 }
 
-const CLI = () => [{ id: 1, nome: 'Ana Paula Lima', tel: '44991234567', end: 'Av. das Palmeiras, 1000' }];
+const CLI = () => [{ id: 1, nome: 'Ana Paula Lima', tel: '44991234567', end: 'Av. das Palmeiras, 1000', cidade: 'Curitiba' }];
 const MAT = () => [{ id: 1, nome: 'Trilho', unidade: 'un', estoque_atual: 10 }];
 
 async function abrir(page, view, dados) {

@@ -208,7 +208,9 @@ function emitirNotaPedido(pedidoId) {
         <h4 class="nf-sub">Tomador</h4>
         <div class="nf-grade">
             ${campo('nf-tom-nome', 'Nome', t.nome)}${campo('nf-tom-doc', 'CPF/CNPJ', t.doc)}
-            ${campo('nf-tom-end', 'Endereço', t.endereco)}${campo('nf-tom-cidade', 'Cidade', t.cidade)}
+            ${campo('nf-tom-rua', 'Rua', t.rua || t.endereco)}${campo('nf-tom-numero', 'Número', t.numero)}
+            ${campo('nf-tom-complemento', 'Complemento', t.complemento)}${campo('nf-tom-bairro', 'Bairro', t.bairro)}
+            ${campo('nf-tom-cidade', 'Cidade', t.cidade)}
             ${campo('nf-tom-uf', 'UF', t.uf, 'maxlength="2"')}${campo('nf-tom-cep', 'CEP', t.cep)}
             ${campo('nf-tom-email', 'E-mail', t.email)}
         </div>
@@ -265,7 +267,7 @@ function _nfDadosAtuais() {
     const v = id => (document.getElementById(id)?.value || '').trim();
     return {
         tipo: v('nf-tipo'),
-        tomador: { nome: v('nf-tom-nome'), doc: v('nf-tom-doc'), endereco: v('nf-tom-end'), cidade: v('nf-tom-cidade'), uf: v('nf-tom-uf'), cep: v('nf-tom-cep'), email: v('nf-tom-email') },
+        tomador: { nome: v('nf-tom-nome'), doc: v('nf-tom-doc'), endereco: [[v('nf-tom-rua'), v('nf-tom-numero')].filter(Boolean).join(', '), v('nf-tom-complemento'), v('nf-tom-bairro')].filter(Boolean).join(' - '), rua: v('nf-tom-rua'), numero: v('nf-tom-numero'), complemento: v('nf-tom-complemento'), bairro: v('nf-tom-bairro'), cidade: v('nf-tom-cidade'), uf: v('nf-tom-uf'), cep: v('nf-tom-cep'), email: v('nf-tom-email') },
         itens: _nfItensDoForm(), valor_total: _nfSomar(), observacoes: v('nf-obs')
     };
 }

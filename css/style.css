@@ -3211,6 +3211,15 @@ html[data-theme="dark"] .dre-tabela tbody tr.dre-percentual th, html[data-theme=
 .dre-tabela tbody tr.dre-liquido th { background: var(--ok-bg); color: var(--ok-text); font-size: 14px; }
 html[data-theme="dark"] .dre-tabela tbody tr.dre-liquido th { background: #16301F; color: #8FE08C; font-size: 14px; }
 .dre-tabela thead th { border-radius: 0; }
+/* Grupo e subgrupo destacados (grupo mais forte que subgrupo) e em MAIUSCULAS, nos dois temas */
+.dre-tabela tbody tr.dre-grupo th, .dre-tabela tbody tr.dre-grupo td, html[data-theme="dark"] .dre-tabela tbody tr.dre-grupo th, html[data-theme="dark"] .dre-tabela tbody tr.dre-grupo td { background: #BFD2C7; color: #0B2A1D; font-weight: 800; text-transform: uppercase; }
+.dre-tabela tbody tr.dre-subgrupo th, .dre-tabela tbody tr.dre-subgrupo td, html[data-theme="dark"] .dre-tabela tbody tr.dre-subgrupo th, html[data-theme="dark"] .dre-tabela tbody tr.dre-subgrupo td { background: #E0EBE5; color: #0B2A1D; font-weight: 700; text-transform: uppercase; }
+html[data-theme="dark"] .dre-tabela tbody tr.dre-grupo th, html[data-theme="dark"] .dre-tabela tbody tr.dre-grupo td { background: #3F5A4C; color: #F2F7F4; }
+html[data-theme="dark"] .dre-tabela tbody tr.dre-subgrupo th, html[data-theme="dark"] .dre-tabela tbody tr.dre-subgrupo td { background: #2C3F35; color: #E6EFEA; }
+.dre-tabela tbody tr.dre-grupo td.dre-neg, .dre-tabela tbody tr.dre-subgrupo td.dre-neg { color: #9B1C0F; }
+html[data-theme="dark"] .dre-tabela tbody tr.dre-grupo td.dre-neg, html[data-theme="dark"] .dre-tabela tbody tr.dre-subgrupo td.dre-neg { color: #FFB4A8; }
+#doc-modal-overlay.doc-modal-alto { z-index: 10002; }
+#doc-modal-paper.doc-paisagem { max-width: none; overflow-x: auto; }
 
 /* ── FLUXO DE CAIXA (Financeiro novo) ──────────────────────────── */
 #fin-fluxo-conteudo { min-width: 0; }

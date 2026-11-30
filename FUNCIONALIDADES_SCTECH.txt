@@ -887,7 +887,9 @@ Formulário de cadastro/edição:
     a tabela mostra "endereço — Cidade/UF". Cadastros antigos, de texto livre,
     abrem para editar com o texto inteiro em Rua e a cidade antiga em Cidade
     (salvar sem mexer mantém o mesmo endereço). As agendas de medição e
-    instalação já vêm com a cidade
+    instalação já vêm com a cidade. A Cidade é obrigatória no cadastro do
+    cliente, ao agendar medição e ao agendar instalação (novo e editar):
+    sem ela aparece "Informe a cidade." e o cursor vai para o campo
   - Botão "Salvar Cliente" (cria ou atualiza dependendo do modo)
   - Botão "Cancelar" (visível apenas no modo de edição)
 
@@ -1319,7 +1321,8 @@ Na janela do carrinho:
     (tipo NF-e/NFS-e, número e série ou código de verificação, data, valor e selo Autorizada/Cancelada) com Ver PDF,
     Baixar XML, Histórico e Cancelar nota, e o botão Emitir nota. Um pedido pode ter várias notas.
     * Emitir nota: tipo (NF-e produto / NFS-e serviço; o padrão vem de Configurar Empresa > "Tipo de nota mais usado"),
-      tomador (nome, CPF/CNPJ, endereço, cidade, UF, CEP, e-mail) e itens (descrição, quantidade, valor) já preenchidos
+      tomador (nome, CPF/CNPJ, rua, número, complemento, bairro, cidade, UF, CEP, e-mail; vem do cadastro do cliente e,
+      se ele não tiver endereço em partes, do endereço da instalação do pedido) e itens (descrição, quantidade, valor) já preenchidos
       com os dados do cliente e do pedido (o valor do pedido é repartido pela quantidade dos itens) e editáveis;
       o aviso "Emita esta nota no sistema da prefeitura/SEFAZ ou do seu contador e anexe aqui o XML e o PDF.";
       Copiar dados (texto para colar no sistema da prefeitura) e Imprimir dados; Anexar XML (obrigatório) e Anexar PDF
@@ -1363,6 +1366,8 @@ Na janela do carrinho:
     Receitas, Custos, Margem de contribuição (+ % margem), Despesas (variáveis, fixas, outras), Resultado
     operacional, Investimento, Financiamento e RESULTADO LÍQUIDO. Valores inteiros; saídas e resultados negativos
     ficam entre parênteses em vermelho; a primeira coluna fica fixa ao rolar a tabela.
+    As linhas de grupo e de subgrupo têm fundo mais forte que as categorias (grupo mais forte que subgrupo, nos
+    temas claro e escuro) e o nome em MAIÚSCULAS (na tela, nos relatórios, na impressão/PDF e no Excel).
   - Clique no valor de uma categoria: janela com os lançamentos do mês (data, descrição, pessoa, valor e total);
     clicar numa linha abre o lançamento em Lançamentos.
   - Botão Categorias (só com permissão completa na DRE): renomear, mover de subgrupo, ativar/desativar, excluir
@@ -1374,12 +1379,16 @@ Na janela do carrinho:
     (receitas = 100%; sem receita mostra —). Horizontal: valor + AH% contra o período anterior, com seta ↑/↓,
     verde (favorável) ou vermelho (desfavorável; custos e despesas ao contrário), — sem base e "> 999%".
     Período que não começa no dia 1 mostra as datas (ex.: 15/01–31/01). Clique no valor de uma categoria abre os lançamentos.
-  - PDF, Excel e Imprimir (na DRE e nos relatórios): Imprimir abre a janela de impressão (A4 paisagem, documento claro,
-    empresa, título, regime e período, todas as categorias expandidas); PDF é a mesma janela com a dica para escolher
-    "Salvar como PDF" na impressora. Excel baixa DRE_<regime>_<ano>.xlsx ou Analise_<vertical|horizontal>_<de>_<ate>.xlsx,
+  - PDF, Excel e Imprimir (na DRE, nos relatórios AV/AH e nos relatórios do Fluxo de caixa): Imprimir abre o documento
+    na janela de documentos do sistema (a mesma da proposta e da OS, com o botão Imprimir / PDF; não abre outra aba),
+    em A4 paisagem, documento claro, empresa, título, regime e período, todas as categorias expandidas; PDF é o mesmo
+    documento com a dica para escolher "Salvar como PDF" na impressora. Excel baixa DRE_<regime>_<ano>.xlsx ou Analise_<vertical|horizontal>_<de>_<ate>.xlsx,
     uma aba, números como número (saídas negativas); sem internet avisa para verificar a conexão.
   - Lançamentos: seletor Contas a pagar | Contas a receber (| Recorrências, para quem tem essa permissão), cada
     lado com a permissão de hoje (visualizar para ver; completo para criar, editar, dar baixa, cancelar, excluir).
+    * Importar nota/boleto (janela "Lançar Conta a Pagar" preenchida pelo arquivo): o campo Categoria lista as
+      categorias reais de saída ativas (inclusive as criadas pelo usuário) e grava o id da categoria; o código antigo
+      segue coerente (Impostos continua pedindo o mês de referência da guia).
     * Barra: busca, Status (Todos, Em aberto, Vencido, Pago/Recebido, Cancelado), Cliente/Fornecedor, Categoria,
       Conta, Período por Vencimento ou Competência (de/até; padrão = mês atual; conta sem vencimento sempre
       aparece), "+ Novo lançamento", "Importar nota/boleto" e "Gerar recorrências do mês" (só a pagar).

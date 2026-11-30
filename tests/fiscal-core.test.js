@@ -97,7 +97,7 @@ test('dadosNotaDoPedido: itens e total', () => {
     assert.strictEqual(d.itens[0].descricao, 'Cortina — Sala (Linho)');
     assert.strictEqual(d.valor_total, 3450);
     assert.strictEqual(d.itens.reduce((s, i) => s + i.valor_total, 0), 3450);
-    assert.deepStrictEqual(d.tomador, { nome: 'Maria da Silva', doc: '12345678909', endereco: 'Rua A, 10 - Centro', cidade: 'Campinas', uf: 'SP', cep: '13000000', email: 'm@x.com' });
+    assert.deepStrictEqual(d.tomador, { nome: 'Maria da Silva', doc: '12345678909', endereco: 'Rua A, 10 - Centro', rua: 'Rua A', numero: '10', complemento: '', bairro: 'Centro', cidade: 'Campinas', uf: 'SP', cep: '13000000', email: 'm@x.com' });
 });
 
 test('dadosNotaDoPedido: NFS-e com instalacao ganha item de servico; soma fecha ao centavo', () => {

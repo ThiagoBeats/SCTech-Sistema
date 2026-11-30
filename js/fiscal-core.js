@@ -202,14 +202,21 @@
             return { descricao: l.descricao, quantidade: l.quantidade, valor_unitario: totalC / 100 / l.quantidade, valor_total: totalC / 100 };
         });
 
-        const endereco = c.rua !== undefined
-            ? [c.rua && c.numero ? c.rua + ', ' + c.numero : c.rua, c.complemento, c.bairro].filter(Boolean).join(' - ')
-            : (c.end || '');
+        // Endereco do tomador: partes do cadastro do cliente; sem rua no cadastro, as da instalacao do pedido;
+        // cadastro antigo (texto livre) vai inteiro na rua.
+        const t = v => String(v == null ? '' : v).trim();
+        const doPed = { rua: p.inst_rua, numero: p.inst_numero, complemento: p.inst_complemento, bairro: p.inst_bairro, cidade: p.inst_cidade, uf: p.inst_uf, cep: p.inst_cep };
+        const base = c.rua ? c : (p.inst_rua ? doPed : { rua: c.rua !== undefined ? '' : (c.end || p.inst_endereco || '') });
+        const parte = k => t(base[k]) || t(c[k]) || t(doPed[k]);
+        const rua = t(base.rua), numero = t(base.numero), complemento = t(base.complemento), bairro = t(base.bairro);
+        const endereco = base === c || base === doPed
+            ? [rua && numero ? rua + ', ' + numero : rua, complemento, bairro].filter(Boolean).join(' - ')
+            : (rua || t(c.end));
         return {
             tipo,
             tomador: {
-                nome: c.nome || p.clienteNome || '', doc: docDoCliente(c), endereco,
-                cidade: c.cidade || '', uf: c.uf || '', cep: soDigitos(c.cep), email: c.email || ''
+                nome: c.nome || p.clienteNome || '', doc: docDoCliente(c), endereco, rua, numero, complemento, bairro,
+                cidade: parte('cidade'), uf: parte('uf').toUpperCase(), cep: soDigitos(parte('cep')), email: c.email || ''
             },
             itens, valor_total: valorTotal, observacoes: 'Pedido #' + p.id,
             pedido_id: p.id == null ? null : p.id, cliente_id: c.id != null ? c.id : (p.clienteId != null ? p.clienteId : null)

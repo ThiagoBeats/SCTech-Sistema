@@ -140,7 +140,7 @@ test('editar medicao antiga (sem partes) e salvar sem mexer mantem endereco e ci
 });
 
 test('instalacao sem endereco proprio segue o cliente: cartao, rota e Ir usam o endereco novo do cliente', async ({ page }) => {
-    const cli = [{ id: 1, nome: 'Ana Paula Lima', tel: '44991234567' }];
+    const cli = [{ id: 1, nome: 'Ana Paula Lima', tel: '44991234567', cidade: 'Curitiba' }];
     await entrar(page, BASE, { sc_cli: cli, sc_ped: [PED()] });
     await page.goto(BASE + '/pcp.html?view=agenda');
     await page.locator('#inst-prontos-lista .agd-pronto', { hasText: '#26200' }).click();

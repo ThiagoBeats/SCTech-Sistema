@@ -15,7 +15,7 @@ const ADMIN = { id: 1, nome: 'Teste', email: 'teste@sctech.local', papel_id: 1, 
 const MARIA = { id: 2, nome: 'Maria', email: 'maria@sctech.local', papel_id: 1, ativo: true, permissoes_extras: {}, senha_hash: '' };
 // Joana: so a Pagina Inicial (sem Producao, sem Configuracoes = sem painel completo).
 const JOANA = { id: 3, nome: 'Joana', email: 'joana@sctech.local', papel_id: 9, ativo: true, permissoes_extras: {}, senha_hash: '' };
-const CLI = () => [{ id: 1, nome: 'Ana Paula Lima', tel: '44991234567', end: 'Av. das Palmeiras, 1000' }];
+const CLI = () => [{ id: 1, nome: 'Ana Paula Lima', tel: '44991234567', end: 'Av. das Palmeiras, 1000', cidade: 'Curitiba' }];
 
 const ler = (page, k) => page.evaluate(c => JSON.parse(localStorage.getItem(c)), k);
 

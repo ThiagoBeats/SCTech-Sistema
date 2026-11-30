@@ -26,9 +26,8 @@ const STUB = `window.XLSX = { utils: { book_new: () => ({ abas: [] }),
 async function abrir(page) {
     await page.clock.setFixedTime(HOJE);
     await page.addInitScript(() => {
-        window.__html = '';
         window.__aberturas = 0;
-        window.open = () => { window.__aberturas++; return { document: { write: h => { window.__html += h; }, close() {} } }; };
+        window.open = () => { window.__aberturas++; return null; };
     });
     await entrar(page, BASE, { sc_cr: CR, sc_cp: CP });
     await page.goto(BASE + '/financeiro.html');
@@ -122,7 +121,7 @@ test('Excel da DRE: arquivo DRE_caixa_2026.xlsx com tudo expandido e numeros com
     const aoa = todas.slice(5, -1);
     expect(aoa[0].slice(0, 3)).toEqual(['RESULTADO', 'Jan/26', 'Fev/26']);
     expect(aoa[0][13]).toBe('Total 2026');
-    expect(aoa[1][0]).toBe('Receitas operacionais');
+    expect(aoa[1][0]).toBe('RECEITAS OPERACIONAIS');
     expect(aoa[1][1]).toBe(10000);
     expect(aoa[1][13]).toBe(25000);
     const rotulos = aoa.map(r => String(r[0]).trim());
@@ -145,7 +144,7 @@ test('Excel do relatorio: Analise_vertical com valor e AV% como numeros', async 
     const A = () => x.wb.abas[0].aoa.slice(5);
     expect(x.wb.abas[0].aoa.slice(1, 4)).toEqual([['Análise Vertical'], ['Regime: Caixa'], ['Período: 01/01/2026 a 24/11/2026']]);
     expect(A()[0].slice(0, 3)).toEqual(['RESULTADO', 'Jan/26', 'Jan/26 AV%']);
-    expect(A()[1].slice(0, 3)).toEqual(['Receitas operacionais', 10000, 100]);
+    expect(A()[1].slice(0, 3)).toEqual(['RECEITAS OPERACIONAIS', 10000, 100]);
     await page.evaluate(() => { window.__xlsx = null; });
     await tipo(page, 'horizontal');
     await page.locator('#dre-rel-excel').click();
@@ -153,7 +152,7 @@ test('Excel do relatorio: Analise_vertical com valor e AV% como numeros', async 
     x = await page.evaluate(() => window.__xlsx);
     expect(x.nome).toBe('Analise_horizontal_2026-01-01_2026-11-24.xlsx');
     expect(A()[0].slice(0, 4)).toEqual(['RESULTADO', 'Jan/26', 'Fev/26', 'Fev/26 AH%']);
-    expect(A()[1].slice(0, 4)).toEqual(['Receitas operacionais', 10000, 15000, 50]);
+    expect(A()[1].slice(0, 4)).toEqual(['RECEITAS OPERACIONAIS', 10000, 15000, 50]);
 });
 
 test('Sem internet: Excel avisa que nao foi possivel carregar o gerador de planilhas', async ({ page }) => {
@@ -167,20 +166,21 @@ test('Sem internet: Excel avisa que nao foi possivel carregar o gerador de plani
 test('Imprimir e PDF da DRE abrem a janela com cabecalho, regime, periodo, paisagem e tabela expandida', async ({ page }) => {
     await abrir(page);
     await page.locator('#dre-btn-imprimir').click();
-    let html = await page.evaluate(() => window.__html);
-    expect(await page.evaluate(() => window.__aberturas)).toBe(1);
-    expect(html).toContain('<title>DRE — Resultado da empresa</title>');
+    let html = await page.evaluate(() => document.getElementById('doc-modal-paper')?.innerHTML || '');
+    expect(await page.evaluate(() => window.__aberturas), 'nada de nova aba').toBe(0);
+    await expect(page.locator('#doc-modal-overlay')).toHaveClass(/active/);
+    expect(html).toContain('<h2>DRE — Resultado da empresa</h2>');
     expect(html).toContain('Regime: Caixa');
     expect(html).toContain('01/01/2026 a 31/12/2026');
-    expect(html).toContain('A4 landscape');
+    expect(html).toContain('data-paisagem');
     expect(html).toContain('doc-claro');
     expect(html).toContain('SCTech');
     expect(html).toContain('Aluguel');
     expect(html).toContain('Vendas de pedidos');
     expect(html).not.toContain('Salvar como PDF');
-    await page.evaluate(() => { window.__html = ''; });
+    await page.evaluate(() => fecharDocModal());
     await page.locator('#dre-btn-pdf').click();
-    html = await page.evaluate(() => window.__html);
+    html = await page.evaluate(() => document.getElementById('doc-modal-paper')?.innerHTML || '');
     expect(html).toContain("Escolha 'Salvar como PDF' na impressora.");
     // a tela nao muda: o grupo continua recolhido
     await expect(page.locator('#dre-tabela tr[data-chave="cat:cat_vendas"]')).toHaveCount(0);
@@ -191,8 +191,8 @@ test('Imprimir o relatorio horizontal usa o titulo, o regime escolhido e o perio
     await tipo(page, 'horizontal');
     await page.locator('#dre-rel-regime-competencia').click();
     await page.locator('#dre-rel-imprimir').click();
-    const html = await page.evaluate(() => window.__html);
-    expect(html).toContain('<title>Análise Horizontal</title>');
+    const html = await page.evaluate(() => document.getElementById('doc-modal-paper')?.innerHTML || '');
+    expect(html).toContain('<h2>Análise Horizontal</h2>');
     expect(html).toContain('Regime: Competência');
     expect(html).toContain('01/01/2026 a 24/11/2026');
     expect(html).toContain('AH%');
@@ -326,7 +326,8 @@ test('% margem com 1 casa decimal na impressao e no Excel; Excel DRE com titulo 
     await page.route(CDN, r => r.fulfill({ contentType: 'application/javascript', body: STUB }));
     await abrir(page);
     await page.locator('#dre-btn-imprimir').click();
-    expect(await page.evaluate(() => window.__html)).toContain('70,0%');
+    expect(await page.evaluate(() => document.getElementById('doc-modal-paper')?.innerHTML || '')).toContain('70,0%');
+    await page.evaluate(() => fecharDocModal());
     await page.locator('#dre-btn-excel').click();
     await page.waitForFunction(() => window.__xlsx);
     const aoa = (await page.evaluate(() => window.__xlsx)).wb.abas[0].aoa;

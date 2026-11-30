@@ -118,6 +118,7 @@ test('CEP em branco salva normal', async ({ page }) => {
     await abrir(page);
     await page.fill('#cli-nome', 'Sem CEP');
     await page.fill('#cli-rua', 'Rua Z');
+    await page.fill('#cli-cidade', 'Curitiba');
     await page.click('#cli-btn-salvar');
     await expect(page.locator('#tb-clientes')).toContainText('Sem CEP');
     const c = (await lerLS(page, 'sc_cli'))[0];

@@ -10,7 +10,7 @@ function dia(offset) {
     return d.toLocaleDateString('sv-SE');
 }
 const DIA = dia(3);
-const CLI = () => [{ id: 1, nome: 'Ana Paula Lima', tel: '44991234567', end: 'Av. das Palmeiras, 1000' }];
+const CLI = () => [{ id: 1, nome: 'Ana Paula Lima', tel: '44991234567', end: 'Av. das Palmeiras, 1000', cidade: 'Curitiba' }];
 const BLOQ = () => [{ id: 'e1', prof: 'u:1', tipo: 'bloqueio', bloqueio: 'horario', data_ini: DIA, data_fim: DIA,
     hora_ini: '14:00', hora_fim: '16:00', dia_inteiro: false, descricao: 'Dentista', criado_por: 1 }];
 

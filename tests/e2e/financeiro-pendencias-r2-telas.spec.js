@@ -145,15 +145,17 @@ test('comissao antiga paga sem conta a pagar ganha Estornar e volta a pendente',
 });
 
 // ---- Fase 2: "Imposto" numa lista so ----
-test('a opcao Imposto vem de um lugar so e aparece nas tres listas', async ({ page }) => {
+test('a opcao Imposto vem de um lugar so nas listas de despesa fixa e simulador; o lancamento usa as categorias reais', async ({ page }) => {
     await entrar(page, BASE, {});
     await page.goto(BASE + '/financeiro.html');
-    const ids = ['df-categoria', 'sim-categoria', 'cpm-categoria'];
+    const ids = ['df-categoria', 'sim-categoria'];
     // Opcoes de imposto de cada lista (pelo valor ou pelo texto), para pegar repeticao
     const opcoesImposto = () => page.evaluate(lista => lista.map(id => [...document.querySelectorAll(`#${id} option`)]
         .filter(o => o.value === 'imposto' || /imposto|tributo/i.test(o.textContent)).map(o => [o.value, o.textContent])), ids);
     await page.evaluate(() => abrirModalContaPagar('manual'));
     expect(await opcoesImposto(), 'cada lista tem o Imposto exatamente uma vez').toEqual(ids.map(() => [['imposto', 'Imposto']]));
+    // O lancamento (Lancar Conta a Pagar) lista as categorias reais de saida; Impostos tem id proprio
+    expect(await page.evaluate(() => [...document.querySelectorAll('#cpm-categoria option')].filter(o => /imposto/i.test(o.textContent)).map(o => [o.value, o.textContent]))).toEqual([['cat_impostos', 'Impostos sobre vendas']]);
     await expect(page.locator('#sim-categoria')).toHaveValue('outro');
     // Mesma fonte: trocar o rotulo num lugar so muda as tres listas
     await page.evaluate(() => {
@@ -161,7 +163,6 @@ test('a opcao Imposto vem de um lugar so e aparece nas tres listas', async ({ pa
         CATEGORIA_IMPOSTO[1] = 'Tributo';
         ['df-categoria', 'sim-categoria'].forEach(id => { document.getElementById(id).innerHTML = ''; });
         preencherCategoriasFinanceiro();
-        abrirModalContaPagar('manual');
     });
     expect(await opcoesImposto()).toEqual(ids.map(() => [['imposto', 'Tributo']]));
 });

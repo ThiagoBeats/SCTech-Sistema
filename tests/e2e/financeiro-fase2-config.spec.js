@@ -40,7 +40,7 @@ test('conta de imposto tem mes de referencia preenchido com o mes anterior ao ve
     await page.fill('#cpm-descricao', 'DAS');
     await page.fill('#cpm-valor', '500,00');
     await page.fill('#cpm-vencimento', '2027-01-20');
-    await page.selectOption('#cpm-categoria', 'imposto');
+    await page.selectOption('#cpm-categoria', 'cat_impostos');
     await expect(page.locator('#cpm-mes-ref')).toBeVisible();
     await expect(page.locator('#cpm-mes-ref')).toHaveValue('2026-12');
     await page.fill('#cpm-vencimento', '2027-03-10');
