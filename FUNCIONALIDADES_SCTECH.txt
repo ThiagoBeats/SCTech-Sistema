@@ -1059,31 +1059,38 @@ Tabela de vendedores:
 
 ── 8.2 ABA: COMISSÕES ─────────────────────────────────────────────────────────
 
-Substitui as antigas abas Comissões Pendentes e Histórico de Pagamentos. A
-comissão é um registro do pedido (seção 10.9): Registrada (pedido aprovado),
-Pendente (pedido Instalado) ou Paga.
+Só registro das comissões: não há registrar pagamento nem situação de pagamento
+(Pendente/Paga) nesta tela. O pagamento ao vendedor/arquiteto é lançado em
+Financeiro › Lançamentos (conta a pagar, categoria Comissões); o texto abaixo dos
+filtros diz isso e traz o link "Abrir Lançamentos" (para quem tem acesso). A
+comissão continua calculada e guardada no pedido desde o Orçamento (valor estimado
+enquanto o pedido muda); pedido excluído some.
 
-Filtros:
-  - Vendedor (Todos, cada vendedor e cada arquiteto)
-  - Mês (pela data de instalação; "Todos")
+Filtros (as abas Vendedores/Arquitetos escolhem o tipo):
+  - Busca (nome da pessoa, sem acento nem diferença de maiúsculas)
+  - Pessoa (Todos ou cada um do tipo)
+  - De / Até (data do pedido: a de aprovação, senão a de criação; padrão: mês atual)
+  - Status do pedido (Todos, Orçamento, Medição, Aguardando Tecido, Na Costura,
+    Pronto p/ Instalação, Aguardando Financeiro, Instalado)
 
-Cartões, um por pessoa do filtro:
-  - Acumulado (pendente + paga), A pagar (pendente) e Pago; comissão Registrada
-    não entra nos valores
-  - Botão "Pagar todos os pendentes de <nome>" (respeita o filtro de mês)
+Cartões, um por pessoa do filtro: Pedidos (quantidade) e Comissão total.
 
-Tabela (uma linha por comissão; pedido com vendedor e arquiteto tem duas):
-  - Colunas: Data (instalação) | Pedido | Cliente | Vendedor | Valor do pedido |
-    % | Comissão | Status (Registrada/Pendente/Paga) | Pago em
+Tabela (uma linha por comissão):
+  - Colunas: Data | Pedido | Cliente | Status do pedido | Valor do pedido | % |
+    Comissão
   - Clicar no número do pedido abre o pedido
-  - Linhas Pendentes têm caixa de seleção; o botão "Registrar pagamento" paga as
-    marcadas (janela com conta*, data* - hoje por padrão - e o total)
-  - Linha Paga: menu ⋮ "Desfazer pagamento" (a comissão volta a Pendente e a saída
-    some do caixa)
-  - Sem permissão (vendedores ou Contas a pagar completos) a tela só mostra os
-    dados: sem caixas, sem botões de pagar e sem o menu
-  - Pagar e desfazer nunca criam nem mexem em Contas a Pagar
-  - Links antigos (?aba=pendentes e ?aba=historico) abrem esta aba
+
+Botão "📄 Relatório": janela com Pessoa (ou Todos), De, Até e Status (caixas;
+"Todos" marca tudo) → gera o relatório na janela de documentos do sistema (Imprimir
+/ PDF, sem abrir outra aba): empresa, "Relatório de comissões — <nome ou Todos>",
+período, status escolhidos, tabela agrupada por pessoa com subtotal, total geral e
+data de emissão.
+
+Cadastro: a coluna "Situação" virou "Comissão total" (soma das comissões dos
+pedidos da pessoa). O código antigo de pagamento por Vendedores fica desligado
+atrás de COMISSAO_PAGAMENTO_NA_TELA = false.
+
+Links antigos (?aba=pendentes e ?aba=historico) abrem esta aba.
 
 Comissão de RT (Retorno Técnico para Arquiteto):
   - Configurável por pedido (campo "% RT" no formulário do pedido)
@@ -1844,6 +1851,15 @@ Voltar o pedido para Orçamento:
   - Desfazer pagamento: remove a saída (o saldo volta) e a comissão volta a
     Pendente, com registro no histórico. Comissão antiga paga por conta a pagar: a
     conta é estornada e sai do Financeiro (fica em Excluídos)
+  - Desde a entrega 5 do pacote (dez/2026) o pagamento de comissão não é mais feito
+    por Vendedores (opção A do dono): vira conta a pagar normal em Lançamentos
+    (categoria Comissões). As comissões pendentes deixam de entrar no previsto do
+    Fluxo e do Resultado do mês, e a DRE por competência deixou de contar a comissão
+    pelo mês da instalação (a conta a pagar entra pela competência dela), sem contar
+    duas vezes. Pagamentos antigos (saída de origem Comissão) continuam valendo no
+    caixa, na DRE por caixa, no Fluxo realizado e, como histórico, na DRE por
+    competência pela data do pagamento. O que está descrito a seguir sobre pagar e
+    desfazer vale só para esses registros antigos
   - O Financeiro enxerga a saída: saldos das contas, Fluxo de caixa (realizado, por
     categoria Comissões), DRE por caixa (despesa variável Comissões pela data do
     pagamento), DRE por competência (pelo mês da instalação do pedido, comissões

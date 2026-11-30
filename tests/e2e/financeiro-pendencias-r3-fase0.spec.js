@@ -54,7 +54,8 @@ test('cancelar a janela de pagamento (Escape) nao muda nada', async ({ page }) =
     expect((await lerChave(page, 'sc_cp'))[0].status).toBe('Pendente');
 });
 
-test('cancelar a janela de comissao deixa a comissao pendente', async ({ page }) => {
+// Desativado: pagamento de comissão saiu de Vendedores (opção A do dono)
+test.skip('cancelar a janela de comissao deixa a comissao pendente', async ({ page }) => {
     await entrar(page, BASE, { sc_cli: CLI, sc_vend: [{ id: 2, nome: 'Bruno', comissao_pct: 5, tipo: 'vendedor' }],
         sc_contas_fin: [{ id: 1, nome: 'Banco A', tipo: 'banco', saldo_inicial: 0, data_saldo_inicial: '2026-01-01', ativo: true }],
         sc_ped: [ped({ status: 'Instalado', valor_recebido: 1000, vendedor_id: 2, vendedor_nome: 'Bruno', comissao_valor: 50, comissao_pct: 5, comissao_status: 'pendente' })] });

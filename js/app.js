@@ -9508,14 +9508,12 @@ function renderTabelaVendedores() {
     tb.innerHTML = lista.map(v => {
         const pedidos        = db.pedidos.filter(p => p[c.id] == v.id);
         const totalComissoes = pedidos.reduce((s, p) => s + (p[c.valor] || 0), 0);
-        const comissoesPagas = pedidos.filter(p => p[c.paga]).reduce((s, p) => s + (p[c.valor] || 0), 0);
-        const pendente       = totalComissoes - comissoesPagas;
         return `<tr>
             <td><strong>${escapeHtml(v.nome)}</strong></td>
             <td style="text-align:center">${v.comissao_pct || 0}%</td>
             <td>${escapeHtml(v.tel || '—')}</td>
             <td style="text-align:center">${pedidos.length}</td>
-            <td>${pendente > 0.01 ? `<span class="badge-comissao-pendente">R$ ${pendente.toFixed(2)} pendente</span>` : '<span class="badge-comissao-paga">Em dia</span>'}</td>
+            <td>${_finBrl(totalComissoes)}</td>
             <td class="td-acoes">${menuAcoesHtml([
                 { icone: '✏️', rotulo: 'Editar', onclick: `editarVendedor(${v.id})` },
                 { icone: '🗑️', rotulo: 'Excluir', onclick: `excluirVendedor(${v.id})`, perigo: true }
@@ -9524,40 +9522,59 @@ function renderTabelaVendedores() {
     }).join('');
 }
 
-// --- TELA VENDEDORES > COMISSOES ---
-// Filtros Vendedor (todos, vendedores e arquitetos) e Mes (data de instalacao); a tabela e os cartoes saem de
-// FinanceiroCore.linhasComissoes/totaisComissoes. Pagar = registrarPagamentoComissoes (movimento de saida, sem conta a pagar).
-const _COM_STATUS_ROTULO = { registrada: 'Registrada', pendente: 'Pendente', em_cp: 'Em Contas a Pagar', paga: 'Paga' };
-const _COM_STATUS_CLASSE = { registrada: 'fin-badge-gray', pendente: 'fin-badge-pending', em_cp: 'fin-badge-pending', paga: 'fin-badge-green' };
-let _comLinhasVisiveis = [];
+// --- TELA VENDEDORES > COMISSOES (so registro; o pagamento e lancado em Financeiro > Lancamentos) ---
+// Filtros: busca por nome, pessoa, De/Ate (data do pedido: aprovacao, senao criacao) e status do pedido.
+// As linhas saem de FinanceiroCore.linhasComissoesRegistro (comissao registrada no pedido desde o Orcamento).
+// O codigo de pagamento de comissao por Vendedores (registrarPagamentoComissoes etc.) fica desligado por esta flag.
+let COMISSAO_PAGAMENTO_NA_TELA = false;   // let: os testes ligam para exercitar o codigo guardado
+let _comPadraoAplicado = false;
 
-function _comMesLabel(m) {
-    const [a, mm] = m.split('-');
-    return ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'][Number(mm) - 1] + ' de ' + a;
-}
+function _comSemAcento(s) { return String(s == null ? '' : s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim(); }
 
 function _preencherFiltrosComissoes() {
     const selV = document.getElementById('com-filtro-vend');
-    const selM = document.getElementById('com-filtro-mes');
-    if (!selV || !selM) return;
-    const atualV = selV.value, atualM = selM.value;
+    const selS = document.getElementById('com-filtro-status');
+    if (!selV || !selS) return;
+    const atualV = selV.value;
     const lista = (db.vendedores || []).filter(v => tipoDoVendedor(v) === _tipoVend).sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
     selV.innerHTML = '<option value="">Todos</option>' + lista.map(v => `<option value="${escapeHtml(String(v.id))}">${escapeHtml(v.nome)}</option>`).join('');
     selV.value = [...selV.options].some(o => o.value === atualV) ? atualV : '';
-    const meses = new Set();
-    FinanceiroCore.linhasComissoes(db.pedidos, db.vendedores, {}).forEach(l => { if (l.data) meses.add(l.data.slice(0, 7)); });
-    selM.innerHTML = '<option value="">Todos</option>' + [...meses].sort().reverse().map(m => `<option value="${m}">${_comMesLabel(m)}</option>`).join('');
-    selM.value = [...selM.options].some(o => o.value === atualM) ? atualM : '';
+    if (!selS.options.length) selS.innerHTML = '<option value="">Todos</option>' + STATUS_PIPELINE.map(s => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join('');
+    if (!_comPadraoAplicado) {
+        // Padrao: mes atual.
+        const [a, m] = hojeLocal().split('-').map(Number);
+        const ult = new Date(a, m, 0).getDate();
+        document.getElementById('com-filtro-de').value = `${a}-${String(m).padStart(2, '0')}-01`;
+        document.getElementById('com-filtro-ate').value = `${a}-${String(m).padStart(2, '0')}-${String(ult).padStart(2, '0')}`;
+        _comPadraoAplicado = true;
+    }
+}
+
+// Linhas do papel da aba, filtradas. f = { busca, vendedorId, de, ate, status: [] (vazio = todos) }.
+function _comFiltrar(f, papel) {
+    const q = _comSemAcento(f.busca);
+    const linhas = FinanceiroCore.linhasComissoesRegistro(db.pedidos, db.vendedores, { papel, vendedorId: f.vendedorId, normalizarStatus: normalizarStatus })
+        .filter(l => {
+            if (q && !_comSemAcento(l.nome).includes(q)) return false;
+            if ((f.de || f.ate) && !l.data) return false;
+            if (f.de && l.data < f.de) return false;
+            if (f.ate && l.data > f.ate) return false;
+            if (f.status && f.status.length && !f.status.includes(l.statusPedido)) return false;
+            return true;
+        });
+    linhas.sort((a, b) => String(b.data || '').localeCompare(String(a.data || '')) || (b.pedidoId - a.pedidoId));
+    return linhas;
 }
 
 function _comLinhasFiltradas() {
-    const vendedorId = document.getElementById('com-filtro-vend')?.value || '';
-    const mes = document.getElementById('com-filtro-mes')?.value || '';
-    // So o papel da aba escolhida (Vendedores ou Arquitetos).
-    const linhas = FinanceiroCore.linhasComissoes(db.pedidos, db.vendedores, { vendedorId, mes, contasPagar: db.contas_pagar })
-        .filter(l => l.papel === _tipoVend);
-    linhas.sort((a, b) => String(b.data || '').localeCompare(String(a.data || '')) || (b.pedidoId - a.pedidoId));
-    return linhas;
+    const st = document.getElementById('com-filtro-status')?.value || '';
+    return _comFiltrar({
+        busca: document.getElementById('com-filtro-busca')?.value || '',
+        vendedorId: document.getElementById('com-filtro-vend')?.value || '',
+        de: document.getElementById('com-filtro-de')?.value || '',
+        ate: document.getElementById('com-filtro-ate')?.value || '',
+        status: st ? [st] : []
+    }, _tipoVend);
 }
 
 function renderComissoes() {
@@ -9565,99 +9582,117 @@ function renderComissoes() {
     if (!tb) return;
     // Refaz os filtros a cada desenho: a lista de pessoas depende da aba Vendedores/Arquitetos.
     _preencherFiltrosComissoes();
-    const pode = _permiteGerirComissoes();
     const linhas = _comLinhasFiltradas();
-    _comLinhasVisiveis = linhas;
-    const tot = FinanceiroCore.totaisComissoes(linhas);
-    const cartoes = Object.values(tot.porVendedor).sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
-    document.getElementById('com-cartoes').innerHTML = cartoes.map(t => {
-        const chave = String(t.vendedorId != null ? t.vendedorId : 'nome:' + t.nome);
-        return `<div class="card com-cartao" data-vend="${escapeHtml(chave)}" style="flex:1 1 240px;margin:0">
+    const porPessoa = {};
+    linhas.forEach(l => {
+        const k = String(l.vendedorId != null ? l.vendedorId : 'nome:' + l.nome);
+        if (!porPessoa[k]) porPessoa[k] = { nome: l.nome, qtd: 0, total: 0 };
+        porPessoa[k].qtd++; porPessoa[k].total += l.valor;
+    });
+    document.getElementById('com-cartoes').innerHTML = Object.values(porPessoa).sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR')).map(t =>
+        `<div class="card com-cartao" style="flex:1 1 240px;margin:0">
             <h4 style="margin:0 0 8px;font-size:15px">${escapeHtml(t.nome || '—')}</h4>
-            <div style="display:flex;justify-content:space-between;font-size:13px;padding:2px 0"><span>Acumulado</span><strong class="com-acumulado">${_finBrl(t.acumulado)}</strong></div>
-            <div style="display:flex;justify-content:space-between;font-size:13px;padding:2px 0"><span>A pagar</span><strong class="com-apagar" style="color:#F43927">${_finBrl(t.aPagar)}</strong></div>
-            <div style="display:flex;justify-content:space-between;font-size:13px;padding:2px 0"><span>Pago</span><strong class="com-pago" style="color:var(--ok-text)">${_finBrl(t.pago)}</strong></div>
-            ${pode && t.pagavel > 0 ? `<button class="btn btn-sm btn-success com-pagar-todos" style="margin-top:8px;width:100%">Pagar todos os pendentes de ${escapeHtml(t.nome || '—')}</button>` : ''}
-        </div>`;
-    }).join('');
-    document.getElementById('com-sel-todos').style.visibility = pode ? 'visible' : 'hidden';
-    document.getElementById('com-sel-todos').checked = false;
-    document.getElementById('com-btn-pagar').style.display = pode ? '' : 'none';
+            <div style="display:flex;justify-content:space-between;font-size:13px;padding:2px 0"><span>Pedidos</span><strong class="com-qtd">${t.qtd}</strong></div>
+            <div style="display:flex;justify-content:space-between;font-size:13px;padding:2px 0"><span>Comissão total</span><strong class="com-total">${_finBrl(t.total)}</strong></div>
+        </div>`).join('');
+    const nota = document.getElementById('com-nota-pagamento');
+    if (nota) {
+        const link = temAcesso('financeiro.pagar', 'visualizar') ? ' <a href="financeiro.html?aba=lancamentos">Abrir Lançamentos</a>' : '';
+        nota.innerHTML = 'O pagamento das comissões é lançado em Financeiro › Lançamentos (categoria Comissões).' + link;
+    }
     if (!linhas.length) {
-        tb.innerHTML = '<tr><td colspan="11" style="text-align:center;color:#999;padding:20px;">Nenhuma comissão encontrada.</td></tr>';
-        _comAtualizarSelecao();
+        tb.innerHTML = '<tr><td colspan="7" style="text-align:center;color:#999;padding:20px;">Nenhuma comissão encontrada.</td></tr>';
         return;
     }
-    tb.innerHTML = linhas.map((l, i) => {
-        const acoes = pode && l.status === 'paga' ? menuAcoesHtml([{ icone: '↩', rotulo: 'Desfazer pagamento', onclick: `desfazerPagamentoComissaoTela(${l.pedidoId},'${l.papel}')` }]) : '';
-        return `<tr data-ped="${l.pedidoId}" data-papel="${l.papel}" data-status="${l.status}">
-            <td style="width:30px">${pode && l.status === 'pendente' ? `<input type="checkbox" class="com-sel" data-i="${i}" onchange="_comAtualizarSelecao()">` : ''}</td>
+    tb.innerHTML = linhas.map(l => `<tr data-ped="${l.pedidoId}" data-papel="${l.papel}">
             <td style="font-size:12px;white-space:nowrap">${l.data ? _finDataBR(l.data) : '—'}</td>
             <td style="font-size:12px"><span style="cursor:pointer;color:var(--primary);font-weight:bold;text-decoration:underline" onclick="abrirPedidoDaComissao(${l.pedidoId})" title="Abrir pedido">#${formatPedidoId(l.pedidoId)}</span></td>
             <td>${escapeHtml(l.clienteNome || '—')}</td>
-            <td>${escapeHtml(l.nome || '—')}${l.papel === 'arquiteto' ? ' <span style="color:#888;font-size:11px">(arquiteto)</span>' : ''}</td>
+            <td>${escapeHtml(l.statusPedido || '—')}</td>
             <td>${_finBrl(l.valorPedido)}</td>
             <td>${l.pct}%</td>
             <td><strong>${_finBrl(l.valor)}</strong></td>
-            <td><span class="fin-badge ${_COM_STATUS_CLASSE[l.status] || ''}">${_COM_STATUS_ROTULO[l.status] || l.status}</span></td>
-            <td style="font-size:12px;white-space:nowrap">${l.pagoEm ? _finDataBR(l.pagoEm) : '—'}</td>
-            <td class="td-acoes">${acoes}</td>
-        </tr>`;
-    }).join('');
-    _comAtualizarSelecao();
+        </tr>`).join('');
 }
-
-function _comSelecionadas() {
-    return [...document.querySelectorAll('#tb-comissoes .com-sel:checked')].map(cb => _comLinhasVisiveis[Number(cb.dataset.i)]).filter(Boolean);
-}
-
-function _comAtualizarSelecao() {
-    const sel = _comSelecionadas();
-    const total = sel.reduce((s, l) => s + l.valor, 0);
-    const el = document.getElementById('com-sel-resumo');
-    if (el) el.textContent = sel.length ? `${sel.length} selecionada(s): ${_finBrl(total)}` : '';
-    const btn = document.getElementById('com-btn-pagar');
-    if (btn) btn.disabled = !sel.length;
-}
-
-function comSelecionarTodos(marcado) {
-    document.querySelectorAll('#tb-comissoes .com-sel').forEach(cb => { cb.checked = marcado; });
-    _comAtualizarSelecao();
-}
-
-// A chave do cartao fica no data-vend (nunca dentro de um onclick: o nome e texto livre).
-document.addEventListener('click', e => {
-    const b = e.target.closest && e.target.closest('.com-pagar-todos');
-    if (b) pagarTodosPendentesComissao(b.closest('.com-cartao').dataset.vend);
-});
 
 function abrirPedidoDaComissao(pedidoId) { editarPedido(pedidoId); }
 
-async function _pagarLinhasComissao(linhas, titulo) {
-    if (!_permiteGerirComissoes()) { await showAlert('Você não tem permissão para realizar esta ação.', '🚫'); return; }
-    const alvos = linhas.filter(l => l.status === 'pendente');
-    if (!alvos.length) { await showAlert('Nenhuma comissão pendente para pagar.', 'ℹ️'); return; }
-    const r = await abrirModalPagarComissoes({ titulo, itens: alvos.map(l => ({ descricao: `#${formatPedidoId(l.pedidoId)} — ${l.nome}`, valor: l.valor })) });
-    if (!r) return;
-    const res = registrarPagamentoComissoes({ itens: alvos.map(l => ({ pedidoId: l.pedidoId, papel: l.papel })), contaId: r.contaId, data: r.data });
-    if (!res.ok) { await showAlert(res.erro, '⚠️'); return; }
-    salvarERecarregar(res.pagos > 1 ? 'Comissões pagas!' : 'Comissão paga!');
+// Relatorio de comissoes (PDF na janela do sistema): pessoa, De, Ate e status escolhidos numa janelinha.
+function abrirRelatorioComissoes() {
+    document.getElementById('com-rel-modal')?.remove();
+    const sel = 'width:100%;padding:6px;border:1px solid var(--border-strong);border-radius:4px;font-size:13px;box-sizing:border-box';
+    const lista = (db.vendedores || []).filter(v => tipoDoVendedor(v) === _tipoVend).sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
+    const atualV = document.getElementById('com-filtro-vend')?.value || '';
+    const o = document.createElement('div');
+    o.id = 'com-rel-modal';
+    o.className = 'sc-modal-overlay';
+    o.style.display = 'flex';
+    o.innerHTML = `<div class="sc-modal-box" style="text-align:left;max-width:460px;width:calc(100% - 32px)">
+        <h3 style="margin:0 0 12px;font-size:16px">Relatório de comissões</h3>
+        <label style="display:block;font-size:12px;margin-bottom:4px">${_tipoVend === 'arquiteto' ? 'Arquiteto' : 'Vendedor'}</label>
+        <select id="com-rel-pessoa" style="${sel};margin-bottom:10px"><option value="">Todos</option>${lista.map(v => `<option value="${escapeHtml(String(v.id))}"${String(v.id) === atualV ? ' selected' : ''}>${escapeHtml(v.nome)}</option>`).join('')}</select>
+        <div style="display:flex;gap:10px;margin-bottom:10px">
+            <div style="flex:1"><label style="display:block;font-size:12px;margin-bottom:4px">De</label><input type="date" id="com-rel-de" value="${document.getElementById('com-filtro-de')?.value || ''}" style="${sel}"></div>
+            <div style="flex:1"><label style="display:block;font-size:12px;margin-bottom:4px">Até</label><input type="date" id="com-rel-ate" value="${document.getElementById('com-filtro-ate')?.value || ''}" style="${sel}"></div>
+        </div>
+        <label style="display:block;font-size:12px;margin-bottom:4px">Status dos pedidos</label>
+        <label style="display:block;font-size:13px;margin-bottom:2px"><input type="checkbox" id="com-rel-st-todos" checked> Todos</label>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:2px 10px;margin-bottom:10px">${STATUS_PIPELINE.map(s => `<label style="font-size:13px"><input type="checkbox" class="com-rel-st" value="${escapeHtml(s)}" checked> ${escapeHtml(s)}</label>`).join('')}</div>
+        <div id="com-rel-erro" style="display:none;color:var(--danger-text);font-size:12px;margin-bottom:8px"></div>
+        <div class="sc-modal-btns"><button class="btn btn-outline" id="com-rel-cancel">Cancelar</button><button class="btn btn-success" id="com-rel-ok">Gerar PDF</button></div>
+    </div>`;
+    document.body.appendChild(o);
+    const cks = () => [...o.querySelectorAll('.com-rel-st')];
+    o.querySelector('#com-rel-st-todos').onchange = e => cks().forEach(c => { c.checked = e.target.checked; });
+    cks().forEach(c => { c.onchange = () => { o.querySelector('#com-rel-st-todos').checked = cks().every(x => x.checked); }; });
+    o.querySelector('#com-rel-cancel').onclick = () => o.remove();
+    o.querySelector('#com-rel-ok').onclick = () => {
+        const de = o.querySelector('#com-rel-de').value, ate = o.querySelector('#com-rel-ate').value;
+        const erro = t => { const e = o.querySelector('#com-rel-erro'); e.textContent = t; e.style.display = 'block'; };
+        if (de && ate && de > ate) return erro('A data inicial é depois da final.');
+        const marcados = cks().filter(c => c.checked).map(c => c.value);
+        if (!marcados.length) return erro('Escolha ao menos um status.');
+        const pessoaId = o.querySelector('#com-rel-pessoa').value;
+        o.remove();
+        _gerarRelatorioComissoes({ pessoaId, de, ate, status: marcados.length === STATUS_PIPELINE.length ? [] : marcados });
+    };
 }
 
-function registrarPagamentoComissoesSelecionadas() { return _pagarLinhasComissao(_comSelecionadas(), 'Registrar pagamento'); }
-
-function pagarTodosPendentesComissao(chave) {
-    const linhas = _comLinhasVisiveis.filter(l => String(l.vendedorId != null ? l.vendedorId : 'nome:' + l.nome) === chave && l.status === 'pendente');
-    const nome = linhas[0] ? linhas[0].nome : '';
-    return _pagarLinhasComissao(linhas, `Pagar todos os pendentes de ${nome}`);
-}
-
-async function desfazerPagamentoComissaoTela(pedidoId, papel) {
-    if (!_permiteGerirComissoes()) { await showAlert('Você não tem permissão para realizar esta ação.', '🚫'); return; }
-    if (!await showConfirm('Desfazer este pagamento? A comissão volta a ficar pendente.', '↩', 'Desfazer pagamento', 'Cancelar')) return;
-    const res = desfazerPagamentoComissao({ pedidoId, papel });
-    if (!res.ok) { await showAlert(res.erro, '⚠️'); return; }
-    salvarERecarregar('Pagamento desfeito.');
+function _gerarRelatorioComissoes({ pessoaId, de, ate, status }) {
+    const linhas = _comFiltrar({ vendedorId: pessoaId, de, ate, status }, _tipoVend);
+    const pessoa = pessoaId ? (db.vendedores || []).find(v => String(v.id) === String(pessoaId)) : null;
+    const nomePessoa = pessoa ? pessoa.nome : 'Todos';
+    const emp = getEmpresa();
+    const nomeEmp = emp.nome_fantasia || emp.razao_social || 'SCTech';
+    const grupos = {};
+    linhas.forEach(l => { const k = String(l.vendedorId != null ? l.vendedorId : 'nome:' + l.nome); (grupos[k] = grupos[k] || { nome: l.nome, itens: [] }).itens.push(l); });
+    const ordenados = Object.values(grupos).sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
+    let totalGeral = 0;
+    const corpo = ordenados.map(g => {
+        const sub = g.itens.reduce((s, l) => s + l.valor, 0);
+        totalGeral += sub;
+        return `<tr class="rel-pessoa"><td colspan="7"><strong>${escapeHtml(g.nome || '—')}</strong></td></tr>` +
+            g.itens.map(l => `<tr class="rel-linha"><td>${l.data ? _finDataBR(l.data) : '—'}</td><td>#${formatPedidoId(l.pedidoId)}</td><td>${escapeHtml(l.clienteNome || '—')}</td><td>${escapeHtml(l.statusPedido || '—')}</td><td style="text-align:right">${_finBrl(l.valorPedido)}</td><td style="text-align:right">${l.pct}%</td><td style="text-align:right">${_finBrl(l.valor)}</td></tr>`).join('') +
+            `<tr class="rel-sub"><td colspan="6" style="text-align:right"><strong>Subtotal ${escapeHtml(g.nome || '—')}</strong></td><td class="rel-subtotal" style="text-align:right"><strong>${_finBrl(sub)}</strong></td></tr>`;
+    }).join('') || '<tr><td colspan="7" style="text-align:center;color:#777;padding:10px">Nenhuma comissão no filtro escolhido.</td></tr>';
+    const periodo = (de || ate) ? `${de ? _finDataBR(de) : 'início'} a ${ate ? _finDataBR(ate) : 'hoje'}` : 'todo o período';
+    const statusTxt = status.length ? status.join(', ') : 'Todos';
+    const titulo = 'Relatório de comissões — ' + nomePessoa;
+    const html = `<style>
+        .rel-com { font-family: Arial, Helvetica, sans-serif; color: #1a1a1a; background: #fff; font-size: 11px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        .rel-com h1 { font-size: 16px; margin: 0; } .rel-com h2 { font-size: 14px; margin: 10px 0 2px; }
+        .rel-com .meta { color: #555; margin-bottom: 8px; line-height: 1.5; }
+        .rel-com table { border-collapse: collapse; width: 100%; } .rel-com th, .rel-com td { border-bottom: 1px solid #ddd; padding: 3px 6px; color: #1a1a1a; }
+        .rel-com thead th { background: #E8EBEF; text-align: left; } .rel-com .rel-pessoa td { background: #E0EBE5; } .rel-com .rel-sub td { background: #F0F2F5; }
+        .rel-com .rel-total td { background: #BFD2C7; font-size: 12px; }
+    </style><div class="doc-claro rel-com">
+        <h1>${escapeHtml(nomeEmp)}</h1>
+        <h2>${escapeHtml(titulo)}</h2>
+        <div class="meta">Período: ${escapeHtml(periodo)}<br>Status dos pedidos: ${escapeHtml(statusTxt)}<br>Emitido em ${_finDataBR(hojeLocal())}</div>
+        <table><thead><tr><th>Data</th><th>Pedido</th><th>Cliente</th><th>Status do pedido</th><th style="text-align:right">Valor do pedido</th><th style="text-align:right">%</th><th style="text-align:right">Comissão</th></tr></thead>
+        <tbody>${corpo}<tr class="rel-total"><td colspan="6" style="text-align:right"><strong>TOTAL GERAL</strong></td><td id="rel-total-geral" style="text-align:right"><strong>${_finBrl(totalGeral)}</strong></td></tr></tbody></table>
+    </div>`;
+    abrirDocModal(html, titulo);
 }
 
 function mostrarTabVendedores(tab) {
@@ -15910,6 +15945,7 @@ function _permiteGerirComissoes() { return temAcesso('vendedores', 'completo') |
 // escolhida, e a comissao vira paga. itens: [{ pedidoId, papel: 'vendedor'|'arquiteto' }]. Valida tudo antes de mexer.
 // Devolve { ok, erro, pagos, total }. Grava (pedidos, movimentos e saldo da conta).
 function registrarPagamentoComissoes({ itens, contaId, data } = {}) {
+    if (!COMISSAO_PAGAMENTO_NA_TELA) return { ok: false, erro: 'O pagamento de comissões é lançado em Financeiro › Lançamentos.' };
     if (!_permiteGerirComissoes()) return { ok: false, erro: 'Você não tem permissão para realizar esta ação.' };
     const erroData = _erroDataBaixa(data);
     if (erroData) return { ok: false, erro: erroData };
@@ -15957,6 +15993,7 @@ function registrarPagamentoComissoes({ itens, contaId, data } = {}) {
 // (ou a registrada, se o pedido ja saiu de Instalado). Pagamento antigo, feito por conta a pagar, estorna a conta
 // e a tira do Financeiro (a comissao agora e do pedido). Devolve { ok, erro }.
 function desfazerPagamentoComissao({ pedidoId, papel } = {}) {
+    if (!COMISSAO_PAGAMENTO_NA_TELA) return { ok: false, erro: 'O pagamento de comissões é lançado em Financeiro › Lançamentos.' };
     if (!_permiteGerirComissoes()) return { ok: false, erro: 'Você não tem permissão para realizar esta ação.' };
     const ped = db.pedidos.find(p => p.id == pedidoId);
     const c = CAMPOS_COMISSAO[papel], r = FinanceiroCore.CAMPOS_COMISSAO_REG[papel];
@@ -15999,6 +16036,7 @@ function desfazerPagamentoComissao({ pedidoId, papel } = {}) {
 // Janela do pagamento de comissoes: conta*, data* (hoje) e o total. Devolve { contaId, data } ou null.
 // itens: [{ descricao, valor }].
 function abrirModalPagarComissoes({ titulo, itens }) {
+    if (!COMISSAO_PAGAMENTO_NA_TELA) return Promise.resolve(null);
     return new Promise(resolve => {
         const hoje = hojeLocal();
         const contas = getContasFin().filter(c => c.ativo !== false);
@@ -17689,9 +17727,8 @@ function _resPrevisto(mes) {
     });
     const aCair = ResultadoCore.aCairNoMes({ mes, hoje, ...dadosFinanceirosBase() });
     const entradas = CaixaCore.arredondar(semanas.reduce((s, w) => s + w.entradas, 0) + cartao + aCair.entradas);
-    // Comissoes pendentes saem do caixa ate o fim do mes (pagamento manual): contam como saida prevista.
-    const comissoesPrev = FinanceiroCore.comissoesPendentesPrevistas(db.pedidos, db.contas_pagar, db.vendedores).reduce((s, c) => s + c.valor, 0);
-    const saidas = CaixaCore.arredondar(semanas.reduce((s, w) => s + w.saidas, 0) + aCair.saidas + comissoesPrev);
+    // Comissao nao entra mais na previsao: o pagamento e uma conta a pagar normal (ja contada acima).
+    const saidas = CaixaCore.arredondar(semanas.reduce((s, w) => s + w.saidas, 0) + aCair.saidas);
     // Taxas de cartao ainda previstas (CPs em aberto e as dos repasses ja baixados que ainda vao cair): saem do faturamento previsto.
     const taxas = CaixaCore.arredondar(cps.filter(c => finAberta(c) && c.categoria === 'taxa_cartao').reduce((s, c) => s + (Number(c.valor) || 0), 0) + aCair.taxas);
     return { entradas, saidas, taxas, atrasados };

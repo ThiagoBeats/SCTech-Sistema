@@ -29,7 +29,8 @@ test('confirmar pagamento com tudo pago: cancelar deixa o pedido como esta', asy
     expect((await lerChave(page, 'sc_ped'))[0].status).toBe('Aguardando Financeiro');
 });
 
-test('comissao: a conta comeca em branco e e obrigatoria ao pagar', async ({ page }) => {
+// Desativado: pagamento de comissão saiu de Vendedores (opção A do dono)
+test.skip('comissao: a conta comeca em branco e e obrigatoria ao pagar', async ({ page }) => {
     await entrar(page, BASE, { sc_cli: CLI, sc_vend: [{ id: 2, nome: 'Bruno', comissao_pct: 5, tipo: 'vendedor' }],
         sc_contas_fin: [{ id: 1, nome: 'Banco A', tipo: 'banco', saldo_inicial: 0, data_saldo_inicial: '2026-01-01', ativo: true }],
         sc_formas_pag: [{ nome: '50% entrada + 50% na instalação', desconto: 0, entrada: 50 }],

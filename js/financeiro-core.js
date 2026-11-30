@@ -439,6 +439,32 @@
         return out;
     }
 
+    // Tela Vendedores > Comissoes (so registro, sem pagamento): uma linha por comissao do pedido, desde o Orcamento.
+    // Data = data_aprovacao do pedido, senao a data de criacao (data_criacao ou o id, se for carimbo de tempo).
+    // opcoes: { papel, vendedorId, normalizarStatus(fn) }. Linha: { pedidoId, papel, vendedorId, nome, data, clienteNome, statusPedido, valorPedido, pct, valor }.
+    function dataDoPedidoComissao(p) {
+        if (p.data_aprovacao) return dataLocalISO(p.data_aprovacao);
+        if (p.data_criacao) return dataLocalISO(p.data_criacao);
+        return typeof p.id === 'number' && p.id > 1e11 ? dataLocalISO(p.id) : null;
+    }
+    function linhasComissoesRegistro(pedidos, vendedores, opcoes) {
+        const { papel: so, vendedorId, normalizarStatus } = opcoes || {};
+        const out = [];
+        (pedidos || []).forEach(p => {
+            Object.keys(CAMPOS_COMISSAO).forEach(papel => {
+                if (so && papel !== so) return;
+                if (!temComissao(p, papel)) return;
+                const c = CAMPOS_COMISSAO[papel];
+                const id = p[c.id] != null && p[c.id] !== '' ? p[c.id] : null;
+                if (vendedorId != null && vendedorId !== '' && String(id) !== String(vendedorId)) return;
+                const v = id != null ? (vendedores || []).find(x => String(x.id) === String(id)) : null;
+                out.push({ pedidoId: p.id, papel, vendedorId: id, nome: (v && v.nome) || p[c.nome] || '', data: dataDoPedidoComissao(p), clienteNome: p.clienteNome || '',
+                    statusPedido: normalizarStatus ? normalizarStatus(p.status) : p.status, valorPedido: Number(p.valor) || 0, pct: Number(p[c.pct]) || 0, valor: arredondar(p[c.valor]) });
+            });
+        });
+        return out;
+    }
+
     // Cartoes: Acumulado = pendente + paga; A pagar = pendente; Pago = paga. Geral e por vendedor.
     function totaisComissoes(linhas) {
         // aPagar inclui o que esta em Contas a Pagar; pagavel = so o pendente (o que Vendedores paga).
@@ -519,7 +545,7 @@
         tecidosDoPedido, custoSnapshotPedido, resultadoPedido, contasComissaoDoPedido, parcelasCompra, acharContaDuplicadaNota, unidadesDeContas, ligarNfesAContas, contaUnicaPorValor,
         dataLocalISO, planoMigracaoFase0, somarMesesData,
         CAMPOS_COMISSAO_REG, STATUS_COMISSAO, MOTIVO_COMISSAO_V2, temComissao, statusEsperadoComissao, sincronizarStatusComissoes, papelDaContaComissao,
-        comissoesContaveis, comissoesPendentesPrevistas, linhasComissoes, totaisComissoes, planoMigracaoComissao
+        comissoesContaveis, comissoesPendentesPrevistas, linhasComissoes, linhasComissoesRegistro, dataDoPedidoComissao, totaisComissoes, planoMigracaoComissao
     };
 
     if (typeof module !== 'undefined' && module.exports) module.exports = api;

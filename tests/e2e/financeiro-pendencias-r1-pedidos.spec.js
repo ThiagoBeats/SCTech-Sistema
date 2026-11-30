@@ -50,7 +50,8 @@ test('comissao paga perde a marca de pedido cancelado ao chegar de novo em Insta
     expect(cps.find(c => c.id === 701).pedido_cancelado).toBeUndefined();
 });
 
-test('comissao RT antiga pendente (migrada para o pedido) aparece e e paga em Vendedores (aba Arquitetos)', async ({ page }) => {
+// Desativado: pagamento de comissão saiu de Vendedores (opção A do dono)
+test.skip('comissao RT antiga pendente (migrada para o pedido) aparece e e paga em Vendedores (aba Arquitetos)', async ({ page }) => {
     const rt = { id: 801, pedido_id: 26500, descricao: 'RT Studio', credor_nome: 'Studio M', valor: 70, categoria: 'comissao_rt',
         data_vencimento: '2026-10-20', data_pagamento: null, status: 'Pendente', tipo: 'variavel' };
     await entrar(page, BASE, { sc_cli: CLI, sc_vend: [{ id: 3, nome: 'Studio M', comissao_pct: 7, tipo: 'arquiteto' }],

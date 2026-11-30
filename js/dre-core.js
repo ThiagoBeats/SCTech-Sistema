@@ -65,14 +65,11 @@
             const comp = r => r.data_competencia || r.data_vencimento || r.data_pagamento;
             crs.forEach(cr => { if (cr.status !== 'Cancelado' && dentro(comp(cr))) itens.push({ tipo: 'cr', reg: cr, data: dia10(comp(cr)), valor: num(cr.valor) }); });
             cps.forEach(cp => { if (cp.status !== 'Cancelado' && dentro(comp(cp))) itens.push({ tipo: 'cp', reg: cp, data: dia10(comp(cp)), valor: num(cp.valor) }); });
-            // Comissao do pedido (pendente ou paga; nao a registrada): no mes em que o pedido foi instalado.
-            const FC = fcore();
-            (p.pedidos || []).forEach(ped => {
-                const di = ped && FC.dataLocalISO(ped.data_instalado);
-                if (!di || !dentro(di)) return;
-                FC.comissoesContaveis(ped, cps).forEach(c => {
-                    itens.push({ tipo: 'comissao', reg: { id: ped.id + ':' + c.papel, categoria_id: 'cat_comissoes', descricao: 'Comissão — Pedido #' + String(ped.id) }, data: di, valor: c.valor });
-                });
+            // Comissao do pedido nao entra mais pela instalacao: o pagamento e uma conta a pagar (ja contada acima, pela
+            // competencia dela). Pagamentos antigos (movimento 'comissao') seguem como historico, pela data do pagamento.
+            (p.movimentos || []).forEach(m => {
+                if (!m || m.origem !== 'comissao' || m.sentido !== 'saida' || !dentro(m.data)) return;
+                itens.push({ tipo: 'comissao', reg: Object.assign({ categoria_id: 'cat_comissoes' }, m), data: dia10(m.data), valor: num(m.valor) });
             });
         }
 

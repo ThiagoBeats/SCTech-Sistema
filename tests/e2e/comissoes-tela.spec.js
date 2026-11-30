@@ -21,11 +21,11 @@ const dia = d => new Date(d + 'T12:00:00').getTime();
 const ped = (id, extra) => ({ id, clienteId: 1, clienteNome: 'Ana Paula Lima', status: 'Instalado', financeiro_gerado: true, valor: 1000, valor_recebido: 1000,
     ambientes: [], forma_pagamento: 'PIX', vendedor_id: 2, vendedor_nome: 'Bruno', comissao_pct: 5, comissao_valor: 50, ...extra });
 const PEDIDOS = () => [
-    ped(26701, { data_instalado: dia('2026-10-20'), comissao_status: 'pendente', arq_id: 3, arq_nome: 'Studio M', arq_comissao_pct: 10, arq_comissao_valor: 100, arq_comissao_status: 'pendente' }),
-    ped(26702, { data_instalado: dia('2026-11-10'), valor: 1600, comissao_pct: 5, comissao_valor: 80, comissao_status: 'pendente' }),
-    ped(26703, { data_instalado: dia('2026-11-12'), valor: 600, comissao_valor: 30, comissao_status: 'paga', comissao_paga: true, comissao_data_pgto: dia('2026-11-13') }),
-    ped(26704, { data_instalado: dia('2026-11-15'), vendedor_id: 4, vendedor_nome: 'Carla', comissao_pct: 8, comissao_valor: 40, comissao_status: 'pendente' }),
-    ped(26705, { status: 'Medição', data_instalado: undefined, comissao_valor: 20, comissao_status: 'registrada' }),
+    ped(26701, { data_aprovacao: '2026-10-20', data_instalado: dia('2026-10-20'), comissao_status: 'pendente', arq_id: 3, arq_nome: 'Studio M', arq_comissao_pct: 10, arq_comissao_valor: 100, arq_comissao_status: 'pendente' }),
+    ped(26702, { data_aprovacao: '2026-11-10', data_instalado: dia('2026-11-10'), valor: 1600, comissao_pct: 5, comissao_valor: 80, comissao_status: 'pendente' }),
+    ped(26703, { data_aprovacao: '2026-11-12', data_instalado: dia('2026-11-12'), valor: 600, comissao_valor: 30, comissao_status: 'paga', comissao_paga: true, comissao_data_pgto: dia('2026-11-13') }),
+    ped(26704, { data_aprovacao: '2026-11-15', data_instalado: dia('2026-11-15'), vendedor_id: 4, vendedor_nome: 'Carla', comissao_pct: 8, comissao_valor: 40, comissao_status: 'pendente' }),
+    ped(26705, { data_aprovacao: '2026-11-16', status: 'Medição', data_instalado: undefined, comissao_valor: 20, comissao_status: 'registrada' }),
 ];
 const saldo = async (page, i) => {
     await page.waitForFunction(() => typeof CaixaCore !== 'undefined' && typeof db !== 'undefined' && db.pedidos);
@@ -36,6 +36,8 @@ async function abrir(page, extras) {
     await page.clock.setFixedTime(HOJE);
     await entrar(page, BASE, { sc_cli: CLI, sc_vend: VEND, sc_contas_fin: CONTAS, sc_ped: PEDIDOS(), ...(extras || {}) });
     await page.goto(BASE + '/vendedores.html?aba=comissoes');
+    await page.fill('#com-filtro-de', '');   // o padrao e o mes atual; aqui interessa ver todos
+    await page.fill('#com-filtro-ate', '');
 }
 const linha = (page, pedido, papel) => page.locator(`#tb-comissoes tr[data-ped="${pedido}"]${papel ? `[data-papel="${papel}"]` : ''}`);
 const cartao = (page, nome) => page.locator('.com-cartao', { has: page.locator('h4', { hasText: nome }) });
@@ -51,13 +53,12 @@ test('abas: so Cadastro e Comissoes; a tela traz filtros, cartoes e a tabela', a
     await abrir(page);
     await expect(page.locator('.vend-tab-btn')).toHaveText(['📋 Cadastro', '💰 Comissões']);
     await expect(page.locator('#tab-vend-comissoes')).toHaveClass(/active/);
-    await expect(page.locator('#tab-vend-comissoes thead th')).toHaveText(['', 'Data', 'Pedido', 'Cliente', 'Vendedor', 'Valor do pedido', '%', 'Comissão', 'Status', 'Pago em', '']);
+    await expect(page.locator('#tab-vend-comissoes thead th')).toHaveText(['Data', 'Pedido', 'Cliente', 'Status do pedido', 'Valor do pedido', '%', 'Comissão']);
     // As abas Vendedores/Arquitetos continuam visiveis em Comissoes e filtram a lista.
     await expect(page.locator('.vend-tipo-btn')).toHaveCount(2);
     await expect(page.locator('.vend-tipo-btn').first()).toBeVisible();
     await expect(page.locator('.vend-tipo-btn[data-tipo="vendedor"]')).toHaveClass(/active/);
     await expect(page.locator('#com-filtro-vend option')).toHaveText(['Todos', 'Bruno', 'Carla']);
-    await expect(page.locator('#com-filtro-mes option')).toHaveText(['Todos', 'novembro de 2026', 'outubro de 2026']);
     await expect(page.locator('#tb-comissoes tr')).toHaveCount(5);
     await page.locator('.vend-tipo-btn[data-tipo="arquiteto"]').click();
     await expect(page.locator('#tab-vend-comissoes')).toHaveClass(/active/);
@@ -70,35 +71,29 @@ test('abas: so Cadastro e Comissoes; a tela traz filtros, cartoes e a tabela', a
     await expect(page.locator('#tab-vend-comissoes')).toHaveClass(/active/);
 });
 
-test('filtros vendedor e mes; cartoes batem com as linhas (registrada nao entra)', async ({ page }) => {
+test('filtros pessoa e periodo; cartoes Pedidos e Comissao total batem com as linhas', async ({ page }) => {
     await abrir(page);
     // Todos: um cartao por pessoa
-    await expect(cartao(page, 'Bruno').locator('.com-acumulado')).toHaveText('R$ 160,00');
-    await expect(cartao(page, 'Bruno').locator('.com-apagar')).toHaveText('R$ 130,00');
-    await expect(cartao(page, 'Bruno').locator('.com-pago')).toHaveText('R$ 30,00');
-    await expect(cartao(page, 'Carla').locator('.com-apagar')).toHaveText('R$ 40,00');
+    await expect(cartao(page, 'Bruno').locator('.com-qtd')).toHaveText('4');
+    await expect(cartao(page, 'Bruno').locator('.com-total')).toHaveText('R$ 180,00');
+    await expect(cartao(page, 'Carla').locator('.com-total')).toHaveText('R$ 40,00');
     await expect(cartao(page, 'Studio M')).toHaveCount(0);
-    await expect(linha(page, 26705)).toContainText('Registrada');
-    await expect(linha(page, 26705).locator('.com-sel')).toHaveCount(0);
-    await expect(linha(page, 26701, 'vendedor')).toContainText('Pendente');
-    await expect(linha(page, 26703)).toContainText('Paga');
-    await expect(linha(page, 26703)).toContainText('13/11/2026');
+    await expect(linha(page, 26705)).toContainText('Medição');
     await expect(linha(page, 26702)).toContainText('R$ 1.600,00');
     await expect(linha(page, 26702)).toContainText('5%');
-    // Vendedor
+    await expect(linha(page, 26703)).toContainText('12/11/2026');
+    // Pessoa
     await page.selectOption('#com-filtro-vend', '2');
     await expect(page.locator('#tb-comissoes tr')).toHaveCount(4);
     await expect(page.locator('.com-cartao')).toHaveCount(1);
-    // Mes (data de instalacao)
-    await page.selectOption('#com-filtro-mes', '2026-11');
-    await expect(page.locator('#tb-comissoes tr')).toHaveCount(2);
-    await expect(cartao(page, 'Bruno').locator('.com-acumulado')).toHaveText('R$ 110,00');
-    await expect(cartao(page, 'Bruno').locator('.com-apagar')).toHaveText('R$ 80,00');
-    await expect(cartao(page, 'Bruno').locator('.com-pago')).toHaveText('R$ 30,00');
+    // Periodo (data de aprovacao do pedido)
+    await page.fill('#com-filtro-de', '2026-11-01');
+    await expect(page.locator('#tb-comissoes tr')).toHaveCount(3);
+    await expect(cartao(page, 'Bruno').locator('.com-total')).toHaveText('R$ 130,00');
     // Arquiteto: aba Arquitetos
-    await page.selectOption('#com-filtro-mes', '');
+    await page.fill('#com-filtro-de', '');
     await page.locator('.vend-tipo-btn[data-tipo="arquiteto"]').click();
-    await expect(cartao(page, 'Studio M').locator('.com-acumulado')).toHaveText('R$ 100,00');
+    await expect(cartao(page, 'Studio M').locator('.com-total')).toHaveText('R$ 100,00');
     await page.selectOption('#com-filtro-vend', '3');
     await expect(page.locator('#tb-comissoes tr')).toHaveCount(1);
     await expect(linha(page, 26701, 'arquiteto')).toContainText('R$ 100,00');
@@ -115,12 +110,13 @@ test('sem o botao Voltar ao trocar entre Cadastro e Comissoes', async ({ page })
 
 test('clicar no pedido abre o pedido', async ({ page }) => {
     await abrir(page);
-    await linha(page, 26702).locator('td:nth-child(3) span').click();
+    await linha(page, 26702).locator('td:nth-child(2) span').click();
     await page.waitForURL(/pedido\.html/);
     expect(await page.evaluate(() => localStorage.getItem('sc_editando_id'))).toBe('26702');
 });
 
-test('registrar pagamento de 2 linhas: paga, Pago em, saida na conta escolhida e nada em Contas a Pagar', async ({ page }) => {
+// Desativado: pagamento de comissão saiu de Vendedores (opção A do dono)
+test.skip('registrar pagamento de 2 linhas: paga, Pago em, saida na conta escolhida e nada em Contas a Pagar', async ({ page }) => {
     await abrir(page);
     await expect(page.locator('#com-btn-pagar')).toBeDisabled();
     await linha(page, 26701, 'vendedor').locator('.com-sel').check();
@@ -147,7 +143,8 @@ test('registrar pagamento de 2 linhas: paga, Pago em, saida na conta escolhida e
     await expect.poll(() => saldo(page, 0)).toBe(1000);
 });
 
-test('pagar todos os pendentes de um vendedor respeita o filtro de mes e nao paga os dos outros', async ({ page }) => {
+// Desativado: pagamento de comissão saiu de Vendedores (opção A do dono)
+test.skip('pagar todos os pendentes de um vendedor respeita o filtro de mes e nao paga os dos outros', async ({ page }) => {
     await abrir(page);
     await page.selectOption('#com-filtro-mes', '2026-11');
     await cartao(page, 'Bruno').locator('button', { hasText: 'Pagar todos os pendentes de Bruno' }).click();
@@ -162,7 +159,8 @@ test('pagar todos os pendentes de um vendedor respeita o filtro de mes e nao pag
     await expect.poll(() => saldo(page, 0)).toBe(920);
 });
 
-test('desfazer pagamento: volta a pendente, tira a saida e o saldo volta', async ({ page }) => {
+// Desativado: pagamento de comissão saiu de Vendedores (opção A do dono)
+test.skip('desfazer pagamento: volta a pendente, tira a saida e o saldo volta', async ({ page }) => {
     await abrir(page);
     await linha(page, 26702).locator('.com-sel').check();
     await page.locator('#com-btn-pagar').click();
@@ -184,7 +182,8 @@ test('desfazer pagamento: volta a pendente, tira a saida e o saldo volta', async
     expect((await ler(page, 'sc_cp')) || []).toHaveLength(0);
 });
 
-test('sem permissao nao ve os botoes de pagar nem selecionar', async ({ page }) => {
+// Desativado: pagamento de comissão saiu de Vendedores (opção A do dono)
+test.skip('sem permissao nao ve os botoes de pagar nem selecionar', async ({ page }) => {
     await abrir(page);
     await page.evaluate(() => {
         const u = JSON.parse(localStorage.getItem('sc_usr'));
@@ -200,7 +199,8 @@ test('sem permissao nao ve os botoes de pagar nem selecionar', async ({ page }) 
     await expect(cartao(page, 'Bruno').locator('.com-apagar')).toHaveText('R$ 130,00');
 });
 
-test('pagar todos funciona com nome com apostrofo e sem id de vendedor (sem codigo no onclick)', async ({ page }) => {
+// Desativado: pagamento de comissão saiu de Vendedores (opção A do dono)
+test.skip('pagar todos funciona com nome com apostrofo e sem id de vendedor (sem codigo no onclick)', async ({ page }) => {
     const peds = [ped(26710, { data_instalado: dia('2026-11-10'), vendedor_id: null, vendedor_nome: "D'Ávila", comissao_valor: 40, comissao_status: 'pendente' })];
     await abrir(page, { sc_ped: peds });
     const botao = cartao(page, "D'Ávila").locator('button', { hasText: "Pagar todos os pendentes de D'Ávila" });
@@ -213,7 +213,8 @@ test('pagar todos funciona com nome com apostrofo e sem id de vendedor (sem codi
     expect((await ler(page, 'sc_ped'))[0].comissao_status).toBe('paga');
 });
 
-test('desfazer pagamento solta a linha de extrato conciliada com a saida (sem o Fluxo carregado)', async ({ page }) => {
+// Desativado: pagamento de comissão saiu de Vendedores (opção A do dono)
+test.skip('desfazer pagamento solta a linha de extrato conciliada com a saida (sem o Fluxo carregado)', async ({ page }) => {
     await abrir(page);
     await linha(page, 26702).locator('.com-sel').check();
     await page.locator('#com-btn-pagar').click();
@@ -240,7 +241,8 @@ test('nao exclui pedido com comissao paga', async ({ page }) => {
     expect((await ler(page, 'sc_ped')).some(p => p.id === 26703)).toBe(true);
 });
 
-test('sem conta ativa a janela de pagamento orienta a cadastrar e bloqueia o botao', async ({ page }) => {
+// Desativado: pagamento de comissão saiu de Vendedores (opção A do dono)
+test.skip('sem conta ativa a janela de pagamento orienta a cadastrar e bloqueia o botao', async ({ page }) => {
     await abrir(page, { sc_contas_fin: [{ id: 1, nome: 'Velha', tipo: 'banco', saldo_inicial: 0, data_saldo_inicial: '2026-10-01', ativo: false }] });
     await linha(page, 26702).locator('.com-sel').check();
     await page.locator('#com-btn-pagar').click();
