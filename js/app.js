@@ -9592,7 +9592,7 @@ function mostrarTabVendedores(tab) {
     if (tab === 'lista')     renderTabelaVendedores();
     if (tab === 'comissoes') renderComissoes();
     // As abas Vendedores/Arquitetos ficam sempre visiveis; em Comissoes elas filtram a lista.
-    _tabBackBtn('.vend-sub-nav', _prevTabVend, () => mostrarTabVendedores(_prevTabVend));
+    // Sem o botao "← Voltar" nesta tela (pedido do dono): Cadastro e Comissoes ja estao lado a lado.
 }
 
 // --- FORNECEDORES ---
