@@ -281,6 +281,11 @@ test('mes antes da abertura da conta mostra 0 e avisa a data de abertura', async
     await page.locator('#fluxo-ate').dispatchEvent('change');
     await expect(valor(page, 'final')).toHaveText('R$ 500,00');
     await expect(page.locator('#fluxo-linhas')).toContainText('Abertura da conta Caixa');
+    // Conta aberta dentro do periodo: o saldo de abertura aparece no Saldo inicial, com a data.
+    await expect(valor(page, 'inicial')).toHaveText('R$ 500,00');
+    await expect(page.locator('#fluxo-kpi-inicial #fluxo-abertura')).toHaveText('Inclui abertura de conta em 20/11');
+    await expect(page.locator('#fluxo-kpi-final #fluxo-abertura')).toHaveCount(0);
+    await expect(valor(page, 'entradas')).toHaveText('R$ 0,00');
 });
 
 test('recebimentos sem conta do periodo sao avisados', async ({ page }) => {
