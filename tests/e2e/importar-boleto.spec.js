@@ -187,3 +187,11 @@ test('DANFE em PDF (rodape Sefaz Autorizadora): segue o caminho da nota com chav
     expect(await valor(page)).toBe(1234.56);
     expect(await v(page, 'cpm-doc')).toBe('35261145012345000101550010000001231000001237');
 });
+
+test('boleto que cita DANFE e traz 44 digitos continua boleto (linha, valor, CPF do beneficiario)', async ({ page }) => {
+    await abrir(page, fx('boleto-bradesco-pf.txt') + '\nRef. NF-e DANFE 35261145012345000101550010000001231000001237\n');
+    await anexar(page);
+    expect(await v(page, 'cpm-doc')).toBe('23791234540001234567489012345677116670000048750');
+    expect(await valor(page)).toBe(487.5);
+    expect(await v(page, 'cpm-credor')).toBe('CARLOS EDUARDO MENEZES');
+});

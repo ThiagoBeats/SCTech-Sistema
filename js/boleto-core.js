@@ -109,9 +109,14 @@
 
     // ---------- texto ----------
     // pdf.js/OCR as vezes poe espaco entre cada digito e em volta de . , / ("1 8 / 1 2 / 2 0 2 6").
+    // So mexe em cadeias com formato de numero (data, valor, CPF/CNPJ); "Item 1 2 3" fica como esta.
     function compactar(s) {
         const um = /(?<!\d)(\d)[ \t]+(?=\d(?!\d))/g;
-        return s.replace(/(\d)\s*([.,\/])\s*(?=\d)/g, '$1$2').replace(um, '$1').replace(um, '$1');
+        return s.replace(/(?<![\w.,\/-])\d+(?:[ \t]*[.,\/-][ \t]*\d+|[ \t]+\d+)+/g, ch => {
+            if (/[.,\/-]/.test(ch)) return ch.replace(/(\d)\s*([.,\/-])\s*(?=\d)/g, '$1$2').replace(um, '$1').replace(um, '$1');
+            const grupos = ch.split(/[ \t]+/);
+            return grupos.length >= 4 && grupos.every(g => g.length === 1) ? grupos.join('') : ch;
+        });
     }
     // Mesma extensao do original, sem acento e em minusculas (para casar rotulos).
     function semAcento(s) {
@@ -269,7 +274,7 @@
     function beneficiarioPorRotulo(ctx, empresaDoc) {
         // Com "Beneficiario final" no documento, ele e o fornecedor (o outro costuma ser intermediario).
         return beneficiarioComRotulo(ctx, empresaDoc, /beneficiario\s+final(?![a-z])/g)
-            || beneficiarioComRotulo(ctx, empresaDoc, /(?:beneficiario|cedente|favorecido)(?![a-z])/g);
+            || beneficiarioComRotulo(ctx, empresaDoc, /(?:beneficiario(?!\s+final)|cedente|favorecido)(?![a-z])/g);
     }
     function beneficiarioComRotulo(ctx, empresaDoc, reRot) {
         for (let i = 0; i < Math.min(ctx.n.length, 6000); i++) {
@@ -345,8 +350,9 @@
         const ctx = { l, n };
         const nTudo = n.join('\n');
 
-        if (ehDanfe(nTudo, bruto)) return vazio;
         const cod = acharLinhaDigitavel(bruto, hoje);
+        // Linha digitavel valida (47/48) manda: boleto/guia mesmo citando DANFE. So sem ela vale a deteccao de DANFE.
+        if (!cod && ehDanfe(nTudo, bruto)) return vazio;
         // Boleto bancario valido (47 digitos) e sempre boleto; guia so em arrecadacao (48) ou sem linha bancaria.
         const guia = cod && cod.tipo === 'boleto' ? null : detectarTipo(nTudo);
         let tipo = guia || (cod ? cod.tipo : null);

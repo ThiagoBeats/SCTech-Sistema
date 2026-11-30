@@ -249,3 +249,26 @@ test('texto enorme/patologico nao trava', () => {
     B.ler('vencimento '.repeat(50000), OP);
     assert.ok(Date.now() - t0 < 3000);
 });
+
+test('boleto que cita DANFE e traz um numero de 44 digitos continua boleto (linha digitavel manda)', () => {
+    const t = fx('boleto-bradesco-pf.txt') + '\nRef. NF-e DANFE 35261145012345000101550010000001231000001237\n';
+    const r = B.ler(t, OP);
+    assert.strictEqual(r.tipo, 'boleto');
+    assert.strictEqual(r.linhaDigitavel, '23791234540001234567489012345677116670000048750');
+    assert.strictEqual(r.valor, 487.5);
+    assert.strictEqual(r.beneficiario.nome, 'CARLOS EDUARDO MENEZES');
+});
+
+test('"Beneficiario Final" sem dados utilizaveis nao vira nome "Final"', () => {
+    const t = 'Beneficiário Final\nCORTINAS HORIZONTE LTDA\nCNPJ 22.334.455/0001-86\nVencimento 10/12/2026\nValor do documento 10,00\nPagador\nX';
+    const r = B.ler(t, OP);
+    assert.notStrictEqual(r.beneficiario.nome, 'Final');
+    assert.strictEqual(r.beneficiario.nome, null);
+});
+
+test('compactar so junta digitos em cadeias com formato de numero', () => {
+    assert.strictEqual(B.compactar('Item 1 2 3 do pedido'), 'Item 1 2 3 do pedido');
+    assert.strictEqual(B.compactar('Lote 12 34'), 'Lote 12 34');
+    assert.strictEqual(B.compactar('Vence 1 8 / 1 2 / 2 0 2 6 às 9 30'), 'Vence 18/12/2026 às 9 30');
+    assert.strictEqual(B.compactar('2 0 2 6'), '2026');
+});
