@@ -1,0 +1,30 @@
+Banco Itaú S.A.
+341-7
+34191.09008 12345.678903 12345.678903 1 16640000123456
+Local de pagamento
+PAGÁVEL EM QUALQUER BANCO ATÉ O VENCIMENTO
+Vencimento
+18/12/2026
+Beneficiário
+TECIDOS ALVORADA COMÉRCIO LTDA
+CNPJ 45.012.345/0001-01
+Agência/Código do Beneficiário
+0912 / 34567-8
+Data do documento
+27/11/2026
+Nº do documento
+004512/01
+Espécie DOC
+DM
+Aceite
+N
+Nosso número
+109/00012345-6
+(=) Valor do documento
+1.234,56
+Instruções (Texto de responsabilidade do beneficiário)
+Após o vencimento cobrar multa de 2%
+Pagador
+CORTINAS HORIZONTE LTDA - CNPJ 22.334.455/0001-86
+Rua das Palmeiras, 410 - Centro - Campinas/SP
+Sacador/Avalista

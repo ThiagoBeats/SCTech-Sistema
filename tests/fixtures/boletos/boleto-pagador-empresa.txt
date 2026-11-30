@@ -1,0 +1,17 @@
+Recibo do Pagador
+Pagador: CORTINAS HORIZONTE LTDA  CNPJ: 22.334.455/0001-86
+Av. Brasil, 1500 - Sala 3 - Londrina/PR
+001-9 Banco do Brasil
+00190.00009 00123.456782 90123.456783 2 16560000098000
+Beneficiário
+Aviamentos Santa Clara Eireli
+CNPJ/CPF
+46.123.456/0001-40
+Data de Vencimento
+10/12/2026
+Número do Documento
+8841
+Valor do Documento
+R$ 980,00
+Nosso número
+12345678901234567
