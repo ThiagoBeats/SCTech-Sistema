@@ -1,0 +1,37 @@
+COMO RODAR O SCTECH NO SEU COMPUTADOR
+=====================================
+
+1) Instale o Node.js (uma vez só)
+   - Acesse https://nodejs.org/pt e baixe a versão LTS (botão verde).
+   - Abra o instalador e clique em "Next" em tudo até terminar.
+   - Se o Iniciar-SCTech.bat for executado sem o Node instalado, ele avisa
+     e abre esse site sozinho.
+
+2) Abra o sistema
+   - Na pasta do sistema, dê dois cliques em "Iniciar-SCTech.bat".
+   - Uma janela preta abre (é o servidor) e o navegador abre sozinho em
+     http://localhost:3210/
+   - NÃO feche a janela preta enquanto estiver usando o sistema.
+     Pode minimizar.
+   - Se o servidor já estiver ligado, o .bat só abre o navegador.
+
+3) Para desligar
+   - Feche a janela preta (ou aperte Ctrl+C dentro dela).
+
+Avisos importantes
+   - Os dados ficam guardados no navegador deste computador, ligados ao
+     endereço http://localhost:3210/. Use sempre o mesmo navegador e não
+     mude a porta, senão o sistema abre vazio (os dados não somem, só ficam
+     no outro endereço).
+   - Se você usava o sistema abrindo os arquivos .html direto (ou por outro
+     endereço), leve os dados assim: no jeito antigo, vá em Estoque, abra o
+     menu de três pontos (ao lado de Dashboards) > Backup e clique em
+     "Exportar Backup JSON". Depois abra pelo Iniciar-SCTech.bat, entre com o
+     usuário administrador, vá no mesmo lugar (Estoque > três pontos > Backup),
+     clique em "Selecionar Arquivo JSON" e escolha o arquivo exportado.
+   - Na primeira vez num computador novo, o sistema começa vazio: entre com o
+     usuário administrador (peça o e-mail e a senha ao responsável).
+   - Só este computador acessa o sistema (celulares e outros computadores
+     da rede ficam para uma próxima etapa).
+   - Se aparecer "A porta 3210 já está em uso", feche a outra janela do
+     servidor ou o programa que está usando a porta.

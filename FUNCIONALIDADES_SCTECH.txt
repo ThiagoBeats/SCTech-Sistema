@@ -3253,6 +3253,15 @@ BANCOS (base de instituições e logos)
     BrasilAPI (cache no navegador); sem internet ou com erro, segue com a lista do sistema, sem aviso.
   - Financeiro > Resumo > Minhas contas: o selo redondo mostra a logo do banco quando houver (senão sigla e cor).
 
+SERVIDOR LOCAL (Node.js)
+  - Iniciar-SCTech.bat (pasta do sistema): dois cliques confere se o Node.js está instalado (senão avisa e abre nodejs.org),
+    liga o servidor e abre o navegador em http://localhost:3210/; se o servidor já estiver ligado, só abre o navegador.
+  - servidor/servidor.js: só módulos do Node (nada para instalar); serve apenas as páginas .html da raiz e as pastas css, js e
+    images (nunca .git, tests, Docs, servidor etc.); escuta só em 127.0.0.1 (este computador); GET /api/status responde
+    { ok, sistema, versao }. Porta fixa 3210 (os dados do navegador são separados por endereço). "npm start" também liga.
+  - servidor/LEIA-ME.txt: passo a passo para instalar o Node e usar o .bat, e como levar os dados pelo backup.
+  - Base para as próximas etapas (enviar o certificado A1 e emitir notas pelo servidor).
+
 ================================================================================
                               FIM DO DOCUMENTO
 ================================================================================
