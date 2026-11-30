@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const B = require('../js/boleto-core.js');
 
-const fx = n => fs.readFileSync(path.join(__dirname, 'fixtures', 'boletos', n), 'utf8');
+const fx = n => fs.readFileSync(path.join(__dirname, 'fixtures', 'boletos', n), 'utf8').replace(/\r\n/g, '\n'); // checkout no Windows (autocrlf) traz CRLF
 const HOJE = new Date('2026-11-30T12:00:00Z');
 const EMPRESA = '22334455000186';
 const ler = (n, extra) => B.ler(fx(n), Object.assign({ cnpjEmpresa: EMPRESA, hoje: HOJE }, extra));
