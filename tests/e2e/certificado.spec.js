@@ -169,3 +169,109 @@ test('o arquivo de backup exportado nao carrega o certificado nem a senha', asyn
     expect(json).not.toContain(SENHA);
     expect(json).not.toContain('bytes');
 });
+
+// ---------- rodada 1 da revisao ----------
+test('dados de OUTRO arquivo (ou sem sha256) nao sao mostrados: pede a senha do arquivo guardado', async ({ page }) => {
+    await abrir(page);
+    await enviar(page, 'teste-aes.pfx', SENHA);
+    await expect(page.locator('#emp-cert-titular')).toHaveText('EMPRESA TESTE LTDA');
+    // dados de outro computador/arquivo
+    await page.evaluate(() => {
+        const e = JSON.parse(localStorage.getItem('sc_empresa'));
+        e.certificado = Object.assign({}, e.certificado, { titular: 'TITULAR DE OUTRO ARQUIVO', sha256: 'abc123' });
+        localStorage.setItem('sc_empresa', JSON.stringify(e));
+    });
+    await page.reload();
+    await expect(page.locator('#emp-cert-corpo')).toContainText('Há um certificado guardado. Digite a senha para conferir.');
+    await expect(page.locator('#emp-cert-corpo')).not.toContainText('TITULAR DE OUTRO ARQUIVO');
+    await expect(page.locator('#emp-cert-selo')).toHaveCount(0);
+    // sem sha256 (dados antigos): mesma coisa
+    await page.evaluate(() => {
+        const e = JSON.parse(localStorage.getItem('sc_empresa'));
+        delete e.certificado.sha256;
+        localStorage.setItem('sc_empresa', JSON.stringify(e));
+    });
+    await page.reload();
+    await expect(page.locator('#emp-cert-titular')).toHaveCount(0);
+    await page.locator('#emp-cert-senha').fill(SENHA);
+    await page.locator('#emp-cert-conferir').click();
+    await expect(page.locator('#emp-cert-titular')).toHaveText('EMPRESA TESTE LTDA');
+    expect((await meta(page)).sha256).toMatch(/^[0-9a-f]{64}$/);
+});
+
+async function arquivoSemDados(page) {
+    await abrir(page);
+    await enviar(page, 'teste-aes.pfx', SENHA);
+    await expect(page.locator('#emp-cert-titular')).toBeVisible();
+    await page.evaluate(() => { const e = JSON.parse(localStorage.getItem('sc_empresa')); delete e.certificado; localStorage.setItem('sc_empresa', JSON.stringify(e)); });
+    await page.reload();
+    await expect(page.locator('#emp-cert-corpo')).toContainText('Há um certificado guardado.');
+}
+
+test('arquivo sem dados: Usar outro arquivo so substitui com sucesso', async ({ page }) => {
+    await arquivoSemDados(page);
+    await page.locator('#emp-cert-outro').click();
+    await expect(page.locator('#emp-cert-arquivo')).toBeVisible();
+    await enviar(page, 'outro-cnpj.pfx', 'errada');
+    await expect(page.locator('#emp-cert-msg')).toHaveText('Senha incorreta — confira e tente de novo.');
+    expect((await temArquivo(page)).nome).toBe('teste-aes.pfx');
+    await enviar(page, 'outro-cnpj.pfx', SENHA);
+    await expect(page.locator('#emp-cert-titular')).toHaveText('OUTRA EMPRESA SA');
+    expect((await temArquivo(page)).nome).toBe('outro-cnpj.pfx');
+});
+
+test('arquivo sem dados: Remover apaga o arquivo', async ({ page }) => {
+    await arquivoSemDados(page);
+    await page.locator('#emp-cert-remover').click();
+    await page.locator('#sc-modal-ok').click();
+    await expect(page.locator('#emp-cert-arquivo')).toBeVisible();
+    expect(await temArquivo(page)).toBeNull();
+});
+
+test('armazenamento cheio ao guardar os dados: volta o arquivo anterior e avisa', async ({ page }) => {
+    await abrir(page);
+    await enviar(page, 'teste-aes.pfx', SENHA);
+    await expect(page.locator('#emp-cert-titular')).toBeVisible();
+    await page.evaluate(() => {
+        const orig = Storage.prototype.setItem;
+        Storage.prototype.setItem = function (k, v) { if (k === 'sc_empresa') throw new DOMException('cheio', 'QuotaExceededError'); return orig.call(this, k, v); };
+    });
+    await page.locator('#emp-cert-trocar').click();
+    await enviar(page, 'outro-cnpj.pfx', SENHA);
+    await expect(page.locator('#emp-cert-msg')).toHaveText('Não foi possível guardar os dados do certificado (o armazenamento do navegador está cheio).');
+    expect((await temArquivo(page)).nome).toBe('teste-aes.pfx');
+    expect((await meta(page)).titular).toBe('EMPRESA TESTE LTDA');
+});
+
+test('armazenamento cheio sem certificado anterior: o arquivo novo nao fica guardado', async ({ page }) => {
+    await abrir(page);
+    await page.evaluate(() => {
+        const orig = Storage.prototype.setItem;
+        Storage.prototype.setItem = function (k, v) { if (k === 'sc_empresa') throw new DOMException('cheio', 'QuotaExceededError'); return orig.call(this, k, v); };
+    });
+    await enviar(page, 'teste-aes.pfx', SENHA);
+    await expect(page.locator('#emp-cert-msg')).toHaveText('Não foi possível guardar os dados do certificado (o armazenamento do navegador está cheio).');
+    expect(await temArquivo(page)).toBeNull();
+});
+
+test('falha ao apagar o arquivo: Remover avisa e mantem os dados', async ({ page }) => {
+    await abrir(page);
+    await enviar(page, 'teste-aes.pfx', SENHA);
+    await expect(page.locator('#emp-cert-titular')).toBeVisible();
+    await page.evaluate(() => { IDBObjectStore.prototype.delete = function () { throw new Error('bloqueado'); }; });
+    await page.locator('#emp-cert-remover').click();
+    await page.locator('#sc-modal-ok').click();
+    await expect(page.locator('#emp-cert-msg')).toHaveText('Não foi possível apagar o arquivo do certificado. Tente de novo.');
+    expect((await meta(page)).titular).toBe('EMPRESA TESTE LTDA');
+    expect((await temArquivo(page)).nome).toBe('teste-aes.pfx');
+    await expect(page.locator('#emp-cert-titular')).toBeVisible();
+});
+
+test('salvar a empresa durante o Trocar nao apaga o formulario aberto', async ({ page }) => {
+    await abrir(page, { sc_empresa: { razao_social: 'TESTE LTDA' } });
+    await enviar(page, 'teste-aes.pfx', SENHA);
+    await page.locator('#emp-cert-trocar').click();
+    await page.locator('#emp-cert-senha').fill('rascunho');
+    await page.locator('button', { hasText: 'Salvar Configurações' }).first().click();
+    await expect(page.locator('#emp-cert-senha')).toHaveValue('rascunho');
+});

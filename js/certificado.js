@@ -44,9 +44,10 @@
         if (!_forgePromessa) {
             _forgePromessa = new Promise((ok, erro) => {
                 const s = document.createElement('script');
+                const falhar = () => { if (s.parentNode) s.parentNode.removeChild(s); erro(new Error('forge')); };
                 s.src = FORGE_SRC;
-                s.onload = () => (raiz.forge && raiz.forge.pkcs12) ? ok(raiz.forge) : erro(new Error('forge'));
-                s.onerror = () => erro(new Error('forge'));
+                s.onload = () => (raiz.forge && raiz.forge.pkcs12) ? ok(raiz.forge) : falhar();
+                s.onerror = falhar;
                 document.head.appendChild(s);
             }).catch(e => { _forgePromessa = null; throw e; });
         }
@@ -66,9 +67,25 @@
     };
     const lerEmpresa = () => (typeof getEmpresa === 'function' ? getEmpresa() : JSON.parse(localStorage.getItem('sc_empresa') || '{}'));
     function gravarMeta(meta) {
-        const emp = lerEmpresa();
-        if (meta) emp.certificado = meta; else delete emp.certificado;
-        localStorage.setItem('sc_empresa', JSON.stringify(emp));
+        try {
+            const emp = lerEmpresa();
+            if (meta) emp.certificado = meta; else delete emp.certificado;
+            localStorage.setItem('sc_empresa', JSON.stringify(emp));
+            return true;
+        } catch (e) { return false; }
+    }
+    // Impressao digital do arquivo: liga os dados (sc_empresa) ao arquivo (IndexedDB).
+    // Sem crypto.subtle (pagina fora de contexto seguro) cai num resumo simples, so para o vinculo.
+    async function hashDe(buf) {
+        try {
+            if (raiz.crypto && raiz.crypto.subtle) {
+                const h = new Uint8Array(await raiz.crypto.subtle.digest('SHA-256', buf));
+                return Array.from(h).map(x => x.toString(16).padStart(2, '0')).join('');
+            }
+        } catch (e) { /* cai no resumo simples */ }
+        const b = new Uint8Array(buf); let h1 = 0x811c9dc5, h2 = 5381;
+        for (let i = 0; i < b.length; i++) { h1 = Math.imul(h1 ^ b[i], 16777619) >>> 0; h2 = (Math.imul(h2, 33) + b[i]) >>> 0; }
+        return 'f' + b.length + '-' + h1.toString(16) + h2.toString(16);
     }
     const ERROS = {
         senha: 'Senha incorreta — confira e tente de novo.',
@@ -76,6 +93,7 @@
         sem_chave: 'O arquivo não tem a chave do certificado; exporte de novo com a chave privada.',
         sem_certificado: 'Este arquivo não é um certificado A1 (.pfx ou .p12) válido.'
     };
+    const MSG_FORGE = 'Não foi possível carregar o leitor de certificados. Recarregue a página e tente de novo.';
 
     // ---------- tela ----------
     let _trocando = false;
@@ -91,7 +109,7 @@
         return '<div><div style="font-size:12px;color:#8F8F8F">' + rotulo + '</div><div style="font-weight:600">' + valor + '</div></div>';
     }
 
-    function formulario(pedirArquivo, aviso, comCancelar) {
+    function formulario(pedirArquivo, aviso, comCancelar, extras) {
         return (aviso ? '<div style="font-size:13px;margin-bottom:10px">' + esc(aviso) + '</div>' : '') +
             '<div class="grid" style="margin-bottom:0">' +
             (pedirArquivo ? '<div class="form-group"><label for="emp-cert-arquivo">Arquivo do certificado (.pfx ou .p12)</label>' +
@@ -101,7 +119,17 @@
             '<div style="display:flex;gap:10px;align-items:center;margin-top:4px">' +
             '<button class="btn btn-success" id="emp-cert-conferir" onclick="CertificadoA1.conferir()">Conferir e guardar</button>' +
             (comCancelar ? '<button class="btn btn-outline" onclick="CertificadoA1.cancelarTroca()">Cancelar</button>' : '') +
+            (extras || '') +
             '</div>';
+    }
+
+    const avisoCnpj = meta => (meta && CertificadoCore.cnpjConfere(meta.cnpj, lerEmpresa().cnpj) === false)
+        ? '<div id="emp-cert-aviso-cnpj" style="color:#e08a00;font-size:13px;margin-bottom:8px">O CNPJ do certificado é diferente do CNPJ da empresa.</div>' : '';
+
+    // Atualiza so o aviso de CNPJ diferente (sem refazer a tela: nao perde um "Trocar" em andamento).
+    function atualizarAviso() {
+        const slot = el('emp-cert-aviso-slot');
+        if (slot) slot.innerHTML = avisoCnpj(lerEmpresa().certificado || null);
     }
 
     async function render() {
@@ -109,15 +137,17 @@
         if (!corpo) return;
         const meta = lerEmpresa().certificado || null;
         const reg = await lerRegistro();
+        const hashReg = reg ? (reg.sha256 || await hashDe(reg.bytes)) : '';
+        // Os dados so valem para ESTE arquivo: sem sha256 ou com sha256 diferente, nao sao mostrados.
+        const casam = !!(meta && reg && meta.sha256 && meta.sha256 === hashReg);
         let html;
         if (_trocando) {
             html = formulario(true, '', true);
-        } else if (meta && reg) {
+        } else if (casam) {
             const sit = CertificadoCore.situacao(meta.valido_ate, hojeIso());
             const selo = sit.codigo === 'vencido' ? ['Vencido', '#F43927']
                 : sit.codigo === 'vence_logo' ? ['Vence em ' + sit.dias + (sit.dias === 1 ? ' dia' : ' dias'), '#e08a00']
                 : ['Válido', '#2e7d32'];
-            const dif = CertificadoCore.cnpjConfere(meta.cnpj, lerEmpresa().cnpj) === false;
             html = '<div style="display:flex;flex-wrap:wrap;gap:24px;margin-bottom:10px">' +
                 linha('Titular', '<span id="emp-cert-titular">' + esc(meta.titular) + '</span>') +
                 linha('CNPJ', '<span id="emp-cert-cnpj">' + esc(fmtCnpj(meta.cnpj) || 'não informado no certificado') + '</span>') +
@@ -125,65 +155,83 @@
                 linha('Válido até', '<span id="emp-cert-ate">' + fmtData(meta.valido_ate) + '</span>') +
                 linha('Situação', '<span id="emp-cert-selo" style="color:' + selo[1] + '">' + selo[0] + '</span>') +
                 '</div>' +
-                (dif ? '<div id="emp-cert-aviso-cnpj" style="color:#e08a00;font-size:13px;margin-bottom:8px">O CNPJ do certificado é diferente do CNPJ da empresa.</div>' : '') +
+                '<div id="emp-cert-aviso-slot">' + avisoCnpj(meta) + '</div>' +
                 '<div style="font-size:12px;color:#8F8F8F;margin-bottom:10px">A senha não é guardada. O arquivo fica guardado neste computador e será enviado ao servidor do sistema, onde as notas fiscais serão emitidas.</div>' +
                 '<div style="display:flex;gap:10px">' +
                 '<button class="btn btn-outline" id="emp-cert-trocar" onclick="CertificadoA1.trocar()">Trocar certificado</button>' +
                 '<button class="btn btn-outline" id="emp-cert-remover" onclick="CertificadoA1.remover()">Remover</button></div>';
-        } else if (meta && !reg) {
+        } else if (reg) {
+            // arquivo guardado, mas sem dados (ou dados de outro arquivo): confere o arquivo guardado
+            html = formulario(false, 'Há um certificado guardado. Digite a senha para conferir.', false,
+                '<button class="btn btn-outline" id="emp-cert-outro" onclick="CertificadoA1.trocar()">Usar outro arquivo</button>' +
+                '<button class="btn btn-outline" id="emp-cert-remover" onclick="CertificadoA1.remover()">Remover</button>');
+        } else if (meta) {
             html = formulario(true, 'O arquivo do certificado não está neste computador. Anexe de novo.', false);
-        } else if (!meta && reg) {
-            html = formulario(false, 'Há um certificado guardado. Digite a senha para conferir.', false);
         } else {
             html = formulario(true, '', false);
         }
         corpo.innerHTML = html + '<div id="emp-cert-msg" role="alert" style="font-size:13px;margin-top:8px;min-height:16px"></div>';
     }
 
+    let _ocupado = false;
     async function conferir() {
+        if (_ocupado) return;
+        _ocupado = true;   // travado antes de qualquer await: duplo clique nao dispara duas conferencias
         const campoSenha = el('emp-cert-senha'), campoArq = el('emp-cert-arquivo');
-        const senha = campoSenha ? campoSenha.value : '';
         const btn = el('emp-cert-conferir');
-        let bytes, nome, tamanho;
-        if (campoArq) {
-            const f = campoArq.files && campoArq.files[0];
-            if (!f) { msg('Escolha o arquivo do certificado (.pfx ou .p12).'); return; }
-            if (f.size > LIMITE) { msg('O arquivo é grande demais (máximo 1 MB).'); return; }
-            nome = f.name; tamanho = f.size;
-            try { bytes = await f.arrayBuffer(); } catch (e) { msg(ERROS.arquivo); return; }
-        } else {
-            const reg = await lerRegistro();
-            if (!reg) { await render(); return; }
-            bytes = reg.bytes; nome = reg.nome; tamanho = reg.tamanho;
-        }
-        if (!senha) { msg('Digite a senha do certificado.'); return; }
         if (btn) btn.disabled = true;
         try {
+            const senha = campoSenha ? campoSenha.value : '';
+            let bytes, nome, tamanho;
+            if (campoArq) {
+                const f = campoArq.files && campoArq.files[0];
+                if (!f) { msg('Escolha o arquivo do certificado (.pfx ou .p12).'); return; }
+                if (f.size > LIMITE) { msg('O arquivo é grande demais (máximo 1 MB).'); return; }
+                nome = f.name; tamanho = f.size;
+                try { bytes = await f.arrayBuffer(); } catch (e) { msg(ERROS.arquivo); return; }
+            } else {
+                const reg = await lerRegistro();
+                if (!reg) { await render(); return; }
+                bytes = reg.bytes; nome = reg.nome; tamanho = reg.tamanho;
+            }
+            if (!senha) { msg('Digite a senha do certificado.'); return; }
             let forge;
-            try { forge = await carregarForge(); } catch (e) { msg('Não foi possível carregar o conferidor de certificados.'); return; }
+            try { forge = await carregarForge(); } catch (e) { msg(MSG_FORGE); return; }
             const r = CertificadoCore.lerPfx(forge, paraBinario(bytes), senha);
             if (campoSenha) campoSenha.value = '';
             if (!r.ok) { msg(ERROS[r.erro] || ERROS.arquivo); return; }
+            const sha256 = await hashDe(bytes);
+            const anterior = await lerRegistro();
             try {
-                await gravarRegistro({ bytes, nome, tamanho, guardado_em: new Date().toISOString() });
+                await gravarRegistro({ bytes, nome, tamanho, sha256, guardado_em: new Date().toISOString() });
             } catch (e) { msg('Não foi possível guardar o arquivo neste navegador.'); return; }
-            gravarMeta({
+            const ok = gravarMeta({
                 nome_arquivo: nome, titular: r.titular, cnpj: r.cnpj,
-                valido_de: r.validoDe, valido_ate: r.validoAte, emissor: r.emissor,
+                valido_de: r.validoDe, valido_ate: r.validoAte, emissor: r.emissor, sha256,
                 conferido_em: new Date().toISOString()
             });
+            if (!ok) {
+                // os dados nao couberam: devolve o arquivo anterior (ou tira o novo) para tela e IndexedDB ficarem iguais
+                try { if (anterior) await gravarRegistro(anterior); else await apagarRegistro(); } catch (e) { /* melhor esforco */ }
+                msg('Não foi possível guardar os dados do certificado (o armazenamento do navegador está cheio).');
+                return;
+            }
             _trocando = false;
             await render();
             if (typeof toast === 'function') toast('Certificado conferido e guardado!', 'success');
         } finally {
             if (campoSenha) campoSenha.value = '';
             const b2 = el('emp-cert-conferir'); if (b2) b2.disabled = false;
+            _ocupado = false;
         }
     }
 
     async function remover() {
         if (typeof showConfirm === 'function' && !await showConfirm('Remover o certificado digital? O arquivo e os dados guardados serão apagados.', '⚠️', 'Remover', 'Cancelar')) return;
-        try { await apagarRegistro(); } catch (e) { /* segue: os dados saem de qualquer jeito */ }
+        try { await apagarRegistro(); } catch (e) {
+            msg('Não foi possível apagar o arquivo do certificado. Tente de novo.');
+            return;   // o arquivo continua guardado: os dados tambem ficam
+        }
         gravarMeta(null);
         _trocando = false;
         await render();
@@ -199,7 +247,7 @@
         return reg ? { bytes: reg.bytes, nome: reg.nome } : null;
     }
 
-    const api = { conferir, trocar, cancelarTroca, remover, lerArquivo, render };
+    const api = { conferir, trocar, cancelarTroca, remover, lerArquivo, render, atualizarAviso };
     raiz.CertificadoA1 = api;
     if (typeof document !== 'undefined') {
         const iniciar = () => { if (el('emp-cert-corpo')) render(); };
