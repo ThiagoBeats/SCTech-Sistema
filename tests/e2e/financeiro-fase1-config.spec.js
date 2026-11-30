@@ -54,6 +54,19 @@ test('cadastrar Caixa, Banco e Maquininha cria meios padrao ligados', async ({ p
     await expect(page.locator('#emp-meios .meio-linha')).toHaveCount(6);
 });
 
+test('campos dos meios de pagamento com o mesmo visual dos campos das contas (cantos arredondados)', async ({ page }) => {
+    await abrir(page);
+    await cadastrarTresContas(page);
+    const estilo = loc => loc.evaluate(el => { const c = getComputedStyle(el); return [c.borderTopLeftRadius, c.paddingLeft, c.height]; });
+    const conta = await estilo(page.locator('#emp-contas .conta-nome').first());
+    const meio = await estilo(page.locator('#emp-meios .meio-nome').first());
+    const sel = await estilo(page.locator('#emp-meios .meio-tipo').first());
+    expect(meio[0]).toBe(conta[0]);
+    expect(meio[1]).toBe(conta[1]);
+    expect(sel[0]).toBe(conta[0]);
+    expect(conta[0]).not.toBe('0px');
+});
+
 test('taxa da maquininha com virgula decimal vira numero', async ({ page }) => {
     await abrir(page);
     await page.click('#emp-contas-card button:has-text("Adicionar conta")');

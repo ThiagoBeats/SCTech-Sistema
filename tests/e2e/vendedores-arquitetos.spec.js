@@ -114,24 +114,29 @@ test('editar um arquiteto nao o transforma em vendedor', async ({ page }) => {
 
 // --- Comissoes --------------------------------------------------------------
 
-test('a tela de comissoes mostra vendedores e arquitetos, com cartao de cada um', async ({ page }) => {
+test('a tela de comissoes mostra vendedores na aba Vendedores e arquitetos na aba Arquitetos, com cartao de cada um', async ({ page }) => {
     await abrir(page);
     await page.click('.vend-tab-btn[data-tab="comissoes"]');
     await expect(page.locator('#tb-comissoes')).toContainText('Ana');
-    await expect(page.locator('#tb-comissoes')).toContainText('Studio M');
+    await expect(page.locator('#tb-comissoes')).not.toContainText('Studio M');
     await expect(page.locator('.com-cartao', { hasText: 'Ana' }).locator('.com-apagar')).toHaveText('R$ 50,00');
+    await page.click('.vend-tipo-btn[data-tipo="arquiteto"]');
+    await expect(page.locator('#tb-comissoes')).toContainText('Studio M');
+    await expect(page.locator('#tb-comissoes')).not.toContainText('Ana');
     await expect(page.locator('.com-cartao', { hasText: 'Studio M' }).locator('.com-apagar')).toHaveText('R$ 200,00');
     await expect(page.locator('.com-cartao', { hasText: 'Studio M' }).locator('.com-pago')).toHaveText('R$ 50,00');
+    await page.click('.vend-tipo-btn[data-tipo="vendedor"]');
     await page.selectOption('#com-filtro-vend', '1');
     await expect(page.locator('#tb-comissoes')).toContainText('Ana');
     await expect(page.locator('#tb-comissoes')).not.toContainText('Studio M');
 });
 
-test('o filtro de vendedor da tela de comissoes lista vendedores e arquitetos', async ({ page }) => {
+test('o filtro da tela de comissoes lista so as pessoas da aba escolhida', async ({ page }) => {
     await abrir(page, 'vendedores.html?tipo=arquiteto');
     await page.click('.vend-tab-btn[data-tab="comissoes"]');
-    const opcoes = await page.locator('#com-filtro-vend option').allInnerTexts();
-    expect(opcoes).toEqual(['Todos', 'Ana', 'Bruno', 'Studio M (arquiteto)']);
+    expect(await page.locator('#com-filtro-vend option').allInnerTexts()).toEqual(['Todos', 'Studio M']);
+    await page.click('.vend-tipo-btn[data-tipo="vendedor"]');
+    expect(await page.locator('#com-filtro-vend option').allInnerTexts()).toEqual(['Todos', 'Ana', 'Bruno']);
 });
 
 test('Pagar todos os pendentes do arquiteto nao paga comissao de vendedor', async ({ page }) => {
@@ -148,6 +153,7 @@ test('o pagamento ja feito aparece como Paga, com a data, na linha do arquiteto'
     await abrir(page);
     await page.click('.vend-tab-btn[data-tab="comissoes"]');
     await expect(page.locator('#tb-comissoes tr[data-ped="26001"]')).not.toContainText('Paga');
+    await page.click('.vend-tipo-btn[data-tipo="arquiteto"]');
     await expect(page.locator('#tb-comissoes tr[data-ped="26003"]')).toContainText('Studio M');
     await expect(page.locator('#tb-comissoes tr[data-ped="26003"]')).toContainText('Paga');
 });
@@ -270,9 +276,10 @@ test('pedido com os dois aparece nas duas abas, e pagar um nao paga o outro', as
     const p = (await page.evaluate(() => JSON.parse(localStorage.getItem('sc_ped'))))[0];
     expect(p.arq_comissao_paga).toBe(true);
     expect(p.comissao_paga, 'a do vendedor continua pendente').toBeFalsy();
+    await expect(page.locator('#tb-comissoes tr[data-papel="arquiteto"]')).toContainText('Paga');
+    await page.click('.vend-tipo-btn[data-tipo="vendedor"]');
     await expect(page.locator('#tb-comissoes tr[data-papel="vendedor"]')).toContainText('R$ 40,00');
     await expect(page.locator('#tb-comissoes tr[data-papel="vendedor"]')).toContainText('Pendente');
-    await expect(page.locator('#tb-comissoes tr[data-papel="arquiteto"]')).toContainText('Paga');
 });
 
 // --- A aba nao se perde ao salvar --------------------------------------------
