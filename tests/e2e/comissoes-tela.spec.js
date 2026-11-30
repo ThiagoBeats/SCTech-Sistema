@@ -233,12 +233,32 @@ test.skip('desfazer pagamento solta a linha de extrato conciliada com a saida (s
     expect((await ler(page, 'sc_fin_extrato'))[0].mov_id).toBeNull();
 });
 
-test('nao exclui pedido com comissao paga', async ({ page }) => {
-    await abrir(page);
+test('exclui pedido com comissao paga: o aviso diz que ela continua no caixa como historico', async ({ page }) => {
+    const mov = { id: 1, conta_id: 1, data: '2026-11-13', sentido: 'saida', valor: 30, origem: 'comissao', origem_id: 26703, papel: 'vendedor', categoria_id: 'cat_comissoes', descricao: 'Comissão Bruno — Pedido #26703' };
+    await abrir(page, { sc_mov_fin: [mov] });
     await page.evaluate(() => { excluirPedido(26703); });
-    await expect(page.locator('#sc-modal-msg')).toHaveText('Este pedido tem comissão paga. Desfaça o pagamento em Vendedores › Comissões antes de excluir.');
+    await expect(page.locator('#sc-modal-msg')).toContainText('A comissão já paga deste pedido continua no caixa como histórico.');
     await page.locator('#sc-modal-ok').click();
-    expect((await ler(page, 'sc_ped')).some(p => p.id === 26703)).toBe(true);
+    await expect.poll(async () => (await ler(page, 'sc_ped')).some(p => p.id === 26703)).toBe(false);
+    expect((await ler(page, 'sc_mov_fin')).map(m => m.id)).toEqual([1]);
+});
+
+test('excluir pedido cancela a conta de comissao antiga em aberto do pedido', async ({ page }) => {
+    const cp = { id: 701, pedido_id: 26702, papel_comissao: 'vendedor', categoria: 'comissao', descricao: 'Comissão', credor_nome: 'Bruno', valor: 80, status: 'Pendente', data_vencimento: '2026-11-30', tipo: 'variavel' };
+    await abrir(page, { sc_cp: [cp] });
+    await page.evaluate(() => { excluirPedido(26702); });
+    await page.locator('#sc-modal-ok').click();
+    await expect.poll(async () => (await ler(page, 'sc_ped')).some(p => p.id === 26702)).toBe(false);
+    const c = (await ler(page, 'sc_cp')).find(x => x.id === 701);
+    expect(c.status).toBe('Cancelado');
+});
+
+test('conta de comissao em Lancamentos pode ser cancelada como qualquer outra', async ({ page }) => {
+    const cp = { id: 702, pedido_id: 26702, papel_comissao: 'vendedor', categoria: 'comissao', descricao: 'Comissão', credor_nome: 'Bruno', valor: 80, status: 'Pendente', data_vencimento: '2026-11-30', tipo: 'variavel' };
+    await abrir(page, { sc_cp: [cp] });
+    const r = await page.evaluate(() => ({ pode: FinCatCore.podeCancelar(db.contas_pagar[0]).ok, fez: cancelarLancamento('cp', 702, 'Teste') }));
+    expect(r).toEqual({ pode: true, fez: true });
+    expect(await page.evaluate(() => db.contas_pagar[0].status)).toBe('Cancelado');
 });
 
 // Desativado: pagamento de comissão saiu de Vendedores (opção A do dono)

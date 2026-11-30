@@ -311,7 +311,7 @@ function _finLancAcoes(lado, r, hoje) {
     A.push({ icone: '🕘', rotulo: 'Histórico', onclick: `abrirHistoricoLancamento('${tipo}', ${id})` });
     if (r.pedido_id != null && r.pedido_id !== '' && db.pedidos.some(p => p.id == r.pedido_id)) A.push({ icone: '📦', rotulo: 'Abrir pedido', onclick: `abrirPedidoDoLancamento(${_finIdJs(r.pedido_id)})` });
     if (r.arquivo_anexo_url) A.push({ icone: '📎', rotulo: 'Ver anexo', onclick: 'verAnexoCP(' + id + ')' });
-    if (completo && sit !== 'cancelado' && !FinCatCore.ehComissao(r)) A.push({ icone: '🚫', rotulo: 'Cancelar', perigo: true, onclick: `cancelarLancamentoTela('${tipo}', ${id})` });
+    if (completo && sit !== 'cancelado') A.push({ icone: '🚫', rotulo: 'Cancelar', perigo: true, onclick: `cancelarLancamentoTela('${tipo}', ${id})` });
     if (completo && sit !== 'cancelado' && FinCatCore.podeExcluir(r, lado).ok) {
         A.push({ icone: '🗑️', rotulo: 'Excluir', perigo: true, onclick: (lado === 'pagar' ? 'excluirCP(' : 'excluirCR(') + id + ')' });
         if (lado === 'pagar' && r.parcelado && r.lancamento_pai_id != null) A.push({ icone: '🗑️', rotulo: 'Excluir todas as parcelas', perigo: true, onclick: 'excluirGrupoCP(' + _finIdJs(r.lancamento_pai_id) + ')' });

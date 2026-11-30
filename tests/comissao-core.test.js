@@ -138,14 +138,14 @@ test('DRE caixa: movimento de comissao e despesa Comissoes pela data do moviment
     assert.strictEqual(D.calcular(Object.assign({ de: '2026-11-01', ate: '2026-11-30' }, p)).porCategoria.cat_comissoes || 0, 0);
 });
 
-test('DRE competencia: comissao pendente/paga no mes da instalacao; registrada fora', () => {
+test('DRE competencia: comissao do pedido nao entra (pendente/paga/registrada); so o movimento antigo, pela data do pagamento', () => {
     const peds = [
         ped({ id: 1, status: 'Instalado', data_instalado: INST, comissao_status: 'pendente', comissao_valor: 50 }),
         ped({ id: 2, status: 'Instalado', data_instalado: INST, comissao_status: 'paga', comissao_valor: 30 }),
         ped({ id: 3, status: 'Medição', comissao_status: 'registrada', comissao_valor: 99 })
     ];
     const p = { regime: 'competencia', contas_receber: [], contas_pagar: [], movimentos: [movCom], contas: [{ id: 1 }], pedidos: peds };
-    assert.strictEqual(D.calcular(Object.assign({ de: '2026-10-01', ate: '2026-10-31' }, p)).porCategoria.cat_comissoes, 80);
+    assert.strictEqual(D.calcular(Object.assign({ de: '2026-10-01', ate: '2026-10-31' }, p)).porCategoria.cat_comissoes, 50);   // so o movimento movCom (20/10)
     assert.strictEqual(D.calcular(Object.assign({ de: '2026-11-01', ate: '2026-11-30' }, p)).porCategoria.cat_comissoes || 0, 0);
 });
 
@@ -215,18 +215,12 @@ test('comissoesPendentesPrevistas: so pendentes sem conta propria', () => {
     assert.deepStrictEqual(F.comissoesPendentesPrevistas(peds, cps, []), [{ pedidoId: 1, papel: 'vendedor', nome: 'Ana', valor: 50 }]);
 });
 
-test('Fluxo: comissao pendente e saida prevista no ultimo dia do mes, com a descricao; fora com conta ou outra categoria', () => {
+test('Fluxo: comissao pendente nao entra mais no previsto (o pagamento e conta a pagar)', () => {
     const peds = [ped({ id: 7, status: 'Instalado', comissao_status: 'pendente' })];
     const p = { de: '2026-11-01', ate: '2026-12-31', hoje: '2026-11-25', contaId: null, categoriaId: null,
         contas: [{ id: 1, nome: 'A', saldo_inicial: 1000, data_saldo_inicial: '2026-09-01', ativo: true }],
         movimentos: [], contasReceber: [], contasPagar: [], despesasFixas: [], meios: [], pedidos: peds, vendedores: [] };
-    assert.strictEqual(FX.resumo(p).previsto.saidas, 50);
-    const lin = FX.movimentacoes(p).find(l => l.previsto && /Comissão/.test(l.descricao));
-    assert.strictEqual(lin.data, '2026-11-30');
-    assert.strictEqual(lin.descricao, 'Comissão Ana — Pedido #7');
-    assert.strictEqual(lin.saida, 50);
-    assert.strictEqual(FX.resumo(Object.assign({}, p, { categoriaId: 'cat_comissoes' })).previsto.saidas, 50);
-    assert.strictEqual(FX.resumo(Object.assign({}, p, { categoriaId: 'cat_vendas' })).previsto.saidas, 0);
-    assert.strictEqual(FX.resumo(Object.assign({}, p, { contaId: 1 })).previsto.saidas, 0);
-    assert.strictEqual(FX.resumo(Object.assign({}, p, { ate: '2026-11-20' })).previsto.saidas, 0);
+    assert.strictEqual(FX.resumo(p).previsto.saidas, 0);
+    assert.strictEqual(FX.movimentacoes(p).find(l => l.previsto && /Comissão/.test(l.descricao)), undefined);
+    assert.strictEqual(FX.resumo(Object.assign({}, p, { categoriaId: 'cat_comissoes' })).previsto.saidas, 0);
 });

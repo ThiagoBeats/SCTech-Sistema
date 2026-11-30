@@ -167,10 +167,10 @@ test("podeExcluir: CR com pedido_id e sem parcela_tipo (dado antigo) e automatic
     assert.strictEqual(F.podeExcluir({ cliente_nome: "Ana", status: "Pendente" }, "receber").ok, true);
 });
 
-test("podeCancelar: comissao (papel_comissao ou comissao_rt) nao cancela na tela", () => {
-    const msg = "Comissão: ajuste no pedido ou no cadastro do vendedor.";
-    assert.deepStrictEqual(F.podeCancelar({ papel_comissao: "vendedor", status: "Pendente" }), { ok: false, motivo: msg });
-    assert.deepStrictEqual(F.podeCancelar({ categoria: "comissao_rt", status: "Pendente" }), { ok: false, motivo: msg });
+test("podeCancelar: conta de comissao cancela em Lancamentos como qualquer outra (paga nao: estorne antes)", () => {
+    assert.strictEqual(F.podeCancelar({ papel_comissao: "vendedor", status: "Pendente" }).ok, true);
+    assert.strictEqual(F.podeCancelar({ categoria: "comissao_rt", status: "Pendente" }).ok, true);
+    assert.strictEqual(F.podeCancelar({ papel_comissao: "vendedor", status: "Pago" }).ok, false);
     assert.strictEqual(F.ehComissao({ papel_comissao: "rt" }), true);
     assert.strictEqual(F.podeCancelar({ categoria: "outro", status: "Pendente" }).ok, true);
 });

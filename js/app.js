@@ -29,8 +29,7 @@ const MODULOS_PERMISSAO = [
     ]},
     { key: 'vendedores',    label: 'Vendedores/Arquitetos', subs: [
         { key: 'lista',     label: 'Cadastro' },
-        { key: 'pendentes', label: 'Comissões Pendentes' },
-        { key: 'historico', label: 'Histórico de Pagamentos' },
+        { key: 'comissoes', label: 'Comissões' },
     ]},
     { key: 'fornecedores',  label: 'Fornecedores',       subs: [
         { key: 'lista',   label: 'Fornecedores' },
@@ -4038,19 +4037,16 @@ async function excluirPedido(id) {
         return;
     }
     const pedExc = db.pedidos.find(p => p.id == id);
-    // Status calculado (cobre pedido antigo sem status gravado e comissao paga ou aberta em Contas a Pagar).
-    const comPaga = papel => { const s = FinanceiroCore.statusEsperadoComissao(pedExc, papel, db.contas_pagar); return s === 'paga' || s === 'em_cp'; };
-    if (pedExc && (comPaga('vendedor') || comPaga('arquiteto'))) {
-        await showAlert('Este pedido tem comissão paga. Desfaça o pagamento em Vendedores › Comissões antes de excluir.', '⚠️');
-        return;
-    }
+    // Comissao ja paga (movimento antigo ou conta paga) fica no caixa como historico; a conta de comissao em aberto e cancelada.
+    const comPaga = papel => FinanceiroCore.statusEsperadoComissao(pedExc, papel, db.contas_pagar) === 'paga';
+    const avisoPaga = pedExc && (comPaga('vendedor') || comPaga('arquiteto')) ? '\n\nA comissão já paga deste pedido continua no caixa como histórico.' : '';
     const nCr = (db.contas_receber || []).filter(cr => cr.pedido_id == id && finAberta(cr)).length;
     const nCp = (db.contas_pagar || []).filter(cp => cp.pedido_id == id && _ehComissaoDoPedido(cp) && finAberta(cp)).length;
     const nContas = nCr + nCp;
     const aviso = nContas ? `
 
 ${nContas} conta(s) deste pedido no Financeiro serão canceladas.` : '';
-    if (!await showConfirm('Excluir este pedido permanentemente?\nEsta ação não pode ser desfeita.' + aviso, '🗑️', 'Excluir')) return;
+    if (!await showConfirm('Excluir este pedido permanentemente?\nEsta ação não pode ser desfeita.' + aviso + avisoPaga,'🗑️', 'Excluir')) return;
     cancelarFinanceiroAbertoPedido(id, 'Pedido excluído');
     db.pedidos = db.pedidos.filter(p => p.id != id);
     salvarERecarregar('Pedido excluído.');
@@ -9675,7 +9671,7 @@ function _gerarRelatorioComissoes({ pessoaId, de, ate, status }) {
             g.itens.map(l => `<tr class="rel-linha"><td>${l.data ? _finDataBR(l.data) : '—'}</td><td>#${formatPedidoId(l.pedidoId)}</td><td>${escapeHtml(l.clienteNome || '—')}</td><td>${escapeHtml(l.statusPedido || '—')}</td><td style="text-align:right">${_finBrl(l.valorPedido)}</td><td style="text-align:right">${l.pct}%</td><td style="text-align:right">${_finBrl(l.valor)}</td></tr>`).join('') +
             `<tr class="rel-sub"><td colspan="6" style="text-align:right"><strong>Subtotal ${escapeHtml(g.nome || '—')}</strong></td><td class="rel-subtotal" style="text-align:right"><strong>${_finBrl(sub)}</strong></td></tr>`;
     }).join('') || '<tr><td colspan="7" style="text-align:center;color:#777;padding:10px">Nenhuma comissão no filtro escolhido.</td></tr>';
-    const periodo = (de || ate) ? `${de ? _finDataBR(de) : 'início'} a ${ate ? _finDataBR(ate) : 'hoje'}` : 'todo o período';
+    const periodo = (de || ate) ? `${de ? 'de ' + _finDataBR(de) : 'sem data inicial'} ${ate ? 'até ' + _finDataBR(ate) : 'sem data final'}` : 'todo o período';
     const statusTxt = status.length ? status.join(', ') : 'Todos';
     const titulo = 'Relatório de comissões — ' + nomePessoa;
     const html = `<style>
@@ -16140,9 +16136,6 @@ async function estornarCP(id) {
     const cp = db.contas_pagar.find(x => CaixaCore.mesmoId(x.id, id));
     if (!cp || cp.status !== 'Pago') return;
     if (cp.categoria === 'taxa_cartao') { await showAlert('A taxa do cartão sai pelo estorno do recebimento.', 'ℹ️'); return; }
-    if (FinanceiroCore.papelDaContaComissao(cp) && cp.pedido_id != null) {
-        await showAlert('Esta comissão foi paga antes da mudança. Para desfazer, use Vendedores › Comissões.', 'ℹ️'); return;
-    }
     if (!await showConfirm('Estornar este pagamento? A conta volta a ficar em aberto.', '↩', 'Estornar', 'Cancelar')) return;
     _estornarCPDados(cp);
     _desligarExtratoSumido();

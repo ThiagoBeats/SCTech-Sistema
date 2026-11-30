@@ -198,24 +198,16 @@ test('migracao: pedido antigo sem status (paga / Instalado / etapa anterior)', a
     expect(ps.map(p => p.comissao_status)).toEqual(['paga', 'pendente', 'registrada', undefined]);
 });
 
-test('estornar a conta paga de uma comissao antiga em A Pagar e bloqueado; Desfazer pagamento a tira do Financeiro e volta a pendente', async ({ page }) => {
+test('estornar a conta paga de uma comissao antiga em A Pagar e permitido (como qualquer conta): volta a aberta e a saida some', async ({ page }) => {
     const cp = { id: 900, pedido_id: 26600, papel_comissao: 'vendedor', categoria: 'comissao', descricao: 'Comissão 5% — Bruno', credor_nome: 'Bruno', valor: 50, status: 'Pago',
         data_vencimento: '2026-10-25', data_pagamento: '2026-10-25', conta_id: 1, tipo: 'variavel' };
     const mov = { id: 9, conta_id: 1, data: '2026-10-25', sentido: 'saida', valor: 50, origem: 'cp', origem_id: 900, grupo_id: null, descricao: 'Comissão' };
     await abrir(page, { sc_ped: [pedido({ comissao_status: 'paga', comissao_paga: true, comissao_data_pgto: DATA_INST, comissao_mov_id: 9, arq_id: null, arq_nome: '', arq_comissao_valor: 0 })], sc_cp: [cp], sc_mov_fin: [mov] }, '/financeiro.html');
     await page.evaluate(() => { estornarCP(900); });
-    await expect(page.locator('#sc-modal-msg')).toHaveText('Esta comissão foi paga antes da mudança. Para desfazer, use Vendedores › Comissões.');
+    await expect(page.locator('#sc-modal-msg')).toHaveText('Estornar este pagamento? A conta volta a ficar em aberto.');
     await page.locator('#sc-modal-ok').click();
-    expect((await ler(page, 'sc_cp'))[0].status).toBe('Pago');
-    expect((await ler(page, 'sc_mov_fin'))).toHaveLength(1);
-    const r = await page.evaluate(() => desfazerPagamentoComissao({ pedidoId: 26600, papel: 'vendedor' }));
-    expect(r.ok).toBe(true);
-    expect((await ler(page, 'sc_cp')) || []).toEqual([]);
-    expect((await ler(page, 'sc_mov_fin')) || []).toEqual([]);
-    const exc = await ler(page, 'sc_fin_excluidos');
-    expect(exc.map(x => [x.lancamento.id, x.motivo])).toEqual([[900, 'Comissão passou a ser registro do pedido']]);
-    const p = (await ler(page, 'sc_ped'))[0];
-    expect([p.comissao_status, p.comissao_paga]).toEqual(['pendente', false]);
+    await expect.poll(async () => (await ler(page, 'sc_cp'))[0].status).not.toBe('Pago');
+    expect((await ler(page, 'sc_mov_fin')) || []).toHaveLength(0);
 });
 
 test('editar o pedido nao muda comissao paga (valor, % e pessoa) e avisa; a nao paga recalcula', async ({ page }) => {

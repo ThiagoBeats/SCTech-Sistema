@@ -95,7 +95,7 @@ test('relatorio: pessoa + periodo + status abre na janela do sistema, com linhas
     await expect(page.locator('#doc-modal-overlay')).toHaveClass(/active/);
     const paper = page.locator('#doc-modal-paper');
     await expect(paper).toContainText('Relatório de comissões — Todos');
-    await expect(paper).toContainText('01/10/2026 a 30/11/2026');
+    await expect(paper).toContainText('de 01/10/2026 até 30/11/2026');
     await expect(paper).toContainText('Status dos pedidos: Medição');
     await expect(paper.locator('tr.rel-linha')).toHaveCount(2);   // 26801 (Bruno) e 26804 (Jose)
     await expect(paper.locator('tr.rel-pessoa')).toHaveText([/Bruno/, /José Alves/]);
