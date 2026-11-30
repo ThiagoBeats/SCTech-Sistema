@@ -104,6 +104,15 @@ test('filtros vendedor e mes; cartoes batem com as linhas (registrada nao entra)
     await expect(linha(page, 26701, 'arquiteto')).toContainText('R$ 100,00');
 });
 
+test('sem o botao Voltar ao trocar entre Cadastro e Comissoes', async ({ page }) => {
+    await abrir(page);
+    await page.click('.vend-tab-btn[data-tab="lista"]');
+    await page.click('.vend-tab-btn[data-tab="comissoes"]');
+    await page.click('.vend-tipo-btn[data-tipo="arquiteto"]');
+    await expect(page.locator('.tab-back-btn')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: '← Voltar' })).toHaveCount(0);
+});
+
 test('clicar no pedido abre o pedido', async ({ page }) => {
     await abrir(page);
     await linha(page, 26702).locator('td:nth-child(3) span').click();
