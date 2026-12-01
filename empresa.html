@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Configurar Empresa - SCTech</title>
     <link rel="icon" href="images/logo.png">
-    <link rel="stylesheet" href="css/style.css?v=20261219a">
+    <link rel="stylesheet" href="css/style.css?v=20261220a">
     <style>
         .logo-upload-area {
             border: 2px dashed var(--border);
@@ -364,6 +364,36 @@
             <div id="emp-cert-corpo"></div>
         </div>
 
+        <div class="card" style="max-width:860px" id="nf-receita-card">
+            <h4 class="nf-titulo">Comunicação com a Receita</h4>
+            <p class="nf-dica" style="margin-bottom:10px">A senha do certificado é pedida na primeira emissão depois que o servidor liga. Ela fica só na memória do servidor (nunca é gravada) e some quando a janela preta é fechada.</p>
+            <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+                <button type="button" class="btn btn-outline" id="nf-testar-conexao" onclick="NfseConfig.testarConexao()">Testar conexão com a Receita</button>
+                <button type="button" class="btn btn-outline" id="nf-esquecer-senha" onclick="NfseConfig.esquecerSenha()">Esquecer senha agora</button>
+            </div>
+            <div id="nf-teste-resultado" role="status" aria-live="polite" style="margin-top:10px"></div>
+            <details id="nf-avancado" style="margin-top:14px">
+                <summary style="cursor:pointer;font-weight:600">Avançado</summary>
+                <div class="grid" style="margin-bottom:0;margin-top:10px">
+                    <div class="form-group">
+                        <label for="nf-convenio">Município com convênio ativo no Emissor Nacional</label>
+                        <select id="nf-convenio"><option value="sim">Sim (padrão)</option><option value="nao">Não</option></select>
+                        <div class="nf-dica">Muda a regra da alíquota do ISS na DPS. Confirme com o contador; "Testar conexão" mostra o que a Receita diz do município.</div>
+                    </div>
+                    <div class="form-group">
+                        <label for="nf-assinatura">Algoritmo da assinatura</label>
+                        <select id="nf-assinatura"><option value="sha1">SHA-1 (padrão do Projeto NFS-e)</option><option value="sha256">SHA-256</option></select>
+                        <div class="nf-dica">Se a Receita rejeitar com erro de assinatura (E0714), tente o outro.</div>
+                    </div>
+                    <div class="form-group">
+                        <label for="nf-caminho">Endereço da API de Testes</label>
+                        <select id="nf-caminho"><option value="/API/SefinNacional">/API/SefinNacional (padrão)</option><option value="/SefinNacional">/SefinNacional (alternativo)</option></select>
+                        <div class="nf-dica">Só vale no ambiente de Testes. Troque se a Receita responder "endereço não encontrado".</div>
+                    </div>
+                </div>
+            </details>
+        </div>
+
         <div class="card" style="max-width:860px" id="nf-situacao-card">
             <h4 class="nf-titulo">Situação da configuração</h4>
             <div id="nf-situacao" role="status" aria-live="polite"></div>
@@ -532,46 +562,48 @@
         </div>
 
     </main>
-    <script src="js/etiquetas-core.js?v=20261219a"></script>
-    <script src="js/etiquetas-render.js?v=20261219a"></script>
-    <script src="js/cortina-desenho.js?v=20261219a"></script>
-    <script src="js/docs-layout-core.js?v=20261219a"></script>
-    <script src="js/galeria-core.js?v=20261219a"></script>
-    <script src="js/galeria-imagens.js?v=20261219a"></script>
-    <script src="js/financeiro-core.js?v=20261219a"></script>
-    <script src="js/caixa-core.js?v=20261219a"></script>
-    <script src="js/carrinho-core.js?v=20261219a"></script>
-    <script src="js/resultado-core.js?v=20261219a"></script>
-    <script src="js/fechamento-core.js?v=20261219a"></script>
-    <script src="js/simulador-core.js?v=20261219a"></script>
-    <script src="js/rotas-core.js?v=20261219a"></script>
-    <script src="js/endereco-core.js?v=20261219a"></script>
-    <script src="js/agenda-core.js?v=20261219a"></script>
-    <script src="js/notificacoes.js?v=20261219a"></script>
-    <script src="js/feriados-core.js?v=20261219a"></script>
-    <script src="js/fin-cat-core.js?v=20261219a"></script>
-    <script src="js/dre-core.js?v=20261219a"></script>
-    <script src="js/fluxo-core.js?v=20261219a"></script>
-    <script src="js/conciliacao-core.js?v=20261219a"></script>
-    <script src="js/fiscal-core.js?v=20261219a"></script>
-    <script src="js/fiscal.js?v=20261219a"></script>
-    <script src="js/mascaras-core.js?v=20261219a"></script>
-    <script src="js/mascaras.js?v=20261219a"></script>
-    <script src="js/bancos-base.js?v=20261219a"></script>
-    <script src="js/bancos-core.js?v=20261219a"></script>
-    <script src="js/boleto-core.js?v=20261219a"></script>
-    <script src="js/cliente-sync-core.js?v=20261219a"></script>
-    <script src="js/certificado-core.js?v=20261219a"></script>
-    <script src="js/certificado.js?v=20261219a"></script>
-    <script src="js/nfse-config-core.js?v=20261219a"></script>
-    <script src="js/nfse-config.js?v=20261219a"></script>
-    <script src="js/app.js?v=20261219a"></script>
-    <script src="js/agenda.js?v=20261219a"></script>
-    <script src="js/rotas.js?v=20261219a"></script>
-    <script src="js/compartilhar-doc.js?v=20261219a"></script>
-    <script src="js/etiquetas-editor.js?v=20261219a"></script>
-    <script src="js/docs-layout-editor.js?v=20261219a"></script>
-    <script src="js/galeria-mostruario.js?v=20261219a"></script>
+    <script src="js/etiquetas-core.js?v=20261220a"></script>
+    <script src="js/etiquetas-render.js?v=20261220a"></script>
+    <script src="js/cortina-desenho.js?v=20261220a"></script>
+    <script src="js/docs-layout-core.js?v=20261220a"></script>
+    <script src="js/galeria-core.js?v=20261220a"></script>
+    <script src="js/galeria-imagens.js?v=20261220a"></script>
+    <script src="js/financeiro-core.js?v=20261220a"></script>
+    <script src="js/caixa-core.js?v=20261220a"></script>
+    <script src="js/carrinho-core.js?v=20261220a"></script>
+    <script src="js/resultado-core.js?v=20261220a"></script>
+    <script src="js/fechamento-core.js?v=20261220a"></script>
+    <script src="js/simulador-core.js?v=20261220a"></script>
+    <script src="js/rotas-core.js?v=20261220a"></script>
+    <script src="js/endereco-core.js?v=20261220a"></script>
+    <script src="js/agenda-core.js?v=20261220a"></script>
+    <script src="js/notificacoes.js?v=20261220a"></script>
+    <script src="js/feriados-core.js?v=20261220a"></script>
+    <script src="js/fin-cat-core.js?v=20261220a"></script>
+    <script src="js/dre-core.js?v=20261220a"></script>
+    <script src="js/fluxo-core.js?v=20261220a"></script>
+    <script src="js/conciliacao-core.js?v=20261220a"></script>
+    <script src="js/fiscal-core.js?v=20261220a"></script>
+    <script src="js/fiscal.js?v=20261220a"></script>
+    <script src="js/mascaras-core.js?v=20261220a"></script>
+    <script src="js/mascaras.js?v=20261220a"></script>
+    <script src="js/bancos-base.js?v=20261220a"></script>
+    <script src="js/bancos-core.js?v=20261220a"></script>
+    <script src="js/boleto-core.js?v=20261220a"></script>
+    <script src="js/cliente-sync-core.js?v=20261220a"></script>
+    <script src="js/certificado-core.js?v=20261220a"></script>
+    <script src="js/certificado.js?v=20261220a"></script>
+    <script src="js/nfse-envio-core.js?v=20261220a"></script>
+    <script src="js/nfse-servidor.js?v=20261220a"></script>
+    <script src="js/nfse-config-core.js?v=20261220a"></script>
+    <script src="js/nfse-config.js?v=20261220a"></script>
+    <script src="js/app.js?v=20261220a"></script>
+    <script src="js/agenda.js?v=20261220a"></script>
+    <script src="js/rotas.js?v=20261220a"></script>
+    <script src="js/compartilhar-doc.js?v=20261220a"></script>
+    <script src="js/etiquetas-editor.js?v=20261220a"></script>
+    <script src="js/docs-layout-editor.js?v=20261220a"></script>
+    <script src="js/galeria-mostruario.js?v=20261220a"></script>
     <script>
         document.addEventListener('DOMContentLoaded', function() {
             carregarEmpresaConfigs();

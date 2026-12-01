@@ -25,6 +25,9 @@
     const PROX_MAX = 999999999999999;
     const ALIQ_MAX = 5;            // E0595
     const ALIQ_MIN_SN_RETIDO = 1.8; // E0621 (ME/EPP, regApTribSN=1, com retencao)
+    // Ajustes de comunicacao com a Receita (entrega 3). Nao confirmados na documentacao oficial: a entrega 5 define os valores finais.
+    const ASSINATURAS = ['sha1', 'sha256'];                       // algoritmo da assinatura da DPS (padrao historico: sha1)
+    const CAMINHOS_TESTES = ['/API/SefinNacional', '/SefinNacional'];   // caminho da API em Producao Restrita
 
     function padrao() {
         return {
@@ -38,6 +41,8 @@
             pis_cofins: { usar: false, cst: '', aliq_pis: null, aliq_cofins: null, ret_pis_cofins: '', ret_ir: null, ret_csll: null, ret_cp: null },
             dps: { serie: '1', proximo_numero: 1 },
             municipio_convenio_ativo: true,
+            assinatura: 'sha1',
+            caminho_testes: CAMINHOS_TESTES[0],
             por_municipio: []
         };
     }
@@ -94,6 +99,8 @@
                 proximo_numero: normalizarProximo(f.dps && f.dps.proximo_numero)
             },
             municipio_convenio_ativo: f.municipio_convenio_ativo === false ? false : true,
+            assinatura: ASSINATURAS.includes(f.assinatura) ? f.assinatura : 'sha1',
+            caminho_testes: CAMINHOS_TESTES.includes(f.caminho_testes) ? f.caminho_testes : CAMINHOS_TESTES[0],
             por_municipio: (Array.isArray(f.por_municipio) ? f.por_municipio : []).map(m => {
                 const o = {
                     ibge: soDig(m && m.ibge).slice(0, 7), nome: t(m && m.nome), c_trib_mun: soDig(m && m.c_trib_mun),
@@ -119,7 +126,7 @@
         const op = String(f.op_simples);
         const regEsp = REG_ESP.includes(String(f.reg_esp_trib)) ? String(f.reg_esp_trib) : '0';
         const regAp = String(f.reg_ap_trib_sn || '');
-        const ativo = f.municipio_convenio_ativo !== false;   // sem consulta online (entrega 3): trata como ATIVO
+        const ativo = f.municipio_convenio_ativo !== false;   // escolha da empresa em Configuracoes fiscais (padrao: ATIVO); "Testar conexao" ajuda a conferir
         const tpRet = String(f.iss && f.iss.tp_ret);
         const retido = tpRet === '2' || tpRet === '3';
         const r = { aliquota: 'opcional', retencaoPermitida: true, regApTribSN: 'proibido', totTrib: 'v_ou_p', tribFed: 'opcional',
@@ -255,7 +262,7 @@
         return limparProibidos(f);
     }
 
-    const api = { padrao, normalizar, regras, validar, aplicarMunicipio, paraNumero, COD_UF, ALIQ_MAX, ALIQ_MIN_SN_RETIDO };
+    const api = { padrao, normalizar, regras, validar, aplicarMunicipio, paraNumero, COD_UF, ALIQ_MAX, ALIQ_MIN_SN_RETIDO, ASSINATURAS, CAMINHOS_TESTES };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     if (raiz) raiz.NfseConfigCore = api;
 

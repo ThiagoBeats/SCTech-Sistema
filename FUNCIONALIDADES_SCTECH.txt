@@ -2699,8 +2699,21 @@ Emitir NFS-e no pedido (entrega 2; o envio à Receita vem na entrega 3):
     retenção, tributos aproximados, PIS/COFINS e retenções federais em reais (não optante; % da config sobre o valor do serviço)
   - "Antes de emitir": lista do que falta ou está errado (configuração fiscal, certificado A1 presente e válido, tomador, discriminação)
     com o link "Abrir Configurações fiscais". "Emitir NFS-e" fica desabilitado enquanto houver pendência
-  - "Ver XML da DPS": prévia do XML (sem assinatura; o servidor assina na entrega 3). Muda quando se edita qualquer campo
-  - Nesta versão "Emitir NFS-e" mostra "Servidor de emissão ainda não disponível nesta versão." e não grava nada nem reserva número
+  - "Ver XML da DPS": prévia do XML (sem assinatura; o servidor assina ao enviar). Muda quando se edita qualquer campo
+  - "Emitir NFS-e" ENVIA de verdade (entrega 3), pelo servidor local do SCTech (Iniciar-SCTech.bat precisa estar aberto):
+    1) Senha do certificado: se o servidor ainda não a tem, abre a janela "Senha do certificado" (uma vez por vez que o servidor liga;
+       o campo é limpo logo depois; a senha vai só para o servidor, que a usa para abrir o A1 e NÃO a guarda; some ao fechar a janela preta)
+    2) O número da DPS é reservado (próximo número da série sobe) e a tentativa é gravada NO PEDIDO antes de falar com a Receita
+    3) O servidor assina a DPS (XMLDSig, certificado A1) e envia à Receita por TLS mútuo com o certificado da empresa
+    4) Resultado na própria janela: "NFS-e autorizada" (número e chave de acesso; em Testes avisa que não tem validade jurídica),
+       "A Receita recusou a nota" (lista código e descrição de cada erro; nada foi gerado) ou "Emissão pendente"
+  - Rejeitada: corrija e clique de novo; o MESMO número é reaproveitado (nenhum número novo é gasto)
+  - Sem duplicar: clique duplo, duas janelas, queda de internet ou tempo esgotado nunca geram duas notas. Se o resultado é desconhecido
+    (ou há uma tentativa pendente no pedido), o SCTech primeiro CONSULTA a Receita (HEAD/GET /dps/{id}): se a nota existe, traz a nota
+    em vez de reenviar; se não existe, reenvia com o mesmo número. Se a consulta não responde, nada é reenviado
+  - Pedido que já tem NFS-e autorizada no mesmo ambiente pede confirmação antes de emitir outra
+  - Editar o pedido não apaga as tentativas de emissão (ped.nfse_tentativas: número, série, ambiente, status, erros, chave, XML da NFS-e, histórico)
+  - O PDF (DANFSe) e o registro da nota em Notas fiscais do pedido vêm na entrega 4
 
 Certificado digital (A1) (cartão na aba "Fiscal e NFS-e", antes do cartão de situação):
   - Anexar o arquivo .pfx/.p12 (até 1 MB) e digitar a senha; "Conferir e guardar"
@@ -2717,8 +2730,27 @@ Certificado digital (A1) (cartão na aba "Fiscal e NFS-e", antes do cartão de s
   - Aviso "O CNPJ do certificado é diferente do CNPJ da empresa." quando diferem
   - Botões "Trocar certificado" (só substitui se a nova conferência der certo) e
     "Remover" (confirma; apaga arquivo e dados)
-  - O arquivo fica reservado para ser enviado ao servidor Node.js, onde as notas
-    serão emitidas (CertificadoA1.lerArquivo(); a senha será pedida na hora do envio)
+  - O arquivo é enviado ao servidor do SCTech só quando a senha é digitada na janela "Senha do certificado" (primeira emissão ou
+    "Testar conexão com a Receita"); o servidor abre o certificado, guarda a chave só na memória e não grava nada em disco
+
+Comunicação com a Receita (cartão na aba "Fiscal e NFS-e", entrega 3):
+  - "Testar conexão com a Receita": confere o certificado, a conexão segura (TLS mútuo com o A1 da empresa) e consulta os parâmetros
+    do município da empresa (GET /parametros_municipais/{IBGE}/convenio) no ambiente escolhido; mostra cada passo com ✅/❌ e a causa.
+    Não emite nota. Pede a senha do certificado se o servidor ainda não a tem
+  - "Esquecer senha agora": o servidor apaga o certificado aberto da memória; a próxima emissão pede a senha de novo
+  - Avançado: "Município com convênio ativo" (Sim/Não; muda a regra da alíquota do ISS na DPS), "Algoritmo da assinatura"
+    (SHA-1 padrão, ou SHA-256 se a Receita rejeitar com E0714) e "Endereço da API de Testes" (/API/SefinNacional padrão ou
+    /SefinNacional alternativo) — salvos em sc_empresa.fiscal (municipio_convenio_ativo, assinatura, caminho_testes)
+
+Servidor local da NFS-e (servidor/, só módulos do Node + js/vendor/forge.min.js para LER o .pfx):
+  - Rotas POST em /api/nfse/: certificado, certificado/situacao, certificado/esquecer, emitir, consultar-dps, testar-conexao.
+    Só aceitam POST com JSON, cabeçalho X-SCTech: 1 e Origin/Host do próprio servidor (outro site aberto no navegador não consegue
+    emitir); sem cabeçalhos CORS
+  - Assinatura XMLDSig própria (servidor/xmldsig.js, canonicalização C14N 1.0 inclusiva): Signature sem prefixo, irmã de infDPS,
+    Reference URI="#Id", transforms enveloped-signature + c14n, KeyInfo só com X509Certificate; SHA-1 (padrão) ou SHA-256
+  - Conferências antes de enviar: ambiente da DPS x ambiente de emissão, CNPJ do certificado x CNPJ do prestador, Id da DPS
+  - O certificado do servidor da Receita é SEMPRE verificado. Se a cadeia for desconhecida (raiz ICP-Brasil), coloque o .pem em
+    servidor/ca/ (veja servidor/LEIA-ME.txt); a mensagem de erro diz isso
 
 Pré-visualização do Cabeçalho:
   - Card que aparece após preencher ao menos nome ou logo

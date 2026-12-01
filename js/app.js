@@ -7948,6 +7948,8 @@ Volte o pedido para Orçamento para editar.`, '🔒');
             dadosPedido.rt_pct             = db.pedidos[index].rt_pct             || 0;
             // Editar nao desfaz o vinculo com o agendamento de medicao.
             if (db.pedidos[index].medicao_id != null) dadosPedido.medicao_id = db.pedidos[index].medicao_id;
+            // Tentativas de emissao da NFS-e (numero reservado, resultado) sobrevivem a edicao do pedido.
+            if (db.pedidos[index].nfse_tentativas !== undefined) dadosPedido.nfse_tentativas = db.pedidos[index].nfse_tentativas;
             if (dadosPedido.status === 'Na Costura' && !dadosPedido.baixa_realizada) {
                 realizarBaixaEstoque(dadosPedido);
             }

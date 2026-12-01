@@ -1,0 +1,2 @@
+Coloque aqui os certificados raiz extras (arquivos .pem) que o servidor deve aceitar ao falar com a Receita.
+So arquivos .pem sao lidos; este arquivo e ignorado. Veja servidor\LEIA-ME.txt.
