@@ -135,7 +135,7 @@ const NfseEmissao = (() => {
         _nfJanela(ID, `Emitir NFS-e — Pedido #${esc(formatPedidoId(ped.id))}`, `
             <div class="ne-topo">
                 <span class="ne-selo ${testes ? 'ne-selo-testes' : 'ne-selo-prod'}" id="ne-ambiente">${testes ? 'TESTES — sem valor' : 'PRODUÇÃO'}</span>
-                ${anexadas ? `<button type="button" class="btn btn-outline btn-sm" id="ne-ver-anexadas" onclick="abrirNotasDoPedido(${esc(JSON.stringify(ped.id))})">Notas já registradas neste pedido (${anexadas})</button>` : ''}
+                ${anexadas ? `<button type="button" class="btn btn-outline btn-sm" id="ne-ver-anexadas" onclick="abrirNotasDoPedido(${esc(JSON.stringify(ped.id))}, 'pedido')">Notas já registradas neste pedido (${anexadas})</button>` : ''}
             </div>
             <h4 class="nf-sub">Prestador</h4>
             <div class="ne-prestador" id="ne-prestador">

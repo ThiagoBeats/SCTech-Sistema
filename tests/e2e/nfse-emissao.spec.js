@@ -68,7 +68,7 @@ test('Ver XML da DPS mostra a previa e editar a discriminacao muda a previa', as
     const pre = page.locator('#ne-xml-pre');
     await expect(pre).toBeVisible();
     await expect(pre).toContainText('<vServ>3450.00</vServ>');
-    await expect(pre).toContainText('<dhEmi>2026-12-01T10:00:00-03:00</dhEmi>');
+    await expect(pre).toContainText('<dhEmi>2026-12-01T09:58:00-03:00</dhEmi>');
     await expect(pre).toContainText('DPS4106902' + '2' + '12345678000195' + '00001' + '000000000000042');
     await expect(pre).not.toContainText('Signature');
     await page.locator('#ne-desc').fill('Cortinas da sala e quartos, conforme combinado.');

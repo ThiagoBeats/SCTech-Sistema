@@ -220,8 +220,7 @@ test('medicao: cidade e UF aparecem no cartao e nos detalhes; editar sem cidade 
     await expect(page.locator('#sc-modal-msg')).toHaveText('Informe a cidade.');
 });
 
-// Desativado: anexo manual saiu do pedido (NFS-e pelo Emissor Nacional)
-test.skip('Emitir nota: tomador vem com rua, numero, complemento, bairro, cidade, UF, CEP e e-mail do cliente; fallback na instalacao', async ({ page }) => {
+test('Emitir nota: tomador vem com rua, numero, complemento, bairro, cidade, UF, CEP e e-mail do cliente; fallback na instalacao', async ({ page }) => {
     await page.clock.setFixedTime(HOJE);
     const CLI = [
         { id: 1, nome: 'Maria da Silva', cpf: '123.456.789-09', rua: 'Rua A', numero: '10', complemento: 'apto 3', bairro: 'Centro', cidade: 'Campinas', uf: 'SP', cep: '13000-000', email: 'maria@x.com' },
@@ -234,8 +233,8 @@ test.skip('Emitir nota: tomador vem com rua, numero, complemento, bairro, cidade
     await entrar(page, BASE, { sc_ped: PED, sc_cli: CLI, sc_empresa: { razao_social: 'X Ltda', cnpj: '12.345.678/0001-95' } });
     await page.goto(BASE + '/pedidos.html');
     const abrirEmitir = async id => {
-        await page.locator(`button[aria-label="Ações do pedido #${id}"]`).click();
-        await page.locator('#menu-acoes-flutuante .menu-acoes-item', { hasText: 'Notas fiscais' }).click();
+        // o menu do pedido abre a tela da NFS-e; o anexo manual segue valendo na janela aberta pelo Financeiro
+        await page.evaluate(i => abrirNotasDoPedido(i), id);
         await page.locator('#nf-btn-emitir').click();
         await expect(page.locator('#nf-emitir')).toBeVisible();
     };

@@ -56,36 +56,49 @@
     }
     const totalPedido = p => cent(p && p.valor);
 
+    // Ambientes do pedido: usa o normalizador do proprio sistema (app.js) quando existe, que tambem converte o pedido legado
+    // de ambiente unico (sem `ambientes`); nos testes (Node) usa a copia da regra do legado.
+    function ambientesDoPedido(p) {
+        p = p || {};
+        if (typeof normalizarAmbientes === 'function') { try { return normalizarAmbientes(p) || []; } catch (e) { /* cai na copia */ } }
+        if (p.ambientes && p.ambientes.length) return p.ambientes.filter(Boolean);
+        if (p.tecidoId || p.largura) {
+            return [{ amb: p.amb || '', largura: p.largura || 0, altura: p.altura || 0,
+                tecidos: [{ total_material: p.total_material || Math.max(0, (p.valor || 0) - (p.maoObra || 0)) }] }];
+        }
+        return [];
+    }
+
     // ---------- discriminacao ----------
     // Texto do servico: descricao padrao + uma linha por ambiente + linhas de diferenca + "Pedido #id".
-    // A soma das linhas de valor bate com o total do pedido (a nota sai com o total do pedido).
+    // Tudo em centavos. A soma das linhas de valor bate com o total do pedido (a nota sai com o total do pedido).
+    // Diferenca de 1 centavo (arredondamento de cada ambiente) entra na ultima linha de ambiente; so >= 2 centavos vira "Ajuste do pedido".
     function discriminacao(pedido, fiscal) {
         const p = pedido || {};
         const f = fiscal || {};
         const total = totalPedido(p);
-        const ambs = (p.ambientes || []).filter(Boolean);
-        const linhasAmb = ambs.map(a => {
-            const larg = metros(a.largura), alt = metros(a.altura);
-            const medida = larg ? ' — ' + larg + ' m' + (alt ? ' × ' + alt + ' m' : '') : '';
-            return { nome: t(a.amb), texto: 'Cortina' + (t(a.amb) ? ' ' + t(a.amb) : '') + medida + ' — ' + dinheiro(cent(valorDoAmbiente(a))), c: cent(valorDoAmbiente(a)) };
-        });
-        const somaAmb = linhasAmb.reduce((s, l) => s + l.c, 0);
+        const ambs = ambientesDoPedido(p).filter(Boolean);
+        const linhasAmb = ambs.map(a => ({ nome: t(a.amb), larg: metros(a.largura), alt: metros(a.altura), c: cent(valorDoAmbiente(a)) }));
+        const textoAmb = l => 'Cortina' + (l.nome ? ' ' + l.nome : '') + (l.larg ? ' — ' + l.larg + ' m' + (l.alt ? ' × ' + l.alt + ' m' : '') : '') + ' — ' + dinheiro(l.c);
         const dif = [];
-        let acum = somaAmb;
+        let somaAmb = linhasAmb.reduce((s, l) => s + l.c, 0);
         if (linhasAmb.length) {
             const inst = cent(p.maoObra), ac = cent(p.total_acessorios != null ? p.total_acessorios : (p.itens || []).reduce((s, i) => s + (Number(i && i.subtotal) || 0), 0));
             const desc = cent(p.desconto_valor);
-            if (ac > 0) { dif.push('Acessórios — ' + dinheiro(ac)); acum += ac; }
-            if (inst > 0) { dif.push('Instalação — ' + dinheiro(inst)); acum += inst; }
-            if (desc > 0) { dif.push('Desconto — ' + dinheiro(-desc)); acum -= desc; }
-            if (acum !== total) { dif.push('Ajuste do pedido — ' + dinheiro(total - acum)); acum = total; }
+            const dc = total - (somaAmb + ac + inst - desc);
+            if (Math.abs(dc) === 1) { linhasAmb[linhasAmb.length - 1].c += dc; somaAmb += dc; }
+            if (ac > 0) dif.push('Acessórios — ' + dinheiro(ac));
+            if (inst > 0) dif.push('Instalação — ' + dinheiro(inst));
+            if (desc > 0) dif.push('Desconto — ' + dinheiro(-desc));
+            const resto = total - (somaAmb + ac + inst - desc);
+            if (resto !== 0) dif.push('Ajuste do pedido — ' + dinheiro(resto));
         } else if (total > 0) {
             dif.push('Serviços do pedido — ' + dinheiro(total));
         }
         const cab = t(f.servico && f.servico.descricao_padrao) || (f.descricao_padrao ? t(f.descricao_padrao) : '');
         const rod = 'Pedido #' + (p.id == null ? '' : p.id);
         const monta = linhas => [cab].concat(linhas, dif, [rod]).filter(Boolean).join('\n');
-        let texto = monta(linhasAmb.map(l => l.texto));
+        let texto = monta(linhasAmb.map(textoAmb));
         if (texto.length > LIMITE_DESC && linhasAmb.length) {
             texto = monta(['Cortinas — ' + linhasAmb.length + (linhasAmb.length === 1 ? ' ambiente' : ' ambientes') + ' — ' + dinheiro(somaAmb)]);
         }
@@ -96,7 +109,8 @@
     // dhEmi com fuso fixo -03:00 (horario de Brasilia): converte o instante, nao depende do fuso do computador.
     function dataHora(agora) {
         const d = agora instanceof Date && !isNaN(agora) ? agora : new Date();
-        const l = new Date(d.getTime() - 3 * 3600 * 1000);
+        // -3h: horario de Brasilia; -2 min: margem contra relogio do PC adiantado (a Receita rejeita dhEmi no futuro, E0008)
+        const l = new Date(d.getTime() - 3 * 3600 * 1000 - 2 * 60 * 1000);
         const p2 = n => String(n).padStart(2, '0');
         const dia = l.getUTCFullYear() + '-' + p2(l.getUTCMonth() + 1) + '-' + p2(l.getUTCDate());
         return { dh: dia + 'T' + p2(l.getUTCHours()) + ':' + p2(l.getUTCMinutes()) + ':' + p2(l.getUTCSeconds()) + '-03:00', dia };
@@ -107,7 +121,7 @@
     function tomadorDoPedido(pedido, cliente, empresa, ajustes) {
         const dn = fisc.dadosNotaDoPedido({ pedido, cliente, empresa, tipo: 'nfse' }).tomador;
         const a = ajustes || {};
-        const pega = (k, base) => (a[k] !== undefined && a[k] !== null ? t(a[k]) : t(base));
+        const pega = (k, base) => (a[k] !== undefined && a[k] !== null ? t(a[k]) : t(base)).replace(/\s*[\r\n]+\s*/g, ' ');
         return {
             nome: pega('nome', dn.nome), doc: soDig(a.doc !== undefined ? a.doc : dn.doc), email: pega('email', dn.email),
             cep: soDig(a.cep !== undefined ? a.cep : dn.cep), rua: pega('rua', dn.rua), numero: pega('numero', dn.numero),
@@ -159,6 +173,11 @@
         if (!tom.bairro) erros.push('Tomador: informe o bairro.');
         if (tom.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(tom.email)) erros.push('Tomador: o e-mail não parece válido.');
         if (tom.email.length > 80) erros.push('Tomador: o e-mail passa de 80 caracteres.');
+        // Limites de tamanho do XSD. So o e-mail (80) esta na pesquisa; os demais sao os do layout nacional (conferir no XSD na entrega 3).
+        [['nome', 300, 'o nome'], ['rua', 255, 'a rua'], ['numero', 60, 'o número'], ['complemento', 156, 'o complemento'], ['bairro', 60, 'o bairro']].forEach(([k, max, rot]) => {
+            if (tom[k].length > max) erros.push('Tomador: ' + rot + ' passa de ' + max + ' caracteres.');
+        });
+        if (f0.inscricao_municipal.length > 15) erros.push('Inscrição municipal da empresa: passa de 15 caracteres.');
 
         // local da prestacao
         const ibgeEmp = f0.municipio_ibge;
@@ -174,6 +193,11 @@
 
         // ajuste por municipio (codigo municipal, aliquota, retencao) pelo municipio do local da prestacao
         const f = cfg.aplicarMunicipio(f0, localIbge);
+        // O ajuste do municipio pode mudar as regras (ex.: ME-EPP passa a ter ISS retido e a aliquota vira obrigatoria): valida de novo a config efetiva.
+        if (f.por_municipio.some(m => m.ibge === localIbge)) {
+            const ef = cfg.validar(f, { certificado: { valido_ate: '9999-12-31' } }).faltando;
+            if (ef.length) return { ok: false, erros: ef.map(m => 'Ajuste do município ' + localIbge + ': ' + m) };
+        }
         const r = cfg.regras(f);
         const avisos = [];
         const amb = f.ambiente === 'producao' ? '1' : '2';
@@ -221,7 +245,8 @@
     function valoresFederais(f, r, total) {
         if (r.tribFed === 'proibido' || f.op_simples !== '1' || !f.pis_cofins.usar) return null;
         const pc = f.pis_cofins;
-        const de = p => (p != null && p > 0 ? Math.round(total * p / 100) : 0);
+        // inteiros: centavos x aliquota em centesimos de % (2 casas), arredondando meio-centavo para cima
+        const de = p => { if (!(p != null && p > 0)) return 0; const bp = Math.round(p * 100); return Math.floor((total * bp + 5000) / 10000); };
         return { pis: pc.cst !== '00' ? de(pc.aliq_pis) : 0, cofins: pc.cst !== '00' ? de(pc.aliq_cofins) : 0, ret_cp: de(pc.ret_cp), ret_ir: de(pc.ret_ir), ret_csll: de(pc.ret_csll) };
     }
 

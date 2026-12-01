@@ -65,7 +65,7 @@ test('montarDps ME-EPP sem retencao: sem pAliq, pTotTribSN, Id de 45 caracteres,
     assert.ok(!r.xml.includes('<pAliq'));
     assert.ok(r.xml.includes('<pTotTribSN>6.00</pTotTribSN>'));
     assert.ok(r.xml.includes('<vServ>3450.00</vServ>'));
-    assert.ok(r.xml.includes('<dhEmi>2026-12-01T10:00:00-03:00</dhEmi>'));
+    assert.ok(r.xml.includes('<dhEmi>2026-12-01T09:58:00-03:00</dhEmi>'));
     assert.ok(r.xml.includes('<dCompet>2026-12-01</dCompet>'));
     assert.ok(r.xml.includes('<tpAmb>2</tpAmb>'));
     assert.ok(r.xml.includes('<regTrib><opSimpNac>3</opSimpNac><regApTribSN>1</regApTribSN><regEspTrib>0</regEspTrib></regTrib>'));
@@ -177,7 +177,7 @@ test('montarDps: ambiente producao -> tpAmb 1; Id com serie e numero com zeros a
     const f = FISCAL_ME(); f.ambiente = 'producao'; f.dps = { serie: '7', proximo_numero: 123 };
     const r = montar({ agora: new Date('2026-12-02T02:30:00Z') }, f);   // 23:30 do dia 1 em Brasilia
     assert.ok(r.xml.includes('<tpAmb>1</tpAmb>'));
-    assert.ok(r.xml.includes('<dhEmi>2026-12-01T23:30:00-03:00</dhEmi>'));
+    assert.ok(r.xml.includes('<dhEmi>2026-12-01T23:28:00-03:00</dhEmi>'));
     assert.ok(r.xml.includes('<dCompet>2026-12-01</dCompet>'));
     assert.ok(r.id.endsWith('00007000000000000123'));
 });
@@ -194,4 +194,54 @@ test('cpfValido / cnpjValido', () => {
     assert.ok(!D.cpfValido('12345678900'));
     assert.ok(D.cnpjValido('12345678000195'));
     assert.ok(!D.cnpjValido('11111111111111'));
+});
+
+test('I1: ajuste do municipio que torna a aliquota obrigatoria (ME-EPP regAp=1, retido) sem aliquota BLOQUEIA, nunca XML sem pAliq', () => {
+    const f = FISCAL_ME();
+    f.por_municipio = [{ ibge: '3509502', nome: 'Campinas', c_trib_mun: '', aliquota: null, tp_ret: '2' }];
+    const r = montar({}, f);
+    assert.strictEqual(r.ok, false);
+    assert.ok(r.erros.some(e => /Ajuste do município 3509502/.test(e) && /alíquota do ISS/.test(e)), JSON.stringify(r.erros));
+    // com aliquota valida no ajuste, sai com pAliq
+    f.por_municipio[0].aliquota = 2.5;
+    const ok = montar({}, f);
+    assert.strictEqual(ok.ok, true, JSON.stringify(ok.erros));
+    assert.ok(ok.xml.includes('<tpRetISSQN>2</tpRetISSQN><pAliq>2.50</pAliq>'));
+    // aliquota abaixo do minimo de 1,8 apos virar retido
+    f.por_municipio[0].aliquota = 1.5;
+    const baixo = montar({}, f);
+    assert.strictEqual(baixo.ok, false);
+    assert.ok(baixo.erros.some(e => /entre 1,8% e 5%/.test(e)));
+});
+
+test('centavos: dois ambientes com meio-centavo nao geram "Ajuste do pedido" de 1 centavo e a soma bate', () => {
+    const p = { id: 3, valor: 20.01, ambientes: [amb('A', 1, 1, 10.005), amb('B', 1, 1, 10.005)] };
+    const t = D.discriminacao(p, N.padrao());
+    assert.ok(!/Ajuste/.test(t), t);
+    const valores = [...t.matchAll(/R\$ ([\d.]+),(\d\d)/g)].map(m => Number(m[1].replace('.', '')) * 100 + Number(m[2]));
+    assert.strictEqual(valores.reduce((a, b) => a + b, 0), 2001);
+    // diferenca de 2 centavos ou mais continua aparecendo
+    assert.ok(D.discriminacao({ id: 4, valor: 20.03, ambientes: [amb('A', 1, 1, 10), amb('B', 1, 1, 10)] }, N.padrao()).includes('Ajuste do pedido — R$ 0,03'));
+});
+
+test('pedido legado de ambiente unico (sem ambientes) mostra a linha do ambiente', () => {
+    const p = { id: 6, valor: 1500, maoObra: 300, amb: 'Sala', tecidoId: 5, largura: 3, altura: 2.5, total_material: 1200 };
+    assert.strictEqual(D.discriminacao(p, N.padrao()), ['Cortina Sala — 3,00 m × 2,50 m — R$ 1.200,00', 'Instalação — R$ 300,00', 'Pedido #6'].join('\n'));
+});
+
+test('limites do XSD: nome, rua, numero, complemento, bairro e IM; quebras de linha viram espaco', () => {
+    const r = montar({ tomador: { nome: 'n'.repeat(301), rua: 'r'.repeat(256), numero: '1'.repeat(61), complemento: 'c'.repeat(157), bairro: 'b'.repeat(61) } });
+    assert.strictEqual(r.ok, false);
+    ['o nome', 'a rua', 'o número', 'o complemento', 'o bairro'].forEach(x => assert.ok(r.erros.some(e => e.includes(x)), x));
+    const f = FISCAL_ME(); f.inscricao_municipal = '1'.repeat(16);
+    assert.ok(montar({}, f).erros.some(e => /Inscrição municipal/.test(e)));
+    const ok = montar({ tomador: { rua: 'Rua A\nfundos' } });
+    assert.ok(ok.xml.includes('<xLgr>Rua A fundos</xLgr>'));
+});
+
+test('PIS/COFINS em centavos inteiros: meio-centavo arredonda para cima', () => {
+    const f = base({ op_simples: '1', tot_trib: { p_sn: null, fed: 1, est: 1, mun: 1 } });
+    f.pis_cofins = { usar: true, cst: '01', aliq_pis: 0.65, aliq_cofins: 3, ret_pis_cofins: '', ret_ir: null, ret_csll: null, ret_cp: null };
+    const r = montar({ pedido: { id: 1, valor: 3450, ambientes: [amb('Sala', 3, 2, 3450)] } }, f);
+    assert.ok(r.xml.includes('<vPis>22.43</vPis><vCofins>103.50</vCofins>'), r.xml);   // 22,425 -> 22,43
 });

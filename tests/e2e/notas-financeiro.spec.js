@@ -76,6 +76,14 @@ test('clicar na nota abre a janela do pedido certo', async ({ page }) => {
     await expect(page.locator('#nf-janela h3')).toHaveText('Notas fiscais — Pedido #26402');
 });
 
+test('janela aberta pelo Financeiro > Notas mantem o botao Emitir nota (so a tela do pedido perdeu o anexo manual)', async ({ page }) => {
+    await abrir(page);
+    await abrirLista(page);
+    await linhas(page).filter({ has: page.locator('td:first-child', { hasText: /^202$/ }) }).click();
+    await expect(page.locator('#nf-janela h3')).toHaveText('Notas fiscais — Pedido #26402');
+    await expect(page.locator('#nf-btn-emitir')).toBeVisible();
+});
+
 test('selo NF no X na conta a receber do pedido com nota (nao no pedido sem nota nem no cancelado)', async ({ page }) => {
     await abrir(page);
     await expect(page.locator('#tb-contas-receber tr', { hasText: 'Entrada' }).first().locator('.nf-selo-lanc')).toHaveText(/NF nº 101, 99/);
