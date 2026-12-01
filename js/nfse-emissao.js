@@ -291,9 +291,15 @@ const NfseEmissao = (() => {
         if (r.json && r.json.erro === 'certificado_nao_carregado') { NfseServidor.esquecerLocal(); return null; }
         if (!r.json || !r.json.ok) return null;
         if (r.json.existe === null) { t.mensagem = r.json.mensagem || t.mensagem; return null; }
-        const res = NfseEnvioCore.aplicarConsulta(t, r.json, Date.now());
+        // Relê o pedido do armazenamento (outra aba pode ter gravado durante a consulta) e aplica o resultado na tentativa de la:
+        // gravar a lista velha da memoria apagaria o que a outra aba escreveu.
+        recarregarPedidos();
+        const fresca = NfseEnvioCore.tentativas(pedidoDe(pedidoId)).find(x => x.id === t.id);
+        const alvo = fresca || t;
+        const res = NfseEnvioCore.aplicarConsulta(alvo, r.json, Date.now());
+        if (alvo !== t) Object.assign(t, alvo);
         if (res.mudou) gravarPedido();
-        if (res.mudou && t.status === 'autorizada') registrarAutorizada(pedidoDe(pedidoId), t);
+        if (res.mudou && alvo.status === 'autorizada') registrarAutorizada(pedidoDe(pedidoId), alvo);
         if (res.conflito) return 'conflito';
         return res.existe;
     }
@@ -319,6 +325,7 @@ const NfseEmissao = (() => {
     // ANTES de reservar, relê pedido e configuracao do storage e decide DE NOVO: se outra aba criou uma tentativa pendente/autorizada
     // enquanto esta esperava (ex.: janela da senha), aborta. -> { dps, tentativa } | { erro:[texto], outra?:true }
     const MSG_OUTRA_JANELA = 'Outra janela já está emitindo/emitiu a nota deste pedido. Atualize a tela.';
+    const MSG_CONSULTAR_ANTES = 'Há uma emissão deste pedido que ainda precisa ser conferida na Receita. Clique em Emitir NFS-e de novo: ela é consultada antes de qualquer envio.';
     // Em varias abas, a reserva roda dentro de um lock do navegador (navigator.locks); sem ele, o bloco sincrono abaixo.
     function reservarComTrava(ped, decisao) {
         if (typeof navigator !== 'undefined' && navigator.locks && typeof navigator.locks.request === 'function') {
@@ -335,7 +342,10 @@ const NfseEmissao = (() => {
         const emp = JSON.parse(empTexto || '{}');
         const fiscal = NfseConfigCore.normalizar(emp.fiscal);
         const fresca = NfseEnvioCore.decidir(ped, { serie: fiscal.dps.serie, ambiente: fiscal.ambiente, agora: Date.now() });
-        const igual = fresca.acao === decisao.acao && (fresca.acao !== 'reusar' || (decisao.tentativa && fresca.tentativa.id === decisao.tentativa.id));
+        // Reserva numero NOVO so se a releitura do pedido manda 'novo' / 'reusar' (ou 'ja_autorizada' ja confirmada): consultar, aguardar e
+        // conflito nunca sao "iguais" — alguma tentativa ainda precisa ser conferida antes de gastar um numero.
+        if (['consultar', 'aguardar', 'conflito'].includes(fresca.acao)) return { erro: [fresca.acao === 'consultar' ? MSG_CONSULTAR_ANTES : MSG_OUTRA_JANELA], outra: true };
+        const igual = ['novo', 'reusar'].includes(fresca.acao) && fresca.acao === decisao.acao && (fresca.acao !== 'reusar' || (decisao.tentativa && fresca.tentativa.id === decisao.tentativa.id));
         const confirmada = fresca.acao === 'ja_autorizada' && decisao.acao === 'novo' && decisao.confirmada && fresca.tentativa.id === decisao.confirmada;
         if (!igual && !confirmada) return { erro: [MSG_OUTRA_JANELA], outra: true };
         const reusar = decisao.acao === 'reusar' && decisao.tentativa;
@@ -391,15 +401,25 @@ const NfseEmissao = (() => {
 
         // 2) o que ja existe neste pedido manda: aguardar, consultar, reusar o numero ou pedir confirmacao
         const decidir = () => NfseEnvioCore.decidir(pedidoDe(est.pedidoId), { serie: f.dps.serie, ambiente: f.ambiente, agora: Date.now() });
-        let decisao = decidir();
-        if (decisao.acao === 'conflito') { mostrarTentativa(decisao.tentativa); return { ok: false, motivo: 'conflito' }; }
-        if (decisao.acao === 'aguardar') {
-            mostrar(caixa('aviso', 'Já existe uma emissão em andamento neste pedido', ['Pode ser outra janela do SCTech enviando agora. Aguarde um instante e clique em Emitir NFS-e de novo: nada foi enviado.']));
-            return { ok: false, motivo: 'em_andamento' };
-        }
-        if (decisao.acao === 'consultar') {
-            mostrar(caixa('aviso', 'Consultando a Receita…', ['Há uma emissão deste pedido sem resposta. Antes de enviar de novo, o SCTech confere se a Receita já gerou a nota.']));
+        // Repete decidir() depois de cada consulta: cada tentativa pendente e consultada UMA vez por clique; so segue para reservar
+        // com 'novo' / 'reusar' / 'ja_autorizada' (esta ainda pede confirmacao). Qualquer outra coisa aborta com a mensagem certa.
+        let decisao = null;
+        const consultadas = new Set();
+        for (;;) {
+            decisao = decidir();
+            if (decisao.acao === 'conflito') { mostrarTentativa(decisao.tentativa); return { ok: false, motivo: 'conflito' }; }
+            if (decisao.acao === 'aguardar') {
+                mostrar(caixa('aviso', 'Já existe uma emissão em andamento neste pedido', ['Pode ser outra janela do SCTech enviando agora. Aguarde um instante e clique em Emitir NFS-e de novo: nada foi enviado.']));
+                return { ok: false, motivo: 'em_andamento' };
+            }
+            if (decisao.acao !== 'consultar') break;
             const t = decisao.tentativa;
+            if (consultadas.has(t.id)) {
+                mostrar(caixa('aviso', 'Ainda há uma emissão a conferir na Receita', [t.mensagem || 'Tente de novo em instantes.', 'Por segurança nada foi reenviado.']));
+                return { ok: false, motivo: 'consulta_incerta' };
+            }
+            consultadas.add(t.id);
+            mostrar(caixa('aviso', 'Consultando a Receita…', ['Há uma emissão deste pedido sem resposta. Antes de enviar de novo, o SCTech confere se a Receita já gerou a nota.']));
             const existe = await consultarTentativa(t, fiscal, cert.sha256);
             if (existe === null) {
                 mostrar(caixa('aviso', 'Não foi possível confirmar na Receita se a nota foi gerada', [t.mensagem || 'Tente de novo em instantes.', 'Por segurança nada foi reenviado.']));
@@ -407,7 +427,10 @@ const NfseEmissao = (() => {
             }
             if (existe === 'conflito') { mostrarTentativa(t); return { ok: false, motivo: 'conflito' }; }
             if (existe) { mostrarTentativa(t); return { ok: true, resultado: 'autorizada', recuperada: true }; }
-            decisao = decidir();
+        }
+        if (decisao.acao !== 'novo' && decisao.acao !== 'reusar' && decisao.acao !== 'ja_autorizada') {
+            mostrar(caixa('aviso', 'Não foi possível preparar a nota', ['Situação inesperada das emissões deste pedido. Atualize a tela. Nada foi enviado.']));
+            return { ok: false, motivo: 'preparo' };
         }
         if (decisao.acao === 'ja_autorizada') {
             const n = decisao.tentativa.numero_nfse || decisao.tentativa.numero;
@@ -446,14 +469,30 @@ const NfseEmissao = (() => {
                 if (existe === 'conflito') { mostrarTentativa(t); return { ok: false, motivo: 'conflito' }; }
                 if (existe) { mostrarTentativa(t); return { ok: true, resultado: 'autorizada', recuperada: true }; }
             }
-            if (volta === 0 && t.status === 'descartada') { decisao = { acao: 'novo' }; continue; }   // numero ja usado por outro pedido: reserva outro, uma vez
+            if (volta === 0 && t.status === 'descartada') { decisao = { acao: 'novo', confirmada: decisao.confirmada }; continue; }   // numero ja usado por outro pedido: reserva outro, uma vez
             mostrarTentativa(t);
             return { ok: t.status === 'autorizada', resultado: t.status, tentativa: t };
         }
         return { ok: false };
     }
 
-    return { abrir, emitir, enviar, alternarXml, ibgeDoCep, registrarAutorizada, verificarAgora, pedidoDe, recarregarPedidos, gravarPedido };
+    // Antes de "Resolver manualmente": tenta consultar a Receita. -> { r:'existe', numero } (nota achada e que confere: foi anexada)
+    // | { r:'nao_existe' } | { r:'conflito' } | { r:'impossivel' } (sem senha/servidor/resposta ou cedo demais: o administrador decide com o texto do risco)
+    async function consultarParaResolver(pedidoId, tid) {
+        try {
+            recarregarPedidos();
+            const t = NfseEnvioCore.tentativas(pedidoDe(pedidoId)).find(x => x.id === tid);
+            if (!t) return { r: 'impossivel' };
+            const cert = await NfseServidor.garantirCertificado();
+            if (!cert.ok) return { r: 'impossivel' };
+            const r = await consultarTentativa(t, getEmpresa().fiscal || null, cert.sha256, pedidoId);
+            if (r === true) return { r: 'existe', numero: t.numero_nfse || t.numero };
+            if (r === 'conflito') return { r: 'conflito' };
+            return { r: r === false ? 'nao_existe' : 'impossivel' };
+        } catch (e) { return { r: 'impossivel' }; }
+    }
+
+    return { abrir, emitir, enviar, alternarXml, ibgeDoCep, registrarAutorizada, verificarAgora, consultarParaResolver, pedidoDe, recarregarPedidos, gravarPedido };
 })();
 
 // ---------- Historico de NFS-e do pedido (Acoes > Notas fiscais) ----------
@@ -512,7 +551,7 @@ const NfseHistorico = (() => {
         const temXml = !!xmlDe(l.ref, ped);
         const acoes = [];
         if (st === 'autorizada' && temXml) { acoes.push(bt('nh-ver', 'Ver', `NfseHistorico.ver(${r})`)); acoes.push(bt('nh-xml', 'Baixar XML', `NfseHistorico.baixarXml(${r})`)); }
-        if (st === 'pendente' && pode) acoes.push(bt('nh-verificar', 'Verificar agora', `NfseHistorico.verificar(${JSON.stringify(t.id)})`));
+        if ((st === 'pendente' || (st === 'rejeitada' && NfseEnvioCore.jaIncerta(t))) && pode) acoes.push(bt('nh-verificar', 'Verificar agora', `NfseHistorico.verificar(${JSON.stringify(t.id)})`));
         if ((st === 'rejeitada' || st === 'nao_enviada') && pode) acoes.push(`<button type="button" class="btn btn-success btn-sm nh-corrigir" onclick="NfseHistorico.emitir()">Corrigir e tentar de novo</button>`);
         acoes.push(bt('nh-detalhes', 'Detalhes', `NfseHistorico.detalhes(${r})`));
         const msg = t && (st === 'rejeitada' || st === 'conflito' || st === 'nao_enviada' || st === 'pendente') && t.mensagem
@@ -591,6 +630,9 @@ const NfseHistorico = (() => {
         if (!html) { toast('Não foi possível ler o XML desta nota.', 'warning'); return; }
         const d = NfseRetornoCore.lerNfse(xml);
         abrirDocModal(html, 'DANFSe — NFS-e nº ' + (d && d.numero || ''));
+        // sem :has() no CSS o documento ficaria atras das janelas de notas: sobe o z-index na mao (fecharDocModal limpa)
+        const ov = document.getElementById('doc-modal-overlay');
+        if (ov && document.querySelector('.nf-overlay')) ov.style.zIndex = '9999';
     }
     function baixarXml(ref) {
         const ped = pedidoDe(pedidoId);
@@ -660,7 +702,24 @@ const NfseHistorico = (() => {
         const msg = document.getElementById('nr-msg');
         const erro = t => { if (msg) { msg.textContent = t; msg.hidden = false; } };
         if (motivo.trim().length < 5) { erro('Informe o motivo (pelo menos 5 caracteres).'); return; }
-        if (!await showConfirm('Resolver esta emissão manualmente? Ela deixa de ser acompanhada e a nota pode ficar duplicada se a Receita já a gerou.', '⚠️', 'Resolver', 'Cancelar')) return;
+        // 1) primeiro tenta consultar a Receita: se a nota existe e confere, ela e anexada e nao ha o que resolver
+        const bt = document.getElementById('nr-ok');
+        if (bt) bt.disabled = true;
+        erro('Consultando a Receita…');
+        const c = await NfseEmissao.consultarParaResolver(pedidoId, tid);
+        if (bt) bt.disabled = false;
+        if (msg) msg.hidden = true;
+        if (c.r === 'existe' || c.r === 'nao_existe') {   // a consulta ja resolveu: nota anexada, ou a Receita confirmou que nao gerou (emissao liberada)
+            _nfFechar(ID_RES); _nfFechar(ID_DET);
+            ultimoAviso = c.r === 'existe'
+                ? { tipo: 'ok', texto: 'A Receita já tem esta NFS-e (nº ' + c.numero + '): ela foi anexada ao pedido. Não é preciso resolver manualmente.' }
+                : { tipo: 'aviso', texto: 'A Receita confirmou que não tem esta DPS: a nota não foi gerada. Não é preciso resolver manualmente; use "Corrigir e tentar de novo" (o mesmo número será usado).' };
+            atualizar();
+            return;
+        }
+        // 2) sem como consultar (ou a Receita nao confirma): so com o texto explicito do risco
+        const aviso = c.r === 'impossivel' ? 'Não foi possível consultar a Receita agora, então não dá para saber se a nota existe. ' : 'A nota que a Receita tem para este número não confere com o pedido. ';
+        if (!await showConfirm(aviso + 'Resolver esta emissão manualmente? Ela deixa de ser acompanhada e a nota pode ficar duplicada se a Receita já a gerou.', '⚠️', 'Resolver', 'Cancelar')) return;
         NfseEmissao.recarregarPedidos();
         const ped = pedidoDe(pedidoId);
         const t = NfseEnvioCore.tentativas(ped).find(x => x.id === tid);
@@ -668,7 +727,11 @@ const NfseHistorico = (() => {
         const copia = JSON.stringify(t);
         const r = NfseEnvioCore.resolverManual(t, { motivo, por: typeof _nfQuem === 'function' ? _nfQuem() : '', por_id: typeof _nfQuemId === 'function' ? _nfQuemId() : null }, Date.now());
         if (!r.ok) { erro(r.erro); return; }
-        if (!NfseEmissao.gravarPedido()) { Object.keys(t).forEach(k => delete t[k]); Object.assign(t, JSON.parse(copia)); erro('Não foi possível guardar no navegador.'); return; }
+        // registro de auditoria no pedido (aparece em Ver timeline); a tentativa guarda motivo/quem/quando, o historico dela e cortado em 20 itens
+        const antesLog = ped.nfse_log;
+        ped.nfse_log = (Array.isArray(ped.nfse_log) ? ped.nfse_log : []).concat([{ em: t.resolucao.em, por: t.resolucao.por, por_id: t.resolucao.por_id, id_dps: t.id,
+            texto: 'NFS-e: DPS nº ' + t.numero + ' (' + (t.ambiente === 'producao' ? 'Produção' : 'Testes') + ') resolvida manualmente — ' + t.resolucao.motivo }]);
+        if (!NfseEmissao.gravarPedido()) { if (antesLog === undefined) delete ped.nfse_log; else ped.nfse_log = antesLog; Object.keys(t).forEach(k => delete t[k]); Object.assign(t, JSON.parse(copia)); erro('Não foi possível guardar no navegador.'); return; }
         _nfFechar(ID_RES); _nfFechar(ID_DET);
         ultimoAviso = { tipo: 'aviso', texto: 'Emissão resolvida manualmente. Já é possível emitir de novo (será usado um número novo).' };
         atualizar();

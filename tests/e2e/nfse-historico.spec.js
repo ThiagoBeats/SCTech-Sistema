@@ -334,7 +334,7 @@ test('Pedido com NFS-e autorizada ou pendente nao pode ser excluido nem voltar p
     await abrir(page);
     await emitirNota(page, 26401, true);
     await page.evaluate(() => { excluirPedido(26401); });
-    await expect(page.locator('#sc-modal-msg')).toHaveText('Este pedido tem nota fiscal emitida e não pode ser excluído. Cancele a nota antes.');
+    await expect(page.locator('#sc-modal-msg')).toHaveText('Este pedido tem a NFS-e nº 1 autorizada. Para excluir, cancele a nota no Emissor Nacional (gov.br/nfse); o cancelamento pelo SCTech ainda não existe.');
     await page.locator('#sc-modal-ok').click();
     expect((await lerLS(page, 'sc_ped')).map(p => p.id)).toContain(26401);
     // sem o registro em sc_nf (ex.: faltou espaco), a tentativa autorizada ainda protege o pedido
@@ -438,4 +438,150 @@ test('Backup e restauracao mantem a NFS-e (XML no registro), o historico e o Ver
     await linha(page, 'autorizada').locator('.nh-ver').click();
     await expect(page.locator('#doc-modal-paper')).toContainText('DANFSe v1.0');
     expect(await lerLS(page, 'sc_nf')).toHaveLength(1);   // nao duplicou
+});
+
+// ---------- rodada 1 da revisao da E4 ----------
+const ID_A = 'DPS' + '4106902' + '2' + '12345678000195' + '00009' + '000000000000041';
+const VELHO = '2026-11-30T10:00:00.000Z';
+const tent = (id, numero, serie, status, extra) => Object.assign({ id, numero, serie, ambiente: 'testes', status, criada_em: VELHO, atualizada_em: VELHO, envios: 1, erros: [], mensagem: '', chave: '', numero_nfse: '', xml_nfse: '',
+    historico: [], v_serv: '3450.00', tomador_doc: '12345678909' }, extra || {});
+const proximoLS = page => page.evaluate(() => JSON.parse(localStorage.getItem('sc_empresa')).fiscal.dps.proximo_numero);
+
+test('I1: rejeitada incerta (serie trocada) + segunda tentativa pendente: as DUAS sao consultadas antes de qualquer envio e nenhum numero novo e gasto', async ({ page }) => {
+    const ped = PEDIDOS();
+    ped[0].nfse_tentativas = [
+        tent(ID_A, 41, '9', 'rejeitada', { incerta: true, historico: [{ em: VELHO, status: 'desconhecido', mensagem: '' }, { em: VELHO, status: 'rejeitada', mensagem: '' }] }),
+        tent(ID_42, 42, '1', 'desconhecido', { incerta: true, historico: [{ em: VELHO, status: 'desconhecido', mensagem: '' }] })];
+    await abrir(page, { dps: { serie: '1', proximo_numero: 50 } }, { sc_ped: ped });
+    await abrirHist(page);
+    await expect(linha(page, 'rejeitada').locator('.nh-verificar')).toBeVisible();   // M6: "Verificar agora" tambem para rejeitada incerta
+    await page.locator('#nh-emitir').click();
+    await expect(page.locator('#ne-tom-ibge')).toHaveValue('3509502');
+    await page.locator('#ne-emitir').click();
+    await senha(page);
+    await expect(page.locator('#ne-res-titulo')).toHaveText('NFS-e autorizada');
+    const cam = S.registros.map(r => r.metodo + ' ' + r.caminho);
+    const iPost = cam.findIndex(c => c.startsWith('POST'));
+    const iHeadA = cam.findIndex(c => c.startsWith('HEAD') && c.includes(ID_A.slice(3)));
+    const iHeadB = cam.findIndex(c => c.startsWith('HEAD') && c.includes(ID_42.slice(3)));
+    expect(iHeadA).toBeGreaterThanOrEqual(0);
+    expect(iHeadB).toBeGreaterThanOrEqual(0);
+    expect(iHeadA).toBeLessThan(iPost);
+    expect(iHeadB).toBeLessThan(iPost);
+    expect(S.postsPorId[ID_42]).toBe(1);          // reaproveitou o numero 42 (nada de numero novo)
+    expect(await proximoLS(page)).toBe(50);
+});
+
+test('I1: segunda aba grava um envio recente enquanto esta aba consulta: nada e reservado nem enviado', async ({ page }) => {
+    const ped = PEDIDOS();
+    ped[0].nfse_tentativas = [tent(ID_42, 42, '1', 'desconhecido', { incerta: true, historico: [{ em: VELHO, status: 'desconhecido', mensagem: '' }] })];
+    await abrir(page, { dps: { serie: '1', proximo_numero: 50 } }, { sc_ped: ped });
+    await page.route('**/api/nfse/consultar-dps', async rota => {
+        const resposta = await rota.fetch();
+        await page.evaluate(() => {   // "outra aba" grava uma emissao em andamento
+            const l = JSON.parse(localStorage.getItem('sc_ped'));
+            const agora = new Date().toISOString();
+            l.find(p => p.id === 26401).nfse_tentativas.push({ id: 'DPS' + '4106902' + '2' + '12345678000195' + '00001' + '000000000000051', numero: 51, serie: '1', ambiente: 'testes', status: 'enviando', criada_em: agora, atualizada_em: agora, envios: 1, erros: [], mensagem: '', historico: [] });
+            localStorage.setItem('sc_ped', JSON.stringify(l));
+        });
+        await rota.fulfill({ response: resposta });
+    });
+    await abrirHist(page);
+    await page.locator('#nh-emitir').click();
+    await expect(page.locator('#ne-tom-ibge')).toHaveValue('3509502');
+    await page.locator('#ne-emitir').click();
+    await senha(page);
+    await expect(page.locator('#ne-res-titulo')).toHaveText('Já existe uma emissão em andamento neste pedido');
+    expect(S.registros.filter(r => r.metodo === 'POST')).toHaveLength(0);
+    expect(await proximoLS(page)).toBe(50);
+});
+
+test('M1: Resolver manualmente consulta antes: nota que a Receita tem e confere e anexada (nao resolve)', async ({ page }) => {
+    await abrir(page);
+    await abrirEmissao(page);
+    S.modo = 'queda-gerou';
+    await page.locator('#ne-emitir').click();
+    await senha(page);
+    await expect(page.locator('#ne-res-titulo')).toContainText('Emissão pendente');
+    await page.locator('#nfse-emissao .modal-close').click();
+    await abrirHist(page);
+    await linha(page, 'pendente').locator('.nh-detalhes').click();
+    await page.locator('#nd-resolver').click();
+    await page.locator('#nr-motivo').fill('Tentando resolver sem conferir.');
+    await page.locator('#nr-ok').click();
+    await expect(page.locator('#nh-aviso')).toContainText('A Receita já tem esta NFS-e (nº 1): ela foi anexada ao pedido');
+    await expect(linha(page, 'autorizada')).toHaveCount(1);
+    expect((await pedido(page)).nfse_tentativas[0].status).toBe('autorizada');
+    expect((await pedido(page)).nfse_log).toBeUndefined();
+});
+
+test('M2: resolvida manualmente grava no registro do pedido (Ver timeline) e o pedido so e excluido pelo Administrador com confirmacao', async ({ page }) => {
+    const ped = PEDIDOS();
+    ped[0].nfse_tentativas = [tent(ID_42, 42, '1', 'desconhecido', { incerta: true, historico: [{ em: VELHO, status: 'desconhecido', mensagem: '' }] })];
+    await abrir(page, null, { sc_ped: ped });
+    await abrirHist(page);
+    await linha(page, 'pendente').locator('.nh-detalhes').click();
+    await page.locator('#nd-resolver').click();
+    await page.locator('#nr-motivo').fill('Conferi no Consulta Pública: nao existe.');
+    await page.locator('#nr-ok').click();
+    await page.locator('#nfse-senha-cancelar').click();   // sem senha nao ha consulta: o Administrador decide com o texto do risco
+    await expect(page.locator('#sc-modal-msg')).toContainText('Não foi possível consultar a Receita agora');
+    await page.locator('#sc-modal-ok').click();
+    await expect(linha(page, 'resolvida_manual')).toHaveCount(1);
+    const p = await pedido(page);
+    expect(p.nfse_log).toHaveLength(1);
+    expect(p.nfse_log[0]).toMatchObject({ por: 'Teste', por_id: 1, id_dps: ID_42 });
+    expect(p.nfse_log[0].texto).toContain('resolvida manualmente — Conferi no Consulta Pública: nao existe.');
+    await page.evaluate(() => verTimeline(26401));
+    await expect(page.locator('body')).toContainText('resolvida manualmente');
+    await page.keyboard.press('Escape');
+    // excluir: quem nao e Administrador e barrado; o Administrador confirma
+    await page.evaluate(() => { window.__eaOrig = window.ehAdministrador; window.ehAdministrador = () => false; });
+    await page.evaluate(() => { excluirPedido(26401); });
+    await expect(page.locator('#sc-modal-msg')).toContainText('Pedido com nota resolvida manualmente: confira na Receita antes de excluir.');
+    await page.locator('#sc-modal-ok').click();
+    expect((await lerLS(page, 'sc_ped')).map(x => x.id)).toContain(26401);
+    await page.evaluate(() => { window.ehAdministrador = window.__eaOrig; });
+    await page.evaluate(() => { excluirPedido(26401); });
+    await expect(page.locator('#sc-modal-msg')).toContainText('Excluir mesmo assim?');
+    await page.locator('#sc-modal-cancel').click();
+    expect((await lerLS(page, 'sc_ped')).map(x => x.id)).toContain(26401);
+});
+
+test('M3: excluir pedido com NFS-e do SCTech autorizada explica que o cancelamento e no Emissor Nacional', async ({ page }) => {
+    await abrir(page);
+    await emitirNota(page, 26401, true);
+    await page.evaluate(() => { excluirPedido(26401); });
+    await expect(page.locator('#sc-modal-msg')).toHaveText('Este pedido tem a NFS-e nº 1 autorizada. Para excluir, cancele a nota no Emissor Nacional (gov.br/nfse); o cancelamento pelo SCTech ainda não existe.');
+    await page.locator('#sc-modal-ok').click();
+});
+
+test('M4: o DANFSe fica na frente das janelas de notas mesmo sem :has() (z-index por JS)', async ({ page }) => {
+    await abrir(page);
+    await emitirNota(page, 26401, true);
+    await abrirHist(page);
+    await page.addStyleTag({ content: 'body:has(.nf-overlay) #doc-modal-overlay { z-index: 9000; }' });   // como um navegador sem :has(): o JS precisa vencer
+    await linha(page, 'autorizada').locator('.nh-ver').click();
+    await expect(page.locator('#doc-modal-overlay')).toHaveCSS('z-index', '9999');
+    await page.locator('.doc-modal-btn-close').click();
+    await expect(page.locator('#doc-modal-overlay')).not.toHaveClass(/active/);
+    expect(await page.evaluate(() => document.getElementById('doc-modal-overlay').style.zIndex)).toBe('');
+});
+
+test('M5: restaurar backup mais antigo que as notas emitidas avisa e mantem o proximo numero mais alto', async ({ page }) => {
+    await abrir(page);
+    const velho = await page.evaluate(() => JSON.parse(JSON.stringify(_dadosExportacao(false))));   // antes de emitir
+    await emitirNota(page, 26401, true);
+    expect(await proximoLS(page)).toBe(43);
+    await page.evaluate(() => { window.__marca = 1; });
+    await page.evaluate(json => importarDados({ target: { files: [new File([json], 'b.json')], value: '' } }), JSON.stringify(velho));
+    await expect(page.locator('#sc-modal-msg')).toContainText('Importar backup de');
+    await page.locator('#sc-modal-ok').click();
+    await expect(page.locator('#sc-modal-msg')).toContainText('O backup é mais antigo que as notas emitidas');
+    await expect(page.locator('#sc-modal-msg')).toContainText('NFS-e nº 1');
+    await page.locator('#sc-modal-ok').click();
+    await expect.poll(() => page.evaluate(() => window.__marca).catch(() => 'navegando')).toBeUndefined();
+    await page.waitForLoadState('load');
+    expect(await proximoLS(page)).toBe(43);   // nunca volta o contador
+    expect(await lerLS(page, 'sc_nf')).toEqual([]);
 });

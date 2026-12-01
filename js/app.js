@@ -4029,6 +4029,11 @@ function _ehComissaoDoPedido(cp) { return !!cp && (!!cp.papel_comissao || cp.cat
 
 async function excluirPedido(id) {
     if (!await exigirPermissao('pedidos', 'completo')) return;
+    const nfseSis = (db.notas_fiscais || []).filter(n => n && n.pedido_id == id && n.tipo === 'nfse' && n.origem === 'sctech_nfse' && n.status !== 'cancelada');
+    if (nfseSis.length) {
+        await showAlert('Este pedido tem a NFS-e nº ' + nfseSis.map(n => n.numero || '—').join(', ') + ' autorizada. Para excluir, cancele a nota no Emissor Nacional (gov.br/nfse); o cancelamento pelo SCTech ainda não existe.', '⚠️');
+        return;
+    }
     if ((db.notas_fiscais || []).some(n => n.pedido_id == id && n.status !== 'cancelada')) {
         await showAlert('Este pedido tem nota fiscal emitida e não pode ser excluído. Cancele a nota antes.', '⚠️');
         return;
@@ -4036,6 +4041,12 @@ async function excluirPedido(id) {
     if (_pedidoNfseEmAberto(id)) {
         await showAlert('Este pedido tem uma NFS-e emitida ou em andamento (ainda sem resposta da Receita) e não pode ser excluído. Abra Notas fiscais do pedido, confira a emissão e resolva antes.', '⚠️');
         return;
+    }
+    // Id de DPS abandonado por "Resolver manualmente": a Receita pode ter a nota. So o Administrador, depois de conferir.
+    if (_pedidoNfseResolvidaManual(id)) {
+        const msgRes = 'Pedido com nota resolvida manualmente: confira na Receita antes de excluir.';
+        if (!ehAdministrador()) { await showAlert(msgRes + ' Só o Administrador pode excluí-lo.', '⚠️'); return; }
+        if (!await showConfirm(msgRes + '\n\nExcluir mesmo assim?', '⚠️', 'Excluir', 'Cancelar')) return;
     }
     if (FinanceiroCore.totalRecebido(db.contas_receber, id) > 0) {
         await showAlert('Este pedido já tem recebimento registrado e não pode ser excluído.\n\nPrimeiro estorne os recebimentos em Financeiro > A Receber; depois exclua o pedido.', '⚠️');
@@ -4114,6 +4125,8 @@ function verTimeline(id) {
         if (ped.data_producao) eventos.push({ status: 'Medição', data: ped.data_producao });
         if (ped.data_instalado) eventos.push({ status: 'Instalado', data: ped.data_instalado });
     }
+    // Registro de NFS-e (ex.: emissao resolvida manualmente): so aparece aqui, nao mexe nos status do pedido.
+    (ped.nfse_log || []).forEach(l => { const d = Date.parse(l.em); if (!isNaN(d)) eventos.push({ status: 'NFS-e', data: d, label: l.texto + (l.por ? ' (' + l.por + ')' : '') }); });
     eventos.sort((a, b) => a.data - b.data);
     const rows = eventos.map((e, i) => {
         const isCurrent = i === eventos.length - 1;
@@ -4756,6 +4769,11 @@ function _pedidoNfseEmAberto(id) {
     const ts = p && Array.isArray(p.nfse_tentativas) ? p.nfse_tentativas : [];
     const jaRegistrada = t => (db.notas_fiscais || []).some(n => n && n.tipo === 'nfse' && n.id_dps === t.id && n.ambiente === t.ambiente);
     return ts.find(t => t && ((t.status === 'autorizada' && !jaRegistrada(t)) || ['enviando', 'desconhecido', 'conflito'].includes(t.status))) || null;
+}
+// Pedido com emissao abandonada por "Resolver manualmente" (o Id pode existir na Receita).
+function _pedidoNfseResolvidaManual(id) {
+    const p = (db.pedidos || []).find(x => x && x.id == id);
+    return !!(p && Array.isArray(p.nfse_tentativas) && p.nfse_tentativas.some(t => t && t.status === 'resolvida_manual'));
 }
 // Nota emitida e ainda valida (nao cancelada): trava voltar para Orcamento e excluir.
 function _pedidoTemNotaAtiva(id) { return (db.notas_fiscais || []).some(n => n && n.pedido_id == id && n.status !== 'cancelada') || !!_pedidoNfseEmAberto(id); }
@@ -7969,6 +7987,7 @@ Volte o pedido para Orçamento para editar.`, '🔒');
             if (db.pedidos[index].medicao_id != null) dadosPedido.medicao_id = db.pedidos[index].medicao_id;
             // Tentativas de emissao da NFS-e (numero reservado, resultado) sobrevivem a edicao do pedido.
             if (db.pedidos[index].nfse_tentativas !== undefined) dadosPedido.nfse_tentativas = db.pedidos[index].nfse_tentativas;
+            if (db.pedidos[index].nfse_log !== undefined) dadosPedido.nfse_log = db.pedidos[index].nfse_log;
             if (dadosPedido.status === 'Na Costura' && !dadosPedido.baixa_realizada) {
                 realizarBaixaEstoque(dadosPedido);
             }
@@ -8619,7 +8638,7 @@ function fecharDocModal() {
     // Usou o Enviar e nao respondeu se enviou: pergunta depois de fechar.
     const envio = typeof _envioDocAtual !== 'undefined' ? _envioDocAtual : null;
     const overlay = document.getElementById('doc-modal-overlay');
-    if (overlay) overlay.classList.remove('active');
+    if (overlay) { overlay.classList.remove('active'); overlay.style.zIndex = ''; }
     document.body.style.overflow = '';
     _docModalAtual = null;
     if (typeof fecharMenuEnviar === 'function') fecharMenuEnviar(true);
@@ -9037,6 +9056,28 @@ async function exportarDados() {
     const semPdf = typeof NfArquivos !== 'undefined' ? NfArquivos.falhasBackup || 0 : 0;
     if (semPdf) await showAlert(`${semPdf} PDF(s) não puderam ser incluídos no backup.`, '⚠️');
 }
+// Compara o backup com o que existe agora (antes de substituir): { aviso: texto|null, manterNumero: n|null (proximo_numero maior que o do backup) }.
+function _nfseConferirBackup(dados) {
+    const chave = (a, id) => a + '|' + id;
+    const noBackup = new Set();
+    (Array.isArray(dados.notas_fiscais) ? dados.notas_fiscais : []).forEach(n => { if (n && n.tipo === 'nfse' && n.id_dps) noBackup.add(chave(n.ambiente, n.id_dps)); });
+    (Array.isArray(dados.pedidos) ? dados.pedidos : []).forEach(p => (p && Array.isArray(p.nfse_tentativas) ? p.nfse_tentativas : []).forEach(t => { if (t && t.status === 'autorizada') noBackup.add(chave(t.ambiente, t.id)); }));
+    const faltam = [];
+    (db.notas_fiscais || []).forEach(n => { if (n && n.tipo === 'nfse' && n.origem === 'sctech_nfse' && n.status === 'autorizada' && !noBackup.has(chave(n.ambiente, n.id_dps))) faltam.push(n.numero || '—'); });
+    (db.pedidos || []).forEach(p => (p && Array.isArray(p.nfse_tentativas) ? p.nfse_tentativas : []).forEach(t => { if (t && t.status === 'autorizada' && !noBackup.has(chave(t.ambiente, t.id)) && !faltam.includes(t.numero_nfse || t.numero)) faltam.push(t.numero_nfse || t.numero); }));
+    const dpsAtual = (getEmpresa().fiscal || {}).dps || {};
+    const dpsBk = (((dados.empresa || {}).fiscal) || {}).dps || {};
+    const atual = Number(dpsAtual.proximo_numero), bk = Number(dpsBk.proximo_numero);
+    const mesmaSerie = String(dpsAtual.serie == null ? '' : dpsAtual.serie) === String(dpsBk.serie == null ? '' : dpsBk.serie);
+    const manterNumero = Number.isFinite(atual) && mesmaSerie && dados.empresa && atual > (Number.isFinite(bk) ? bk : 1) ? atual : null;
+    let aviso = null;
+    if (faltam.length || manterNumero != null) {
+        aviso = 'O backup é mais antigo que as notas emitidas neste computador' + (faltam.length ? ' (NFS-e nº ' + faltam.join(', ') + ' não estão no arquivo e deixarão de aparecer aqui)' : '')
+            + '.\n\nConfira no Emissor Nacional (gov.br/nfse) antes de emitir de novo. O SCTech mantém a numeração das notas mais alta (nunca volta o contador).\n\nImportar mesmo assim?';
+    }
+    return { aviso, manterNumero };
+}
+
 function importarDados(event) {
     const file = event.target.files[0];
     if (!file) return;
@@ -9047,6 +9088,9 @@ function importarDados(event) {
             if (!dados.clientes || !dados.catalogo || !dados.pedidos) { await showAlert('Arquivo inválido: estrutura não reconhecida.', '⚠️'); return; }
             const dataExp = dados.exportado_em ? new Date(dados.exportado_em).toLocaleDateString('pt-BR') : 'desconhecida';
             if (!await showConfirm(`Importar backup de ${dataExp}?\n\nTodos os dados atuais serão substituídos. Esta ação não pode ser desfeita.`, '⚠️', 'Importar', 'Cancelar')) return;
+            // NFS-e emitidas depois deste backup (ou numeracao da DPS mais nova): avisa antes de apagar e nunca volta o contador de numeros.
+            const nfseBk = _nfseConferirBackup(dados);
+            if (nfseBk.aviso && !await showConfirm(nfseBk.aviso, '⚠️', 'Importar mesmo assim', 'Cancelar')) return;
             db.clientes   = dados.clientes   || [];
             db.catalogo   = dados.catalogo   || [];
             db.pedidos    = dados.pedidos    || [];
@@ -9164,7 +9208,10 @@ function importarDados(event) {
                 });
             }
             // Backup antigo (sem empresa/formas) mantem as atuais.
-            if (dados.empresa && typeof dados.empresa === 'object') extras.push(['sc_empresa', JSON.stringify(dados.empresa)]);
+            if (dados.empresa && typeof dados.empresa === 'object') {
+                if (nfseBk.manterNumero != null) { dados.empresa.fiscal = dados.empresa.fiscal || {}; dados.empresa.fiscal.dps = Object.assign({}, dados.empresa.fiscal.dps, { proximo_numero: nfseBk.manterNumero }); }
+                extras.push(['sc_empresa', JSON.stringify(dados.empresa)]);
+            }
             if (Array.isArray(dados.formas_pag) && dados.formas_pag.length) extras.push(['sc_formas_pag', JSON.stringify(dados.formas_pag)]);
             // Sem espaco, a copia da Fase 0 (a chave grande) sai e tenta de novo; se ainda
             // falhar, ela volta.
