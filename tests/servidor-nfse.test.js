@@ -764,7 +764,7 @@ test('R2.3: 401 vira desconhecido (consulta antes de reenviar); 403 continua cer
 
 
 // ---------- diagnostico (entrega 5a) ----------
-const lerLog = pasta => fs.readdirSync(pasta).filter(n => /^nfse-\d{4}-\d{2}-\d{2}\.log$/.test(n)).map(n => fs.readFileSync(path.join(pasta, n), 'utf8')).join('');
+const lerLog = pasta => fs.readdirSync(pasta).filter(n => /^nfse-\d{4}-\d{2}-\d{2}(-\d+)?\.log$/.test(n)).map(n => fs.readFileSync(path.join(pasta, n), 'utf8')).join('');
 
 test('diagnostico: depois de certificado, emissao, rejeicao, consulta e teste, NADA (arquivo, buffer, janela, rota) tem a senha, a chave privada ou o .pfx', async () => {
     const pasta = fs.mkdtempSync(path.join(os.tmpdir(), 'sctech-diag-'));
@@ -928,4 +928,22 @@ test('diagnostico: buffer guarda so os ultimos 500 eventos; pasta de logs nao e 
         }
     } finally { await A.fechar(); }
     assert.match(fs.readFileSync(path.join(Servidor.RAIZ, '.gitignore'), 'utf8'), /^servidor\/logs\/\s*$/m);
+});
+
+
+test('diagnostico (rodada 1): arquivo diario passa de 10 MB para nfse-AAAA-MM-DD-2.log sem perder evento nem lancar; segredos em texto livre somem do arquivo', () => {
+    const { criarDiagnostico } = require('../servidor/diagnostico.js');
+    const pasta = fs.mkdtempSync(path.join(os.tmpdir(), 'sctech-diag-'));
+    const d = criarDiagnostico({ pasta, console: false, maxBytes: 2000 });
+    for (let i = 0; i < 30; i++) d.registrar('x', { i, texto: 'linha ' + 'abcd '.repeat(20) });
+    const nomes = fs.readdirSync(pasta).sort();
+    assert.ok(nomes.length >= 3, nomes.join());
+    assert.ok(nomes.some(n => /^nfse-\d{4}-\d{2}-\d{2}\.log$/.test(n)) && nomes.some(n => /-2\.log$/.test(n)));
+    nomes.forEach(n => assert.ok(fs.statSync(path.join(pasta, n)).size <= 2000 + 400, n));   // so a 1a linha de um arquivo pode passar
+    const linhas = nomes.map(n => fs.readFileSync(path.join(pasta, n), 'utf8')).join('').trim().split('\n');
+    assert.strictEqual(linhas.length, 30);
+    // a mensagem de uma excecao que cite o corpo do pedido (JSON ja serializado) nao leva a senha para o arquivo
+    d.registrar('excecao', { mensagem: 'Unexpected token em {"pfxB64":"AAAA","senha":"Sup3r-S3nha-9"} e ?password=Sup3r-S3nha-9' });
+    const tudo = fs.readdirSync(pasta).map(n => fs.readFileSync(path.join(pasta, n), 'utf8')).join('');
+    assert.ok(!tudo.includes('Sup3r-S3nha-9'));
 });

@@ -12,6 +12,7 @@ const path = require('node:path');
 const { limparSegredos } = require('../js/diag-core.js');
 
 const MAX_EVENTOS = 500;
+const MAX_ARQUIVO = 10 * 1024 * 1024;   // arquivo diario: passando disto, segue em nfse-AAAA-MM-DD-2.log, -3.log...
 const PASTA_PADRAO = path.join(__dirname, 'logs');
 
 const dois = n => String(n).padStart(2, '0');
@@ -50,13 +51,27 @@ function resumo(ev) {
     }
 }
 
-// opcoes: { pasta, console: function|false, relogio: () => Date }
+// opcoes: { pasta, console: function|false, relogio: () => Date, maxBytes (so testes) }
 function criarDiagnostico(opcoes) {
     opcoes = opcoes || {};
     const pasta = opcoes.pasta || process.env.SCTECH_LOG_DIR || PASTA_PADRAO;
     const relogio = opcoes.relogio || (() => new Date());
     const eventos = [];
     let avisouArquivo = false;
+    const maxBytes = opcoes.maxBytes > 0 ? opcoes.maxBytes : MAX_ARQUIVO;
+    let atual = { data: '', n: 1 };
+
+    // Primeiro arquivo do dia com espaco para esta linha (o 1o e nfse-AAAA-MM-DD.log, depois -2, -3...). Nunca lanca.
+    function arquivoDoDia(data, bytes) {
+        let n = atual.data === data ? atual.n : 1;
+        for (; n < 10000; n++) {
+            const caminho = path.join(pasta, 'nfse-' + data + (n === 1 ? '' : '-' + n) + '.log');
+            let tam = 0;
+            try { tam = fs.statSync(caminho).size; } catch (e) { tam = 0; }
+            if (tam === 0 || tam + bytes <= maxBytes) { atual = { data, n }; return caminho; }
+        }
+        return path.join(pasta, 'nfse-' + data + '-' + n + '.log');
+    }
 
     function saida(linha) {
         if (opcoes.console === false) return;
@@ -75,7 +90,8 @@ function criarDiagnostico(opcoes) {
             if (eventos.length > MAX_EVENTOS) eventos.splice(0, eventos.length - MAX_EVENTOS);
             try {
                 fs.mkdirSync(pasta, { recursive: true });
-                fs.appendFileSync(path.join(pasta, 'nfse-' + dataLocal(agora) + '.log'), JSON.stringify(ev) + '\n', 'utf8');
+                const linha = JSON.stringify(ev) + '\n';
+                fs.appendFileSync(arquivoDoDia(dataLocal(agora), Buffer.byteLength(linha, 'utf8')), linha, 'utf8');
             } catch (e) {
                 if (!avisouArquivo) { avisouArquivo = true; saida('[NFS-e ' + horaLocal(agora) + '] Aviso: não foi possível gravar o arquivo de registro (' + (e && e.code || 'erro') + '). Os eventos continuam na memória.'); }
             }

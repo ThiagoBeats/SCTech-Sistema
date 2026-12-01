@@ -145,6 +145,7 @@ function abrirNavegador(endereco) {
     exec(cmd, () => { /* se não abrir, o endereço está escrito na janela */ });
 }
 
+let _monitorando = false, _diagAtual = null;
 function iniciar(opcoes) {
     const { porta, abrir } = opcoes;
     const endereco = `http://localhost:${porta}/`;
@@ -152,7 +153,11 @@ function iniciar(opcoes) {
     // diagnostico: o que o servidor sabe sobre si (aparece no relatorio); excecoes que derrubariam o servidor ficam registradas (so observa)
     servidor.diag.registrar('servidor_iniciado', { versao: VERSAO, node: process.version, plataforma: process.platform + ' ' + process.arch, porta, pastaLogs: servidor.diag.pasta(),
         autoridadesExtras: require('./sefin.js').configDoAmbiente(process.env).cas.length });
-    process.on('uncaughtExceptionMonitor', e => { servidor.diag.registrar('excecao', { onde: 'servidor (erro fatal)', mensagem: e && e.message, nome: e && e.name, stack: e && e.stack }); });
+    _diagAtual = servidor.diag;
+    if (!_monitorando) {   // uma vez so, mesmo que iniciar() rode de novo (testes)
+        _monitorando = true;
+        process.on('uncaughtExceptionMonitor', e => { if (_diagAtual) _diagAtual.registrar('excecao', { onde: 'servidor (erro fatal)', mensagem: e && e.message, nome: e && e.name, stack: e && e.stack }); });
+    }
     servidor.on('error', erro => {
         if (erro.code === 'EADDRINUSE') {
             console.error(`\n  A porta ${porta} já está em uso por outro programa.`);

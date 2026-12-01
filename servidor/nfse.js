@@ -23,7 +23,9 @@ const CABECALHOS_UTEIS = ['content-type', 'content-length', 'content-encoding', 
 const LIMITE_LOG = 20000;
 
 // Corpo da resposta da Receita para o log: JSON como objeto (campos *GZipB64 viram so o tamanho), senao texto; XML compactado tambem descompactado.
+const LIMITE_DESCOMPACTAR_LOG = 2 * 1024 * 1024;   // corpo maior: sem parse nem gunzip sincrono dentro do observador
 function corpoParaLog(buf) {
+    if (buf.length > LIMITE_DESCOMPACTAR_LOG) return { tamanhoCorpo: buf.length, corpo: buf.toString('utf8', 0, LIMITE_LOG * 2), xmlDescompactado: '[não descompactado: corpo maior que 2 MB]' };
     const texto = buf.toString('utf8');
     const j = sefin.lerJson(buf);
     const o = { tamanhoCorpo: buf.length, corpo: j && texto.length <= LIMITE_LOG ? j : texto };
