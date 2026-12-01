@@ -473,7 +473,7 @@ test('testar-conexao: passos com o certificado, TLS e convenio do municipio', as
 
 // ---------- leitura da resposta ----------
 const gz = x => zlib.gzipSync(Buffer.from(x, 'utf8')).toString('base64');
-const NFSE = chave => '<NFSe xmlns="' + NS + '"><infNFSe Id="NFS' + chave + '"><nNFSe>77</nNFSe></infNFSe></NFSe>';
+const NFSE = chave => '<NFSe xmlns="' + NS + '"><infNFSe Id="NFS' + chave + '"><nNFSe>77</nNFSe><DPS><infDPS Id="DPS' + '1'.repeat(42) + '"></infDPS></DPS></infNFSe></NFSe>';
 const CH = '3'.repeat(50);
 test('interpretarEmissao: campos em qualquer caixa e qualquer *XmlGZipB64', () => {
     const cenarios = [
@@ -634,8 +634,17 @@ test('R2.1: autorizada exige NFS-e (infNFSe Id=NFS+50 digitos) desta DPS; chave 
     const ok1 = Sefin.interpretarEmissao(200, Buffer.from(dpsId('<DPS><infDPS Id="' + id + '"></infDPS></DPS>')), id);
     assert.deepStrictEqual([ok1.resultado, ok1.chave, ok1.precisaBuscar], ['autorizada', CH, false]);
     assert.strictEqual(Sefin.interpretarEmissao(201, Buffer.from(JSON.stringify({ ChaveAcesso: CH })), id).precisaBuscar, true);
-    assert.strictEqual(Sefin.validarNfse(dpsId(''), id, CH), CH);
-    assert.strictEqual(Sefin.validarNfse(dpsId(''), id, '4'.repeat(50)), '');
+    // E4.3: o Id da DPS dentro da NFS-e e obrigatorio (sem ele nao valida, nem com chave igual)
+    assert.strictEqual(Sefin.validarNfse(dpsId(''), id, CH), '');
+    assert.strictEqual(Sefin.validarNfse(dpsId(''), id), '');
+    assert.strictEqual(Sefin.validarNfse(dpsId(''), '', ''), '');
+    const comDps = dpsId('<DPS><infDPS Id="' + id + '"></infDPS></DPS>');
+    assert.strictEqual(Sefin.validarNfse(comDps, id, CH), CH);
+    assert.strictEqual(Sefin.validarNfse(comDps, id), CH);
+    assert.strictEqual(Sefin.validarNfse(comDps, id, '4'.repeat(50)), '');
+    assert.strictEqual(Sefin.validarNfse(comDps, idDe(6)), '');
+    // corpo 200 com NFS-e sem o Id da DPS: desconhecido (nao autorizada)
+    assert.strictEqual(Sefin.interpretarEmissao(200, Buffer.from(dpsId('')), id).resultado, 'desconhecido');
 });
 
 test('R2.1: chave inventada (GET /nfse/{chave} 404) e NFS-e de outra DPS no corpo viram desconhecido e exigem consulta; nada vira autorizada', async () => {

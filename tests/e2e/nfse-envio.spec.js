@@ -74,6 +74,8 @@ const menuPed = (page, id) => page.locator(`button[aria-label="Ações do pedido
 async function abrirTela(page, id) {
     await menuPed(page, id || 26401).click();
     await page.locator('#menu-acoes-flutuante .menu-acoes-item', { hasText: 'Notas fiscais' }).click();
+    await expect(page.locator('#nfse-hist')).toBeVisible();   // entrega 4: a acao abre o historico; Emitir NFS-e abre a tela de emissao
+    await page.locator('#nh-emitir').click();
     await expect(page.locator('#nfse-emissao')).toBeVisible();
     await expect(page.locator('#ne-tom-ibge')).toHaveValue('3509502');
 }
@@ -245,6 +247,11 @@ test('Queda ANTES de gerar: a consulta nao acha a nota e o reenvio usa o MESMO n
     await senha(page);
     await expect(page.locator('#ne-res-titulo')).toContainText('Emissão pendente');
     S.modo = 'autorizada';
+    // E4.4: com menos de 5 minutos a Receita "nao ter a DPS" nao basta: avisa e NAO reenvia
+    await emitirBtn(page).click();
+    await expect(page.locator('#ne-resultado')).toContainText('A Receita ainda não respondeu sobre esta nota. Verifique de novo em alguns minutos.');
+    expect(S.postsPorId[ID_42]).toBe(1);
+    await page.clock.setFixedTime(new Date(HOJE.getTime() + 6 * 60 * 1000));
     await emitirBtn(page).click();
     await expect(page.locator('#ne-res-titulo')).toHaveText('NFS-e autorizada');
     await expect(page.locator('#ne-resultado')).not.toContainText('Outra janela');   // a nova decisao antes de reservar nao aborta por engano
@@ -266,6 +273,7 @@ test('Tempo esgotado: vira pendente (nao reenvia sozinho) e a consulta decide', 
     await expect(page.locator('#ne-resultado')).toContainText('não respondeu a tempo');
     expect(S.postsNfse()).toBe(1);
     S.modo = 'autorizada';
+    await page.clock.setFixedTime(new Date(HOJE.getTime() + 6 * 60 * 1000));   // E4.4: so depois de 5 min a consulta "nao existe" libera o reenvio
     await emitirBtn(page).click();
     await expect(page.locator('#ne-res-titulo')).toHaveText('NFS-e autorizada');
     expect(S.postsPorId[ID_42]).toBe(2);

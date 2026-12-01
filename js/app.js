@@ -4033,6 +4033,10 @@ async function excluirPedido(id) {
         await showAlert('Este pedido tem nota fiscal emitida e não pode ser excluído. Cancele a nota antes.', '⚠️');
         return;
     }
+    if (_pedidoNfseEmAberto(id)) {
+        await showAlert('Este pedido tem uma NFS-e emitida ou em andamento (ainda sem resposta da Receita) e não pode ser excluído. Abra Notas fiscais do pedido, confira a emissão e resolva antes.', '⚠️');
+        return;
+    }
     if (FinanceiroCore.totalRecebido(db.contas_receber, id) > 0) {
         await showAlert('Este pedido já tem recebimento registrado e não pode ser excluído.\n\nPrimeiro estorne os recebimentos em Financeiro > A Receber; depois exclua o pedido.', '⚠️');
         return;
@@ -4745,8 +4749,23 @@ document.addEventListener('click', e => {
 
 // Pedido com nota fiscal guardada (qualquer status da nota).
 function _pedidoTemNota(id) { return (db.notas_fiscais || []).some(n => n && n.pedido_id == id); }
+// NFS-e do SCTech ainda sem registro em notas_fiscais: autorizada (o registro nao coube no navegador) ou emissao em aberto
+// (enviando / sem resposta / em conflito). Nao pode sumir junto com o pedido nem ser ignorada ao voltar para Orcamento.
+function _pedidoNfseEmAberto(id) {
+    const p = (db.pedidos || []).find(x => x && x.id == id);
+    const ts = p && Array.isArray(p.nfse_tentativas) ? p.nfse_tentativas : [];
+    const jaRegistrada = t => (db.notas_fiscais || []).some(n => n && n.tipo === 'nfse' && n.id_dps === t.id && n.ambiente === t.ambiente);
+    return ts.find(t => t && ((t.status === 'autorizada' && !jaRegistrada(t)) || ['enviando', 'desconhecido', 'conflito'].includes(t.status))) || null;
+}
 // Nota emitida e ainda valida (nao cancelada): trava voltar para Orcamento e excluir.
-function _pedidoTemNotaAtiva(id) { return (db.notas_fiscais || []).some(n => n && n.pedido_id == id && n.status !== 'cancelada'); }
+function _pedidoTemNotaAtiva(id) { return (db.notas_fiscais || []).some(n => n && n.pedido_id == id && n.status !== 'cancelada') || !!_pedidoNfseEmAberto(id); }
+// Selo da NFS-e emitida pelo SCTech na lista de pedidos: "NFS-e nº X" (autorizada) ou "NFS-e pendente".
+function _seloNfsePedido(p) {
+    const aut = (db.notas_fiscais || []).filter(n => n && n.tipo === 'nfse' && n.origem === 'sctech_nfse' && n.pedido_id == p.id && n.status === 'autorizada');
+    if (aut.length) return `<span class="fin-badge fin-badge-green selo-nfse" title="NFS-e emitida pelo SCTech">NFS-e nº ${escapeHtml(aut.map(n => n.numero).filter(Boolean).join(', ') || '—')}</span>`;
+    const pend = Array.isArray(p.nfse_tentativas) && p.nfse_tentativas.some(t => t && ['enviando', 'desconhecido'].includes(t.status));
+    return pend ? `<span class="fin-badge fin-badge-blue selo-nfse" title="A Receita ainda não confirmou esta NFS-e">NFS-e pendente</span>` : '';
+}
 // Pedido salvo com valor diferente da soma das notas autorizadas: pergunta antes.
 async function confirmarValorContraNotas(pedidoId, valor) {
     const aut = (db.notas_fiscais || []).filter(n => n && n.pedido_id == pedidoId && n.status === 'autorizada');
@@ -4867,7 +4886,7 @@ function renderDashboard() {
             <td>${escapeHtml(p.clienteNome||'')}</td>
             <td>R$ ${p.valor.toFixed(2)}${pagBadge}</td>
             <td>${entregaCell}</td>
-            <td><span class="status-tag ${colorClass}">${p._status}</span> ${baixaTag} ${_badgeConferencia(p)}</td>
+            <td><span class="status-tag ${colorClass}">${p._status}</span> ${baixaTag} ${_badgeConferencia(p)} ${_seloNfsePedido(p)}</td>
             <td>${escapeHtml(p.vendedor_nome || '—')}</td>
             <td class="td-acoes">
                 <button type="button" class="btn-kebab" onclick="abrirMenuAcoesPedido(event, ${p.id})" title="Ações do pedido" aria-label="Ações do pedido #${formatPedidoId(p.id)}" aria-haspopup="menu">⋮</button>

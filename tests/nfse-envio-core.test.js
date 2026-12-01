@@ -56,7 +56,7 @@ test('consulta: achou -> autorizada (sem reenviar); nao achou -> libera o mesmo 
     assert.strictEqual(t.status, 'desconhecido');
     assert.strictEqual(E.decidir(ped, ctx()).acao, 'consultar');
     // nao achou
-    E.aplicarConsulta(t, { existe: false }, T0 + 20);
+    E.aplicarConsulta(t, { existe: false }, T0 + E.DESCONHECIDO_MIN_MS);
     assert.strictEqual(t.status, 'nao_enviada');
     const d = E.decidir(ped, ctx());
     assert.deepStrictEqual([d.acao, d.tentativa.numero], ['reusar', 7]);
@@ -125,9 +125,9 @@ test('R4: desconhecido -> consulta existe:false -> reusar o mesmo Id; a nova dec
     E.aplicar(t, { resultado: 'desconhecido' }, T0);
     const antes = E.decidir(ped, ctx());
     assert.strictEqual(antes.acao, 'consultar');
-    E.aplicarConsulta(t, { existe: false }, T0 + 1);
+    E.aplicarConsulta(t, { existe: false }, T0 + E.DESCONHECIDO_MIN_MS);
     const decisao = E.decidir(ped, ctx());                 // o que o navegador carrega para reservar
-    const fresca = E.decidir(ped, ctx({ agora: T0 + 2 })); // a nova leitura dentro de reservar()
+    const fresca = E.decidir(ped, ctx({ agora: T0 + E.DESCONHECIDO_MIN_MS + 2 })); // a nova leitura dentro de reservar()
     assert.deepStrictEqual([decisao.acao, decisao.tentativa.id], ['reusar', dados(6).id]);
     assert.deepStrictEqual([fresca.acao, fresca.tentativa.id], [decisao.acao, decisao.tentativa.id]);
 });
@@ -154,7 +154,107 @@ test('R3: existe:true so anexa se a NFS-e confere (Id da DPS, tomador, vServ); s
     assert.strictEqual(E.decidir(ped, ctx()).acao, 'consultar');
     // um desconhecido nunca e descartado por nada alem de fato da Receita: existe:false -> reusar o mesmo Id
     ({ ped, t } = mk());
-    E.aplicarConsulta(t, { existe: false }, T0 + 1);
+    E.aplicarConsulta(t, { existe: false }, T0 + E.DESCONHECIDO_MIN_MS);
     const d = E.decidir(ped, ctx());
     assert.deepStrictEqual([d.acao, d.tentativa.id], ['reusar', dados(11).id]);
+});
+
+// ---------- entrega 4: itens carregados da revisao da entrega 3 ----------
+const MIN5 = E.DESCONHECIDO_MIN_MS;
+
+test('E4.1: rejeicao de um Id que ja foi incerto NAO reenvia: consulta antes (mesmo trocando a serie)', () => {
+    const ped = {};
+    const t = E.iniciar(ped, dados(20), T0);
+    E.aplicar(t, { resultado: 'desconhecido' }, T0);
+    E.aplicarConsulta(t, { existe: false }, T0 + MIN5);     // a Receita ainda nao tinha: libera o mesmo Id
+    assert.strictEqual(E.decidir(ped, ctx({ agora: T0 + MIN5 })).acao, 'reusar');
+    E.iniciar(ped, dados(20), T0 + MIN5 + 1);
+    E.aplicar(t, { resultado: 'rejeitada', erros: [{ codigo: 'E0014', descricao: 'DPS ja existe', complemento: '' }] }, T0 + MIN5 + 2);
+    assert.strictEqual(E.jaIncerta(t), true);
+    let d = E.decidir(ped, ctx({ agora: T0 + MIN5 + 3 }));
+    assert.deepStrictEqual([d.acao, d.tentativa.id], ['consultar', dados(20).id]);
+    d = E.decidir(ped, ctx({ agora: T0 + MIN5 + 3, serie: '2' }));          // trocar a serie nao abandona o Id
+    assert.deepStrictEqual([d.acao, d.tentativa.id], ['consultar', dados(20).id]);
+    d = E.decidir(ped, ctx({ agora: T0 + MIN5 + 3, ambiente: 'producao' }));
+    assert.strictEqual(d.acao, 'consultar');
+    // a consulta nao acha -> volta a reusar; acha -> autorizada
+    const copia = JSON.parse(JSON.stringify(ped));
+    E.aplicarConsulta(copia.nfse_tentativas[0], { existe: false }, T0 + MIN5 + 4);
+    assert.strictEqual(E.decidir(copia, ctx({ agora: T0 + MIN5 + 5 })).acao, 'reusar');
+    E.aplicarConsulta(t, { existe: true, chave: '5'.repeat(50), numero: '8', xmlNfse: nfseXml(dados(20).id, '1', '10.00') }, T0 + MIN5 + 4);
+    assert.strictEqual(t.status, 'autorizada');
+    // rejeitada comum (nunca incerta) continua reusando direto
+    const p2 = {};
+    E.aplicar(E.iniciar(p2, dados(21), T0), { resultado: 'rejeitada', erros: [] }, T0);
+    assert.strictEqual(E.jaIncerta(p2.nfse_tentativas[0]), false);
+    assert.strictEqual(E.decidir(p2, ctx()).acao, 'reusar');
+    // dados da entrega 3 (sem o campo incerta, so o historico) tambem valem
+    const p3 = { nfse_tentativas: [{ id: dados(22).id, numero: 22, serie: '1', ambiente: 'testes', status: 'rejeitada', historico: [{ status: 'desconhecido' }, { status: 'rejeitada' }] }] };
+    assert.strictEqual(E.decidir(p3, ctx()).acao, 'consultar');
+});
+
+test('E4.2: QUALQUER autorizada no ambiente pede confirmacao (nao so a ultima); trocar a serie nao abandona Id incerto', () => {
+    const ped = {};
+    E.aplicar(E.iniciar(ped, dados(1), T0), { resultado: 'autorizada', chave: '1'.repeat(50), numero: '1' }, T0);
+    E.aplicar(E.iniciar(ped, dados(2), T0 + 1), { resultado: 'autorizada', chave: '2'.repeat(50), numero: '2' }, T0 + 1);
+    E.aplicar(E.iniciar(ped, dados(3, { serie: '9' }), T0 + 2), { resultado: 'nao_enviada', mensagem: 'x' }, T0 + 2);
+    let d = E.decidir(ped, ctx({ serie: '1', agora: T0 + 3 }));
+    assert.deepStrictEqual([d.acao, d.tentativa.numero], ['ja_autorizada', 2]);   // a ultima autorizada
+    // a ultima tentativa nao e autorizada (descartada), mas existe uma antes: ainda pede confirmacao
+    const p2 = {};
+    E.aplicar(E.iniciar(p2, dados(1), T0), { resultado: 'autorizada', chave: '1'.repeat(50), numero: '1' }, T0);
+    E.aplicar(E.iniciar(p2, dados(2), T0 + 1), { resultado: 'nao_enviada', codigo: 'numero_usado' }, T0 + 1);
+    assert.strictEqual(p2.nfse_tentativas[1].status, 'descartada');
+    d = E.decidir(p2, ctx({ agora: T0 + 5 }));
+    assert.deepStrictEqual([d.acao, d.tentativa.numero], ['ja_autorizada', 1]);
+    assert.strictEqual(E.decidir(p2, ctx({ agora: T0 + 5, ambiente: 'producao' })).acao, 'novo');
+    // Id incerto + serie nova: tem que ser consultado antes de reservar numero novo
+    const p3 = {};
+    E.aplicar(E.iniciar(p3, dados(30), T0), { resultado: 'desconhecido' }, T0);
+    assert.strictEqual(E.decidir(p3, ctx({ serie: '77', agora: T0 + MIN5 })).acao, 'consultar');
+});
+
+test('E4.4: existe:false de um desconhecido so vale com 5 min ou mais; antes disso, mensagem e nada muda', () => {
+    const ped = {};
+    const t = E.iniciar(ped, dados(40), T0);
+    E.aplicar(t, { resultado: 'desconhecido', mensagem: 'caiu' }, T0);
+    let r = E.aplicarConsulta(t, { existe: false }, T0 + MIN5 - 1);
+    assert.deepStrictEqual([r.mudou, r.existe, r.cedo, t.status], [false, null, true, 'desconhecido']);
+    assert.strictEqual(t.mensagem, 'A Receita ainda não respondeu sobre esta nota. Verifique de novo em alguns minutos.');
+    assert.strictEqual(E.decidir(ped, ctx({ agora: T0 + MIN5 })).acao, 'consultar');   // continua bloqueando o reenvio
+    r = E.aplicarConsulta(t, { existe: false }, T0 + MIN5);
+    assert.deepStrictEqual([r.mudou, r.existe, t.status], [true, false, 'nao_enviada']);
+    // existe:true vale sempre, mesmo cedo
+    const p2 = {};
+    const u = E.iniciar(p2, dados(41), T0);
+    E.aplicar(u, { resultado: 'desconhecido' }, T0);
+    r = E.aplicarConsulta(u, { existe: true, chave: '4'.repeat(50), numero: '5', xmlNfse: nfseXml(dados(41).id, '1', '10.00') }, T0 + 1000);
+    assert.deepStrictEqual([r.mudou, u.status], [true, 'autorizada']);
+});
+
+test('E4.5: resolver manualmente (conflito / pendente sem XML): motivo obrigatorio, registra quem/quando, libera emitir de novo com numero novo', () => {
+    const mk = st => { const ped = {}; const t = E.iniciar(ped, dados(50), T0); E.aplicar(t, { resultado: 'desconhecido' }, T0); if (st === 'conflito') E.aplicarConsulta(t, { existe: true, chave: '1'.repeat(50), xmlNfse: nfseXml(dados(51).id, '1', '1.00') }, T0 + 1); return { ped, t }; };
+    let { ped, t } = mk('conflito');
+    assert.strictEqual(t.status, 'conflito');
+    assert.strictEqual(E.decidir(ped, ctx()).acao, 'conflito');
+    assert.strictEqual(E.resolverManual(t, { motivo: '  ', por: 'Ana' }, T0 + 10).ok, false);
+    assert.strictEqual(E.resolverManual(t, { motivo: 'abc', por: 'Ana' }, T0 + 10).ok, false);
+    assert.strictEqual(t.status, 'conflito');
+    const r = E.resolverManual(t, { motivo: 'Conferi no Consulta Pública: nota de outro tomador.', por: 'Ana', por_id: 1 }, T0 + 20);
+    assert.strictEqual(r.ok, true);
+    assert.deepStrictEqual([t.status, t.status_antes, t.resolucao.por, t.resolucao.por_id, t.resolucao.motivo, t.resolucao.em], ['resolvida_manual', 'conflito', 'Ana', 1, 'Conferi no Consulta Pública: nota de outro tomador.', new Date(T0 + 20).toISOString()]);
+    assert.strictEqual(t.historico[t.historico.length - 1].status, 'resolvida_manual');
+    assert.strictEqual(E.decidir(ped, ctx({ agora: T0 + 30 })).acao, 'novo');                 // libera; o Id nunca volta
+    // pendente sem XML
+    ({ ped, t } = mk('pendente'));
+    assert.strictEqual(E.resolverManual(t, { motivo: 'Receita fora do ar ha dias', por: 'Ana' }, T0 + MIN5).ok, true);
+    assert.strictEqual(E.decidir(ped, ctx({ agora: T0 + MIN5 + 1 })).acao, 'novo');
+    // nao vale para enviando recente, autorizada nem rejeitada
+    const q = {};
+    const a = E.iniciar(q, dados(52), T0);
+    assert.strictEqual(E.resolverManual(a, { motivo: 'motivo valido', por: 'x' }, T0 + 1000).ok, false);
+    E.aplicar(a, { resultado: 'autorizada', chave: '1'.repeat(50) }, T0);
+    assert.strictEqual(E.resolverManual(a, { motivo: 'motivo valido', por: 'x' }, T0 + 1).ok, false);
+    E.aplicar(a, { resultado: 'rejeitada', erros: [] }, T0);
+    assert.strictEqual(E.resolverManual(a, { motivo: 'motivo valido', por: 'x' }, T0 + 1).ok, false);
 });

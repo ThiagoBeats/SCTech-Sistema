@@ -103,6 +103,54 @@
         }, o);
     }
 
+    // Filho DIRETO (nao descendente): o grupo <valores> da NFS-e e o da DPS tem o mesmo nome.
+    const filho = (no, nome) => (no ? no.filhos.find(f => f.nome === nome) || null : null);
+    const txtF = (no, ...nomes) => { let a = no; for (const n of nomes) a = filho(a, n); return a ? entidades(a.texto).trim() : ''; };
+
+    // Leitura detalhada de uma NFS-e do padrao nacional (<NFSe><infNFSe ...>): tudo o que o DANFSe e o historico mostram.
+    // -> objeto ou null (nao e NFS-e nacional / XML mal formado). Campos ausentes viram ''.
+    function lerNfseNacional(texto) {
+        const raizNo = parsear(texto);
+        const nac = raizNo && achar(raizNo, 'infNFSe');
+        if (!nac) return null;
+        const dps = achar(nac, 'infDPS');
+        const emit = filho(nac, 'emit');
+        const prest = dps && filho(dps, 'prest');
+        const toma = dps && filho(dps, 'toma');
+        const serv = dps && filho(dps, 'serv');
+        const vNfse = filho(nac, 'valores');
+        const vDps = dps && filho(dps, 'valores');
+        const tribMun = vDps && achar(vDps, 'tribMun');
+        const end = (no, grupo) => {
+            const e = no && filho(no, grupo);
+            const nac2 = e && (filho(e, 'endNac') || null);
+            return { rua: txtF(e, 'xLgr'), numero: txtF(e, 'nro'), complemento: txtF(e, 'xCpl'), bairro: txtF(e, 'xBairro'),
+                cidade_cod: txtF(nac2 || e, 'cMun'), uf: txtF(e, 'UF'), cep: soDigitos(txtF(nac2 || e, 'CEP')) };
+        };
+        const eEmit = end(emit, 'enderNac');
+        const eToma = end(toma, 'end');
+        const docDe = no => soDigitos(primeiro(txtF(no, 'CNPJ'), txtF(no, 'CPF')));
+        const tpAmb = txtF(dps, 'tpAmb');
+        return {
+            chave: semPrefixo(nac.attrs.Id, 'NFS'), numero: txtF(nac, 'nNFSe'), n_dfse: txtF(nac, 'nDFSe'), dh_proc: txtF(nac, 'dhProc'),
+            ambiente: tpAmb === '2' ? 'testes' : (tpAmb === '1' ? 'producao' : ''),
+            id_dps: dps ? dps.attrs.Id || '' : '', serie: txtF(dps, 'serie'), n_dps: txtF(dps, 'nDPS'), dh_emi: txtF(dps, 'dhEmi'), competencia: txtF(dps, 'dCompet'),
+            local_emissao: txtF(nac, 'xLocEmi'), local_prestacao: txtF(nac, 'xLocPrestacao'), local_incidencia: txtF(nac, 'xLocIncid'),
+            trib_nac_texto: txtF(nac, 'xTribNac'), nbs_texto: txtF(nac, 'xNBS'),
+            emit: { doc: docDe(emit) || docDe(prest), nome: txtF(emit, 'xNome'), fantasia: txtF(emit, 'xFant'), im: txtF(emit, 'IM') || txtF(prest, 'IM'),
+                fone: txtF(emit, 'fone'), email: txtF(emit, 'email'), end: eEmit },
+            regime_sn: txtF(prest, 'regTrib', 'opSimpNac'),
+            toma: { doc: docDe(toma), nome: txtF(toma, 'xNome'), fone: txtF(toma, 'fone'), email: txtF(toma, 'email'), end: eToma },
+            servico: { c_trib_nac: txtF(serv, 'cServ', 'cTribNac'), c_trib_mun: txtF(serv, 'cServ', 'cTribMun'), descricao: txtF(serv, 'cServ', 'xDescServ'), nbs: txtF(serv, 'cServ', 'cNBS'), info_compl: txtF(serv, 'infoCompl', 'xInfComp') },
+            valores: {
+                v_serv: txtF(vDps, 'vServPrest', 'vServ'), v_bc: txtF(vNfse, 'vBC'), aliq: primeiro(txtF(vNfse, 'pAliqAplic'), tribMun ? txtF(tribMun, 'pAliq') : ''),
+                v_iss: txtF(vNfse, 'vISSQN'), v_total_ret: txtF(vNfse, 'vTotalRet'), v_liq: txtF(vNfse, 'vLiq')
+            },
+            trib: { trib_issqn: tribMun ? txtF(tribMun, 'tribISSQN') : '', tp_ret: tribMun ? txtF(tribMun, 'tpRetISSQN') : '',
+                p_tot_trib_sn: vDps ? txt(vDps, 'pTotTribSN') : '', p_tot_trib_fed: vDps ? txt(vDps, 'pTotTribFed') : '', p_tot_trib_est: vDps ? txt(vDps, 'pTotTribEst') : '', p_tot_trib_mun: vDps ? txt(vDps, 'pTotTribMun') : '' }
+        };
+    }
+
     // ---------- leitura da nota ----------
     function lerXmlNota(texto) {
         const t = String(texto == null ? '' : texto);
@@ -143,9 +191,14 @@
                     chave: semPrefixo(nac.attrs.Id, 'NFS'),
                     data_emissao: dia(primeiro(txt(nac, 'dhProc'), dps && txt(dps, 'dhEmi'))),
                     valor: num(primeiro(txt(nac, 'valores', 'vLiq'), dps && txt(dps, 'vServ'))),
-                    emitente_doc: soDigitos(primeiro(txt(nac, 'emit', 'CNPJ'), txt(nac, 'emit', 'CPF'))),
+                    emitente_doc: soDigitos(primeiro(txt(nac, 'emit', 'CNPJ'), txt(nac, 'emit', 'CPF'), dps && txt(dps, 'prest', 'CNPJ'), dps && txt(dps, 'prest', 'CPF'))),
                     tomador_doc: soDigitos(primeiro(txt(nac, 'toma', 'CNPJ'), txt(nac, 'toma', 'CPF'))),
-                    tomador_nome: txt(nac, 'toma', 'xNome')
+                    tomador_nome: txt(nac, 'toma', 'xNome'),
+                    // extras da NFS-e nacional (o historico do pedido guarda a nota emitida pelo SCTech): Id da DPS, ambiente, valor do servico
+                    id_dps: dps ? dps.attrs.Id || '' : '',
+                    ambiente: dps ? ({ '1': 'producao', '2': 'testes' }[txt(dps, 'tpAmb')] || '') : '',
+                    valor_servico: dps ? num(txt(dps, 'vServ')) : 0,
+                    emitente_nome: txt(nac, 'emit', 'xNome')
                 })
             };
         }
@@ -267,7 +320,7 @@
         return { recusa: null, avisos };
     }
 
-    const api = { lerXmlNota, dadosNotaDoPedido, conferir, conferirNfePC, tipoPadrao, AVISO_MANUAL };
+    const api = { lerXmlNota, lerNfseNacional, dadosNotaDoPedido, conferir, conferirNfePC, tipoPadrao, AVISO_MANUAL };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     if (raiz) raiz.FiscalCore = api;
 

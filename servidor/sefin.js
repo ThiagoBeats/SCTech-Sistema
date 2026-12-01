@@ -183,14 +183,15 @@ function chaveDoJson(json) {
     for (const [k, v] of varrer(json)) if (k === 'chaveacesso' && typeof v === 'string' && /^\d{50}$/.test(v.trim())) return v.trim();
     return '';
 }
-// Valida um XML de NFS-e: infNFSe Id="NFS"+50 digitos (= a chave); se a DPS embutida traz o Id, precisa ser o enviado.
+// Valida um XML de NFS-e: infNFSe Id="NFS"+50 digitos (= a chave) E o infDPS Id embutido (DPS+42 digitos), que precisa ser o enviado.
+// Sem o Id da DPS dentro da nota nao ha como provar que e desta DPS -> nao valida (nem vira cache de autorizada).
 // -> a chave (50 digitos) ou '' se o XML nao serve como prova da nota desta DPS.
 function validarNfse(xml, idDps, chaveEsperada) {
     const c = chaveDoXml(xml);
     if (!c) return '';
     if (chaveEsperada && c !== chaveEsperada) return '';
     const m = /<infDPS[^>]*\sId="(DPS\d{42})"/.exec(xml);
-    if (m && idDps && m[1] !== idDps) return '';
+    if (!m || (idDps && m[1] !== idDps)) return '';
     return c;
 }
 const pareceXml = buf => /^\s*(﻿)?<(\?xml|NFSe|nfse)/i.test(buf.toString('utf8', 0, Math.min(buf.length, 200)));
