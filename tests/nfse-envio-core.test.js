@@ -312,3 +312,63 @@ test('R2.4: resolver manualmente: pendente com menos de 5 min e recusado (mensag
     assert.strictEqual(E.podeResolver(e, T0 + 3 * 60 * 1000).cedo, true);
     assert.strictEqual(E.podeResolver(e, T0 + MIN5).ok, true);
 });
+
+// ---------- rodada 3 ----------
+test('R3.1: iniciar nunca reabre/sobrescreve autorizada, conflito, resolvida_manual ou descartada (devolve null, nada muda)', () => {
+    for (const st of ['autorizada', 'conflito', 'resolvida_manual', 'descartada']) {
+        const ped = {};
+        const t = E.iniciar(ped, dados(90), T0);
+        t.status = st; t.chave = '9'.repeat(50); t.xml_nfse = '<x/>'; t.envios = 1;
+        const antes = JSON.stringify(ped);
+        assert.strictEqual(E.iniciar(ped, dados(90), T0 + 1000), null, st);
+        assert.strictEqual(JSON.stringify(ped), antes, st);
+    }
+    for (const st of ['enviando', 'desconhecido', 'rejeitada', 'nao_enviada']) {   // estes podem ser reusados
+        const ped = {};
+        const t = E.iniciar(ped, dados(91), T0);
+        t.status = st;
+        assert.strictEqual(E.iniciar(ped, dados(91), T0 + 1000), t, st);
+        assert.strictEqual(t.status, 'enviando');
+    }
+    // pedido sem tentativas e com lista vazia: nao cria lista quando recusa
+    const p = { nfse_tentativas: [{ id: dados(92).id, status: 'autorizada' }] };
+    assert.strictEqual(E.iniciar(p, dados(92), T0), null);
+    assert.strictEqual(p.nfse_tentativas.length, 1);
+});
+
+test('R3.1: contador voltado por backup atras de uma nota autorizada: o numero novo pula o Id ja usado (qualquer pedido, nota guardada, ambiente e serie certos)', () => {
+    const real = n => ({ id: 'DPS' + '4106902' + '2' + '12345678000195' + '00001' + String(n).padStart(15, '0') });   // Id real: ...serie(5)+numero(15)
+    const dd = n => dados(n, real(n));
+    const A = { nfse_tentativas: [] };
+    const aut = E.iniciar(A, dd(42), T0);
+    E.aplicar(aut, { resultado: 'autorizada', chave: '4'.repeat(50), numero: '7', xmlNfse: '<x/>' }, T0);
+    const outro = { nfse_tentativas: [] };
+    E.iniciar(outro, dd(43), T0);                                   // enviando em outro pedido
+    const descartada = E.iniciar({ nfse_tentativas: [] }, dd(44), T0);
+    const ped3 = { nfse_tentativas: [descartada] }; descartada.status = 'descartada';
+    const notas = [{ id: 1, tipo: 'nfse', id_dps: dd(45).id, ambiente: 'testes' }];
+    const usados = E.idsUsados([A, outro, ped3], notas);
+    assert.strictEqual(E.proximoLivre(42, '1', 'testes', usados), 46);          // pula 42, 43, 44 e 45
+    assert.strictEqual(E.proximoLivre(47, '1', 'testes', usados), 47);          // sem colisao: mantem
+    assert.strictEqual(E.proximoLivre(42, '1', 'producao', usados), 42);        // outro ambiente nao conta
+    assert.strictEqual(E.proximoLivre(42, '2', 'testes', usados), 42);          // outra serie nao conta
+    assert.strictEqual(E.proximoLivre(42, '1', 'testes', []), 42);
+    assert.strictEqual(E.proximoLivre(undefined, '1', 'testes', []), 1);
+    // a autorizada continua intacta mesmo se alguem tentar iniciar o mesmo Id
+    const antes = JSON.stringify(A);
+    assert.strictEqual(E.iniciar(A, dd(42), T0 + 5), null);
+    assert.strictEqual(JSON.stringify(A), antes);
+    assert.strictEqual(A.nfse_tentativas[0].status, 'autorizada');
+});
+
+test('R3.2: conflito -- podeResolver libera mesmo recente; a consulta com existe:false <5min nao muda o conflito (isento no passo do resolver)', () => {
+    const ped = {};
+    const c = E.iniciar(ped, dados(95, { tomador_doc: '1', v_serv: '1.00' }), T0);
+    E.aplicar(c, { resultado: 'desconhecido' }, T0);
+    E.aplicarConsulta(c, { existe: true, chave: '1'.repeat(50), xmlNfse: nfseXml(dados(96).id, '1', '1.00') }, T0 + 1);
+    assert.strictEqual(c.status, 'conflito');
+    assert.strictEqual(E.podeResolver(c, T0 + 2).ok, true);                         // recente e liberado
+    const r = E.aplicarConsulta(c, { existe: false }, T0 + 3);
+    assert.deepStrictEqual([r.mudou, r.cedo, c.status], [false, true, 'conflito']);  // nada muda; a tela trata como "consulta impossivel", nao como "aguarde 5 min"
+    assert.strictEqual(E.resolverManual(c, { motivo: 'motivo valido', por: 'x' }, T0 + 4).ok, true);
+});

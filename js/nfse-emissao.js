@@ -295,7 +295,7 @@ const NfseEmissao = (() => {
         // gravar a lista velha da memoria apagaria o que a outra aba escreveu.
         recarregarPedidos();
         const fresca = NfseEnvioCore.tentativas(pedidoDe(pedidoId)).find(x => x.id === t.id);
-        if (!fresca) { t.mensagem = 'O pedido mudou em outra janela. Atualize a tela.'; return null; }   // nunca cai no objeto velho: nada e gravado nem anexado
+        if (!fresca) { t.mensagem = MSG_PEDIDO_MUDOU; return null; }   // nunca cai no objeto velho: nada e gravado nem anexado
         const alvo = fresca;
         const res = NfseEnvioCore.aplicarConsulta(alvo, r.json, Date.now());
         Object.assign(t, alvo);
@@ -325,6 +325,7 @@ const NfseEmissao = (() => {
     // Reserva o numero e grava a tentativa (tudo sincrono: nada entre ler e gravar, para duas abas nao pegarem o mesmo numero).
     // ANTES de reservar, relê pedido e configuracao do storage e decide DE NOVO: se outra aba criou uma tentativa pendente/autorizada
     // enquanto esta esperava (ex.: janela da senha), aborta. -> { dps, tentativa } | { erro:[texto], outra?:true }
+    const MSG_PEDIDO_MUDOU = 'O pedido mudou em outra janela. Atualize a tela.';
     const MSG_OUTRA_JANELA = 'Outra janela já está emitindo/emitiu a nota deste pedido. Atualize a tela.';
     const MSG_CONSULTAR_ANTES = 'Há uma emissão deste pedido que ainda precisa ser conferida na Receita. Clique em Emitir NFS-e de novo: ela é consultada antes de qualquer envio.';
     // Em varias abas, a reserva roda dentro de um lock do navegador (navigator.locks); sem ele, o bloco sincrono abaixo.
@@ -350,7 +351,9 @@ const NfseEmissao = (() => {
         const confirmada = fresca.acao === 'ja_autorizada' && decisao.acao === 'novo' && decisao.confirmada && fresca.tentativa.id === decisao.confirmada;
         if (!igual && !confirmada) return { erro: [MSG_OUTRA_JANELA], outra: true };
         const reusar = decisao.acao === 'reusar' && decisao.tentativa;
-        const numero = reusar ? decisao.tentativa.numero : fiscal.dps.proximo_numero;
+        // numero novo: pula qualquer numero cujo Id (serie + ambiente) ja exista em QUALQUER pedido ou nota guardada (contador voltado por backup, etc.)
+        if (!reusar && typeof _dbRecarregarChave === 'function') _dbRecarregarChave('sc_nf');
+        const numero = reusar ? decisao.tentativa.numero : NfseEnvioCore.proximoLivre(fiscal.dps.proximo_numero, fiscal.dps.serie, fiscal.ambiente, NfseEnvioCore.idsUsados(db.pedidos, db.notas_fiscais));
         const dps = situacao(numero).dps;
         if (!dps.ok) return { erro: dps.erros };
         const antes = JSON.stringify(ped.nfse_tentativas === undefined ? null : ped.nfse_tentativas);
@@ -362,6 +365,7 @@ const NfseEmissao = (() => {
         const tomDoc = (/<toma>\s*<(?:CPF|CNPJ)>(\d+)</.exec(dps.xml) || [])[1] || '';
         const vServ = (/<vServ>\s*([\d.]+)\s*<\/vServ>/.exec(dps.xml) || [])[1] || '';
         const t = NfseEnvioCore.iniciar(ped, { id: dps.id, numero: dps.numero, serie: dps.serie, ambiente: dps.ambiente, tomador_doc: tomDoc, v_serv: vServ }, Date.now());
+        if (!t) return { erro: ['Esta emissão já está concluída ou bloqueada neste pedido. Atualize a tela. Nada foi enviado.'], outra: true };
         t.tomador_doc = tomDoc; t.v_serv = vServ;
         if (!reusar) {
             emp.fiscal = emp.fiscal || {};
@@ -489,7 +493,9 @@ const NfseEmissao = (() => {
             const r = await consultarTentativa(t, getEmpresa().fiscal || null, cert.sha256, pedidoId);
             if (r === true) return { r: 'existe', numero: t.numero_nfse || t.numero };
             if (r === 'conflito') return { r: 'conflito' };
-            if (r === null && t.mensagem === NfseEnvioCore.MSG_AINDA_NAO) return { r: 'cedo' };
+            if (r === null && t.mensagem === MSG_PEDIDO_MUDOU) return { r: 'mudou' };
+            // conflito esta isento da espera de 5 min no passo do resolver (podeResolver ja o libera): "ainda nao respondeu" vira consulta impossivel
+            if (r === null && t.mensagem === NfseEnvioCore.MSG_AINDA_NAO && t.status !== 'conflito') return { r: 'cedo' };
             return { r: r === false ? 'nao_existe' : 'impossivel' };
         } catch (e) { return { r: 'impossivel' }; }
     }
@@ -724,6 +730,7 @@ const NfseHistorico = (() => {
             atualizar();
             return;
         }
+        if (c.r === 'mudou') { erro('O pedido mudou em outra janela. Atualize a tela.'); return; }
         if (c.r === 'cedo') { erro(NfseEnvioCore.MSG_AGUARDE_5); return; }
         // 2) sem como consultar (ou a Receita nao confirma): so com o texto explicito do risco
         const aviso = c.r === 'impossivel' ? 'Não foi possível consultar a Receita agora, então não dá para saber se a nota existe. ' : 'A nota que a Receita tem para este número não confere com o pedido. ';

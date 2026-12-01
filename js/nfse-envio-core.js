@@ -61,11 +61,32 @@
         return { acao: 'novo' };
     }
 
+    const REABRIVEIS = ['enviando', 'desconhecido', 'rejeitada', 'nao_enviada'];
+    // Primeiro numero >= inicio cujo Id de DPS (mesma serie e ambiente) NAO existe em nenhuma tentativa de nenhum pedido nem em notas guardadas.
+    // usados: [{ id, ambiente }]. O Id termina em serie (5 digitos) + numero (15 digitos): compara so esse final (o prefixo e da empresa).
+    function proximoLivre(inicio, serie, ambiente, usados) {
+        const fim = n => String(serie).padStart(5, '0') + String(n).padStart(15, '0');
+        const set = new Set((usados || []).filter(u => u && typeof u.id === 'string' && u.ambiente === ambiente).map(u => u.id.slice(-20)));
+        let n = Math.max(1, Math.floor(Number(inicio)) || 1);
+        for (let i = 0; i < 100000 && set.has(fim(n)); i++) n++;
+        return n;
+    }
+    // Ids ja conhecidos: tentativas de TODOS os pedidos (qualquer status, inclusive descartada) e notas guardadas (id_dps).
+    function idsUsados(pedidos, notas) {
+        const out = [];
+        (pedidos || []).forEach(p => tentativas(p).forEach(t => out.push({ id: t.id, ambiente: t.ambiente })));
+        (notas || []).forEach(n => { if (n && n.id_dps) out.push({ id: n.id_dps, ambiente: n.ambiente }); });
+        return out;
+    }
+
     // Grava (na memoria do pedido) que vai enviar: cria a tentativa ou reabre a existente (mesmo id) como 'enviando'.
+    // NUNCA reabre/sobrescreve autorizada, conflito, resolvida_manual ou descartada -> devolve null (nada muda).
     function iniciar(ped, dados, agora) {
         agora = Number.isFinite(agora) ? agora : Date.now();
+        const existente = Array.isArray(ped.nfse_tentativas) ? ped.nfse_tentativas.find(x => x && x.id === dados.id) : null;
+        if (existente && !REABRIVEIS.includes(existente.status)) return null;
         if (!Array.isArray(ped.nfse_tentativas)) ped.nfse_tentativas = [];
-        let t = ped.nfse_tentativas.find(x => x && x.id === dados.id);
+        let t = existente || null;
         const reabre = !!t && (t.status === 'enviando' || t.status === 'desconhecido');
         if (!t) {
             t = { id: dados.id, numero: dados.numero, serie: String(dados.serie), ambiente: dados.ambiente, tomador_doc: dados.tomador_doc || '', v_serv: dados.v_serv || '', status: 'enviando',
@@ -193,7 +214,7 @@
         return { ok: true };
     }
 
-    const api = { decidir, iniciar, aplicar, aplicarConsulta, confere, jaIncerta, podeResolver, resolverManual, MSG_AGUARDE_5, MSG_CONFLITO, MSG_AINDA_NAO, tentativas, ENVIANDO_RECENTE_MS, DESCONHECIDO_MIN_MS, FINAIS };
+    const api = { decidir, iniciar, aplicar, aplicarConsulta, confere, jaIncerta, proximoLivre, idsUsados, podeResolver, resolverManual, MSG_AGUARDE_5, MSG_CONFLITO, MSG_AINDA_NAO, tentativas, ENVIANDO_RECENTE_MS, DESCONHECIDO_MIN_MS, FINAIS };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     if (raiz) raiz.NfseEnvioCore = api;
 })(typeof window !== 'undefined' ? window : null);

@@ -4775,8 +4775,9 @@ function _msgNotaAtivaOrcamento(id) {
     const p = (db.pedidos || []).find(x => x && x.id == id);
     const nums = [];
     (db.notas_fiscais || []).forEach(n => { if (n && n.pedido_id == id && n.tipo === 'nfse' && n.origem === 'sctech_nfse' && n.status !== 'cancelada') nums.push(n.numero || '—'); });
-    ((p && p.nfse_tentativas) || []).forEach(t => { if (t && t.status === 'autorizada' && !nums.includes(t.numero_nfse || t.numero)) nums.push(t.numero_nfse || t.numero); });
-    if (nums.length) return 'Este pedido tem a NFS-e nº ' + nums.join(', ') + ' autorizada. Para voltar para Orçamento, cancele a nota no Emissor Nacional (gov.br/nfse); o cancelamento pelo SCTech ainda não existe.';
+    let semNumero = false;   // tentativa autorizada sem o numero da NFS-e: nunca mostra o numero da DPS como se fosse da nota
+    ((p && p.nfse_tentativas) || []).forEach(t => { if (t && t.status === 'autorizada') { if (!t.numero_nfse) semNumero = true; else if (!nums.includes(t.numero_nfse)) nums.push(t.numero_nfse); } });
+    if (nums.length || semNumero) return 'Este pedido tem a NFS-e' + (nums.length ? ' nº ' + nums.join(', ') : '') + ' autorizada. Para voltar para Orçamento, cancele a nota no Emissor Nacional (gov.br/nfse); o cancelamento pelo SCTech ainda não existe.';
     return 'Este pedido tem nota fiscal emitida. Cancele a nota antes de voltar para Orçamento.';
 }
 // Pedido com emissao abandonada por "Resolver manualmente" (o Id pode existir na Receita).

@@ -615,3 +615,54 @@ test('R2.3: se a tentativa some do pedido relido durante a consulta, aborta ("O 
     expect(await lerLS(page, 'sc_nf')).toEqual([]);
     expect((await pedido(page)).nfse_tentativas).toBeUndefined();
 });
+
+test('R3.2: conflito recente (<5 min) e liberado no resolver: existe:false vira "nao foi possivel consultar" (texto do risco), nunca "aguarde 5 minutos"', async ({ page }) => {
+    const ped = PEDIDOS();
+    const agora = HOJE.toISOString();
+    ped[0].nfse_tentativas = [tent(ID_42, 42, '1', 'conflito', { incerta: true, criada_em: agora, atualizada_em: agora, mensagem: 'A Receita já tem uma nota com este número que não confere com este pedido.', historico: [{ em: agora, status: 'conflito', mensagem: '' }] })];
+    await abrir(page, null, { sc_ped: ped });
+    await abrirHist(page);
+    await linha(page, 'conflito').locator('.nh-detalhes').click();
+    await page.locator('#nd-resolver').click();
+    await page.locator('#nr-motivo').fill('Conferi no Consulta Pública.');
+    await page.locator('#nr-ok').click();
+    await senha(page);
+    await expect(page.locator('#sc-modal-msg')).toContainText('Não foi possível consultar a Receita agora');
+    await expect(page.locator('#nr-msg')).toBeHidden();
+    await page.locator('#sc-modal-cancel').click();
+    expect((await pedido(page)).nfse_tentativas[0].status).toBe('conflito');
+});
+
+test('R3.3: Resolver manualmente com a tentativa sumida do pedido relido: "O pedido mudou em outra janela", sem texto de risco e sem resolver', async ({ page }) => {
+    const ped = PEDIDOS();
+    ped[0].nfse_tentativas = [tent(ID_42, 42, '1', 'desconhecido', { incerta: true, historico: [{ em: VELHO, status: 'desconhecido', mensagem: '' }] })];
+    await abrir(page, null, { sc_ped: ped });
+    await page.route('**/api/nfse/consultar-dps', async rota => {
+        const resposta = await rota.fetch();
+        await page.evaluate(() => {
+            const l = JSON.parse(localStorage.getItem('sc_ped'));
+            delete l.find(p => p.id === 26401).nfse_tentativas;
+            localStorage.setItem('sc_ped', JSON.stringify(l));
+        });
+        await rota.fulfill({ response: resposta });
+    });
+    await abrirHist(page);
+    await linha(page, 'pendente').locator('.nh-detalhes').click();
+    await page.locator('#nd-resolver').click();
+    await page.locator('#nr-motivo').fill('Conferi no Consulta Pública.');
+    await page.locator('#nr-ok').click();
+    await senha(page);
+    await expect(page.locator('#nr-msg')).toHaveText('O pedido mudou em outra janela. Atualize a tela.');
+    await expect(page.locator('#sc-modal-msg')).toBeHidden();
+    expect((await pedido(page)).nfse_log).toBeUndefined();
+    expect((await pedido(page)).nfse_tentativas).toBeUndefined();
+});
+
+test('R3 (menor): voltar para Orcamento com tentativa autorizada sem numero de NFS-e nao mostra o numero da DPS como se fosse da nota', async ({ page }) => {
+    const ped = PEDIDOS();
+    ped[0].nfse_tentativas = [tent(ID_42, 42, '1', 'autorizada', { chave: '7'.repeat(50), numero_nfse: '' })];
+    await abrir(page, null, { sc_ped: ped });
+    await page.evaluate(() => { voltarPedidoParaOrcamento(26401); });
+    await expect(page.locator('#sc-modal-msg')).toHaveText('Este pedido tem a NFS-e autorizada. Para voltar para Orçamento, cancele a nota no Emissor Nacional (gov.br/nfse); o cancelamento pelo SCTech ainda não existe.');
+    await page.locator('#sc-modal-ok').click();
+});
