@@ -97,9 +97,11 @@ function criarRotas(opcoes) {
         }
         if (emAndamento.has(chaveMem)) return erroUso(409, 'em_andamento', 'Esta DPS já está sendo enviada. Aguarde o resultado.');
         if (incertos.has(chaveMem)) return erroUso(409, 'consulta_pendente', 'O envio anterior desta DPS terminou sem resposta. Consulte a Receita antes de enviar de novo.');
-        donos.set(chaveMem, pedidoId);
+        donos.set(chaveMem, pedidoId);   // posse so aqui, imediatamente antes de enviar
         emAndamento.add(chaveMem);
+        let resp;
         try {
+            resp = await (async () => {
             let assinado;
             try { assinado = xmldsig.assinarDps(c.xml, { chavePem: lc.cred.chavePem, certDerB64: lc.cred.certDerB64, algoritmo }); }
             catch (e) { return erroUso(400, 'dps_invalida', e.message); }
@@ -128,7 +130,12 @@ function criarRotas(opcoes) {
                 autorizadas.set(chaveMem, r);
             }
             return ok(r);
+            })();
         } finally { emAndamento.delete(chaveMem); }
+        // rejeitada / nao enviada / recusa antes de enviar: nada foi gerado, a posse e liberada (o numero pode ser reutilizado)
+        const j = resp.json || {};
+        if (resp.status !== 200 || j.resultado === 'rejeitada' || j.resultado === 'nao_enviada') donos.delete(chaveMem);
+        return resp;
     }
 
     // ---------- consultar ----------
@@ -140,35 +147,30 @@ function criarRotas(opcoes) {
         const pedidoId = String(c.pedido_id == null ? '' : c.pedido_id);
         if (!pedidoId) return erroUso(400, 'pedido_id', 'Falta o pedido da nota.');
         const lc = lerCredencial(c); if (lc.erro) return lc.erro;
-        // fatos sao devolvidos, mas se a DPS pertence a OUTRO pedido o navegador nao pode anexar a nota a este
-        const dono = donos.get(chaveMem);
-        const fim = o => ok(Object.assign(o, dono && dono !== pedidoId ? { outroPedido: true } : {}));
+        // A consulta so reporta FATOS da Receita: nunca define nem usa a posse da DPS (donos) e nunca devolve outroPedido.
         if (emAndamento.has(chaveMem)) return erroUso(409, 'em_andamento', 'Esta DPS está sendo enviada agora. Aguarde o resultado.');
-        if (autorizadas.has(chaveMem)) return fim(Object.assign({ existe: true }, autorizadas.get(chaveMem)));
+        if (autorizadas.has(chaveMem)) return ok(Object.assign({ existe: true }, autorizadas.get(chaveMem)));
         let usado = '';
         let inconclusivo = '';
         // O "DPS" no inicio do id nao esta confirmado na documentacao: testa com e sem.
         for (const id of [idDps, idDps.slice(3)]) {
             let h;
             try { h = await pedir(lc.cred, amb, 'HEAD', '/dps/' + id); }
-            catch (e) { return fim({ existe: null, mensagem: e.mensagem || 'Falha na comunicação com a Receita.' }); }
+            catch (e) { return ok({ existe: null, mensagem: e.mensagem || 'Falha na comunicação com a Receita.' }); }
             if (h.status >= 200 && h.status < 300) { usado = id; break; }
             if (h.status !== 404) inconclusivo = 'A Receita respondeu ' + h.status + ' à consulta.';
         }
         if (!usado) {
-            if (inconclusivo) return fim({ existe: null, mensagem: inconclusivo });
+            if (inconclusivo) return ok({ existe: null, mensagem: inconclusivo });
             incertos.delete(chaveMem);
-            return fim({ existe: false });
+            return ok({ existe: false });
         }
-        incertos.delete(chaveMem);
-        if (!dono) donos.set(chaveMem, pedidoId);
         const r = { existe: true, chave: '', numero: '', xmlNfse: null };
         try {
             const g = await pedir(lc.cred, amb, 'GET', '/dps/' + usado);
             if (g.status >= 200 && g.status < 300) {
                 const j = sefin.lerJson(g.corpo);
-                const txt = g.corpo.toString('utf8').trim().replace(/^"|"$/g, '');
-                r.chave = sefin.chaveDoJson(j) || (/^\d{50}$/.test(txt) ? txt : '');
+                r.chave = sefin.chaveDoJson(j);   // so do campo chaveAcesso (ou do XML validado)
                 const xml = sefin.xmlDaResposta(j);
                 if (xml && sefin.validarNfse(xml, idDps)) { r.xmlNfse = xml; r.chave = r.chave || sefin.chaveDoXml(xml); }
             }
@@ -179,9 +181,12 @@ function criarRotas(opcoes) {
             }
         } catch (e) { /* a nota existe; chave/XML podem nao estar disponiveis para este certificado */ }
         if (r.xmlNfse) { r.numero = sefin.numeroDoXml(r.xmlNfse); r.chave = r.chave || sefin.chaveDoXml(r.xmlNfse); }
-        if (!r.chave && !r.xmlNfse) r.mensagem = 'A nota existe na Receita, mas o SCTech não conseguiu baixá-la (a Receita só entrega a nota a quem participa dela).';
-        autorizadas.set(chaveMem, { chave: r.chave, numero: r.numero, xmlNfse: r.xmlNfse, mensagem: r.mensagem });   // a nota existe: este servidor nunca mais envia esta DPS
-        return fim(r);
+        if (!r.xmlNfse) r.mensagem = 'A Receita informa que a nota existe, mas o SCTech não conseguiu baixá-la para conferir (a Receita só entrega a nota a quem participa dela). Não reenvie.';
+        if (r.xmlNfse) {   // so XML validado vira cache (nunca um HEAD sozinho): este servidor nunca mais envia esta DPS
+            incertos.delete(chaveMem);
+            autorizadas.set(chaveMem, { chave: r.chave, numero: r.numero, xmlNfse: r.xmlNfse, mensagem: r.mensagem });
+        }   // sem XML validado, `incertos` continua bloqueando o reenvio
+        return ok(r);
     }
 
     // ---------- testar conexao ----------

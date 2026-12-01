@@ -652,7 +652,7 @@ test('R2.1: chave inventada (GET /nfse/{chave} 404) e NFS-e de outra DPS no corp
     }
 });
 
-test('R2.2: DPS usada por outro pedido e recusada (nao_enviada, numero_usado); a consulta de outro pedido avisa outroPedido', async () => {
+test('R2.2/R3: DPS usada por outro pedido e recusada (numero_usado) so por quem enviou; a consulta nunca define posse nem devolve outroPedido', async () => {
     const A = await subir();
     try {
         const sha = await A.certificado();
@@ -662,18 +662,86 @@ test('R2.2: DPS usada por outro pedido e recusada (nao_enviada, numero_usado); a
         assert.deepStrictEqual([b.json.resultado, b.json.codigo, b.json.jaAutorizada], ['nao_enviada', 'numero_usado', undefined]);
         assert.match(b.json.mensagem, /Número da DPS já usado por outro pedido; tente de novo/);
         assert.strictEqual(b.json.chave, undefined);
-        const cb = await consultar(A, sha, 8, { pedido_id: 'B' });
-        assert.strictEqual(cb.json.outroPedido, true);
-        const ca = await consultar(A, sha, 8, { pedido_id: 'A' });
-        assert.strictEqual(ca.json.outroPedido, undefined);
-        assert.strictEqual(ca.json.existe, true);
+        for (const p of ['A', 'B']) {
+            const c = await consultar(A, sha, 8, { pedido_id: p });
+            assert.strictEqual(c.json.outroPedido, undefined);
+            assert.strictEqual(c.json.existe, true);
+        }
         assert.strictEqual(A.S.postsNfse(), 1);
-        // mesmo pedido de novo: devolve a propria nota
         assert.strictEqual((await emitir(A, sha, 8, { pedido_id: 'A' })).json.jaAutorizada, true);
-        assert.strictEqual((await emitir(A, sha, 9, { pedido_id: 'B' })).json.resultado, 'autorizada');   // outro numero segue normal
-        // pedido_id obrigatorio
+        assert.strictEqual((await emitir(A, sha, 9, { pedido_id: 'B' })).json.resultado, 'autorizada');
         assert.strictEqual((await emitir(A, sha, 10, { pedido_id: '' })).status, 400);
         assert.strictEqual((await consultar(A, sha, 10, { pedido_id: '' })).status, 400);
+    } finally { await A.fechar(); }
+});
+
+test('R3: reinicio do servidor entre envio e consulta — outro pedido consulta primeiro e nada muda; o remetente real acha a nota e nao reenvia', async () => {
+    const S = await iniciarSefinFalsa();
+    const cfg = { urlTestes: S.url, casTestes: [S.caPem], timeoutMs: 15000 };
+    const novo = async () => { const srv = Servidor.criarServidor({ sefin: cfg }); await new Promise(r => srv.listen(0, '127.0.0.1', r)); const porta = srv.address().port; return { srv, porta, api: (rota, corpo) => postar(porta, rota, corpo) }; };
+    const fechar = srv => new Promise(r => { srv.closeAllConnections && srv.closeAllConnections(); srv.close(r); });
+    let s1 = await novo();
+    let s2 = null;
+    try {
+        const pfx = pfxArq('teste-aes.pfx').toString('base64');
+        const sha = (await s1.api('certificado', { pfxB64: pfx, senha: SENHA })).json.sha256;
+        S.modo = 'queda-gerou';
+        const base = { sha256: sha, ambiente: 'testes', idDps: idDe(21), xml: dpsXml(21) };
+        assert.strictEqual((await s1.api('emitir', Object.assign({ pedido_id: 'REAL' }, base))).json.resultado, 'desconhecido');
+        await fechar(s1.srv); s1 = null;                     // o servidor reinicia: a memoria some
+        s2 = await novo();
+        await s2.api('certificado', { pfxB64: pfx, senha: SENHA });
+        const q = { sha256: sha, ambiente: 'testes', idDps: idDe(21) };
+        // OUTRO pedido consulta primeiro: so fatos, sem posse e sem outroPedido
+        const outro = (await s2.api('consultar-dps', Object.assign({ pedido_id: 'OUTRO' }, q))).json;
+        assert.deepStrictEqual([outro.existe, outro.outroPedido], [true, undefined]);
+        // o remetente real consulta depois: acha a MESMA nota, tambem sem outroPedido
+        const real = (await s2.api('consultar-dps', Object.assign({ pedido_id: 'REAL' }, q))).json;
+        assert.deepStrictEqual([real.existe, real.outroPedido, real.chave, real.xmlNfse.includes('<nNFSe>1</nNFSe>')], [true, undefined, outro.chave, true]);
+        // nada foi reenviado
+        assert.strictEqual(S.postsNfse(), 1);
+        // e o OUTRO pedido nao ganhou a posse: o remetente real ainda pode "emitir" e recebe a propria nota, sem POST
+        const rep = (await s2.api('emitir', Object.assign({ pedido_id: 'REAL' }, base))).json;
+        assert.strictEqual(rep.jaAutorizada, true);
+        assert.strictEqual(S.postsNfse(), 1);
+    } finally { if (s1) await fechar(s1.srv); if (s2) await fechar(s2.srv); await S.fechar(); }
+});
+
+test('R3: existe sem XML baixavel nao vira cache autorizado (HEAD sozinho nao basta); reenvio continua bloqueado', async () => {
+    const A = await subir({ fake: { semNfseGet: true } });
+    try {
+        const sha = await A.certificado();
+        A.S.modo = 'queda-gerou';
+        assert.strictEqual((await emitir(A, sha, 22)).json.resultado, 'desconhecido');
+        const c = await consultar(A, sha, 22);
+        assert.strictEqual(c.json.existe, true);
+        assert.strictEqual(c.json.xmlNfse, null);
+        assert.match(c.json.mensagem, /Não reenvie/);
+        A.S.modo = 'autorizada';
+        const e = await emitir(A, sha, 22);
+        assert.strictEqual(e.json.erro, 'consulta_pendente');   // continua bloqueado
+        assert.strictEqual(A.S.postsNfse(), 1);
+    } finally { await A.fechar(); }
+});
+
+test('R3: rejeitada ou nao_enviada libera a posse: outro pedido pode usar o numero; autorizada/desconhecido mantem', async () => {
+    const A = await subir();
+    try {
+        const sha = await A.certificado();
+        A.S.modo = 'rejeitada';
+        assert.strictEqual((await emitir(A, sha, 23, { pedido_id: 'A' })).json.resultado, 'rejeitada');
+        A.S.modo = 'autorizada';
+        const b = await emitir(A, sha, 23, { pedido_id: 'B' });             // posse liberada: nao e numero_usado
+        assert.strictEqual(b.json.resultado, 'autorizada');
+        // desconhecido mantem a posse
+        A.S.modo = 'erro500';
+        assert.strictEqual((await emitir(A, sha, 24, { pedido_id: 'A' })).json.resultado, 'desconhecido');
+        assert.strictEqual((await emitir(A, sha, 24, { pedido_id: 'B' })).json.codigo, 'numero_usado');
+        // 400 antes de enviar (DPS invalida) tambem libera
+        const ruim = await A.api('emitir', { sha256: sha, ambiente: 'producao', idDps: idDe(25), xml: dpsXml(25), pedido_id: 'A' });
+        assert.strictEqual(ruim.status, 400);
+        A.S.modo = 'autorizada';
+        assert.strictEqual((await emitir(A, sha, 25, { pedido_id: 'B' })).json.resultado, 'autorizada');
     } finally { await A.fechar(); }
 });
 

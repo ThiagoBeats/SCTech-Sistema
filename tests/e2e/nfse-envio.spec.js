@@ -457,3 +457,43 @@ test('R2.2: numero ja usado por OUTRO pedido (aba velha) e recusado pelo servido
     expect(t.map(x => [x.numero, x.status])).toEqual([[42, 'descartada'], [43, 'autorizada']]);
     expect(await proximo(page)).toBe(44);
 });
+
+test('R3: nota achada na consulta que NAO confere com o pedido vira conflito: bloqueia, sem reenviar e sem numero novo', async ({ page }) => {
+    await abrir(page);
+    await abrirTela(page);
+    S.modo = 'queda-gerou';
+    await emitirBtn(page).click();
+    await senha(page);
+    await expect(page.locator('#ne-res-titulo')).toContainText('Emissão pendente');
+    // a tentativa guardada passa a "lembrar" outro valor (a nota da Receita nao confere)
+    await page.evaluate(() => { const l = JSON.parse(localStorage.getItem('sc_ped')); l.find(p => p.id === 26401).nfse_tentativas[0].v_serv = '1.00'; localStorage.setItem('sc_ped', JSON.stringify(l)); });
+    await emitirBtn(page).click();
+    await expect(page.locator('#ne-res-titulo')).toHaveText('Nota com este número não confere com o pedido');
+    await expect(page.locator('#ne-resultado')).toContainText('Não reenvie; confira no Consulta Pública e fale com o suporte');
+    expect((await pedido(page)).nfse_tentativas[0].status).toBe('conflito');
+    // clicar de novo continua bloqueado: nada e enviado e nenhum numero novo e reservado
+    await emitirBtn(page).click();
+    await expect(page.locator('#ne-res-titulo')).toHaveText('Nota com este número não confere com o pedido');
+    expect(S.postsNfse()).toBe(1);
+    expect(await proximo(page)).toBe(43);
+    expect((await pedido(page)).nfse_tentativas).toHaveLength(1);
+});
+
+test('R3: servidor reiniciado entre o envio e a consulta — o remetente acha a propria nota e a anexa, sem reenviar', async ({ page }) => {
+    await abrir(page);
+    await abrirTela(page);
+    S.modo = 'queda-gerou';
+    await emitirBtn(page).click();
+    await senha(page);
+    await expect(page.locator('#ne-res-titulo')).toContainText('Emissão pendente');
+    // "reinicia" o servidor do SCTech: handler novo, memoria vazia (a mesma porta, para manter o storage do navegador)
+    srv.removeAllListeners('request');
+    const novo = Servidor.criarServidor({ sefin: { urlTestes: S.url, casTestes: [S.caPem], timeoutMs: 2500 } });
+    novo.listeners('request').forEach(f => srv.on('request', f));
+    S.modo = 'autorizada';
+    await emitirBtn(page).click();
+    await senha(page);   // a memoria do servidor foi apagada: pede a senha de novo
+    await expect(page.locator('#ne-res-titulo')).toHaveText('NFS-e autorizada');
+    expect(S.postsNfse()).toBe(1);
+    expect((await pedido(page)).nfse_tentativas[0]).toMatchObject({ status: 'autorizada', numero: 42 });
+});

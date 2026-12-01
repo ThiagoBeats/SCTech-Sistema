@@ -39,7 +39,7 @@ async function iniciarSefinFalsa(opcoes) {
         aceitaSemPrefixoDps: opcoes.aceitaSemPrefixoDps !== false,
         convenioInexistente: new Set(['0000000']),
         caPem: fs.readFileSync(CA_ARQUIVO, 'utf8'), caArquivo: CA_ARQUIVO,
-        segurar: [],
+        segurar: [], semNfseGet: !!opcoes.semNfseGet,
     };
     let sequencia = 0;
 
@@ -181,7 +181,7 @@ async function iniciarSefinFalsa(opcoes) {
             }
             if ((m = /^\/nfse\/(\d{50})$/.exec(rota)) && req.method === 'GET') {
                 const nota = S.porChave.get(m[1]);
-                return nota ? json(res, 200, { nfseXmlGZipB64: gz(nota.xml) }) : json(res, 404, { erros: [{ codigo: 'E2404', descricao: 'NFS-e nao encontrada.' }] });
+                return nota && !S.semNfseGet ? json(res, 200, { nfseXmlGZipB64: gz(nota.xml) }) : json(res, 404, { erros: [{ codigo: 'E2404', descricao: 'NFS-e nao encontrada.' }] });
             }
             if ((m = /^\/parametros_municipais\/(\d{7})\/convenio$/.exec(rota)) && req.method === 'GET') {
                 return S.convenioInexistente.has(m[1]) ? json(res, 404, { erros: [{ codigo: 'E404', descricao: 'Municipio nao encontrado.' }] })

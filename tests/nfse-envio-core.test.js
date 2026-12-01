@@ -5,6 +5,7 @@ const E = require('../js/nfse-envio-core.js');
 
 const T0 = Date.UTC(2026, 11, 1, 13, 0, 0);
 const ctx = (extra) => Object.assign({ serie: '1', ambiente: 'testes', agora: T0 }, extra || {});
+const nfseXml = (id, doc, v) => '<NFSe xmlns="http://www.sped.fazenda.gov.br/nfse"><infNFSe Id="NFS' + '1'.repeat(50) + '"><nNFSe>33</nNFSe><DPS><infDPS Id="' + id + '"><toma><CPF>' + doc + '</CPF></toma><valores><vServPrest><vServ>' + v + '</vServ></vServPrest></valores></infDPS></DPS></infNFSe></NFSe>';
 const dados = (n, extra) => Object.assign({ id: 'DPS' + String(n).padStart(42, '0'), numero: n, serie: '1', ambiente: 'testes' }, extra || {});
 
 test('sem tentativas: numero novo', () => {
@@ -63,8 +64,8 @@ test('consulta: achou -> autorizada (sem reenviar); nao achou -> libera o mesmo 
     const p2 = {};
     const u = E.iniciar(p2, dados(8), T0);
     E.aplicar(u, { resultado: 'desconhecido' }, T0);
-    E.aplicarConsulta(u, { existe: true, chave: '1'.repeat(50), numero: '33', xmlNfse: '<NFSe/>' }, T0 + 30);
-    assert.deepStrictEqual([u.status, u.chave, u.numero_nfse, u.xml_nfse], ['autorizada', '1'.repeat(50), '33', '<NFSe/>']);
+    E.aplicarConsulta(u, { existe: true, chave: '1'.repeat(50), numero: '33', xmlNfse: nfseXml(dados(8).id, '1', '10.00') }, T0 + 30);
+    assert.deepStrictEqual([u.status, u.chave, u.numero_nfse], ['autorizada', '1'.repeat(50), '33']);
     assert.strictEqual(E.decidir(p2, ctx()).acao, 'ja_autorizada');
 });
 
@@ -129,4 +130,31 @@ test('R4: desconhecido -> consulta existe:false -> reusar o mesmo Id; a nova dec
     const fresca = E.decidir(ped, ctx({ agora: T0 + 2 })); // a nova leitura dentro de reservar()
     assert.deepStrictEqual([decisao.acao, decisao.tentativa.id], ['reusar', dados(6).id]);
     assert.deepStrictEqual([fresca.acao, fresca.tentativa.id], [decisao.acao, decisao.tentativa.id]);
+});
+
+test('R3: existe:true so anexa se a NFS-e confere (Id da DPS, tomador, vServ); senao conflito bloqueia sem reenvio nem numero novo', () => {
+    const mk = () => { const ped = {}; const t = E.iniciar(ped, dados(11, { tomador_doc: '12345678909', v_serv: '3450.00' }), T0); E.aplicar(t, { resultado: 'desconhecido' }, T0); return { ped, t }; };
+    // confere -> autorizada
+    let { ped, t } = mk();
+    let r = E.aplicarConsulta(t, { existe: true, chave: '1'.repeat(50), xmlNfse: nfseXml(dados(11).id, '12345678909', '3450.00') }, T0 + 1);
+    assert.deepStrictEqual([r.conflito, t.status], [undefined, 'autorizada']);
+    // Id diferente, tomador diferente, valor diferente -> conflito
+    for (const xml of [nfseXml(dados(12).id, '12345678909', '3450.00'), nfseXml(dados(11).id, '98765432100', '3450.00'), nfseXml(dados(11).id, '12345678909', '3450.01')]) {
+        ({ ped, t } = mk());
+        r = E.aplicarConsulta(t, { existe: true, chave: '1'.repeat(50), xmlNfse: xml }, T0 + 1);
+        assert.deepStrictEqual([r.conflito, t.status, t.mensagem], [true, 'conflito', E.MSG_CONFLITO]);
+        assert.match(t.mensagem, /Não reenvie; confira no Consulta Pública e fale com o suporte/);
+        assert.strictEqual(E.decidir(ped, ctx()).acao, 'conflito');           // bloqueado: nao reenvia
+        assert.strictEqual(E.decidir(ped, ctx({ agora: T0 + 1e9 })).acao, 'conflito');   // nem com o tempo, nem com numero novo
+    }
+    // existe mas sem XML para conferir: continua pendente (consultar), nada muda
+    ({ ped, t } = mk());
+    r = E.aplicarConsulta(t, { existe: true, chave: '1'.repeat(50), xmlNfse: null }, T0 + 1);
+    assert.deepStrictEqual([r.mudou, r.existe, t.status], [false, null, 'desconhecido']);
+    assert.strictEqual(E.decidir(ped, ctx()).acao, 'consultar');
+    // um desconhecido nunca e descartado por nada alem de fato da Receita: existe:false -> reusar o mesmo Id
+    ({ ped, t } = mk());
+    E.aplicarConsulta(t, { existe: false }, T0 + 1);
+    const d = E.decidir(ped, ctx());
+    assert.deepStrictEqual([d.acao, d.tentativa.id], ['reusar', dados(11).id]);
 });
