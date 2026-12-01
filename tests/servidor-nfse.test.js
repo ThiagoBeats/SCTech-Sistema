@@ -29,7 +29,7 @@ const dpsXml = (n, o) => {
 async function subir(opcoes) {
     opcoes = opcoes || {};
     const S = await iniciarSefinFalsa(opcoes.fake);
-    const cfg = { urlTestes: S.url, cas: opcoes.semCa ? [] : [S.caPem], timeoutMs: opcoes.timeoutMs || 15000 };
+    const cfg = { urlTestes: S.url, casTestes: opcoes.semCa ? [] : [S.caPem], timeoutMs: opcoes.timeoutMs || 15000, prazoMs: opcoes.prazoMs };
     const srv = Servidor.criarServidor({ sefin: cfg });
     await new Promise(r => srv.listen(0, '127.0.0.1', r));
     const porta = srv.address().port;
@@ -401,8 +401,9 @@ test('caminho de Testes configuravel: /SefinNacional funciona quando e o da Rece
     try {
         const sha = await A.certificado();
         const padrao = await emitir(A, sha, 18);
-        assert.strictEqual(padrao.json.resultado, 'rejeitada');
-        assert.strictEqual(padrao.json.motivo, 'endereco');
+        assert.strictEqual(padrao.json.resultado, 'desconhecido');   // 404 no POST: nao se sabe; a consulta decide
+        assert.strictEqual(A.S.notas.size, 0);
+        assert.strictEqual((await consultar(A, sha, 18)).json.existe, false);
         const alt = await emitir(A, sha, 18, { caminhoTestes: '/SefinNacional' });
         assert.strictEqual(alt.json.resultado, 'autorizada');
         assert.strictEqual(A.S.registros[A.S.registros.length - 1].caminho, '/SefinNacional/nfse');
@@ -495,9 +496,9 @@ test('interpretarEmissao: campos em qualquer caixa e qualquer *XmlGZipB64', () =
     assert.deepStrictEqual(Sefin.interpretarEmissao(400, Buffer.from(JSON.stringify({ erros: [{ codigo: 'E2', descricao: 'b' }, 'texto solto'] }))).erros,
         [{ codigo: 'E2', descricao: 'b', complemento: '' }, { codigo: '', descricao: 'texto solto', complemento: '' }]);
     // 400 sem corpo legivel, 415, 404, 429
-    assert.match(Sefin.interpretarEmissao(400, Buffer.from('lixo')).erros[0].descricao, /HTTP 400/);
-    assert.strictEqual(Sefin.interpretarEmissao(415, Buffer.from(JSON.stringify({ message: 'media type' }))).erros[0].descricao, 'media type');
-    assert.strictEqual(Sefin.interpretarEmissao(404, Buffer.alloc(0)).motivo, 'endereco');
+    assert.match(Sefin.interpretarEmissao(400, Buffer.from('lixo')).mensagem, /HTTP 400/);
+    assert.strictEqual(Sefin.interpretarEmissao(415, Buffer.from(JSON.stringify({ message: 'media type' }))).resultado, 'desconhecido');
+    assert.strictEqual(Sefin.interpretarEmissao(404, Buffer.alloc(0)).resultado, 'desconhecido');
     // incertos: 409, 408, 5xx, 201 ilegivel
     for (const st of [409, 408, 500, 502, 503]) assert.strictEqual(Sefin.interpretarEmissao(st, Buffer.alloc(0)).resultado, 'desconhecido', String(st));
     assert.strictEqual(Sefin.interpretarEmissao(201, Buffer.from('{}')).resultado, 'desconhecido');
@@ -516,9 +517,15 @@ test('configDoAmbiente: SEFIN_URL_TESTES, SEFIN_CA_ARQUIVO, pasta servidor/ca e 
         const extra = path.join(tmp, 'extra.pem');
         fs.writeFileSync(extra, 'PEM-X');
         let c = Sefin.configDoAmbiente({ SEFIN_URL_TESTES: 'https://localhost:9999/', SEFIN_CA_ARQUIVO: extra, SEFIN_TIMEOUT_MS: '1500' }, pasta);
-        assert.deepStrictEqual([c.urlTestes, c.cas, c.timeoutMs], ['https://localhost:9999', ['PEM-A', 'PEM-B', 'PEM-X'], 1500]);
+        assert.deepStrictEqual([c.urlTestes, c.cas, c.casTestes, c.timeoutMs], ['https://localhost:9999', ['PEM-A', 'PEM-B'], ['PEM-X'], 1500]);
+        // SEFIN_CA_ARQUIVO so vale em Testes; servidor/ca vale nos dois
+        const tem = (amb, pem) => Sefin.listaCas(c, amb).includes(pem);
+        assert.ok(tem('testes', 'PEM-X') && !tem('producao', 'PEM-X'));
+        assert.ok(tem('testes', 'PEM-A') && tem('producao', 'PEM-A'));
+        // SEFIN_URL_TESTES precisa ser https
+        for (const ruim of ['http://localhost:9999', 'localhost:9999', 'ftp://x', 'lixo']) assert.throws(() => Sefin.configDoAmbiente({ SEFIN_URL_TESTES: ruim }, pasta), /SEFIN_URL_TESTES precisa ser um endereco https/, ruim);
         c = Sefin.configDoAmbiente({}, path.join(tmp, 'nao-existe'));
-        assert.deepStrictEqual([c.urlTestes, c.cas, c.timeoutMs], ['', [], 60000]);
+        assert.deepStrictEqual([c.urlTestes, c.cas, c.casTestes, c.timeoutMs], ['', [], [], 60000]);
         assert.strictEqual(Sefin.baseUrl(c, 'testes'), 'https://sefin.producaorestrita.nfse.gov.br/API/SefinNacional');
         assert.strictEqual(Sefin.baseUrl(c, 'testes', '/SefinNacional'), 'https://sefin.producaorestrita.nfse.gov.br/SefinNacional');
         assert.strictEqual(Sefin.baseUrl(c, 'testes', '/outra'), 'https://sefin.producaorestrita.nfse.gov.br/API/SefinNacional');
@@ -526,4 +533,88 @@ test('configDoAmbiente: SEFIN_URL_TESTES, SEFIN_CA_ARQUIVO, pasta servidor/ca e 
         // o endereco de Testes por variavel nunca afeta a Producao
         assert.strictEqual(Sefin.baseUrl({ urlTestes: 'https://localhost:1' }, 'producao'), 'https://sefin.nfse.gov.br/SefinNacional');
     } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});
+
+// ---------- rodada 1 da revisao ----------
+test('B1: autorizacao de Testes nunca responde um pedido de Producao com o mesmo Id (chaves por ambiente)', async () => {
+    const A = await subir();
+    try {
+        const sha = await A.certificado();
+        assert.strictEqual((await emitir(A, sha, 1)).json.resultado, 'autorizada');
+        // mesmo Id em Producao: o servidor NAO devolve a nota de Testes (a DPS de Testes tem tpAmb=2, entao e recusada antes de enviar)
+        const prod = await A.api('emitir', { sha256: sha, ambiente: 'producao', idDps: idDe(1), xml: dpsXml(1, { tpAmb: '1' }) });
+        assert.notStrictEqual(prod.json.jaAutorizada, true);
+        assert.notStrictEqual(prod.json.resultado, 'autorizada');
+        // consulta em Producao tambem nao herda a nota de Testes: o ambiente faz parte da chave (consulta de Testes ainda acha)
+        assert.strictEqual((await consultar(A, sha, 1)).json.existe, true);
+        assert.strictEqual(A.S.postsNfse(), 1);
+    } finally { await A.fechar(); }
+});
+
+test('B1: incerto em Testes nao bloqueia o mesmo Id em outro ambiente (e vice-versa na chave)', async () => {
+    const A = await subir();
+    try {
+        const sha = await A.certificado();
+        A.S.modo = 'erro500';
+        assert.strictEqual((await emitir(A, sha, 2)).json.resultado, 'desconhecido');
+        assert.strictEqual((await emitir(A, sha, 2)).json.erro, 'consulta_pendente');
+        const prod = await A.api('emitir', { sha256: sha, ambiente: 'producao', idDps: idDe(2), xml: dpsXml(2, { tpAmb: '1' }) });
+        assert.notStrictEqual(prod.json.erro, 'consulta_pendente');
+    } finally { await A.fechar(); }
+});
+
+test('B3: so NFS-e explicita e autorizada; 202, 302, 409, 429, 5xx, 400 sem erros e 2xx sem nota viram desconhecido; 400/422 com erros e rejeitada', () => {
+    const j = o => Buffer.from(JSON.stringify(o));
+    for (const st of [202, 204, 302, 301, 409, 429, 500, 503]) {
+        const r = Sefin.interpretarEmissao(st, j({ mensagem: 'x' }));
+        assert.strictEqual(r.resultado, 'desconhecido', String(st));
+    }
+    assert.strictEqual(Sefin.interpretarEmissao(400, j({ message: 'Bad Request' })).resultado, 'desconhecido');
+    assert.strictEqual(Sefin.interpretarEmissao(400, Buffer.from('<html>')).resultado, 'desconhecido');
+    assert.strictEqual(Sefin.interpretarEmissao(404, Buffer.alloc(0)).resultado, 'desconhecido');
+    assert.strictEqual(Sefin.interpretarEmissao(200, j({})).resultado, 'desconhecido');
+    assert.strictEqual(Sefin.interpretarEmissao(202, j({ chaveAcesso: '1'.repeat(50) })).resultado, 'desconhecido');   // 202 nunca e autorizada
+    const comErros = { erros: [{ Codigo: 'E1', Descricao: 'd' }] };
+    assert.strictEqual(Sefin.interpretarEmissao(400, j(comErros)).resultado, 'rejeitada');
+    assert.strictEqual(Sefin.interpretarEmissao(422, j(comErros)).resultado, 'rejeitada');
+    assert.strictEqual(Sefin.interpretarEmissao(500, j(comErros)).resultado, 'desconhecido');
+    assert.strictEqual(Sefin.interpretarEmissao(200, j(comErros)).resultado, 'desconhecido');   // 200 com erros e sem nota
+    assert.strictEqual(Sefin.interpretarEmissao(403, Buffer.alloc(0)).motivo, 'certificado');
+    assert.strictEqual(Sefin.interpretarEmissao(201, j({ chaveAcesso: '1'.repeat(50) })).resultado, 'autorizada');
+});
+
+test('B3: ponta a ponta — 202/302/409/429 e 400 sem erros exigem consulta antes de reenviar', async () => {
+    for (const modo of ['202', '302', '409', '429', '400-sem-erros']) {
+        const A = await subir();
+        try {
+            const sha = await A.certificado();
+            A.S.modo = modo;
+            const r = await emitir(A, sha, 3);
+            assert.strictEqual(r.json.resultado, 'desconhecido', modo);
+            assert.strictEqual((await emitir(A, sha, 3)).json.erro, 'consulta_pendente', modo);
+            assert.strictEqual(A.S.postsNfse(), 1, modo);
+        } finally { await A.fechar(); }
+    }
+});
+
+test('B7: prazo total — servidor que goteja bytes e cortado e vira desconhecido; B6: bomba de gzip nao estoura', async () => {
+    const A = await subir({ timeoutMs: 20000, prazoMs: 700 });
+    try {
+        const sha = await A.certificado();
+        A.S.modo = 'gotejar';
+        const t0 = Date.now();
+        const r = await emitir(A, sha, 4);
+        assert.ok(Date.now() - t0 < 5000);
+        assert.strictEqual(r.json.resultado, 'desconhecido');
+        assert.match(r.json.mensagem, /prazo total/);
+    } finally { await A.fechar(); }
+    // gzip de 30 MB de zeros (~30 KB comprimidos) em campo *XmlGZipB64: ignorado, sem estourar
+    const bomba = zlib.gzipSync(Buffer.alloc(30 * 1024 * 1024)).toString('base64');
+    assert.strictEqual(Sefin.xmlDaResposta({ nfseXmlGZipB64: bomba }), null);
+    assert.strictEqual(Sefin.interpretarEmissao(201, Buffer.from(JSON.stringify({ nfseXmlGZipB64: bomba }))).resultado, 'desconhecido');
+});
+
+test('B5: requisitar recusa endereco que nao e https sem marcar como enviado', async () => {
+    await assert.rejects(Sefin.requisitar({ urlTestes: 'http://localhost:1' }, { chavePem: '', cadeiaPem: '' }, { ambiente: 'testes', metodo: 'GET', caminho: '/x' }),
+        e => e.rede === true && e.enviou === false);
 });

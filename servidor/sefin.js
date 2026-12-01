@@ -18,7 +18,9 @@ const URL_TESTES = 'https://sefin.producaorestrita.nfse.gov.br';
 const CAMINHOS_TESTES = ['/API/SefinNacional', '/SefinNacional'];
 const CAMINHO_TESTES_PADRAO = CAMINHOS_TESTES[0];
 const TIMEOUT_PADRAO_MS = 60000;
-const LIMITE_RESPOSTA = 10 * 1024 * 1024;
+const LIMITE_RESPOSTA = 20 * 1024 * 1024;     // corpo da resposta
+const LIMITE_GUNZIP = 20 * 1024 * 1024;       // saida descompactada (contra bomba de gzip)
+const PRAZO_TOTAL_PADRAO_MS = 60000;          // prazo total da chamada (alem do tempo ocioso)
 
 // ---------- configuracao (lida UMA vez, quando o servidor liga) ----------
 function lerPemsDaPasta(pasta) {
@@ -29,13 +31,21 @@ function lerPemsDaPasta(pasta) {
 // env: SEFIN_URL_TESTES (endereco base de Testes, so para testes locais), SEFIN_CA_ARQUIVO (PEM extra), SEFIN_TIMEOUT_MS.
 function configDoAmbiente(env, pastaCa) {
     env = env || process.env;
-    const cas = lerPemsDaPasta(pastaCa || path.join(__dirname, 'ca'));
-    if (env.SEFIN_CA_ARQUIVO) cas.push(fs.readFileSync(env.SEFIN_CA_ARQUIVO, 'utf8'));
+    const cas = lerPemsDaPasta(pastaCa || path.join(__dirname, 'ca'));          // valem para Testes e Producao (raiz ICP-Brasil)
+    const casTestes = env.SEFIN_CA_ARQUIVO ? [fs.readFileSync(env.SEFIN_CA_ARQUIVO, 'utf8')] : [];   // so para Testes: nunca confiado em Producao
     const t = Number(env.SEFIN_TIMEOUT_MS);
+    let urlTestes = '';
+    if (env.SEFIN_URL_TESTES) {
+        urlTestes = String(env.SEFIN_URL_TESTES).replace(/\/+$/, '');
+        let u = null;
+        try { u = new URL(urlTestes); } catch (e) { u = null; }
+        if (!u || u.protocol !== 'https:') throw new Error('SEFIN_URL_TESTES precisa ser um endereco https:// (recebido: ' + env.SEFIN_URL_TESTES + ').');
+    }
     return {
-        urlTestes: env.SEFIN_URL_TESTES ? String(env.SEFIN_URL_TESTES).replace(/\/+$/, '') : '',
-        cas,
+        urlTestes,
+        cas, casTestes,
         timeoutMs: Number.isFinite(t) && t > 0 ? t : TIMEOUT_PADRAO_MS,
+        prazoMs: PRAZO_TOTAL_PADRAO_MS,
     };
 }
 
@@ -68,11 +78,18 @@ const ERROS_REDE = {
     EPIPE: 'A conexão com a Receita foi interrompida.',
     ETIMEDOUT: 'A Receita não respondeu a tempo.',
     SCTECH_TIMEOUT: 'A Receita não respondeu a tempo.',
+    SCTECH_PRAZO: 'A Receita demorou demais para responder (prazo total esgotado).',
+    SCTECH_GRANDE: 'A resposta da Receita é grande demais para ser lida com segurança.',
 };
 function mensagemRede(e) {
     const c = e && e.code;
     if (c && ERROS_REDE[c]) return ERROS_REDE[c];
     return 'Falha na comunicação com a Receita' + (c ? ' (' + c + ')' : '') + '.';
+}
+
+// Autoridades confiaveis: raizes do Node + servidor/ca (todos os ambientes) + SEFIN_CA_ARQUIVO (SO Testes).
+function listaCas(cfg, ambiente) {
+    return tls.rootCertificates.concat(cfg.cas || [], ambiente === 'producao' ? [] : (cfg.casTestes || []));
 }
 
 // ---------- requisicao ----------
@@ -81,32 +98,34 @@ function mensagemRede(e) {
 function requisitar(cfg, cred, { ambiente, caminhoTestes, metodo, caminho, corpo }) {
     return new Promise((resolve, reject) => {
         let url;
-        try { url = new URL(baseUrl(cfg, ambiente, caminhoTestes) + caminho); } catch (e) { reject({ rede: true, codigo: 'URL', mensagem: 'Endereço da Receita inválido.', enviou: false }); return; }
+        try { url = new URL(baseUrl(cfg, ambiente, caminhoTestes) + caminho); if (url.protocol !== 'https:') throw new Error('protocolo'); } catch (e) { reject({ rede: true, codigo: 'URL', mensagem: 'Endereço da Receita inválido.', enviou: false }); return; }
         const dados = corpo == null ? null : Buffer.from(corpo, 'utf8');
         const headers = { Accept: 'application/json, application/xml;q=0.9, */*;q=0.5', 'User-Agent': 'SCTech' };
         if (dados) { headers['Content-Type'] = 'application/json'; headers['Content-Length'] = dados.length; }
-        let conectou = false, terminou = false;
+        let conectou = false, terminou = false, relogio = null;
         const falhar = e => {
-            if (terminou) return; terminou = true;
+            if (terminou) return; terminou = true; clearTimeout(relogio);
             reject({ rede: true, codigo: e && e.code ? e.code : 'ERRO', mensagem: mensagemRede(e), enviou: conectou });
         };
         const req = https.request({
             protocol: url.protocol, hostname: url.hostname, port: url.port || 443, path: url.pathname + url.search, method: metodo,
             key: cred.chavePem, cert: cred.cadeiaPem,
-            ca: tls.rootCertificates.concat(cfg.cas || []),
+            ca: listaCas(cfg, ambiente),
             minVersion: 'TLSv1.2', headers,
             agent: false,   // uma conexao por pedido: assim "conectou" so e verdadeiro se ESTA conexao subiu
             // a verificacao do certificado do servidor fica no padrao do Node (ligada): NUNCA desligar.
         }, res => {
             const partes = []; let total = 0;
             res.on('data', d => { total += d.length; if (total > LIMITE_RESPOSTA) { res.destroy(Object.assign(new Error('resposta grande demais'), { code: 'SCTECH_GRANDE' })); return; } partes.push(d); });
-            res.on('end', () => { if (terminou) return; terminou = true; resolve({ status: res.statusCode, headers: res.headers, corpo: Buffer.concat(partes) }); });
+            res.on('end', () => { if (terminou) return; terminou = true; clearTimeout(relogio); resolve({ status: res.statusCode, headers: res.headers, corpo: Buffer.concat(partes) }); });
             res.on('error', falhar);
             res.on('aborted', () => falhar({ code: 'ECONNRESET' }));
         });
         req.on('socket', s => { s.once('secureConnect', () => { conectou = true; }); });
         req.setTimeout(cfg.timeoutMs || TIMEOUT_PADRAO_MS, () => req.destroy(Object.assign(new Error('tempo esgotado'), { code: 'SCTECH_TIMEOUT' })));
         req.on('error', falhar);
+        // prazo total: um servidor que goteja bytes nao mantem a chamada viva para sempre (o tempo ocioso nao pega isso)
+        relogio = setTimeout(() => req.destroy(Object.assign(new Error('prazo total'), { code: 'SCTECH_PRAZO' })), cfg.prazoMs || PRAZO_TOTAL_PADRAO_MS);
         if (dados) req.write(dados);
         req.end();
     });
@@ -151,7 +170,7 @@ function xmlDaResposta(json) {
     candidatos.sort((a, b) => (/nfse/.test(b[0]) ? 1 : 0) - (/nfse/.test(a[0]) ? 1 : 0));
     for (const [, v] of candidatos) {
         try {
-            const xml = zlib.gunzipSync(Buffer.from(v, 'base64')).toString('utf8').replace(/^﻿/, '');
+            const xml = zlib.gunzipSync(Buffer.from(v, 'base64'), { maxOutputLength: LIMITE_GUNZIP }).toString('utf8').replace(/^﻿/, '');
             if (xml.trim().startsWith('<')) return xml;
         } catch (e) { /* tenta o proximo */ }
     }
@@ -172,27 +191,23 @@ function interpretarEmissao(status, corpoBuf) {
     const json = lerJson(corpoBuf);
     const erros = lerListaErros(json, ['erros', 'erro']);
     const alertas = lerListaErros(json, ['alertas']);
+    const incerto = msg => ({ resultado: 'desconhecido', mensagem: msg, erros });
+    // So uma NFS-e explicita no corpo (XML ou chave de 50 digitos) vale como autorizada, e so em 200/201.
     if (status === 200 || status === 201) {
         let xml = xmlDaResposta(json);
-        if (!xml && pareceXml(corpoBuf)) xml = corpoBuf.toString('utf8').replace(/^﻿/, '');
-        if (erros.length && !xml) return { resultado: 'rejeitada', erros, alertas };
+        if (!xml && pareceXml(corpoBuf)) xml = corpoBuf.toString('utf8').replace(/^\uFEFF/, '');
         const chave = chaveDoXml(xml) || chaveDoJson(json);
         if (xml || chave) return { resultado: 'autorizada', chave, numero: numeroDoXml(xml), xmlNfse: xml || null, alertas, precisaBuscar: !xml };
-        return { resultado: 'desconhecido', mensagem: 'A Receita respondeu com sucesso, mas o SCTech não conseguiu ler a nota na resposta.' };
+        return incerto('A Receita respondeu com sucesso, mas o SCTech não conseguiu ler a nota na resposta.');
     }
+    // 403 (e 401): certificado recusado; nada foi gerado.
     if (status === 401 || status === 403) {
         return { resultado: 'rejeitada', motivo: 'certificado', erros: [{ codigo: 'HTTP' + status, descricao: 'Certificado recusado pela Receita (TLS).', complemento: 'Confira se o certificado A1 é ICP-Brasil, está válido e é o da empresa que emite a nota.' }] };
     }
-    if (status === 408 || status === 409 || status >= 500) {
-        // 409 pode ser "DPS ja recebida": a nota talvez exista. 5xx: processamento incerto. Em ambos a consulta decide.
-        return { resultado: 'desconhecido', mensagem: 'A Receita respondeu com erro ' + status + ' e não é possível saber se a nota foi gerada.', erros };
-    }
-    if (status === 404) {
-        return { resultado: 'rejeitada', motivo: 'endereco', erros: [{ codigo: 'HTTP404', descricao: 'A Receita não encontrou o endereço do serviço de emissão.', complemento: 'Se o ambiente é Testes, tente o outro caminho em Configurações fiscais (Avançado).' }] };
-    }
-    if (erros.length) return { resultado: 'rejeitada', erros, alertas };
-    const msg = json && (campo(json, 'message') || campo(json, 'mensagem'));
-    return { resultado: 'rejeitada', erros: [{ codigo: 'HTTP' + status, descricao: msg ? String(msg) : 'A Receita recusou o envio (HTTP ' + status + ').', complemento: '' }] };
+    // Rejeicao de negocio: SO 400/422 COM lista de erros legivel.
+    if ((status === 400 || status === 422) && erros.length) return { resultado: 'rejeitada', erros, alertas };
+    // Todo o resto (202, outros 2xx sem nota, 3xx, 404, 409, 429, 5xx, 400 sem erros, corpo ilegivel): pode ter gerado a nota -> consultar antes de reenviar.
+    return incerto('A Receita respondeu HTTP ' + status + ' e não é possível saber se a nota foi gerada.');
 }
 
 // ---------- consulta ----------
@@ -204,7 +219,7 @@ function interpretarNfse(res) {
 }
 
 module.exports = {
-    configDoAmbiente, baseUrl, requisitar, mensagemRede, lerJson, interpretarEmissao, interpretarNfse,
+    configDoAmbiente, baseUrl, listaCas, requisitar, mensagemRede, lerJson, interpretarEmissao, interpretarNfse,
     xmlDaResposta, chaveDoXml, numeroDoXml, chaveDoJson, lerListaErros, campo, pareceXml,
     CAMINHOS_TESTES, CAMINHO_TESTES_PADRAO, URL_TESTES, URL_PRODUCAO, CAMINHO_PRODUCAO,
 };

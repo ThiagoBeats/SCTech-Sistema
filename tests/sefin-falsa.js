@@ -23,7 +23,7 @@ const CA_ARQUIVO = path.join(PASTA, 'cert.pem');
 
 // Modos de resposta do POST /nfse:
 //   autorizada | rejeitada (Erros/Codigo/Descricao) | rejeitada-min (erros/codigo/descricao/complemento) | 403 | erro500
-//   timeout (nunca responde) | queda-gerou (gera a nota e derruba a conexao) | queda-nao-gerou (derruba sem gerar)
+//   gotejar (cabecalhos e depois 1 byte a cada 100 ms), 202/302/409/429/400-sem-erros (status puro), timeout (nunca responde) | queda-gerou (gera a nota e derruba a conexao) | queda-nao-gerou (derruba sem gerar)
 //   sem-xml (201 sem o XML da nota) | autorizada-so-chave (201 so com a chave; o XML vem do GET /nfse/{chave})
 async function iniciarSefinFalsa(opcoes) {
     opcoes = opcoes || {};
@@ -110,10 +110,21 @@ async function iniciarSefinFalsa(opcoes) {
                 return json(res, 400, { tipoAmbiente: 2, versaoAplicativo: 'SefinNacionalFalsa_1.0', idDPS: idDps, erros: [{ Parametros: null, Codigo: 'E0600', Descricao: 'Aliquota do ISSQN nao pode ser informada para este regime.', Complemento: 'pAliq' }] });
             case 'rejeitada-min':
                 return json(res, 400, { idDps, erros: [{ codigo: 'E0160', descricao: 'Regime tributario diferente do cadastro do Simples Nacional.', complemento: 'opSimpNac' }, { codigo: 'E0037', descricao: 'Municipio sem convenio ativo.' }] });
+            case '202': case '302': case '409': case '429':
+                gerarNota(idDps, dpsXml);   // pior caso: a Receita pode ter gerado
+                return json(res, Number(modo), { mensagem: 'status ' + modo });
+            case '400-sem-erros':
+                return json(res, 400, { message: 'Bad Request' });
             case '403':
                 return json(res, 403, { message: 'Forbidden' });
             case 'erro500':
                 return json(res, 500, { erros: [{ Codigo: 'E999', Descricao: 'Erro nao catalogado' }] });
+            case 'gotejar': {   // manda os cabecalhos e depois 1 byte a cada 100 ms, sem terminar (derrota o tempo ocioso)
+                res.writeHead(200, { 'Content-Type': 'application/json' });
+                const iv = setInterval(() => { try { res.write(' '); } catch (e) { clearInterval(iv); } }, 100);
+                res.on('close', () => clearInterval(iv));
+                return undefined;
+            }
             case 'timeout':
                 S.segurar.push(res);
                 return undefined;           // nunca responde

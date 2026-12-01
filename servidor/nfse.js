@@ -21,7 +21,7 @@ function criarRotas(opcoes) {
     const cfg = opcoes.sefin || sefin.configDoAmbiente(process.env);
     const cofre = opcoes.cofre || certificado.criarCofre();
     const emAndamento = new Set();          // idDps sendo enviado agora (clique duplo / duas abas)
-    const autorizadas = new Map();          // idDps -> nota que ja existe na Receita (autorizada aqui ou achada pela consulta): nunca reenvia
+    const autorizadas = new Map();          // idDps -> nota que ja existe na Receita (autorizada aqui ou achada pela consulta): nunca reenvia. Todas as chaves sao 'ambiente|idDps'
     const incertos = new Set();             // idDps cujo envio terminou sem resposta: so volta a enviar depois de consultar
 
     function lerAmbiente(c) {
@@ -75,6 +75,7 @@ function criarRotas(opcoes) {
     async function rotaEmitir(c) {
         const amb = lerAmbiente(c); if (amb.erro) return amb.erro;
         const idDps = String(c.idDps || '');
+        const chaveMem = amb.ambiente + '|' + idDps;   // o Id da DPS e igual em Testes e Producao: o ambiente faz parte da chave
         if (!ID_DPS.test(idDps)) return erroUso(400, 'idDps', 'Identificador da DPS inválido.');
         if (typeof c.xml !== 'string' || !c.xml) return erroUso(400, 'xml', 'Falta o XML da DPS.');
         const algoritmo = c.assinatura == null || c.assinatura === '' ? 'sha1' : c.assinatura;
@@ -83,14 +84,14 @@ function criarRotas(opcoes) {
         const motivo = conferirDps(c.xml, idDps, amb, lc.cred);
         if (motivo) return erroUso(400, 'dps_invalida', motivo);
 
-        if (autorizadas.has(idDps)) {
-            const a = autorizadas.get(idDps);
+        if (autorizadas.has(chaveMem)) {
+            const a = autorizadas.get(chaveMem);
             if (!a.chave && !a.xmlNfse) return erroUso(409, 'ja_existe', 'A Receita já gerou a nota desta DPS, mas ela não pôde ser baixada. Não envie de novo.');
             return ok(Object.assign({ resultado: 'autorizada', jaAutorizada: true }, a));
         }
-        if (emAndamento.has(idDps)) return erroUso(409, 'em_andamento', 'Esta DPS já está sendo enviada. Aguarde o resultado.');
-        if (incertos.has(idDps)) return erroUso(409, 'consulta_pendente', 'O envio anterior desta DPS terminou sem resposta. Consulte a Receita antes de enviar de novo.');
-        emAndamento.add(idDps);
+        if (emAndamento.has(chaveMem)) return erroUso(409, 'em_andamento', 'Esta DPS já está sendo enviada. Aguarde o resultado.');
+        if (incertos.has(chaveMem)) return erroUso(409, 'consulta_pendente', 'O envio anterior desta DPS terminou sem resposta. Consulte a Receita antes de enviar de novo.');
+        emAndamento.add(chaveMem);
         try {
             let assinado;
             try { assinado = xmldsig.assinarDps(c.xml, { chavePem: lc.cred.chavePem, certDerB64: lc.cred.certDerB64, algoritmo }); }
@@ -100,11 +101,11 @@ function criarRotas(opcoes) {
             try { res = await pedir(lc.cred, amb, 'POST', '/nfse', corpo); }
             catch (e) {
                 if (e && e.rede && !e.enviou) return ok({ resultado: 'nao_enviada', mensagem: e.mensagem });
-                incertos.add(idDps);
+                incertos.add(chaveMem);
                 return ok({ resultado: 'desconhecido', mensagem: (e && e.mensagem) || 'Falha na comunicação com a Receita.' });
             }
             const r = sefin.interpretarEmissao(res.status, res.corpo);
-            if (r.resultado === 'desconhecido') { incertos.add(idDps); return ok(r); }
+            if (r.resultado === 'desconhecido') { incertos.add(chaveMem); return ok(r); }
             if (r.resultado === 'autorizada') {
                 if (r.precisaBuscar && r.chave) {
                     try {
@@ -114,20 +115,21 @@ function criarRotas(opcoes) {
                     } catch (e) { /* a nota existe; o XML pode ser buscado depois pela consulta */ }
                 }
                 delete r.precisaBuscar;
-                autorizadas.set(idDps, r);
+                autorizadas.set(chaveMem, r);
             }
             return ok(r);
-        } finally { emAndamento.delete(idDps); }
+        } finally { emAndamento.delete(chaveMem); }
     }
 
     // ---------- consultar ----------
     async function rotaConsultar(c) {
         const amb = lerAmbiente(c); if (amb.erro) return amb.erro;
         const idDps = String(c.idDps || '');
+        const chaveMem = amb.ambiente + '|' + idDps;   // o Id da DPS e igual em Testes e Producao: o ambiente faz parte da chave
         if (!ID_DPS.test(idDps)) return erroUso(400, 'idDps', 'Identificador da DPS inválido.');
         const lc = lerCredencial(c); if (lc.erro) return lc.erro;
-        if (emAndamento.has(idDps)) return erroUso(409, 'em_andamento', 'Esta DPS está sendo enviada agora. Aguarde o resultado.');
-        if (autorizadas.has(idDps)) return ok(Object.assign({ existe: true }, autorizadas.get(idDps)));
+        if (emAndamento.has(chaveMem)) return erroUso(409, 'em_andamento', 'Esta DPS está sendo enviada agora. Aguarde o resultado.');
+        if (autorizadas.has(chaveMem)) return ok(Object.assign({ existe: true }, autorizadas.get(chaveMem)));
         let usado = '';
         let inconclusivo = '';
         // O "DPS" no inicio do id nao esta confirmado na documentacao: testa com e sem.
@@ -140,10 +142,10 @@ function criarRotas(opcoes) {
         }
         if (!usado) {
             if (inconclusivo) return ok({ existe: null, mensagem: inconclusivo });
-            incertos.delete(idDps);
+            incertos.delete(chaveMem);
             return ok({ existe: false });
         }
-        incertos.delete(idDps);
+        incertos.delete(chaveMem);
         const r = { existe: true, chave: '', numero: '', xmlNfse: null };
         try {
             const g = await pedir(lc.cred, amb, 'GET', '/dps/' + usado);
@@ -161,7 +163,7 @@ function criarRotas(opcoes) {
         } catch (e) { /* a nota existe; chave/XML podem nao estar disponiveis para este certificado */ }
         if (r.xmlNfse) { r.numero = sefin.numeroDoXml(r.xmlNfse); r.chave = r.chave || sefin.chaveDoXml(r.xmlNfse); }
         if (!r.chave && !r.xmlNfse) r.mensagem = 'A nota existe na Receita, mas o SCTech não conseguiu baixá-la (a Receita só entrega a nota a quem participa dela).';
-        autorizadas.set(idDps, { chave: r.chave, numero: r.numero, xmlNfse: r.xmlNfse, mensagem: r.mensagem });   // a nota existe: este servidor nunca mais envia esta DPS
+        autorizadas.set(chaveMem, { chave: r.chave, numero: r.numero, xmlNfse: r.xmlNfse, mensagem: r.mensagem });   // a nota existe: este servidor nunca mais envia esta DPS
         return ok(r);
     }
 

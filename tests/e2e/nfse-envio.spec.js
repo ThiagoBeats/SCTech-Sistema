@@ -35,7 +35,7 @@ const ID_42 = 'DPS' + '4106902' + '2' + '12345678000195' + '00001' + '0000000000
 let S, srv, BASE;
 test.beforeEach(async () => {
     S = await iniciarSefinFalsa();
-    srv = Servidor.criarServidor({ sefin: { urlTestes: S.url, cas: [S.caPem], timeoutMs: 2500 } });
+    srv = Servidor.criarServidor({ sefin: { urlTestes: S.url, casTestes: [S.caPem], timeoutMs: 2500 } });
     await new Promise(r => srv.listen(0, '127.0.0.1', r));
     BASE = 'http://127.0.0.1:' + srv.address().port;
 });
@@ -396,4 +396,43 @@ test('Avancado: assinatura, caminho de Testes e convenio do municipio sao salvos
     await senha(page);
     await expect(page.locator('#ne-res-titulo')).toHaveText('NFS-e autorizada');
     expect(S.ultimaDps.verificacao).toEqual({ ok: true, algoritmo: 'sha256' });
+});
+
+test('B2: outra aba grava uma tentativa enquanto a janela da senha esta aberta — a primeira aba para, sem reservar nem enviar', async ({ page }) => {
+    await abrir(page);
+    await abrirTela(page);
+    await emitirBtn(page).click();
+    await expect(page.locator('#nfse-senha-campo')).toBeVisible();
+    // "aba B": reserva o numero 42 e grava a tentativa enviando (proximo_numero vira 43), tudo direto no storage
+    const agora = await page.evaluate(() => new Date().toISOString());
+    await page.evaluate(({ id, agora }) => {
+        const l = JSON.parse(localStorage.getItem('sc_ped'));
+        l.find(p => p.id === 26401).nfse_tentativas = [{ id, numero: 42, serie: '1', ambiente: 'testes', status: 'enviando', criada_em: agora, atualizada_em: agora, envios: 1, erros: [], mensagem: '', chave: '', numero_nfse: '', xml_nfse: '', historico: [] }];
+        localStorage.setItem('sc_ped', JSON.stringify(l));
+        const e = JSON.parse(localStorage.getItem('sc_empresa')); e.fiscal.dps.proximo_numero = 43; localStorage.setItem('sc_empresa', JSON.stringify(e));
+    }, { id: ID_42, agora });
+    await senha(page);
+    await expect(page.locator('#ne-res-titulo')).toHaveText(/Já existe uma emissão em andamento|Outra janela está emitindo/);
+    expect(S.postsNfse()).toBe(0);
+    expect(await proximo(page)).toBe(43);
+    expect((await pedido(page)).nfse_tentativas).toHaveLength(1);
+});
+
+test('B2: o pedido ganha uma NFS-e AUTORIZADA em outra aba durante a janela da senha — nao emite outra', async ({ page }) => {
+    await abrir(page);
+    await abrirTela(page);
+    await emitirBtn(page).click();
+    await expect(page.locator('#nfse-senha-campo')).toBeVisible();
+    const agora = await page.evaluate(() => new Date().toISOString());
+    await page.evaluate(({ id, agora }) => {
+        const l = JSON.parse(localStorage.getItem('sc_ped'));
+        l.find(p => p.id === 26401).nfse_tentativas = [{ id, numero: 42, serie: '1', ambiente: 'testes', status: 'autorizada', criada_em: agora, atualizada_em: agora, envios: 1, erros: [], mensagem: '', chave: '1'.repeat(50), numero_nfse: '7', xml_nfse: '', historico: [] }];
+        localStorage.setItem('sc_ped', JSON.stringify(l));
+    }, { id: ID_42, agora });
+    await senha(page);
+    // a decisao inicial era "novo"; a nova leitura acha uma autorizada -> pergunta/aborta antes de reservar
+    await expect(page.locator('#sc-modal-msg, #ne-res-titulo').first()).toBeVisible();
+    if (await page.locator('#sc-modal-msg').isVisible().catch(() => false)) await page.locator('#sc-modal-cancel').click();
+    expect(S.postsNfse()).toBe(0);
+    expect(await proximo(page)).toBe(42);
 });

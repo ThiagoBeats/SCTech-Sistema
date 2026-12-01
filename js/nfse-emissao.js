@@ -267,12 +267,21 @@ const NfseEmissao = (() => {
     }
 
     // Reserva o numero e grava a tentativa (tudo sincrono: nada entre ler e gravar, para duas abas nao pegarem o mesmo numero).
-    // -> { dps, tentativa } | { erro:[texto] }
-    function reservar(ped, decisao) {
+    // ANTES de reservar, relê pedido e configuracao do storage e decide DE NOVO: se outra aba criou uma tentativa pendente/autorizada
+    // enquanto esta esperava (ex.: janela da senha), aborta. -> { dps, tentativa } | { erro:[texto], outra?:true }
+    const MSG_OUTRA_JANELA = 'Outra janela já está emitindo/emitiu a nota deste pedido. Atualize a tela.';
+    function reservar(ped0, decisao) {
+        recarregarPedidos();
+        const ped = pedidoDe(est.pedidoId);
+        if (!ped) return { erro: ['Pedido não encontrado.'] };
         let empTexto = null;
         try { empTexto = localStorage.getItem('sc_empresa'); } catch (e) { empTexto = null; }
         const emp = JSON.parse(empTexto || '{}');
         const fiscal = NfseConfigCore.normalizar(emp.fiscal);
+        const fresca = NfseEnvioCore.decidir(ped, { serie: fiscal.dps.serie, ambiente: fiscal.ambiente, agora: Date.now() });
+        const igual = fresca.acao === decisao.acao && (fresca.acao !== 'reusar' || (decisao.tentativa && fresca.tentativa.id === decisao.tentativa.id));
+        const confirmada = fresca.acao === 'ja_autorizada' && decisao.acao === 'novo' && decisao.confirmada && fresca.tentativa.id === decisao.confirmada;
+        if (!igual && !confirmada) return { erro: [MSG_OUTRA_JANELA], outra: true };
         const reusar = decisao.acao === 'reusar' && decisao.tentativa;
         const numero = reusar ? decisao.tentativa.numero : fiscal.dps.proximo_numero;
         const dps = situacao(numero).dps;
@@ -288,6 +297,10 @@ const NfseEmissao = (() => {
             emp.fiscal = emp.fiscal || {};
             emp.fiscal.dps = Object.assign({}, emp.fiscal.dps, { proximo_numero: numero + 1 });
             try { localStorage.setItem('sc_empresa', JSON.stringify(emp)); } catch (e) { desfazer(); return { erro: ['Não foi possível reservar o número da nota (espaço do navegador cheio).'] }; }
+            // confere que o que ficou gravado e o que foi escrito (outra aba pode ter gravado no meio)
+            let lido = null;
+            try { lido = JSON.parse(localStorage.getItem('sc_empresa') || '{}').fiscal.dps.proximo_numero; } catch (e) { lido = null; }
+            if (lido !== numero + 1) { desfazer(); return { erro: ['O número da nota mudou em outra janela durante a reserva. Atualize a tela e tente de novo.'], outra: true }; }
         }
         if (!gravarPedido()) { desfazer(); return { erro: ['Não foi possível guardar a emissão no navegador.'] }; }
         return { dps, tentativa: t };
@@ -339,14 +352,14 @@ const NfseEmissao = (() => {
             const n = decisao.tentativa.numero_nfse || decisao.tentativa.numero;
             const ok = typeof showConfirm === 'function' ? await showConfirm('Este pedido já tem a NFS-e nº ' + n + ' autorizada. Emitir outra nota?', '⚠️', 'Emitir outra', 'Cancelar') : false;
             if (!ok) { mostrarTentativa(decisao.tentativa); return { ok: false, motivo: 'ja_autorizada' }; }
-            decisao = { acao: 'novo' };
+            decisao = { acao: 'novo', confirmada: decisao.tentativa.id };
         }
 
         // 3) reserva o numero e grava a tentativa; 4) envia. A 2a volta so acontece se o servidor lembrar de um envio sem resposta que esta pagina nao conhecia.
         for (let volta = 0; volta < 2; volta++) {
             recarregarPedidos();
             const r = reservar(pedidoDe(est.pedidoId), decisao);
-            if (r.erro) { mostrar(caixa('erro', 'Não foi possível preparar a nota', r.erro.concat(['Nada foi enviado.']))); return { ok: false, motivo: 'preparo' }; }
+            if (r.erro) { mostrar(caixa(r.outra ? 'aviso' : 'erro', r.outra ? 'Outra janela está emitindo este pedido' : 'Não foi possível preparar a nota', r.erro.concat(['Nada foi enviado.']))); return { ok: false, motivo: r.outra ? 'outra_janela' : 'preparo' }; }
             const t = r.tentativa;
             let resp = null;
             for (let tenta = 0; tenta < 2; tenta++) {
