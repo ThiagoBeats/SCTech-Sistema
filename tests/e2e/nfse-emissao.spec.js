@@ -33,6 +33,8 @@ const menuPed = (page, id) => page.locator(`button[aria-label="Ações do pedido
 async function abrirTela(page, id) {
     await menuPed(page, id || 26401).click();
     await page.locator('#menu-acoes-flutuante .menu-acoes-item', { hasText: 'Notas fiscais' }).click();
+    await expect(page.locator('#nfse-hist')).toBeVisible();   // entrega 4: a acao abre o historico; Emitir NFS-e abre a tela de emissao
+    await page.locator('#nh-emitir').click();
     await expect(page.locator('#nfse-emissao')).toBeVisible();
 }
 

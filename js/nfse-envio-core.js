@@ -6,19 +6,30 @@
 //         | 'rejeitada' (a Receita recusou: NAO gera nota) | 'nao_enviada' (nem chegou a conectar) | 'autorizada'
 //         | 'descartada' (SO quando o servidor respondeu numero_usado ao emitir: nada saiu; nao reutilizar)
 //         | 'conflito' (a Receita tem nota com este Id que nao confere com o pedido: bloqueado, sem reenvio e sem numero novo)
+//         | 'resolvida_manual' (SO o Administrador, com motivo: libera emitir de novo; o Id e abandonado e nunca reutilizado)
+// t.incerta = true: este Id ja teve um desfecho desconhecido (pode existir na Receita) -> uma rejeicao dele NAO libera reenvio sem consultar.
 // Regras (decidir):
 //   1. tentativa 'enviando' recente (outra aba/clique duplo)      -> aguardar
 //   2. 'enviando' antiga ou 'desconhecido'                         -> consultar a Receita ANTES de qualquer envio
-//   3. ultima tentativa 'rejeitada'/'nao_enviada' (mesma serie e ambiente) -> reusar o MESMO numero
-//   4. ultima tentativa 'autorizada' no mesmo ambiente             -> ja_autorizada (so emite outra se o usuario confirmar)
-//   5. senao                                                       -> novo numero (reservado antes do envio)
+//   3. 'rejeitada' de um Id que ja foi incerto (qualquer serie/ambiente) -> consultar ANTES (pode ser "DPS ja existe")
+//   4. ultima tentativa 'rejeitada'/'nao_enviada' (mesma serie e ambiente) -> reusar o MESMO numero
+//   5. QUALQUER tentativa 'autorizada' no mesmo ambiente           -> ja_autorizada (so emite outra se o usuario confirmar)
+//   6. senao                                                       -> novo numero (reservado antes do envio)
 // Global: NfseEnvioCore.
 (function (raiz) {
 
     const ENVIANDO_RECENTE_MS = 2 * 60 * 1000;   // "enviando" mais novo que isto: ainda pode estar em andamento (outra janela)
     const FINAIS = ['autorizada', 'rejeitada', 'nao_enviada'];
+    const DESCONHECIDO_MIN_MS = 5 * 60 * 1000;    // "a Receita nao tem esta DPS" so vale para um desfecho desconhecido com 5 min ou mais
+    const MSG_AINDA_NAO = 'A Receita ainda não respondeu sobre esta nota. Verifique de novo em alguns minutos.';
+    const MOTIVO_MIN = 5;
     const iso = ms => new Date(ms).toISOString();
     const cabeca = (a, ms) => ({ em: iso(ms), status: a.status, mensagem: a.mensagem || '' });
+
+    // O Id ja teve um envio sem resposta (enviando/desconhecido)? Vale tambem para dados antigos (historico com 'desconhecido').
+    function jaIncerta(t) {
+        return !!t && (t.incerta === true || (Array.isArray(t.historico) && t.historico.some(h => h && h.status === 'desconhecido')));
+    }
 
     function tentativas(ped) {
         return Array.isArray(ped && ped.nfse_tentativas) ? ped.nfse_tentativas.filter(t => t && typeof t === 'object' && t.id) : [];
@@ -39,23 +50,50 @@
         if (conf) return { acao: 'conflito', tentativa: conf };
         const pend = lista.find(t => t.status === 'enviando' || t.status === 'desconhecido');
         if (pend) return { acao: 'consultar', tentativa: pend };
+        // rejeicao de um Id que ja foi incerto pode ser "DPS ja existe": consulta antes de reenviar (mesmo trocando serie/ambiente)
+        const rejInc = lista.find(t => t.status === 'rejeitada' && jaIncerta(t));
+        if (rejInc) return { acao: 'consultar', tentativa: rejInc };
         const ultima = lista[lista.length - 1];
         if (ultima && (ultima.status === 'rejeitada' || ultima.status === 'nao_enviada')
             && String(ultima.serie) === String(ctx.serie) && ultima.ambiente === ctx.ambiente) return { acao: 'reusar', tentativa: ultima };
-        if (ultima && ultima.status === 'autorizada' && ultima.ambiente === ctx.ambiente) return { acao: 'ja_autorizada', tentativa: ultima };
+        const aut = lista.filter(t => t.status === 'autorizada' && t.ambiente === ctx.ambiente);
+        if (aut.length) return { acao: 'ja_autorizada', tentativa: aut[aut.length - 1] };
         return { acao: 'novo' };
     }
 
+    const REABRIVEIS = ['enviando', 'desconhecido', 'rejeitada', 'nao_enviada'];
+    // Primeiro numero >= inicio cujo Id de DPS (mesma serie e ambiente) NAO existe em nenhuma tentativa de nenhum pedido nem em notas guardadas.
+    // usados: [{ id, ambiente }]. O Id termina em serie (5 digitos) + numero (15 digitos): compara so esse final (o prefixo e da empresa).
+    function proximoLivre(inicio, serie, ambiente, usados) {
+        const fim = n => String(serie).padStart(5, '0') + String(n).padStart(15, '0');
+        const set = new Set((usados || []).filter(u => u && typeof u.id === 'string' && u.ambiente === ambiente).map(u => u.id.slice(-20)));
+        let n = Math.max(1, Math.floor(Number(inicio)) || 1);
+        for (let i = 0; i < 100000 && set.has(fim(n)); i++) n++;
+        return n;
+    }
+    // Ids ja conhecidos: tentativas de TODOS os pedidos (qualquer status, inclusive descartada) e notas guardadas (id_dps).
+    function idsUsados(pedidos, notas) {
+        const out = [];
+        (pedidos || []).forEach(p => tentativas(p).forEach(t => out.push({ id: t.id, ambiente: t.ambiente })));
+        (notas || []).forEach(n => { if (n && n.id_dps) out.push({ id: n.id_dps, ambiente: n.ambiente }); });
+        return out;
+    }
+
     // Grava (na memoria do pedido) que vai enviar: cria a tentativa ou reabre a existente (mesmo id) como 'enviando'.
+    // NUNCA reabre/sobrescreve autorizada, conflito, resolvida_manual ou descartada -> devolve null (nada muda).
     function iniciar(ped, dados, agora) {
         agora = Number.isFinite(agora) ? agora : Date.now();
+        const existente = Array.isArray(ped.nfse_tentativas) ? ped.nfse_tentativas.find(x => x && x.id === dados.id) : null;
+        if (existente && !REABRIVEIS.includes(existente.status)) return null;
         if (!Array.isArray(ped.nfse_tentativas)) ped.nfse_tentativas = [];
-        let t = ped.nfse_tentativas.find(x => x && x.id === dados.id);
+        let t = existente || null;
+        const reabre = !!t && (t.status === 'enviando' || t.status === 'desconhecido');
         if (!t) {
             t = { id: dados.id, numero: dados.numero, serie: String(dados.serie), ambiente: dados.ambiente, tomador_doc: dados.tomador_doc || '', v_serv: dados.v_serv || '', status: 'enviando',
                 criada_em: iso(agora), atualizada_em: iso(agora), envios: 0, erros: [], mensagem: '', chave: '', numero_nfse: '', xml_nfse: '', historico: [] };
             ped.nfse_tentativas.push(t);
         }
+        if (reabre) t.incerta = true;
         t.status = 'enviando'; t.atualizada_em = iso(agora); t.envios = (t.envios || 0) + 1; t.erros = []; t.mensagem = '';
         return t;
     }
@@ -85,6 +123,7 @@
             t.mensagem = r.mensagem || 'A nota não foi enviada.';
         } else {
             t.status = 'desconhecido';   // qualquer resposta que nao seja um desfecho claro continua "pode ter gerado"
+            t.incerta = true;
             t.mensagem = (r && r.mensagem) || 'Não foi possível saber se a Receita gerou a nota.';
         }
         t.historico = (t.historico || []).concat([cabeca(t, agora)]).slice(-20);
@@ -108,10 +147,20 @@
     }
     function aplicarConsulta(t, c, agora) {
         agora = Number.isFinite(agora) ? agora : Date.now();
+        // Uma autorizada nunca e rebaixada por consulta: so confirma (existe:true com o XML que confere) ou nao muda nada.
+        if (t.status === 'autorizada') return { mudou: false, existe: c && c.existe === true && c.xmlNfse && confere(t, c.xmlNfse) ? true : null };
         if (!c || c.existe === null || c.existe === undefined) return { mudou: false, existe: null };
         if (c.existe && !c.xmlNfse) {
             t.mensagem = 'A Receita informa que a nota existe, mas não foi possível baixá-la para conferir. Não reenvie.';
             return { mudou: false, existe: null };
+        }
+        const pendente = t.status === 'enviando' || t.status === 'desconhecido';
+        if (pendente) t.incerta = true;
+        // "A Receita nao tem esta DPS" so vale depois de 5 min para QUALQUER tentativa incerta (pendente, ou rejeitada/conflito/nao_enviada
+        // de um Id que ja foi incerto): a Receita pode ainda estar processando
+        if (!c.existe && (pendente || jaIncerta(t))) {
+            const idade = agora - Date.parse(t.atualizada_em || t.criada_em || 0);
+            if (!(idade >= DESCONHECIDO_MIN_MS)) { t.mensagem = MSG_AINDA_NAO; return { mudou: false, existe: null, cedo: true }; }
         }
         t.atualizada_em = iso(agora);
         if (c.existe && !confere(t, c.xmlNfse)) {
@@ -137,7 +186,35 @@
         return { mudou: true, existe: !!c.existe };
     }
 
-    const api = { decidir, iniciar, aplicar, aplicarConsulta, confere, MSG_CONFLITO, tentativas, ENVIANDO_RECENTE_MS, FINAIS };
+    // Saida manual para 'conflito' e pendente sem XML (so Administrador; a tela confirma). Marca quem/quando/por que e libera emitir de novo.
+    // O Id fica abandonado (nunca reutilizado): a proxima emissao reserva outro numero.
+    // -> { ok:true } | { ok:false, erro }
+    const MSG_AGUARDE_5 = 'Aguarde 5 minutos após o último envio para resolver manualmente.';
+    // Pode abrir a saida manual? (sem motivo): conflito/pendente sem XML; pendente so com 5 min ou mais desde o ultimo envio.
+    function podeResolver(t, agora) {
+        agora = Number.isFinite(agora) ? agora : Date.now();
+        if (!t || !['conflito', 'enviando', 'desconhecido'].includes(t.status)) return { ok: false, erro: 'Só uma emissão em conflito ou sem resposta pode ser resolvida manualmente.' };
+        if (t.status !== 'conflito' && !(agora - Date.parse(t.atualizada_em || t.criada_em || 0) >= DESCONHECIDO_MIN_MS)) return { ok: false, cedo: true, erro: MSG_AGUARDE_5 };
+        if (t.status !== 'conflito' && t.xml_nfse) return { ok: false, erro: 'Esta emissão já tem o XML da nota.' };
+        return { ok: true };
+    }
+    function resolverManual(t, dados, agora) {
+        agora = Number.isFinite(agora) ? agora : Date.now();
+        const motivo = String((dados && dados.motivo) || '').trim();
+        const pode = podeResolver(t, agora);
+        if (!pode.ok) return pode;
+        if (motivo.length < MOTIVO_MIN) return { ok: false, erro: 'Informe o motivo (pelo menos ' + MOTIVO_MIN + ' caracteres).' };
+        t.status_antes = t.status;
+        t.status = 'resolvida_manual';
+        t.resolucao = { motivo, por: String((dados && dados.por) || ''), por_id: dados && dados.por_id != null ? dados.por_id : null, em: iso(agora) };
+        t.atualizada_em = iso(agora);
+        t.mensagem = 'Resolvida manualmente por ' + (t.resolucao.por || 'Administrador') + ': ' + motivo;
+        t.erros = [];
+        t.historico = (t.historico || []).concat([cabeca(t, agora)]).slice(-20);
+        return { ok: true };
+    }
+
+    const api = { decidir, iniciar, aplicar, aplicarConsulta, confere, jaIncerta, proximoLivre, idsUsados, podeResolver, resolverManual, MSG_AGUARDE_5, MSG_CONFLITO, MSG_AINDA_NAO, tentativas, ENVIANDO_RECENTE_MS, DESCONHECIDO_MIN_MS, FINAIS };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     if (raiz) raiz.NfseEnvioCore = api;
 })(typeof window !== 'undefined' ? window : null);

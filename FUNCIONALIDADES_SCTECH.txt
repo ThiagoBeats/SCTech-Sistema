@@ -2715,6 +2715,31 @@ Emitir NFS-e no pedido (entrega 2; o envio à Receita vem na entrega 3):
   - Editar o pedido não apaga as tentativas de emissão (ped.nfse_tentativas: número, série, ambiente, status, erros, chave, XML da NFS-e, histórico)
   - O PDF (DANFSe) e o registro da nota em Notas fiscais do pedido vêm na entrega 4
 
+Notas fiscais do pedido: histórico de NFS-e, DANFSe e status (entrega 4) — Pedidos › ⋮ › Notas fiscais:
+  - Abre o HISTÓRICO de NFS-e do pedido (data, número, ambiente Testes/Produção, valor e selo: Autorizada / Pendente / Rejeitada /
+    Não enviada / Conflito / Resolvida manualmente). "Emitir NFS-e" abre a tela de emissão. Notas anexadas à mão (antigas) continuam
+    em "Outras notas registradas neste pedido"
+  - Toda NFS-e autorizada vira um registro em Notas fiscais (sc_nf, tipo nfse): número, chave, data, valor do serviço, ambiente,
+    Id da DPS, XML e tentativas. O XML fica no próprio registro, por isso o backup (Exportar/Importar dados) leva a nota e o histórico.
+    Aparece também em Financeiro › Notas fiscais e como selo "NFS-e nº X" (ou "NFS-e pendente") na lista de pedidos
+  - Por nota: "Ver" abre o DANFSe na janela de documentos do sistema (Imprimir / PDF); "Baixar XML"; "Detalhes" (tentativas e motivos
+    da Receita). O DANFSe é GERADO PELO SCTECH a partir do XML autorizado (a API de DANFSe do ADN foi desativada em 03/08/2026, NT 008):
+    cabeçalho com logo, número, chave de acesso, datas, prestador, tomador, discriminação, valores/tributos, quadro "Consulte a
+    autenticidade" (URL https://www.nfse.gov.br/ConsultaPublica/?tpc=1&chave=<chave>) com QR Code (biblioteca MIT qrcode-generator,
+    js/vendor/qrcode-generator.js, carregada só ao abrir um DANFSe) e, em Testes, a tarja "NFS-E SEM VALIDADE JURÍDICA"
+  - Rejeitada: o histórico mostra o motivo da Receita e "Corrigir e tentar de novo" (mesmo número, sem duplicar).
+    Pendente (sem resposta): "Verificar agora" só CONSULTA a Receita, nunca reenvia
+  - Pedido que já tem NFS-e autorizada (em qualquer posição do histórico, no mesmo ambiente) pergunta
+    "Este pedido já tem a NFS-e nº X. Emitir outra mesmo assim?" antes de emitir outra
+  - Rejeição de um número que já teve envio sem resposta não reenvia: consulta primeiro (pode ser "DPS já existe"); trocar a série
+    não abandona um número com histórico incerto. "A Receita não tem esta DPS" de um envio sem resposta só vale com 5 minutos ou mais
+    ("A Receita ainda não respondeu sobre esta nota. Verifique de novo em alguns minutos.")
+  - Conflito ou pendente sem XML: em Detalhes, "Resolver manualmente" (SÓ Administrador): texto do risco de duplicar a nota, motivo
+    obrigatório, confirmação; registra quem/quando/por quê e libera emitir de novo com número NOVO (o antigo nunca volta)
+  - Pedido com NFS-e autorizada, pendente ou em conflito não pode ser excluído nem voltar para Orçamento (cancelamento da NFS-e
+    ainda não existe: cancele no Emissor Nacional)
+  - O servidor só aceita como autorizada uma NFS-e que traga o Id da DPS enviada dentro dela (infDPS Id)
+
 Certificado digital (A1) (cartão na aba "Fiscal e NFS-e", antes do cartão de situação):
   - Anexar o arquivo .pfx/.p12 (até 1 MB) e digitar a senha; "Conferir e guardar"
     abre o arquivo no navegador (biblioteca node-forge, carregada só nesse

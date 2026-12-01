@@ -54,7 +54,10 @@ test('menu do Kanban tambem tem Notas fiscais', async ({ page }) => {
     await abrir(page, null, '/pcp.html?view=kanban');
     const c = page.locator('.kanban-card', { hasText: 'Maria da Silva' }).first();
     await acaoMenu(page, c, 'Notas fiscais');
-    // a acao do menu abre a tela de emissao da NFS-e (detalhes em nfse-emissao.spec.js)
+    // a acao do menu abre o historico de NFS-e do pedido (nfse-historico.spec.js); Emitir NFS-e abre a tela de emissao (nfse-emissao.spec.js)
+    await expect(page.locator('#nfse-hist')).toBeVisible();
+    await expect(page.locator('#nfse-hist h3')).toContainText('Notas fiscais — Pedido #');
+    await page.locator('#nh-emitir').click();
     await expect(page.locator('#nfse-emissao')).toBeVisible();
     await expect(page.locator('#nfse-emissao h3')).toContainText('Emitir NFS-e — Pedido #');
 });

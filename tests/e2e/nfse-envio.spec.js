@@ -74,6 +74,8 @@ const menuPed = (page, id) => page.locator(`button[aria-label="Ações do pedido
 async function abrirTela(page, id) {
     await menuPed(page, id || 26401).click();
     await page.locator('#menu-acoes-flutuante .menu-acoes-item', { hasText: 'Notas fiscais' }).click();
+    await expect(page.locator('#nfse-hist')).toBeVisible();   // entrega 4: a acao abre o historico; Emitir NFS-e abre a tela de emissao
+    await page.locator('#nh-emitir').click();
     await expect(page.locator('#nfse-emissao')).toBeVisible();
     await expect(page.locator('#ne-tom-ibge')).toHaveValue('3509502');
 }
@@ -245,6 +247,11 @@ test('Queda ANTES de gerar: a consulta nao acha a nota e o reenvio usa o MESMO n
     await senha(page);
     await expect(page.locator('#ne-res-titulo')).toContainText('Emissão pendente');
     S.modo = 'autorizada';
+    // E4.4: com menos de 5 minutos a Receita "nao ter a DPS" nao basta: avisa e NAO reenvia
+    await emitirBtn(page).click();
+    await expect(page.locator('#ne-resultado')).toContainText('A Receita ainda não respondeu sobre esta nota. Verifique de novo em alguns minutos.');
+    expect(S.postsPorId[ID_42]).toBe(1);
+    await page.clock.setFixedTime(new Date(HOJE.getTime() + 6 * 60 * 1000));
     await emitirBtn(page).click();
     await expect(page.locator('#ne-res-titulo')).toHaveText('NFS-e autorizada');
     await expect(page.locator('#ne-resultado')).not.toContainText('Outra janela');   // a nova decisao antes de reservar nao aborta por engano
@@ -266,6 +273,7 @@ test('Tempo esgotado: vira pendente (nao reenvia sozinho) e a consulta decide', 
     await expect(page.locator('#ne-resultado')).toContainText('não respondeu a tempo');
     expect(S.postsNfse()).toBe(1);
     S.modo = 'autorizada';
+    await page.clock.setFixedTime(new Date(HOJE.getTime() + 6 * 60 * 1000));   // E4.4: so depois de 5 min a consulta "nao existe" libera o reenvio
     await emitirBtn(page).click();
     await expect(page.locator('#ne-res-titulo')).toHaveText('NFS-e autorizada');
     expect(S.postsPorId[ID_42]).toBe(2);
@@ -445,8 +453,12 @@ test('R2.2: numero ja usado por OUTRO pedido (aba velha) e recusado pelo servido
     await senha(page);
     await expect(page.locator('#ne-res-titulo')).toHaveText('NFS-e autorizada');
     expect(await proximo(page)).toBe(43);
-    // aba "velha": o contador volta para 42 (ja usado pelo pedido 26401)
-    await page.evaluate(() => { const e = JSON.parse(localStorage.getItem('sc_empresa')); e.fiscal.dps.proximo_numero = 42; localStorage.setItem('sc_empresa', JSON.stringify(e)); });
+    // aba "velha" sem NENHUM registro local do 42 (ex.: backup antigo): so o servidor lembra; o contador volta para 42
+    await page.evaluate(() => {
+        const e = JSON.parse(localStorage.getItem('sc_empresa')); e.fiscal.dps.proximo_numero = 42; localStorage.setItem('sc_empresa', JSON.stringify(e));
+        const l = JSON.parse(localStorage.getItem('sc_ped')); delete l.find(p => p.id === 26401).nfse_tentativas; localStorage.setItem('sc_ped', JSON.stringify(l));
+        localStorage.setItem('sc_nf', '[]');
+    });
     await page.locator('#nfse-emissao .modal-close').click();
     await abrirTela(page, 26402);
     await emitirBtn(page).click();
@@ -496,4 +508,23 @@ test('R3: servidor reiniciado entre o envio e a consulta — o remetente acha a 
     await expect(page.locator('#ne-res-titulo')).toHaveText('NFS-e autorizada');
     expect(S.postsNfse()).toBe(1);
     expect((await pedido(page)).nfse_tentativas[0]).toMatchObject({ status: 'autorizada', numero: 42 });
+});
+
+test('R3.1: contador voltado (backup) atras de uma NFS-e conhecida: o navegador pula o numero ja usado, sem nem tentar o 42 e sem tocar na autorizada', async ({ page }) => {
+    await abrir(page);
+    await abrirTela(page);
+    await emitirBtn(page).click();
+    await senha(page);
+    await expect(page.locator('#ne-res-titulo')).toHaveText('NFS-e autorizada');
+    const aut = (await pedido(page)).nfse_tentativas[0];
+    await page.evaluate(() => { const e = JSON.parse(localStorage.getItem('sc_empresa')); e.fiscal.dps.proximo_numero = 42; localStorage.setItem('sc_empresa', JSON.stringify(e)); });
+    await page.locator('#nfse-emissao .modal-close').click();
+    await abrirTela(page, 26402);
+    await emitirBtn(page).click();
+    await expect(page.locator('#ne-res-titulo')).toHaveText('NFS-e autorizada');
+    expect(S.ultimaDps.idDps).toContain('000000000000043');
+    expect(S.postsPorId[ID_42]).toBe(1);   // o 42 nao foi reenviado
+    expect((await pedido(page, 26402)).nfse_tentativas.map(x => [x.numero, x.status])).toEqual([[43, 'autorizada']]);
+    expect(JSON.stringify((await pedido(page)).nfse_tentativas[0])).toBe(JSON.stringify(aut));
+    expect(await proximo(page)).toBe(44);
 });

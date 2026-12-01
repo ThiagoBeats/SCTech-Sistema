@@ -150,6 +150,23 @@ function _nfRenderLista(pedidoId) {
     const linhas = notas.map(n => {
         const [rot, cls] = NF_STATUS[n.status] || [n.status, 'fin-badge-gray'];
         const nr = [n.numero ? 'Nº ' + n.numero : 'Sem número', n.serie ? 'série ' + n.serie : (n.codigo_verificacao ? 'cód. ' + n.codigo_verificacao : '')].filter(Boolean).join(' / ');
+        // NFS-e emitida pelo SCTech (js/nfse-emissao.js): o documento e o DANFSe gerado do XML (nao ha PDF anexado) e o cancelamento
+        // ainda nao existe aqui (a nota tem validade na Receita: cancele no Emissor Nacional).
+        const sis = typeof NfseRetornoCore !== 'undefined' && NfseRetornoCore.ehNfseDoSistema(n);
+        if (sis) return `<div class="nf-linha" data-nota="${_nfEsc(n.id)}">
+            <div class="nf-linha-topo">
+                <span class="nf-tipo">NFS-e</span>
+                <span class="nf-num">${_nfEsc(nr)}</span>
+                <span class="nf-data">${_nfEsc(_nfDataBr(n.data_emissao))}</span>
+                <span class="nf-valor">R$ ${_nfBrl(n.valor)}</span>
+                <span class="fin-badge ${cls} nf-selo">${_nfEsc(rot)}</span>
+            </div>
+            <div class="nf-acoes">
+                <button type="button" class="btn btn-outline btn-sm nf-ver-danfse" onclick="NfseHistorico.ver(${_nfEsc(JSON.stringify('n:' + n.id))})">Ver DANFSe</button>
+                <button type="button" class="btn btn-outline btn-sm" onclick="baixarXmlNota(${_nfEsc(JSON.stringify(n.id))})">Baixar XML</button>
+                <button type="button" class="btn btn-outline btn-sm" onclick="abrirHistoricoNota(${_nfEsc(JSON.stringify(n.id))})">Histórico</button>
+            </div>
+        </div>`;
         return `<div class="nf-linha" data-nota="${_nfEsc(n.id)}">
             <div class="nf-linha-topo">
                 <span class="nf-tipo">${_nfRotuloTipo(n.tipo)}</span>
