@@ -122,3 +122,17 @@ navegar. Ele semeia um usuário com papel 1 (Administrador, que vem de
 | `configuracoes-galeria-pedido.spec.js` | Configurações em sub-abas (Meu Perfil com nome, telefone e foto aparecendo no menu da logo; Preferências com tema do usuário vencendo o do navegador, notificações "nenhuma" escondendo os alertas e som desligado; Segurança trocando a senha só com a atual certa e a confirmação igual; Acessos com Usuários e Papéis só para o Administrador, nem pelo endereço) e a tela abrindo para quem não tem o módulo; o papel Gerente nascendo completo uma vez só; o Administrador que não se exclui; Razão Social e Nome Fantasia em maiúsculas; a logo da empresa na barra lateral com o menu de sempre; o total de compras do fornecedor só com pedidos enviados/recebidos dele; a coluna Ação com os três pontos; e a Galeria aberta por cima do pedido, sem perder o que foi digitado, aplicando a prega no tecido certo e voltando do simulador com o modelo simulado |
 
 Esperado no total: **673 passando**.
+
+## NFS-e: envio pelo servidor local (`nfse-envio.spec.js`)
+
+Esse spec e **autossuficiente**: cada teste sobe a "Receita falsa" (`tests/sefin-falsa.js`, HTTPS local com o certificado
+falso de `tests/fixtures/sefin-falsa/`, que pede o certificado de cliente e o registra) e o servidor **real** do SCTech
+(`servidor/servidor.js`, via `criarServidor({ sefin })`) em portas livres. Nao usa `BASE`, nao precisa de `tests/e2e/servidor.js`
+e nunca fala com a Receita de verdade.
+
+```bash
+cd <pasta do playwright> && NODE_PATH=$PWD/node_modules TESTDIR=<projeto>/tests/e2e npx playwright test -c repo.config.js nfse-envio
+```
+
+Para subir o servidor do SCTech na mao apontando para uma Receita falsa:
+`SEFIN_URL_TESTES=https://localhost:<porta> SEFIN_CA_ARQUIVO=tests/fixtures/sefin-falsa/cert.pem node servidor/servidor.js --porta 8300`.

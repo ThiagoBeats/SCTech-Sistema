@@ -35,3 +35,40 @@ Avisos importantes
      da rede ficam para uma próxima etapa).
    - Se aparecer "A porta 3210 já está em uso", feche a outra janela do
      servidor ou o programa que está usando a porta.
+
+EMISSAO DE NFS-e (certificado A1 e Receita)
+===========================================
+O SCTech emite a NFS-e pelo Emissor Nacional. Quem fala com a Receita e este
+servidor: ele assina a nota com o certificado A1 da empresa e envia por conexao
+segura (TLS mutuo).
+
+ - SENHA DO CERTIFICADO: o sistema pede na primeira emissao depois que o servidor
+   liga. Ela fica so na memoria do servidor: nunca e gravada em arquivo, no
+   navegador nem em registro, e some quando a janela preta e fechada. O botao
+   "Esquecer senha agora" (Configurar Empresa > Fiscal e NFS-e) apaga antes.
+ - Se a janela preta for fechada e aberta de novo, a senha sera pedida outra vez.
+ - A emissao comeca no ambiente de TESTES (notas sem valor). So troque para
+   PRODUCAO em Configurar Empresa > Fiscal e NFS-e quando tudo estiver conferido.
+ - "Testar conexao com a Receita" (mesma tela) confere certificado, conexao e
+   municipio sem emitir nenhuma nota.
+
+Erro "cadeia de certificacao desconhecida" (UNABLE_TO_GET_ISSUER_CERT_LOCALLY)
+-----------------------------------------------------------------------------
+O SCTech sempre confere o certificado do servidor da Receita. O Node.js so
+conhece as autoridades comuns da internet; a Receita pode usar uma raiz da
+ICP-Brasil que ele nao conhece. Nesse caso:
+   1) Baixe o certificado raiz (e, se pedir, os intermediarios) da ICP-Brasil
+      no formato PEM (texto que comeca com -----BEGIN CERTIFICATE-----).
+   2) Salve cada um como arquivo .pem dentro da pasta servidor\ca\ (ao lado
+      deste arquivo). Todos os .pem dessa pasta sao somados as autoridades do Node.
+   3) Feche e abra o servidor de novo (Iniciar-SCTech.bat).
+Nunca desligue a verificacao do certificado: ela protege contra um site falso
+fingindo ser a Receita. (A conferencia dos enderecos e das raizes exatas sera
+feita na entrega 5, com o ambiente de Testes da Receita.)
+
+Para desenvolvedores / testes (variaveis lidas so ao ligar o servidor)
+   SEFIN_URL_TESTES   endereco base do ambiente de Testes (ex.: https://localhost:9443),
+                      usado para apontar para a "Receita falsa" dos testes
+   SEFIN_CA_ARQUIVO   arquivo .pem extra de autoridade confiavel (a Receita falsa)
+   SEFIN_TIMEOUT_MS   tempo limite de cada chamada a Receita (padrao 60000)
+Producao nunca usa SEFIN_URL_TESTES.

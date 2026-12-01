@@ -10,6 +10,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const { exec } = require('node:child_process');
+const nfse = require('./nfse.js');
 
 const VERSAO = require('../package.json').version;
 const RAIZ = path.resolve(__dirname, '..');
@@ -63,8 +64,52 @@ function responder(res, status, corpo, tipo) {
     res.end(corpo);
 }
 
-function criarServidor() {
+// ---------- API local da NFS-e (/api/nfse/*) ----------
+// So aceita POST com JSON, cabecalho X-SCTech: 1 e Origin/Host do proprio servidor (localhost ou 127.0.0.1 na porta em que ele escuta).
+// Sem cabecalhos CORS: outro site aberto no navegador nao consegue mandar emitir nem ler a resposta.
+const LIMITE_CORPO_API = 4 * 1024 * 1024;
+
+function responderJson(res, status, obj, extra) {
+    res.writeHead(status, Object.assign({ 'Content-Type': TIPOS['.json'], 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }, extra || {}));
+    res.end(JSON.stringify(obj));
+}
+
+function tratarApiNfse(req, res, caminho, rotas) {
+    const erro = (status, texto, extra) => responderJson(res, status, { ok: false, erro: 'acesso', mensagem: texto }, extra);
+    if (req.method !== 'POST') return erro(405, 'Use POST.', { Allow: 'POST' });
+    const porta = req.socket.localPort;
+    const origens = ['http://localhost:' + porta, 'http://127.0.0.1:' + porta];
+    const hosts = ['localhost:' + porta, '127.0.0.1:' + porta];
+    if (!hosts.includes(String(req.headers.host || '').toLowerCase())) return erro(403, 'Endereço não permitido.');
+    if (!origens.includes(String(req.headers.origin || '').toLowerCase())) return erro(403, 'Origem não permitida.');
+    if (String(req.headers['sec-fetch-site'] || '') === 'cross-site') return erro(403, 'Origem não permitida.');
+    if (req.headers['x-sctech'] !== '1') return erro(403, 'Cabeçalho X-SCTech ausente.');
+    if (!/^application\/json\s*(;|$)/i.test(String(req.headers['content-type'] || ''))) return erro(415, 'Envie JSON (Content-Type: application/json).');
+    const declarado = Number(req.headers['content-length']);
+    if (Number.isFinite(declarado) && declarado > LIMITE_CORPO_API) return erro(413, 'Pedido grande demais.', { Connection: 'close' });
+    const partes = []; let total = 0, estourou = false;
+    req.on('data', d => {
+        if (estourou) return;
+        total += d.length;
+        if (total > LIMITE_CORPO_API) { estourou = true; erro(413, 'Pedido grande demais.', { Connection: 'close' }); req.destroy(); return; }
+        partes.push(d);
+    });
+    req.on('end', async () => {
+        if (estourou) return;
+        let corpo;
+        try { corpo = JSON.parse(Buffer.concat(partes).toString('utf8')); } catch (e) { return responderJson(res, 400, { ok: false, erro: 'json', mensagem: 'JSON inválido.' }); }
+        const r = await rotas.tratar(caminho.slice('/api/nfse/'.length), corpo);
+        responderJson(res, r.status, r.json);
+    });
+    req.on('error', () => { /* conexao caiu: nada a responder */ });
+}
+
+// opcoes (so para testes): { sefin: { urlTestes, cas, timeoutMs }, cofre }. Sem opcoes: le as variaveis de ambiente (so aqui, ao ligar).
+function criarServidor(opcoes) {
+    const rotas = nfse.criarRotas(opcoes || {});
     return http.createServer((req, res) => {
+        const rotaApi = String(req.url || '/').split('?')[0];
+        if (rotaApi.startsWith('/api/nfse/')) return tratarApiNfse(req, res, rotaApi, rotas);
         if (req.method !== 'GET' && req.method !== 'HEAD') return responder(res, 405, 'Método não permitido');
         const caminho = String(req.url || '/').split('?')[0];
         if (caminho === '/api/status') {

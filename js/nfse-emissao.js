@@ -1,7 +1,10 @@
 'use strict';
-// Tela de emissao da NFS-e (Emissor Nacional) no pedido. Entrega 2: monta e confere a DPS; o envio so existe na entrega 3.
-// Usa: NfseConfigCore (regras/validacao), NfseDpsCore (DPS), FiscalCore (tomador), janela e helpers de fin-notas.js.
+// Tela de emissao da NFS-e (Emissor Nacional) no pedido: monta e confere a DPS (entrega 2) e envia pelo servidor local (entrega 3).
+// Usa: NfseConfigCore (regras/validacao), NfseDpsCore (DPS), NfseEnvioCore (tentativas sem duplicidade), NfseServidor (API local),
+// FiscalCore (tomador), janela e helpers de fin-notas.js.
 // A configuracao fiscal vem SEMPRE do que esta salvo (getEmpresa().fiscal), nunca de um formulario.
+// SEM DUPLICIDADE: o numero da DPS e reservado e a tentativa gravada no pedido (ped.nfse_tentativas) ANTES de falar com a Receita.
+// Resultado desconhecido (queda, tempo esgotado) ou tentativa pendente: consulta a Receita (HEAD/GET /dps/{id}) antes de qualquer reenvio.
 
 const NfseEmissao = (() => {
     const ID = 'nfse-emissao';
@@ -48,14 +51,15 @@ const NfseEmissao = (() => {
         return tomIbge;
     }
 
-    function situacao() {
+    function situacao(numero) {
         const ped = pedidoDe(est.pedidoId);
         const emp = getEmpresa();
         const fiscal = emp.fiscal || null;   // SALVO
         const cfgV = NfseConfigCore.validar(fiscal, { certificado: emp.certificado || null });
         const dps = NfseDpsCore.montarDps({
             pedido: ped, cliente: clienteDe(ped), empresa: emp, fiscal, agora: new Date(),
-            tomadorIbge: v('ne-tom-ibge'), localIbge: localIbgeAtual(ped), tomador: tomadorDaTela(), discriminacao: v('ne-desc')
+            tomadorIbge: v('ne-tom-ibge'), localIbge: localIbgeAtual(ped), tomador: tomadorDaTela(), discriminacao: v('ne-desc'),
+            numero: numero != null ? numero : undefined
         });
         const cfgSet = new Set(cfgV.faltando);
         const nota = dps.ok ? [] : dps.erros.filter(e => !cfgSet.has(e));
@@ -166,6 +170,7 @@ const NfseEmissao = (() => {
             <h4 class="nf-sub">Antes de emitir</h4>
             <div id="ne-pendencias" role="status" aria-live="polite"></div>
             <pre class="ne-xml" id="ne-xml-pre" hidden></pre>
+            <div id="ne-resultado" role="status" aria-live="polite"></div>
             <div class="nf-rodape">
                 <button type="button" class="btn btn-outline" id="ne-ver-xml" onclick="NfseEmissao.alternarXml()">Ver XML da DPS</button>
                 <button type="button" class="btn btn-outline" onclick="_nfFechar('${ID}')">Fechar</button>
@@ -179,6 +184,7 @@ const NfseEmissao = (() => {
         });
         if (typeof enderecoAnexar === 'function') enderecoAnexar('ne-tom');
         atualizar();
+        mostrarSituacaoDoPedido(ped);
         // IBGE do endereco do tomador (e do local da instalacao, se for outro CEP)
         ibgeDoCep(tom.cep).then(ib => {
             const el = document.getElementById('ne-tom-ibge');
@@ -196,6 +202,44 @@ const NfseEmissao = (() => {
         atualizar();
     }
 
+    // ---------- resultado na tela ----------
+    function caixa(tipo, titulo, linhas, extra) {
+        const cor = { ok: 'var(--success, #2e7d32)', erro: '#F43927', aviso: '#e08a00' }[tipo] || '#e08a00';
+        return `<div class="ne-res ne-res-${tipo}" style="border:1px solid ${cor};border-radius:8px;padding:10px 12px;margin-top:12px">
+            <div style="font-weight:700;color:${cor}" id="ne-res-titulo">${esc(titulo)}</div>
+            ${(linhas || []).map(l => `<div style="font-size:13px;margin-top:4px;overflow-wrap:anywhere">${esc(l)}</div>`).join('')}${extra || ''}</div>`;
+    }
+    function mostrar(html) { const e = document.getElementById('ne-resultado'); if (e) e.innerHTML = html || ''; }
+    const listaErros = erros => '<ul class="ne-pend" id="ne-erros" style="margin-top:6px">' + (erros || []).map(e =>
+        `<li><strong>${esc(e.codigo || 'Erro')}</strong> — ${esc(e.descricao || '')}${e.complemento ? ' (' + esc(e.complemento) + ')' : ''}</li>`).join('') + '</ul>';
+
+    function mostrarTentativa(t) {
+        const n = t.numero_nfse || t.numero;
+        if (t.status === 'autorizada') {
+            mostrar(caixa('ok', 'NFS-e autorizada', ['Número da nota: ' + n, t.chave ? 'Chave de acesso: ' + t.chave : '', t.ambiente === 'testes' ? 'Ambiente de Testes: a nota não tem validade jurídica.' : '']
+                .filter(Boolean)));
+        } else if (t.status === 'rejeitada') {
+            mostrar(caixa('erro', t.mensagem || 'A Receita recusou a nota', ['Nada foi gerado. Corrija o que foi apontado e clique em Emitir NFS-e de novo: o mesmo número (' + t.numero + ') será usado.'], listaErros(t.erros)));
+        } else if (t.status === 'nao_enviada') {
+            mostrar(caixa('aviso', 'A nota não foi enviada', [t.mensagem || '', 'Nada foi gerado. Resolva o problema e clique em Emitir NFS-e de novo: o mesmo número (' + t.numero + ') será usado.']));
+        } else {
+            mostrar(caixa('aviso', 'Emissão pendente: ainda não se sabe se a Receita gerou a nota', [t.mensagem || '', 'Clique em Emitir NFS-e: o SCTech consulta a Receita antes de enviar de novo, para nunca duplicar a nota (DPS nº ' + t.numero + ').']));
+        }
+    }
+    function mostrarSituacaoDoPedido(ped) {
+        const lista = NfseEnvioCore.tentativas(ped);
+        if (lista.length) mostrarTentativa(lista[lista.length - 1]);
+    }
+
+    // ---------- gravacao ----------
+    function gravarPedido() {
+        const ok = typeof _gravarChaves === 'function' ? _gravarChaves(['sc_ped'], { silencioso: true }) : false;
+        if (!ok && typeof showAlert === 'function') showAlert('Não foi possível guardar a emissão no navegador (espaço cheio). Libere espaço antes de emitir.', '⚠️');
+        return ok;
+    }
+    function recarregarPedidos() { if (typeof _dbRecarregarChave === 'function') _dbRecarregarChave('sc_ped'); }
+
+    // ---------- o fluxo ----------
     async function emitir() {
         if (!est || est.enviando) return;
         atualizar();   // revalida no instante do clique
@@ -203,14 +247,133 @@ const NfseEmissao = (() => {
         if (!s || !s.dps.ok || s.cfg.length || s.nota.length) return;
         est.enviando = true;
         document.getElementById('ne-emitir').disabled = true;
-        try { await enviar(s.dps); }
+        try { await enviar(); }
         finally { if (est) { est.enviando = false; atualizar(); } }
     }
 
-    // Entrega 3 liga o servidor local (assina, envia a Receita e guarda o resultado). Aqui nada e enviado nem guardado.
-    async function enviar(dps) {
-        await showAlert('Servidor de emissão ainda não disponível nesta versão.', 'ℹ️');
-        return { ok: false, motivo: 'servidor_indisponivel' };
+    const caminhoDe = fiscal => NfseConfigCore.normalizar(fiscal).caminho_testes;
+
+    // Consulta a Receita sobre uma tentativa pendente. -> true (a nota existe) | false (nao existe) | null (nao deu para saber)
+    async function consultarTentativa(t, fiscal, sha) {
+        let r;
+        try { r = await NfseServidor.api('consultar-dps', { sha256: sha, ambiente: t.ambiente, caminhoTestes: caminhoDe(fiscal), idDps: t.id }, 60000); }
+        catch (e) { t.mensagem = e.mensagem; return null; }
+        if (r.json && r.json.erro === 'certificado_nao_carregado') { NfseServidor.esquecerLocal(); return null; }
+        if (!r.json || !r.json.ok) return null;
+        if (r.json.existe === null) { t.mensagem = r.json.mensagem || t.mensagem; return null; }
+        const res = NfseEnvioCore.aplicarConsulta(t, r.json, Date.now());
+        if (res.mudou) gravarPedido();
+        return res.existe;
+    }
+
+    // Reserva o numero e grava a tentativa (tudo sincrono: nada entre ler e gravar, para duas abas nao pegarem o mesmo numero).
+    // -> { dps, tentativa } | { erro:[texto] }
+    function reservar(ped, decisao) {
+        let empTexto = null;
+        try { empTexto = localStorage.getItem('sc_empresa'); } catch (e) { empTexto = null; }
+        const emp = JSON.parse(empTexto || '{}');
+        const fiscal = NfseConfigCore.normalizar(emp.fiscal);
+        const reusar = decisao.acao === 'reusar' && decisao.tentativa;
+        const numero = reusar ? decisao.tentativa.numero : fiscal.dps.proximo_numero;
+        const dps = situacao(numero).dps;
+        if (!dps.ok) return { erro: dps.erros };
+        const antes = JSON.stringify(ped.nfse_tentativas === undefined ? null : ped.nfse_tentativas);
+        const desfazer = () => {
+            const v = JSON.parse(antes);
+            if (v === null) delete ped.nfse_tentativas; else ped.nfse_tentativas = v;
+            if (!reusar) { try { localStorage.setItem('sc_empresa', empTexto || '{}'); } catch (e) { /* melhor esforco */ } }
+        };
+        const t = NfseEnvioCore.iniciar(ped, { id: dps.id, numero: dps.numero, serie: dps.serie, ambiente: dps.ambiente }, Date.now());
+        if (!reusar) {
+            emp.fiscal = emp.fiscal || {};
+            emp.fiscal.dps = Object.assign({}, emp.fiscal.dps, { proximo_numero: numero + 1 });
+            try { localStorage.setItem('sc_empresa', JSON.stringify(emp)); } catch (e) { desfazer(); return { erro: ['Não foi possível reservar o número da nota (espaço do navegador cheio).'] }; }
+        }
+        if (!gravarPedido()) { desfazer(); return { erro: ['Não foi possível guardar a emissão no navegador.'] }; }
+        return { dps, tentativa: t };
+    }
+
+    // Traduz a resposta do servidor local no desfecho da tentativa. Qualquer coisa fora do combinado vira "desconhecido".
+    function desfecho(resp) {
+        const j = resp && resp.json;
+        if (!resp || resp.semResposta) return { resultado: 'desconhecido', mensagem: resp && resp.mensagem };
+        if (j && j.ok && j.resultado) return j;
+        if (resp.status === 400 && j && j.erro) return { resultado: 'nao_enviada', mensagem: j.mensagem };   // o servidor recusou ANTES de enviar (DPS, ambiente, CNPJ do certificado)
+        return { resultado: 'desconhecido', mensagem: (j && j.mensagem) || 'Resposta inesperada do servidor do SCTech.' };
+    }
+
+    async function enviar() {
+        recarregarPedidos();
+        const ped0 = pedidoDe(est.pedidoId);
+        if (!ped0) return { ok: false };
+        mostrar('');
+        const fiscal = getEmpresa().fiscal || null;
+        const f = NfseConfigCore.normalizar(fiscal);
+
+        // 1) certificado/senha no servidor (ate aqui nada foi reservado nem enviado)
+        let cert = await NfseServidor.garantirCertificado();
+        if (!cert.ok) {
+            mostrar(caixa(cert.motivo === 'cancelado' ? 'aviso' : 'erro', cert.motivo === 'cancelado' ? 'Emissão não iniciada' : 'Não foi possível usar o certificado', [cert.mensagem, 'Nada foi enviado.']));
+            return { ok: false, motivo: cert.motivo };
+        }
+
+        // 2) o que ja existe neste pedido manda: aguardar, consultar, reusar o numero ou pedir confirmacao
+        const decidir = () => NfseEnvioCore.decidir(pedidoDe(est.pedidoId), { serie: f.dps.serie, ambiente: f.ambiente, agora: Date.now() });
+        let decisao = decidir();
+        if (decisao.acao === 'aguardar') {
+            mostrar(caixa('aviso', 'Já existe uma emissão em andamento neste pedido', ['Pode ser outra janela do SCTech enviando agora. Aguarde um instante e clique em Emitir NFS-e de novo: nada foi enviado.']));
+            return { ok: false, motivo: 'em_andamento' };
+        }
+        if (decisao.acao === 'consultar') {
+            mostrar(caixa('aviso', 'Consultando a Receita…', ['Há uma emissão deste pedido sem resposta. Antes de enviar de novo, o SCTech confere se a Receita já gerou a nota.']));
+            const t = decisao.tentativa;
+            const existe = await consultarTentativa(t, fiscal, cert.sha256);
+            if (existe === null) {
+                mostrar(caixa('aviso', 'Não foi possível confirmar na Receita se a nota foi gerada', [t.mensagem || 'Tente de novo em instantes.', 'Por segurança nada foi reenviado.']));
+                return { ok: false, motivo: 'consulta_incerta' };
+            }
+            if (existe) { mostrarTentativa(t); return { ok: true, resultado: 'autorizada', recuperada: true }; }
+            decisao = decidir();
+        }
+        if (decisao.acao === 'ja_autorizada') {
+            const n = decisao.tentativa.numero_nfse || decisao.tentativa.numero;
+            const ok = typeof showConfirm === 'function' ? await showConfirm('Este pedido já tem a NFS-e nº ' + n + ' autorizada. Emitir outra nota?', '⚠️', 'Emitir outra', 'Cancelar') : false;
+            if (!ok) { mostrarTentativa(decisao.tentativa); return { ok: false, motivo: 'ja_autorizada' }; }
+            decisao = { acao: 'novo' };
+        }
+
+        // 3) reserva o numero e grava a tentativa; 4) envia. A 2a volta so acontece se o servidor lembrar de um envio sem resposta que esta pagina nao conhecia.
+        for (let volta = 0; volta < 2; volta++) {
+            recarregarPedidos();
+            const r = reservar(pedidoDe(est.pedidoId), decisao);
+            if (r.erro) { mostrar(caixa('erro', 'Não foi possível preparar a nota', r.erro.concat(['Nada foi enviado.']))); return { ok: false, motivo: 'preparo' }; }
+            const t = r.tentativa;
+            let resp = null;
+            for (let tenta = 0; tenta < 2; tenta++) {
+                try {
+                    resp = await NfseServidor.api('emitir', { sha256: cert.sha256, ambiente: r.dps.ambiente, caminhoTestes: caminhoDe(fiscal), idDps: r.dps.id, xml: r.dps.xml, assinatura: f.assinatura }, 90000);
+                } catch (e) { resp = { semResposta: true, mensagem: e.mensagem }; }
+                if (tenta === 0 && resp.json && resp.json.erro === 'certificado_nao_carregado') {   // servidor reiniciou no meio: nada saiu; pede a senha de novo
+                    NfseServidor.esquecerLocal();
+                    cert = await NfseServidor.garantirCertificado();
+                    if (cert.ok) continue;
+                    NfseEnvioCore.aplicar(t, { resultado: 'nao_enviada', mensagem: cert.mensagem }, Date.now());
+                    gravarPedido(); mostrarTentativa(t);
+                    return { ok: false, motivo: cert.motivo };
+                }
+                break;
+            }
+            NfseEnvioCore.aplicar(t, desfecho(resp), Date.now());
+            gravarPedido();
+            if (volta === 0 && resp.json && resp.json.erro === 'consulta_pendente') {
+                const existe = await consultarTentativa(t, fiscal, cert.sha256);
+                if (existe === false) { decisao = { acao: 'reusar', tentativa: t }; continue; }
+                if (existe) { mostrarTentativa(t); return { ok: true, resultado: 'autorizada', recuperada: true }; }
+            }
+            mostrarTentativa(t);
+            return { ok: t.status === 'autorizada', resultado: t.status, tentativa: t };
+        }
+        return { ok: false };
     }
 
     return { abrir, emitir, enviar, alternarXml, ibgeDoCep };

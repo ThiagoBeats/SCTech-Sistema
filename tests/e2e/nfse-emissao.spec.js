@@ -127,16 +127,19 @@ test('trocar o CEP do tomador busca o endereco e o IBGE (ViaCEP)', async ({ page
     await expect(page.locator('#ne-tom-rua')).toHaveValue('Rua XV de Novembro');
 });
 
-test('Emitir NFS-e nao finge: avisa que o servidor ainda nao existe e nao grava nota', async ({ page }) => {
+test('Emitir NFS-e sem o arquivo do certificado neste navegador: avisa, nao reserva numero e nao grava nada (o envio real e testado em nfse-envio.spec.js)', async ({ page }) => {
     await abrir(page);
     await abrirTela(page);
     await expect(page.locator('#ne-emitir')).toBeEnabled();
     await page.locator('#ne-emitir').click();
-    await expect(page.locator('#sc-modal-msg')).toHaveText('Servidor de emissão ainda não disponível nesta versão.');
-    await page.locator('#sc-modal-ok').click();
+    await expect(page.locator('#ne-resultado')).toContainText('O arquivo do certificado não está neste navegador');
+    await expect(page.locator('#ne-resultado')).toContainText('Nada foi enviado');
+    await expect(page.locator('#ne-emitir')).toBeEnabled();
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem('sc_nf') || '[]'))).toEqual([]);
     const emp = await page.evaluate(() => JSON.parse(localStorage.getItem('sc_empresa')));
-    expect(emp.fiscal.dps.proximo_numero).toBe(42);   // nada de numero reservado nesta entrega
+    expect(emp.fiscal.dps.proximo_numero).toBe(42);   // nada de numero reservado
+    const ped = await page.evaluate(() => JSON.parse(localStorage.getItem('sc_ped')).find(p => p.id === 26401));
+    expect(ped.nfse_tentativas).toBeUndefined();
 });
 
 test('o anexo manual nao aparece mais no pedido; as notas ja registradas continuam acessiveis', async ({ page }) => {

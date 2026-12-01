@@ -1,0 +1,111 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert');
+const E = require('../js/nfse-envio-core.js');
+
+const T0 = Date.UTC(2026, 11, 1, 13, 0, 0);
+const ctx = (extra) => Object.assign({ serie: '1', ambiente: 'testes', agora: T0 }, extra || {});
+const dados = (n, extra) => Object.assign({ id: 'DPS' + String(n).padStart(42, '0'), numero: n, serie: '1', ambiente: 'testes' }, extra || {});
+
+test('sem tentativas: numero novo', () => {
+    assert.deepStrictEqual(E.decidir({}, ctx()), { acao: 'novo' });
+    assert.deepStrictEqual(E.decidir({ nfse_tentativas: 'lixo' }, ctx()), { acao: 'novo' });
+    assert.deepStrictEqual(E.decidir(null, ctx()), { acao: 'novo' });
+});
+
+test('iniciar grava a tentativa como enviando ANTES do envio; reabrir a mesma DPS conta mais um envio', () => {
+    const ped = {};
+    const t = E.iniciar(ped, dados(5), T0);
+    assert.strictEqual(ped.nfse_tentativas.length, 1);
+    assert.deepStrictEqual([t.id, t.numero, t.serie, t.ambiente, t.status, t.envios], [dados(5).id, 5, '1', 'testes', 'enviando', 1]);
+    E.aplicar(t, { resultado: 'rejeitada', erros: [{ codigo: 'E1', descricao: 'x', complemento: '' }] }, T0 + 1000);
+    const t2 = E.iniciar(ped, dados(5), T0 + 5000);
+    assert.strictEqual(t2, t);
+    assert.strictEqual(ped.nfse_tentativas.length, 1);   // mesmo numero: nao cria outra
+    assert.deepStrictEqual([t.status, t.envios, t.erros.length], ['enviando', 2, 0]);
+});
+
+test('enviando recente (clique duplo / outra aba): aguardar; antigo: consultar antes de tudo', () => {
+    const ped = {};
+    E.iniciar(ped, dados(1), T0);
+    assert.strictEqual(E.decidir(ped, ctx({ agora: T0 + 30 * 1000 })).acao, 'aguardar');
+    assert.strictEqual(E.decidir(ped, ctx({ agora: T0 + E.ENVIANDO_RECENTE_MS + 1 })).acao, 'consultar');
+    assert.strictEqual(E.decidir(ped, ctx({ agora: T0 + E.ENVIANDO_RECENTE_MS + 1 })).tentativa.id, dados(1).id);
+});
+
+test('desconhecido bloqueia: so consultar, mesmo que haja rejeitada depois', () => {
+    const ped = {};
+    const a = E.iniciar(ped, dados(1), T0);
+    E.aplicar(a, { resultado: 'desconhecido', mensagem: 'caiu' }, T0 + 1);
+    assert.strictEqual(a.status, 'desconhecido');
+    assert.strictEqual(E.decidir(ped, ctx()).acao, 'consultar');
+    // qualquer coisa que nao seja um desfecho claro tambem e desconhecido
+    const b = E.iniciar({}, dados(2), T0);
+    E.aplicar(b, { resultado: 'coisa-estranha' }, T0);
+    assert.strictEqual(b.status, 'desconhecido');
+    E.aplicar(b, undefined, T0);
+    assert.strictEqual(b.status, 'desconhecido');
+});
+
+test('consulta: achou -> autorizada (sem reenviar); nao achou -> libera o mesmo numero; inconclusiva -> continua bloqueando', () => {
+    const ped = {};
+    const t = E.iniciar(ped, dados(7), T0);
+    E.aplicar(t, { resultado: 'desconhecido' }, T0);
+    assert.deepStrictEqual(E.aplicarConsulta(t, { existe: null, mensagem: 'sem rede' }, T0 + 10), { mudou: false, existe: null });
+    assert.strictEqual(t.status, 'desconhecido');
+    assert.strictEqual(E.decidir(ped, ctx()).acao, 'consultar');
+    // nao achou
+    E.aplicarConsulta(t, { existe: false }, T0 + 20);
+    assert.strictEqual(t.status, 'nao_enviada');
+    const d = E.decidir(ped, ctx());
+    assert.deepStrictEqual([d.acao, d.tentativa.numero], ['reusar', 7]);
+    // achou (outro cenario)
+    const p2 = {};
+    const u = E.iniciar(p2, dados(8), T0);
+    E.aplicar(u, { resultado: 'desconhecido' }, T0);
+    E.aplicarConsulta(u, { existe: true, chave: '1'.repeat(50), numero: '33', xmlNfse: '<NFSe/>' }, T0 + 30);
+    assert.deepStrictEqual([u.status, u.chave, u.numero_nfse, u.xml_nfse], ['autorizada', '1'.repeat(50), '33', '<NFSe/>']);
+    assert.strictEqual(E.decidir(p2, ctx()).acao, 'ja_autorizada');
+});
+
+test('rejeitada: reaproveita o MESMO numero (mesma serie e ambiente); outra serie ou ambiente pede numero novo', () => {
+    const ped = {};
+    const t = E.iniciar(ped, dados(9), T0);
+    E.aplicar(t, { resultado: 'rejeitada', erros: [{ codigo: 'E0600', descricao: 'd', complemento: 'c' }] }, T0);
+    assert.deepStrictEqual(t.erros, [{ codigo: 'E0600', descricao: 'd', complemento: 'c' }]);
+    let d = E.decidir(ped, ctx());
+    assert.deepStrictEqual([d.acao, d.tentativa.numero], ['reusar', 9]);
+    assert.strictEqual(E.decidir(ped, ctx({ serie: '2' })).acao, 'novo');
+    assert.strictEqual(E.decidir(ped, ctx({ ambiente: 'producao' })).acao, 'novo');
+    // nao_enviada (sem conexao) tambem reaproveita
+    E.aplicar(t, { resultado: 'nao_enviada', mensagem: 'sem internet' }, T0);
+    assert.strictEqual(t.mensagem, 'sem internet');
+    assert.strictEqual(E.decidir(ped, ctx()).acao, 'reusar');
+    // 403 do certificado: rejeitada com motivo
+    E.aplicar(t, { resultado: 'rejeitada', motivo: 'certificado', erros: [{ codigo: 'HTTP403', descricao: 'x', complemento: '' }] }, T0);
+    assert.strictEqual(t.mensagem, 'Certificado recusado pela Receita (TLS).');
+});
+
+test('autorizada: guarda chave, numero e XML; nova emissao no mesmo ambiente pede confirmacao; em outro ambiente segue', () => {
+    const ped = {};
+    const t = E.iniciar(ped, dados(3), T0);
+    E.aplicar(t, { resultado: 'autorizada', chave: '2'.repeat(50), numero: '12', xmlNfse: '<NFSe>x</NFSe>' }, T0 + 5);
+    assert.deepStrictEqual([t.status, t.chave, t.numero_nfse, t.xml_nfse], ['autorizada', '2'.repeat(50), '12', '<NFSe>x</NFSe>']);
+    assert.strictEqual(t.historico.length, 1);
+    assert.strictEqual(E.decidir(ped, ctx()).acao, 'ja_autorizada');
+    assert.strictEqual(E.decidir(ped, ctx({ ambiente: 'producao' })).acao, 'novo');
+});
+
+test('autorizada seguida de nova tentativa rejeitada: a rejeitada e a que e refeita', () => {
+    const ped = {};
+    E.aplicar(E.iniciar(ped, dados(1), T0), { resultado: 'autorizada', chave: '1'.repeat(50) }, T0);
+    E.aplicar(E.iniciar(ped, dados(2), T0 + 100), { resultado: 'rejeitada', erros: [] }, T0 + 100);
+    const d = E.decidir(ped, ctx());
+    assert.deepStrictEqual([d.acao, d.tentativa.numero], ['reusar', 2]);
+});
+
+test('historico fica limitado', () => {
+    const t = E.iniciar({}, dados(1), T0);
+    for (let i = 0; i < 40; i++) E.aplicar(t, { resultado: 'rejeitada', erros: [] }, T0 + i);
+    assert.strictEqual(t.historico.length, 20);
+});

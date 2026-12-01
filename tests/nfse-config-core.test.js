@@ -239,3 +239,15 @@ test('validar: proximo numero e serie sem coercao silenciosa', () => {
     assert.strictEqual(N.normalizar({ dps: { serie: '1a', proximo_numero: '0x10' } }).dps.proximo_numero, '0x10');
     assert.strictEqual(N.normalizar({}).dps.proximo_numero, 1);
 });
+
+test('assinatura e caminho de Testes: padrao sha1 e /API/SefinNacional; valores desconhecidos voltam ao padrao', () => {
+    assert.strictEqual(N.padrao().assinatura, 'sha1');
+    assert.strictEqual(N.padrao().caminho_testes, '/API/SefinNacional');
+    const f = N.normalizar({ assinatura: 'sha256', caminho_testes: '/SefinNacional' });
+    assert.strictEqual(f.assinatura, 'sha256');
+    assert.strictEqual(f.caminho_testes, '/SefinNacional');
+    const ruim = N.normalizar({ assinatura: 'md5', caminho_testes: 'https://outro.site/x' });
+    assert.strictEqual(ruim.assinatura, 'sha1');
+    assert.strictEqual(ruim.caminho_testes, '/API/SefinNacional');
+    assert.strictEqual(N.normalizar(null).assinatura, 'sha1');
+});

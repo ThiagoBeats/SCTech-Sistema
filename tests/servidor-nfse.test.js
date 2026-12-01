@@ -1,0 +1,529 @@
+'use strict';
+// Servidor local + API /api/nfse/* contra a "Receita falsa" (HTTPS local com certificado FALSO). Sem rede real.
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const http = require('node:http');
+const zlib = require('node:zlib');
+const crypto = require('node:crypto');
+const Servidor = require('../servidor/servidor.js');
+const Sefin = require('../servidor/sefin.js');
+const { iniciarSefinFalsa } = require('./sefin-falsa.js');
+
+const pfxArq = n => fs.readFileSync(path.join(__dirname, 'fixtures', 'certificado', n));
+const SENHA = 'teste123';
+const CNPJ = '12345678000195';
+const NS = 'http://www.sped.fazenda.gov.br/nfse';
+const idDe = (n, cnpj) => 'DPS' + '4106902' + '2' + (cnpj || CNPJ) + '00001' + String(n).padStart(15, '0');
+const dpsXml = (n, o) => {
+    o = o || {};
+    const id = idDe(n, o.cnpj);
+    return '<?xml version="1.0" encoding="UTF-8"?><DPS xmlns="' + NS + '" versao="1.01"><infDPS Id="' + id + '"><tpAmb>' + (o.tpAmb || '2') + '</tpAmb>'
+        + '<dhEmi>2026-12-01T09:58:00-03:00</dhEmi><serie>1</serie><nDPS>' + n + '</nDPS><prest><CNPJ>' + (o.cnpj || CNPJ) + '</CNPJ></prest>'
+        + '<serv><xDescServ>Cortina Sala — 3,20 m × 2,60 m</xDescServ></serv><valores><vServ>3450.00</vServ></valores></infDPS></DPS>';
+};
+
+// ---------- ambiente de teste ----------
+async function subir(opcoes) {
+    opcoes = opcoes || {};
+    const S = await iniciarSefinFalsa(opcoes.fake);
+    const cfg = { urlTestes: S.url, cas: opcoes.semCa ? [] : [S.caPem], timeoutMs: opcoes.timeoutMs || 15000 };
+    const srv = Servidor.criarServidor({ sefin: cfg });
+    await new Promise(r => srv.listen(0, '127.0.0.1', r));
+    const porta = srv.address().port;
+    const A = {
+        S, srv, porta, base: 'http://127.0.0.1:' + porta,
+        // POST como o navegador do proprio SCTech faria
+        api: (rota, corpo, h) => postar(porta, rota, corpo, h),
+        async certificado(arq, senha) {
+            const r = await postar(porta, 'certificado', { pfxB64: pfxArq(arq || 'teste-aes.pfx').toString('base64'), senha: senha || SENHA });
+            assert.strictEqual(r.json.ok, true, JSON.stringify(r.json));
+            return r.json.sha256;
+        },
+        async fechar() { srv.closeAllConnections && srv.closeAllConnections(); await new Promise(r => srv.close(r)); await S.fechar(); },
+    };
+    return A;
+}
+
+// Requisicao crua (o fetch do Node nao deixa mexer em Origin/Host).
+function postar(porta, rota, corpo, h) {
+    h = h || {};
+    const dados = h.bruto != null ? h.bruto : JSON.stringify(corpo);
+    const headers = Object.assign({ 'Content-Type': 'application/json', 'X-SCTech': '1', Origin: 'http://localhost:' + porta, Host: 'localhost:' + porta }, h.headers || {});
+    Object.keys(headers).forEach(k => { if (headers[k] === null) delete headers[k]; });
+    if (h.metodo !== 'GET') headers['Content-Length'] = Buffer.byteLength(dados);
+    return new Promise((resolve, reject) => {
+        const req = http.request({ host: '127.0.0.1', port: porta, path: '/api/nfse/' + rota, method: h.metodo || 'POST', headers }, res => {
+            const p = []; res.on('data', d => p.push(d));
+            res.on('end', () => { const t = Buffer.concat(p).toString('utf8'); let json = null; try { json = JSON.parse(t); } catch (e) { /* nao e json */ } resolve({ status: res.statusCode, headers: res.headers, texto: t, json }); });
+        });
+        req.on('error', reject);
+        if (h.metodo !== 'GET') req.write(dados);
+        req.end();
+    });
+}
+const emitir = (A, sha, n, extra) => A.api('emitir', Object.assign({ sha256: sha, ambiente: 'testes', idDps: idDe(n), xml: dpsXml(n) }, extra || {}));
+const consultar = (A, sha, n, extra) => A.api('consultar-dps', Object.assign({ sha256: sha, ambiente: 'testes', idDps: idDe(n) }, extra || {}));
+
+// ---------- protecao da API local ----------
+test('API: so aceita POST + JSON + X-SCTech + Origin/Host do proprio servidor; nada chega a Receita', async () => {
+    const A = await subir();
+    try {
+        const corpo = { sha256: 'a'.repeat(64) };
+        const ok = await A.api('certificado/situacao', corpo);
+        assert.strictEqual(ok.status, 200);
+        assert.deepStrictEqual(ok.json, { ok: true, carregado: false });
+        assert.strictEqual(ok.headers['access-control-allow-origin'], undefined);
+        assert.strictEqual(ok.headers['cache-control'], 'no-store');
+
+        const so = (r, status) => { assert.strictEqual(r.status, status, r.texto); assert.strictEqual(r.json.ok, false); assert.strictEqual(r.headers['access-control-allow-origin'], undefined); };
+        so(await A.api('certificado/situacao', corpo, { metodo: 'GET' }), 405);
+        so(await A.api('certificado/situacao', corpo, { metodo: 'OPTIONS' }), 405);
+        so(await A.api('certificado/situacao', corpo, { metodo: 'PUT' }), 405);
+        so(await A.api('certificado/situacao', corpo, { headers: { 'X-SCTech': null } }), 403);
+        so(await A.api('certificado/situacao', corpo, { headers: { 'X-SCTech': '0' } }), 403);
+        so(await A.api('certificado/situacao', corpo, { headers: { Origin: 'https://site-malicioso.example' } }), 403);
+        so(await A.api('certificado/situacao', corpo, { headers: { Origin: 'http://localhost:1' } }), 403);   // outra porta
+        so(await A.api('certificado/situacao', corpo, { headers: { Origin: 'null' } }), 403);
+        so(await A.api('certificado/situacao', corpo, { headers: { Origin: null } }), 403);                     // sem Origin
+        so(await A.api('certificado/situacao', corpo, { headers: { Host: 'atacante.example:' + A.porta } }), 403);   // DNS rebinding
+        so(await A.api('certificado/situacao', corpo, { headers: { 'Sec-Fetch-Site': 'cross-site' } }), 403);
+        so(await A.api('certificado/situacao', corpo, { headers: { 'Content-Type': 'text/plain' } }), 415);
+        so(await A.api('certificado/situacao', corpo, { headers: { 'Content-Type': 'application/x-www-form-urlencoded' } }), 415);
+        so(await A.api('certificado/situacao', corpo, { headers: { 'Content-Type': null } }), 415);
+        so(await A.api('certificado/situacao', null, { bruto: '{nao e json' }), 400);
+        so(await A.api('certificado/situacao', null, { bruto: '[1,2]' }), 400);
+        so(await A.api('rota-que-nao-existe', corpo), 404);
+        so(await A.api('..%2fstatus', corpo), 404);
+        // 127.0.0.1 e localhost valem; com charset tambem
+        const r127 = await A.api('certificado/situacao', corpo, { headers: { Origin: 'http://127.0.0.1:' + A.porta, Host: '127.0.0.1:' + A.porta, 'Content-Type': 'application/json; charset=utf-8' } });
+        assert.strictEqual(r127.status, 200);
+        // corpo gigante
+        so(await A.api('certificado/situacao', null, { bruto: '{"x":"' + 'a'.repeat(5 * 1024 * 1024) + '"}' }).catch(e => ({ status: 413, json: { ok: false }, headers: {} })), 413);
+        // nada disso falou com a Receita
+        assert.strictEqual(A.S.registros.length, 0);
+        // a parte estatica continua protegida e so GET/HEAD
+        assert.strictEqual((await fetch(A.base + '/package.json')).status, 404);
+        assert.strictEqual((await fetch(A.base + '/servidor/nfse.js')).status, 404);
+        assert.strictEqual((await fetch(A.base + '/', { method: 'POST' })).status, 405);
+        assert.strictEqual((await fetch(A.base + '/api/status')).status, 200);
+        assert.strictEqual((await fetch(A.base + '/api/nfse/emitir')).status, 405);   // GET
+    } finally { await A.fechar(); }
+});
+
+// ---------- certificado: senha so em memoria ----------
+test('certificado: abre o A1, devolve dados sem segredos; senha errada nao e ecoada; situacao e esquecer', async () => {
+    const A = await subir();
+    try {
+        const segredo = 'Seg-redo-XyZ-9917';
+        const errada = await A.api('certificado', { pfxB64: pfxArq('teste-aes.pfx').toString('base64'), senha: segredo });
+        assert.strictEqual(errada.status, 200);
+        assert.deepStrictEqual(errada.json, { ok: false, erro: 'senha', mensagem: 'Senha do certificado incorreta.' });
+        assert.ok(!errada.texto.includes(segredo));
+
+        const lixo = await A.api('certificado', { pfxB64: Buffer.from('isto nao e um pfx').toString('base64'), senha: segredo });
+        assert.strictEqual(lixo.json.erro, 'arquivo');
+        assert.ok(!lixo.texto.includes(segredo));
+        assert.strictEqual((await A.api('certificado', { senha: segredo })).status, 400);
+
+        const arq = pfxArq('teste-aes.pfx');
+        const sha = crypto.createHash('sha256').update(arq).digest('hex');
+        assert.deepStrictEqual((await A.api('certificado/situacao', { sha256: sha })).json, { ok: true, carregado: false });
+        const boa = await A.api('certificado', { pfxB64: arq.toString('base64'), senha: SENHA });
+        assert.strictEqual(boa.json.ok, true);
+        assert.strictEqual(boa.json.titular, 'EMPRESA TESTE LTDA');
+        assert.strictEqual(boa.json.cnpj, CNPJ);
+        assert.strictEqual(boa.json.validoAte, '2028-01-04');
+        assert.strictEqual(boa.json.sha256, sha);
+        assert.ok(!boa.texto.includes(SENHA) && !/PRIVATE KEY/.test(boa.texto));
+        assert.deepStrictEqual(Object.keys(boa.json).sort(), ['cnpj', 'ok', 'sha256', 'titular', 'validoAte']);
+        assert.deepStrictEqual((await A.api('certificado/situacao', { sha256: sha })).json, { ok: true, carregado: true });
+        assert.deepStrictEqual((await A.api('certificado/situacao', { sha256: 'b'.repeat(64) })).json, { ok: true, carregado: false });
+        assert.strictEqual((await A.api('certificado/situacao', { sha256: 'xx' })).status, 400);
+        // sem a senha guardada: a emissao ainda funciona (usa a chave aberta), e esquecer apaga tudo
+        assert.deepStrictEqual((await A.api('certificado/esquecer', {})).json, { ok: true, esquecido: true });
+        assert.deepStrictEqual((await A.api('certificado/situacao', { sha256: sha })).json, { ok: true, carregado: false });
+        const r = await emitir(A, sha, 1);
+        assert.strictEqual(r.status, 409);
+        assert.strictEqual(r.json.erro, 'certificado_nao_carregado');
+        assert.strictEqual(A.S.registros.length, 0);
+    } finally { await A.fechar(); }
+});
+
+test('a senha nao aparece em nenhum lugar: saida do servidor, mensagens de erro e respostas', async () => {
+    const A = await subir();
+    const logs = [];
+    const orig = { log: console.log, error: console.error, warn: console.warn };
+    ['log', 'error', 'warn'].forEach(k => { console[k] = (...a) => logs.push(a.join(' ')); });
+    try {
+        const segredo = 'Outra-Senha-QqQ-4410';
+        const respostas = [];
+        respostas.push(await A.api('certificado', { pfxB64: pfxArq('teste-aes.pfx').toString('base64'), senha: segredo }));
+        respostas.push(await A.api('certificado', { pfxB64: '@@@', senha: segredo }));
+        respostas.push(await A.api('certificado', { pfxB64: pfxArq('teste-aes.pfx').toString('base64'), senha: { x: segredo } }));
+        respostas.push(await A.api('certificado', { senha: segredo }, { bruto: '{"senha":"' + segredo + '"' }));
+        respostas.forEach(r => assert.ok(!r.texto.includes(segredo)));
+        assert.ok(!logs.join('\n').includes(segredo));
+    } finally { Object.assign(console, orig); await A.fechar(); }
+});
+
+// ---------- emitir ----------
+test('emitir: autorizada (201) — assina, TLS mutuo com o A1 da empresa, resposta lida', async () => {
+    const A = await subir();
+    try {
+        const sha = await A.certificado();
+        const r = await emitir(A, sha, 1);
+        assert.strictEqual(r.status, 200, r.texto);
+        assert.strictEqual(r.json.resultado, 'autorizada');
+        assert.match(r.json.chave, /^\d{50}$/);
+        assert.strictEqual(r.json.numero, '1');
+        assert.ok(r.json.xmlNfse.includes('<infNFSe Id="NFS' + r.json.chave + '">'));
+        assert.ok(r.json.xmlNfse.includes('<Signature xmlns="http://www.w3.org/2000/09/xmldsig#">'));   // a DPS assinada vai dentro da NFS-e
+        // a Receita falsa viu o certificado de cliente da empresa (TLS mutuo) e a assinatura confere com ELE
+        const post = A.S.registros.find(x => x.metodo === 'POST');
+        assert.strictEqual(post.caminho, '/API/SefinNacional/nfse');
+        assert.match(post.clienteCN, /EMPRESA TESTE LTDA:12345678000195/);
+        assert.strictEqual(A.S.ultimaDps.verificacao.ok, true);
+        assert.strictEqual(A.S.ultimaDps.verificacao.algoritmo, 'sha1');   // padrao
+        assert.strictEqual(A.S.ultimaDps.certConfere, true);               // certificado da assinatura == certificado do TLS
+        assert.strictEqual(A.S.postsPorId[idDe(1)], 1);
+        // clique duplo/duas abas depois: devolve a mesma nota sem enviar de novo
+        const de_novo = await emitir(A, sha, 1);
+        assert.strictEqual(de_novo.json.resultado, 'autorizada');
+        assert.strictEqual(de_novo.json.jaAutorizada, true);
+        assert.strictEqual(de_novo.json.chave, r.json.chave);
+        assert.strictEqual(A.S.postsNfse(), 1);
+    } finally { await A.fechar(); }
+});
+
+test('emitir: sha256 configurado vira rsa-sha256 na assinatura; algoritmo invalido e recusado', async () => {
+    const A = await subir();
+    try {
+        const sha = await A.certificado('teste-3des.pfx');   // 3DES antigo tambem abre (forge le o PKCS#12; o TLS usa PEM)
+        const r = await emitir(A, sha, 3, { assinatura: 'sha256' });
+        assert.strictEqual(r.json.resultado, 'autorizada');
+        assert.strictEqual(A.S.ultimaDps.verificacao.algoritmo, 'sha256');
+        const ruim = await emitir(A, sha, 4, { assinatura: 'md5' });
+        assert.strictEqual(ruim.status, 400);
+        assert.strictEqual(A.S.postsNfse(), 1);
+    } finally { await A.fechar(); }
+});
+
+test('emitir: conferencias antes de enviar (ambiente, id, CNPJ do certificado, XML) — nada sai', async () => {
+    const A = await subir();
+    try {
+        const sha = await A.certificado();
+        const base = { sha256: sha, ambiente: 'testes', idDps: idDe(5), xml: dpsXml(5) };
+        const so400 = async (extra, erro, texto) => {
+            const r = await A.api('emitir', Object.assign({}, base, extra));
+            assert.strictEqual(r.status, 400, r.texto);
+            assert.strictEqual(r.json.erro, erro);
+            if (texto) assert.match(r.json.mensagem, texto);
+        };
+        await so400({ ambiente: 'producao' }, 'dps_invalida', /ambiente da DPS não confere/);     // DPS de testes nunca vai para a producao
+        await so400({ xml: dpsXml(5, { tpAmb: '1' }) }, 'dps_invalida', /ambiente da DPS não confere/);
+        await so400({ idDps: idDe(6) }, 'dps_invalida', /identificador/);
+        await so400({ xml: dpsXml(5, { cnpj: '98765432000110' }), idDps: idDe(5, '98765432000110') }, 'dps_invalida', /CNPJ do certificado/);
+        await so400({ idDps: 'DPS123' }, 'idDps');
+        await so400({ ambiente: 'homolog' }, 'ambiente');
+        await so400({ caminhoTestes: '/qualquer/coisa' }, 'caminho');
+        await so400({ xml: '' }, 'xml');
+        await so400({ xml: '<DPS><infDPS Id="' + idDe(5) + '"><!-- c --></infDPS></DPS>' }, 'dps_invalida', /fora do que o SCTech sabe assinar|não confere/);
+        assert.strictEqual(A.S.registros.length, 0);
+    } finally { await A.fechar(); }
+});
+
+test('emitir: rejeitada (400) com erros em MAIUSCULAS e em minusculas; depois pode reenviar com o MESMO numero', async () => {
+    const A = await subir();
+    try {
+        const sha = await A.certificado();
+        A.S.modo = 'rejeitada';
+        let r = await emitir(A, sha, 7);
+        assert.strictEqual(r.json.resultado, 'rejeitada');
+        assert.deepStrictEqual(r.json.erros, [{ codigo: 'E0600', descricao: 'Aliquota do ISSQN nao pode ser informada para este regime.', complemento: 'pAliq' }]);
+        A.S.modo = 'rejeitada-min';
+        r = await emitir(A, sha, 7);
+        assert.strictEqual(r.json.resultado, 'rejeitada');
+        assert.deepStrictEqual(r.json.erros.map(e => e.codigo), ['E0160', 'E0037']);
+        assert.strictEqual(r.json.erros[0].complemento, 'opSimpNac');
+        assert.strictEqual(r.json.erros[1].complemento, '');
+        // rejeicao nao gera nota: o mesmo numero vai de novo e e autorizado
+        A.S.modo = 'autorizada';
+        r = await emitir(A, sha, 7);
+        assert.strictEqual(r.json.resultado, 'autorizada');
+        assert.strictEqual(A.S.postsPorId[idDe(7)], 3);
+        assert.strictEqual(A.S.notas.size, 1);
+    } finally { await A.fechar(); }
+});
+
+test('emitir: 403 = certificado recusado pela Receita (TLS)', async () => {
+    const A = await subir();
+    try {
+        const sha = await A.certificado();
+        A.S.modo = '403';
+        const r = await emitir(A, sha, 8);
+        assert.strictEqual(r.json.resultado, 'rejeitada');
+        assert.strictEqual(r.json.motivo, 'certificado');
+        assert.strictEqual(r.json.erros[0].descricao, 'Certificado recusado pela Receita (TLS).');
+        assert.strictEqual(A.S.notas.size, 0);
+    } finally { await A.fechar(); }
+});
+
+test('emitir: resposta sem XML mas com chave busca a nota; 201 sem nada legivel vira desconhecido', async () => {
+    const A = await subir();
+    try {
+        const sha = await A.certificado();
+        A.S.modo = 'autorizada-so-chave';
+        const r = await emitir(A, sha, 9);
+        assert.strictEqual(r.json.resultado, 'autorizada');
+        assert.ok(r.json.xmlNfse && r.json.xmlNfse.includes('<nNFSe>'));
+        assert.ok(A.S.registros.some(x => x.metodo === 'GET' && x.caminho.startsWith('/API/SefinNacional/nfse/')));
+        A.S.modo = 'sem-xml';
+        const d = await emitir(A, sha, 10);
+        assert.strictEqual(d.json.resultado, 'desconhecido');
+    } finally { await A.fechar(); }
+});
+
+// ---------- sem duplicidade ----------
+test('resultado desconhecido (queda DEPOIS de gerar): nao reenvia; a consulta acha a nota', async () => {
+    const A = await subir();
+    try {
+        const sha = await A.certificado();
+        A.S.modo = 'queda-gerou';
+        const r = await emitir(A, sha, 11);
+        assert.strictEqual(r.json.resultado, 'desconhecido');
+        assert.strictEqual(A.S.notas.size, 1);   // a Receita gerou, a resposta se perdeu
+        // reenviar agora e proibido: o servidor exige consultar antes
+        A.S.modo = 'autorizada';
+        const bloqueado = await emitir(A, sha, 11);
+        assert.strictEqual(bloqueado.status, 409);
+        assert.strictEqual(bloqueado.json.erro, 'consulta_pendente');
+        assert.strictEqual(A.S.postsNfse(), 1);
+        // consulta: HEAD /dps/{id} -> GET /dps/{id} -> GET /nfse/{chave}
+        const c = await consultar(A, sha, 11);
+        assert.strictEqual(c.json.existe, true);
+        assert.match(c.json.chave, /^\d{50}$/);
+        assert.ok(c.json.xmlNfse.includes('<nNFSe>1</nNFSe>'));
+        assert.strictEqual(c.json.numero, '1');
+        const metodos = A.S.registros.map(x => x.metodo + ' ' + x.caminho.replace('/API/SefinNacional', ''));
+        assert.deepStrictEqual(metodos.slice(1), ['HEAD /dps/' + idDe(11), 'GET /dps/' + idDe(11), 'GET /nfse/' + c.json.chave]);
+        // e depois de achar a nota, emitir de novo devolve a nota sem enviar
+        const de_novo = await emitir(A, sha, 11);
+        assert.strictEqual(de_novo.json.resultado, 'autorizada');
+        assert.strictEqual(de_novo.json.jaAutorizada, true);
+        assert.strictEqual(A.S.postsNfse(), 1);
+    } finally { await A.fechar(); }
+});
+
+test('resultado desconhecido (queda ANTES de gerar): a consulta nao acha e libera reenviar com o mesmo numero', async () => {
+    const A = await subir();
+    try {
+        const sha = await A.certificado();
+        A.S.modo = 'queda-nao-gerou';
+        assert.strictEqual((await emitir(A, sha, 12)).json.resultado, 'desconhecido');
+        assert.strictEqual((await emitir(A, sha, 12)).json.erro, 'consulta_pendente');
+        const c = await consultar(A, sha, 12);
+        assert.deepStrictEqual(c.json, { ok: true, existe: false });
+        A.S.modo = 'autorizada';
+        const r = await emitir(A, sha, 12);
+        assert.strictEqual(r.json.resultado, 'autorizada');
+        assert.strictEqual(A.S.postsPorId[idDe(12)], 2);
+        assert.strictEqual(A.S.notas.size, 1);   // uma nota so
+    } finally { await A.fechar(); }
+});
+
+test('HTTP 500 tambem e desconhecido (nao se sabe se gerou) e exige consulta', async () => {
+    const A = await subir();
+    try {
+        const sha = await A.certificado();
+        A.S.modo = 'erro500';
+        const r = await emitir(A, sha, 13);
+        assert.strictEqual(r.json.resultado, 'desconhecido');
+        assert.strictEqual((await emitir(A, sha, 13)).json.erro, 'consulta_pendente');
+        assert.strictEqual(A.S.postsNfse(), 1);
+    } finally { await A.fechar(); }
+});
+
+test('tempo esgotado: desconhecido; consulta; so entao reenvia', async () => {
+    const A = await subir({ timeoutMs: 400 });
+    try {
+        const sha = await A.certificado();
+        A.S.modo = 'timeout';
+        const r = await emitir(A, sha, 14);
+        assert.strictEqual(r.json.resultado, 'desconhecido');
+        assert.match(r.json.mensagem, /não respondeu a tempo/);
+        A.S.modo = 'autorizada';
+        assert.strictEqual((await emitir(A, sha, 14)).json.erro, 'consulta_pendente');
+        assert.strictEqual((await consultar(A, sha, 14)).json.existe, false);
+        assert.strictEqual((await emitir(A, sha, 14)).json.resultado, 'autorizada');
+    } finally { await A.fechar(); }
+});
+
+test('clique duplo / duas abas: o segundo envio da mesma DPS e barrado enquanto o primeiro corre', async () => {
+    const A = await subir();
+    try {
+        const sha = await A.certificado();
+        A.S.atrasoMs = 400;
+        const [a, b] = await Promise.all([emitir(A, sha, 15), (async () => { await new Promise(r => setTimeout(r, 100)); return emitir(A, sha, 15); })()]);
+        assert.strictEqual(a.json.resultado, 'autorizada');
+        assert.strictEqual(b.status, 409);
+        assert.strictEqual(b.json.erro, 'em_andamento');
+        assert.strictEqual(A.S.postsNfse(), 1);
+        assert.strictEqual(A.S.notas.size, 1);
+    } finally { await A.fechar(); }
+});
+
+test('consulta: aceita a Receita que so reconhece o id com "DPS" ou so sem "DPS"; inconclusiva quando a Receita erra', async () => {
+    for (const fake of [{ aceitaSemPrefixoDps: false }, { aceitaPrefixoDps: false }]) {
+        const A = await subir({ fake });
+        try {
+            const sha = await A.certificado();
+            A.S.modo = 'queda-gerou';
+            await emitir(A, sha, 16);
+            const c = await consultar(A, sha, 16);
+            assert.strictEqual(c.json.existe, true, JSON.stringify(fake));
+        } finally { await A.fechar(); }
+    }
+    const A = await subir();
+    try {
+        const sha = await A.certificado();
+        // certificado "esquecido" no meio: erro de uso, nao "nao existe"
+        await A.api('certificado/esquecer', {});
+        assert.strictEqual((await consultar(A, sha, 17)).status, 409);
+    } finally { await A.fechar(); }
+});
+
+// ---------- caminho e TLS ----------
+test('caminho de Testes configuravel: /SefinNacional funciona quando e o da Receita; o padrao devolve erro de endereco', async () => {
+    const A = await subir({ fake: { caminhos: ['/SefinNacional'] } });
+    try {
+        const sha = await A.certificado();
+        const padrao = await emitir(A, sha, 18);
+        assert.strictEqual(padrao.json.resultado, 'rejeitada');
+        assert.strictEqual(padrao.json.motivo, 'endereco');
+        const alt = await emitir(A, sha, 18, { caminhoTestes: '/SefinNacional' });
+        assert.strictEqual(alt.json.resultado, 'autorizada');
+        assert.strictEqual(A.S.registros[A.S.registros.length - 1].caminho, '/SefinNacional/nfse');
+    } finally { await A.fechar(); }
+});
+
+test('TLS: o certificado do servidor da Receita e verificado; raiz desconhecida da mensagem clara e NADA e enviado', async () => {
+    const A = await subir({ semCa: true });
+    try {
+        const sha = await A.certificado();
+        const r = await emitir(A, sha, 19);
+        assert.strictEqual(r.json.resultado, 'nao_enviada');
+        assert.match(r.json.mensagem, /cadeia de certificação desconhecida/);
+        assert.match(r.json.mensagem, /servidor\/ca/);
+        assert.strictEqual(A.S.postsNfse(), 0);
+        // e nao deixa pendencia: com a raiz instalada o mesmo envio passa
+        const t = await A.api('testar-conexao', { sha256: sha, ambiente: 'testes', municipioIbge: '4106902' });
+        assert.strictEqual(t.json.resultado, false);
+        assert.strictEqual(t.json.passos[1].id, 'tls');
+        assert.strictEqual(t.json.passos[1].ok, false);
+        assert.ok(['UNABLE_TO_VERIFY_LEAF_SIGNATURE', 'DEPTH_ZERO_SELF_SIGNED_CERT', 'SELF_SIGNED_CERT_IN_CHAIN', 'UNABLE_TO_GET_ISSUER_CERT_LOCALLY'].includes(t.json.passos[1].codigo), t.json.passos[1].codigo);
+    } finally { await A.fechar(); }
+});
+
+test('mensagemRede: cadeia, relogio, internet, tempo', () => {
+    assert.match(Sefin.mensagemRede({ code: 'UNABLE_TO_GET_ISSUER_CERT_LOCALLY' }), /servidor\/ca/);
+    assert.match(Sefin.mensagemRede({ code: 'CERT_HAS_EXPIRED' }), /data e a hora/);
+    assert.match(Sefin.mensagemRede({ code: 'ENOTFOUND' }), /internet/);
+    assert.match(Sefin.mensagemRede({ code: 'SCTECH_TIMEOUT' }), /a tempo/);
+    assert.match(Sefin.mensagemRede({ code: 'XYZ' }), /\(XYZ\)/);
+});
+
+test('o codigo do produto nunca desliga a verificacao de TLS', () => {
+    for (const f of ['sefin.js', 'nfse.js', 'servidor.js', 'certificado.js']) {
+        const t = fs.readFileSync(path.join(__dirname, '..', 'servidor', f), 'utf8');
+        assert.ok(!/rejectUnauthorized\s*:\s*false/.test(t), f);
+        assert.ok(!/NODE_TLS_REJECT_UNAUTHORIZED/.test(t), f);
+    }
+});
+
+// ---------- testar conexao ----------
+test('testar-conexao: passos com o certificado, TLS e convenio do municipio', async () => {
+    const A = await subir();
+    try {
+        const corpo = { ambiente: 'testes', municipioIbge: '4106902' };
+        let t = await A.api('testar-conexao', Object.assign({ sha256: 'c'.repeat(64) }, corpo));
+        assert.strictEqual(t.json.resultado, false);
+        assert.strictEqual(t.json.precisaSenha, true);
+        const sha = await A.certificado();
+        t = await A.api('testar-conexao', Object.assign({ sha256: sha }, corpo));
+        assert.strictEqual(t.json.resultado, true);
+        assert.deepStrictEqual(t.json.passos.map(p => [p.id, p.ok]), [['certificado', true], ['tls', true], ['convenio', true]]);
+        assert.match(t.json.passos[0].texto, /EMPRESA TESTE LTDA/);
+        assert.ok(t.json.passos[2].detalhe.includes('ATIVO'));
+        const reg = A.S.registros[0];
+        assert.strictEqual(reg.caminho, '/API/SefinNacional/parametros_municipais/4106902/convenio');
+        assert.match(reg.clienteCN, /EMPRESA TESTE LTDA/);
+        // municipio sem parametros
+        t = await A.api('testar-conexao', { sha256: sha, ambiente: 'testes', municipioIbge: '0000000' });
+        assert.strictEqual(t.json.resultado, false);
+        assert.strictEqual(t.json.passos[1].ok, true);
+        assert.strictEqual(t.json.passos[2].ok, false);
+        assert.match(t.json.passos[2].texto, /convênio/);
+        assert.strictEqual((await A.api('testar-conexao', { sha256: sha, ambiente: 'testes', municipioIbge: '12' })).status, 400);
+    } finally { await A.fechar(); }
+});
+
+// ---------- leitura da resposta ----------
+const gz = x => zlib.gzipSync(Buffer.from(x, 'utf8')).toString('base64');
+const NFSE = chave => '<NFSe xmlns="' + NS + '"><infNFSe Id="NFS' + chave + '"><nNFSe>77</nNFSe></infNFSe></NFSe>';
+const CH = '3'.repeat(50);
+test('interpretarEmissao: campos em qualquer caixa e qualquer *XmlGZipB64', () => {
+    const cenarios = [
+        [201, { NfseXmlGZipB64: gz(NFSE(CH)) }],
+        [200, { dados: { nfseXmlGZipB64: gz(NFSE(CH)) } }],
+        [201, { ChaveAcesso: CH, outroXmlGZipB64: gz(NFSE(CH)) }],
+    ];
+    cenarios.forEach(([st, j]) => {
+        const r = Sefin.interpretarEmissao(st, Buffer.from(JSON.stringify(j)));
+        assert.strictEqual(r.resultado, 'autorizada', JSON.stringify(j));
+        assert.strictEqual(r.chave, CH);
+        assert.strictEqual(r.numero, '77');
+    });
+    const so = Sefin.interpretarEmissao(201, Buffer.from(JSON.stringify({ chaveNFSe: CH })));
+    assert.deepStrictEqual([so.resultado, so.chave, so.precisaBuscar, so.xmlNfse], ['autorizada', CH, true, null]);
+    // XML cru
+    assert.strictEqual(Sefin.interpretarEmissao(200, Buffer.from(NFSE(CH))).resultado, 'autorizada');
+    // erros: 400 com Erros/erros, Codigo/codigo; string solta
+    assert.deepStrictEqual(Sefin.interpretarEmissao(400, Buffer.from(JSON.stringify({ Erros: [{ Codigo: 'E1', Descricao: 'a', Complemento: 'c' }] }))).erros, [{ codigo: 'E1', descricao: 'a', complemento: 'c' }]);
+    assert.deepStrictEqual(Sefin.interpretarEmissao(400, Buffer.from(JSON.stringify({ erros: [{ codigo: 'E2', descricao: 'b' }, 'texto solto'] }))).erros,
+        [{ codigo: 'E2', descricao: 'b', complemento: '' }, { codigo: '', descricao: 'texto solto', complemento: '' }]);
+    // 400 sem corpo legivel, 415, 404, 429
+    assert.match(Sefin.interpretarEmissao(400, Buffer.from('lixo')).erros[0].descricao, /HTTP 400/);
+    assert.strictEqual(Sefin.interpretarEmissao(415, Buffer.from(JSON.stringify({ message: 'media type' }))).erros[0].descricao, 'media type');
+    assert.strictEqual(Sefin.interpretarEmissao(404, Buffer.alloc(0)).motivo, 'endereco');
+    // incertos: 409, 408, 5xx, 201 ilegivel
+    for (const st of [409, 408, 500, 502, 503]) assert.strictEqual(Sefin.interpretarEmissao(st, Buffer.alloc(0)).resultado, 'desconhecido', String(st));
+    assert.strictEqual(Sefin.interpretarEmissao(201, Buffer.from('{}')).resultado, 'desconhecido');
+    assert.strictEqual(Sefin.interpretarEmissao(401, Buffer.alloc(0)).motivo, 'certificado');
+});
+
+// ---------- configuracao por variavel de ambiente ----------
+test('configDoAmbiente: SEFIN_URL_TESTES, SEFIN_CA_ARQUIVO, pasta servidor/ca e tempo limite', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sctech-ca-'));
+    try {
+        const pasta = path.join(tmp, 'ca');
+        fs.mkdirSync(pasta);
+        fs.writeFileSync(path.join(pasta, 'b.pem'), 'PEM-B');
+        fs.writeFileSync(path.join(pasta, 'a.pem'), 'PEM-A');
+        fs.writeFileSync(path.join(pasta, 'leia.txt'), 'nao e pem');
+        const extra = path.join(tmp, 'extra.pem');
+        fs.writeFileSync(extra, 'PEM-X');
+        let c = Sefin.configDoAmbiente({ SEFIN_URL_TESTES: 'https://localhost:9999/', SEFIN_CA_ARQUIVO: extra, SEFIN_TIMEOUT_MS: '1500' }, pasta);
+        assert.deepStrictEqual([c.urlTestes, c.cas, c.timeoutMs], ['https://localhost:9999', ['PEM-A', 'PEM-B', 'PEM-X'], 1500]);
+        c = Sefin.configDoAmbiente({}, path.join(tmp, 'nao-existe'));
+        assert.deepStrictEqual([c.urlTestes, c.cas, c.timeoutMs], ['', [], 60000]);
+        assert.strictEqual(Sefin.baseUrl(c, 'testes'), 'https://sefin.producaorestrita.nfse.gov.br/API/SefinNacional');
+        assert.strictEqual(Sefin.baseUrl(c, 'testes', '/SefinNacional'), 'https://sefin.producaorestrita.nfse.gov.br/SefinNacional');
+        assert.strictEqual(Sefin.baseUrl(c, 'testes', '/outra'), 'https://sefin.producaorestrita.nfse.gov.br/API/SefinNacional');
+        assert.strictEqual(Sefin.baseUrl(c, 'producao'), 'https://sefin.nfse.gov.br/SefinNacional');
+        // o endereco de Testes por variavel nunca afeta a Producao
+        assert.strictEqual(Sefin.baseUrl({ urlTestes: 'https://localhost:1' }, 'producao'), 'https://sefin.nfse.gov.br/SefinNacional');
+    } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});

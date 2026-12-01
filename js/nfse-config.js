@@ -13,7 +13,6 @@
 
     let _salvo = null;      // configuracao salva (normalizada)
     let _ambiente = 'testes';   // ambiente aceito na tela (para desfazer a troca recusada)
-    let _convenio = true;   // municipio_convenio_ativo: sem tela nesta entrega; preservado como esta
     let _pronto = false;
     let _notaRegEsp = false;   // aviso: regime especial anulou retencao/aliquota (ME-EPP pagando ISS pelo Simples)
 
@@ -40,7 +39,9 @@
             pis_cofins: { usar: !!(el('nf-pc-usar') || {}).checked, cst: val('nf-pc-cst'), aliq_pis: val('nf-pc-pis'), aliq_cofins: val('nf-pc-cofins'),
                 ret_pis_cofins: val('nf-pc-retpc'), ret_ir: val('nf-pc-ir'), ret_csll: val('nf-pc-csll'), ret_cp: val('nf-pc-cp') },
             dps: { serie: val('nf-serie'), proximo_numero: val('nf-prox') },
-            municipio_convenio_ativo: _convenio,
+            municipio_convenio_ativo: val('nf-convenio') !== 'nao',
+            assinatura: val('nf-assinatura'),
+            caminho_testes: val('nf-caminho'),
             por_municipio: lerMunicipios()
         };
     }
@@ -72,9 +73,9 @@
         atualizar();
     }
     function preencher(f, emp) {
-        _convenio = f.municipio_convenio_ativo !== false;
         _ambiente = f.ambiente;
         setv('nf-ambiente', f.ambiente);
+        setv('nf-convenio', f.municipio_convenio_ativo ? 'sim' : 'nao'); setv('nf-assinatura', f.assinatura); setv('nf-caminho', f.caminho_testes);
         // CEP, cidade e UF: se a empresa ainda nao informou aqui, sugere o que ja consta em "Dados da Empresa" (nao o IBGE)
         let cep = f.cep;
         if (!cep) { const m = /(\d{5})-?(\d{3})/.exec(String((emp && emp.endereco) || '')); if (m) cep = m[1] + m[2]; }
@@ -176,6 +177,36 @@
         atualizar();
     }
 
+    // ---------- comunicacao com a Receita ----------
+    function caixaTeste(html) { const b = el('nf-teste-resultado'); if (b) b.innerHTML = html; }
+    const passoHtml = p => '<div class="nf-passo" data-passo="' + esc(p.id) + '" style="font-size:13px;margin-top:6px;overflow-wrap:anywhere"><span style="color:' + (p.ok ? '#1a9d4d' : '#F43927') + ';font-weight:700">'
+        + (p.ok ? '✅ ' : '❌ ') + '</span>' + esc(p.texto) + (p.detalhe ? '<div style="font-size:11px;color:#8F8F8F;margin-left:22px">' + esc(p.detalhe) + '</div>' : '') + '</div>';
+    const erroTeste = t => '<div id="nf-teste-erro" style="color:#F43927;font-size:13px">' + esc(t) + '</div>';
+    async function testarConexao() {
+        const n = NC.normalizar(lerForm());
+        if (!/^\d{7}$/.test(n.municipio_ibge)) { caixaTeste(erroTeste('Informe o código IBGE do município da empresa para testar.')); return; }
+        const bt = el('nf-testar-conexao');
+        if (bt) bt.disabled = true;
+        caixaTeste('<div style="font-size:13px;color:#8F8F8F">Testando a conexão com a Receita…</div>');
+        try {
+            const cert = await NfseServidor.garantirCertificado();
+            if (!cert.ok) { caixaTeste(erroTeste(cert.mensagem)); return; }
+            let r;
+            try { r = await NfseServidor.api('testar-conexao', { sha256: cert.sha256, ambiente: n.ambiente, caminhoTestes: n.caminho_testes, municipioIbge: n.municipio_ibge }, 60000); }
+            catch (e) { caixaTeste(erroTeste(e.mensagem)); return; }
+            const j = r.json || {};
+            if (!j.ok) { caixaTeste(erroTeste(j.mensagem || 'O teste não pôde ser feito.')); return; }
+            if (j.precisaSenha) NfseServidor.esquecerLocal();
+            caixaTeste('<div id="nf-teste-titulo" style="font-weight:700;color:' + (j.resultado ? '#1a9d4d' : '#F43927') + '">' + (j.resultado ? 'Conexão com a Receita funcionando' : 'A conexão com a Receita não está pronta') + '</div>'
+                + (j.passos || []).map(passoHtml).join('')
+                + '<div style="font-size:11px;color:#8F8F8F;margin-top:8px">Ambiente testado: ' + (n.ambiente === 'producao' ? 'Produção' : 'Testes') + '. Nenhuma nota é emitida neste teste.</div>');
+        } finally { if (bt) bt.disabled = false; }
+    }
+    async function esquecerSenha() {
+        const r = await NfseServidor.esquecer();
+        caixaTeste(r.ok ? '<div id="nf-teste-ok" style="font-size:13px;color:#1a9d4d">Senha esquecida. Ela será pedida de novo na próxima emissão.</div>' : erroTeste(r.mensagem));
+    }
+
     // ---------- salvar ----------
     function temNumeroInvalido(n) {
         const ruim = v => typeof v === 'number' && !Number.isFinite(v);
@@ -227,7 +258,7 @@
         atualizar();
     }
 
-    const api = { salvar, addMunicipio, removerMunicipio, atualizar, pronto: () => _pronto };
+    const api = { salvar, addMunicipio, removerMunicipio, atualizar, testarConexao, esquecerSenha, pronto: () => _pronto };
     raiz.NfseConfig = api;
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar();
 })(window);
