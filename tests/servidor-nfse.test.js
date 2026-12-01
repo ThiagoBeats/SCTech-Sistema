@@ -947,3 +947,26 @@ test('diagnostico (rodada 1): arquivo diario passa de 10 MB para nfse-AAAA-MM-DD
     const tudo = fs.readdirSync(pasta).map(n => fs.readFileSync(path.join(pasta, n), 'utf8')).join('');
     assert.ok(!tudo.includes('Sup3r-S3nha-9'));
 });
+
+test('diagnostico (rodada 2): no pedido /certificado, o registrador troca a senha EXATA (crua, escapada em JSON, codificada em URL) e o inicio do .pfx — mesmo numa excecao', async () => {
+    const pasta = fs.mkdtempSync(path.join(os.tmpdir(), 'sctech-diag-'));
+    const linhas = [];
+    const A = await subir({ diagnostico: { pasta, console: l => linhas.push(l) } });
+    const Cert = require('../servidor/certificado.js');
+    const orig = Cert.abrir;
+    const senha = 'Xy7Qr2 "Lm"é/9';   // nada que as regras genericas reconhecam
+    const pfxB64 = pfxArq('teste-aes.pfx').toString('base64');
+    try {
+        Cert.abrir = (pfx, sen) => { throw new Error('falhou ao abrir com [' + sen + '] json=' + JSON.stringify(sen).slice(1, -1) + ' url=' + encodeURIComponent(sen) + ' pfx=' + pfxB64.slice(0, 64) + '...'); };
+        const r = await A.api('certificado', { pfxB64, senha });
+        assert.strictEqual(r.json.erro, 'interno');
+        assert.ok(!r.texto.includes('Xy7Qr2'));
+        const buffer = JSON.stringify((await A.api('diagnostico', { limite: 50 })).json);
+        const arquivo = fs.readdirSync(pasta).map(n => fs.readFileSync(path.join(pasta, n), 'utf8')).join('');
+        [buffer, arquivo, linhas.join('\n')].forEach(txt => {
+            ['Xy7Qr2', encodeURIComponent(senha), JSON.stringify(senha).slice(1, -1), pfxB64.slice(0, 64)].forEach(x => assert.ok(!txt.includes(x), x));
+        });
+        assert.match(arquivo, /"tipo":"excecao"/);
+        assert.match(arquivo, /falhou ao abrir com \[\[removido\]\]/);
+    } finally { Cert.abrir = orig; await A.fechar(); }
+});

@@ -100,8 +100,24 @@ function criarDiagnostico(opcoes) {
         } catch (e) { return null; }
     }
 
+    // Defesa em profundidade, SO para o escopo de um pedido (ex.: /api/nfse/certificado, onde a senha e o .pfx existem): devolve um registrador que,
+    // alem da limpeza normal, troca os valores EXATOS recebidos (senha crua, escapada em JSON, codificada em URL, inicio do base64 do .pfx) por [removido].
+    // A lista vive so na closure deste pedido: nunca e guardada no modulo.
+    function comSegredos(segredos) {
+        const lista = (segredos || []).filter(s => typeof s === 'string' && s.length > 0);
+        const trocar = (v, prof) => {
+            if (typeof v === 'string') { let t = v; lista.forEach(s => { t = t.split(s).join('[removido]'); }); return t; }
+            if (prof > 8 || !v || typeof v !== 'object') return v;
+            if (Array.isArray(v)) return v.map(x => trocar(x, prof + 1));
+            if (v instanceof Date) return v;
+            const o = {}; Object.keys(v).forEach(k => { o[k] = trocar(v[k], prof + 1); }); return o;
+        };
+        return { registrar: (tipo, dados) => registrar(tipo, trocar(dados, 0)) };
+    }
+
     return {
         registrar,
+        comSegredos,
         ultimos(limite) {
             const n = Math.min(Math.max(parseInt(limite, 10) || 100, 1), MAX_EVENTOS);
             return eventos.slice(-n);

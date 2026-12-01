@@ -22,6 +22,17 @@ const ok = json => ({ status: 200, json: Object.assign({ ok: true }, json) });
 const CABECALHOS_UTEIS = ['content-type', 'content-length', 'content-encoding', 'location', 'www-authenticate', 'retry-after', 'server', 'date', 'via', 'allow'];
 const LIMITE_LOG = 20000;
 
+// Valores exatos que so existem durante o pedido /certificado (senha crua, escapada em JSON, codificada em URL; inicio do base64 do .pfx).
+// Servem so para o registrador daquele pedido trocar por [removido] (diag.comSegredos); nada disto e guardado.
+function segredosDoPedidoCertificado(c) {
+    if (!c || typeof c !== 'object') return [];
+    const s = typeof c.senha === 'string' ? c.senha : '';
+    const lista = [];
+    if (s) { lista.push(s, JSON.stringify(s).slice(1, -1)); try { lista.push(encodeURIComponent(s)); } catch (e) { /* surrogate solto: so as outras formas */ } }
+    if (typeof c.pfxB64 === 'string' && c.pfxB64.length >= 16) lista.push(c.pfxB64.slice(0, 64));
+    return lista;
+}
+
 // Corpo da resposta da Receita para o log: JSON como objeto (campos *GZipB64 viram so o tamanho), senao texto; XML compactado tambem descompactado.
 const LIMITE_DESCOMPACTAR_LOG = 2 * 1024 * 1024;   // corpo maior: sem parse nem gunzip sincrono dentro do observador
 function corpoParaLog(buf) {
@@ -88,11 +99,12 @@ function criarRotas(opcoes) {
         if (!pfx || !pfx.length) return erroUso(400, 'arquivo', 'Falta o arquivo do certificado.');
         if (pfx.length > 1024 * 1024) return erroUso(400, 'arquivo', 'O arquivo do certificado é grande demais.');
         const t0 = Date.now();
+        const dg = diag.comSegredos(segredosDoPedidoCertificado(c));   // escopo deste pedido
         const r = certificado.abrir(pfx, senha);
         // nunca a senha, a chave nem o arquivo: so quem e o titular, validade e o tipo do erro
-        if (!r.ok) { diag.registrar('certificado', { ok: false, erro: r.erro, mensagem: r.mensagem, tamanhoArquivo: pfx.length, ms: Date.now() - t0 }); return { status: 200, json: { ok: false, erro: r.erro, mensagem: r.mensagem } }; }
+        if (!r.ok) { dg.registrar('certificado', { ok: false, erro: r.erro, mensagem: r.mensagem, tamanhoArquivo: pfx.length, ms: Date.now() - t0 }); return { status: 200, json: { ok: false, erro: r.erro, mensagem: r.mensagem } }; }
         cofre.guardar(r);
-        diag.registrar('certificado', { ok: true, titular: r.titular, cnpj: r.cnpj, validoDe: r.validoDe, validoAte: r.validoAte, emissorCertificado: r.emissor, sha256: r.sha256, tamanhoArquivo: pfx.length, ms: Date.now() - t0 });
+        dg.registrar('certificado', { ok: true, titular: r.titular, cnpj: r.cnpj, validoDe: r.validoDe, validoAte: r.validoAte, emissorCertificado: r.emissor, sha256: r.sha256, tamanhoArquivo: pfx.length, ms: Date.now() - t0 });
         return ok({ titular: r.titular, cnpj: r.cnpj, validoAte: r.validoAte, sha256: r.sha256 });
     }
 
@@ -332,7 +344,8 @@ function criarRotas(opcoes) {
         try { return await fn(corpo); }
         catch (e) {
             // a pilha vai so para o registro de diagnostico (limpo); a resposta continua sem detalhes: nada de senha em mensagem
-            diag.registrar('excecao', { onde: 'rota ' + rota, mensagem: e && e.message, nome: e && e.name, codigo: e && e.code, stack: e && e.stack });
+            const reg = rota === 'certificado' ? diag.comSegredos(segredosDoPedidoCertificado(corpo)) : diag;
+            reg.registrar('excecao', { onde: 'rota ' + rota, mensagem: e && e.message, nome: e && e.name, codigo: e && e.code, stack: e && e.stack });
             return erroUso(500, 'interno', 'Erro interno ao processar o pedido.');
         }
     }

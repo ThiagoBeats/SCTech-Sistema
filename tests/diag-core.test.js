@@ -142,13 +142,21 @@ test('blobs: base64 de 200+ caracteres some sob qualquer chave e no meio de text
     assert.strictEqual(limparSegredos('sha256 ' + sha), 'sha256 ' + sha);
 });
 
-test('blobs: XML da DPS/NFS-e (inclusive X509Certificate e SignatureValue longos) e a chave de 50 digitos continuam visiveis', () => {
+test('blobs: so o conteudo de <X509Certificate> (certificado publico) fica; o resto do XML, a chave de 50 digitos e hash hex continuam', () => {
     const cert = Buffer.alloc(1400, 7).toString('base64');
-    const xml = '<?xml version="1.0"?><DPS><infDPS Id="' + ID + '"><x>1</x></infDPS><Signature><SignatureValue>' + cert + '</SignatureValue><X509Certificate>' + cert + '</X509Certificate></Signature></DPS>';
-    assert.strictEqual(limparSegredos({ xml }, { limite: 0 }).xml, xml);
+    const assinatura = Buffer.alloc(256, 3).toString('base64');
+    const xml = '<?xml version="1.0"?><DPS><infDPS Id="' + ID + '"><x>1</x></infDPS><Signature><SignatureValue>' + assinatura + '</SignatureValue><X509Certificate>' + cert + '</X509Certificate></Signature></DPS>';
+    const r = limparSegredos({ xml }, { limite: 0 }).xml;
+    assert.ok(r.includes('<X509Certificate>' + cert + '</X509Certificate>'));
+    assert.ok(r.includes('<infDPS Id="' + ID + '">') && r.includes('<x>1</x>'));
+    assert.ok(!r.includes(assinatura), 'SignatureValue nao tem mais excecao');
     assert.strictEqual(limparSegredos('chave ' + CHAVE + ' ok'), 'chave ' + CHAVE + ' ok');
-    // mas o mesmo base64 solto (nao e texto de XML) some
-    assert.ok(limparSegredos('valor=' + cert + ' fim').includes('[base64:'));
+    // um blob logo depois de ">" que NAO e X509Certificate some (a excecao generica de ">" acabou)
+    assert.ok(!limparSegredos('<arquivo>' + cert + '</arquivo>').includes(cert));
+    assert.ok(!limparSegredos('<X509Data>' + cert + '</X509Data>').includes(cert));
+    // idempotente: limpar de novo o que ja foi limpo nao muda nada
+    const duas = limparSegredos(limparSegredos({ xml, s: 'a?senha=1&b=2 {"pfx":"zz"}' }, { limite: 0 }), { limite: 0 });
+    assert.deepStrictEqual(duas, limparSegredos({ xml, s: 'a?senha=1&b=2 {"pfx":"zz"}' }, { limite: 0 }));
 });
 
 test('Error: preserva cause (limpa) e nao vaza segredo dela', () => {
@@ -156,4 +164,87 @@ test('Error: preserva cause (limpa) e nao vaza segredo dela', () => {
     const r = limparSegredos({ e });
     assert.strictEqual(r.e.cause.message, 'interno senha=[removido]');
     assert.ok(!JSON.stringify(r).includes('abc123'));
+});
+
+// ---------- rodada 2 da revisao ----------
+test('r2: nome=valor depois de qualquer coisa (URL, outro nome=, query) e em qualquer caixa', () => {
+    const casos = [
+        ['https://a/b?Pass=x1y2&ok=1', 'x1y2', 'ok=1'],
+        ['url=https://x/y?senha=abc123&ok=1', 'abc123', 'ok=1'],
+        ['GET /p?a=1&PASSWORD=Zz9&b=2', 'Zz9', 'b=2'],
+        ['dados=senha=abc123,usuario=maria', 'abc123', 'usuario=maria'],
+        ['(token=tk-77) fim', 'tk-77', 'fim'],
+    ];
+    casos.forEach(([txt, segredo, fica]) => { const r = limparSegredos(txt); assert.ok(!r.includes(segredo), txt + ' -> ' + r); assert.ok(r.includes(fica), r); });
+});
+
+test('r2: valores entre aspas com espacos (aspas simples, duplas, JSON) e aspa sem fechar', () => {
+    const casos = [
+        ['senha="minha senha longa 1" e ok=1', 'minha senha longa'],
+        ["password: 'outra senha com espacos' ok", 'outra senha'],
+        ['{"senha": "com espaco 77", "ok": true}', 'com espaco 77'],
+        ['{"password":"a b c d","x":1}', 'a b c d'],
+        ['senha="sem fechar e continua ate o fim da linha', 'sem fechar'],
+    ];
+    casos.forEach(([txt, segredo]) => { const r = limparSegredos(txt); assert.ok(!r.includes(segredo), txt + ' -> ' + r); });
+    assert.ok(limparSegredos('{"senha": "com espaco 77", "ok": true}').includes('"ok": true'));
+});
+
+test('r2: nomes com hifen (client-secret, api-key, x-pfx-data) em texto e como chave de objeto', () => {
+    const r = limparSegredos('client-secret=ZZ11 e "api-key": "KK22" e x_token: TT33 e Private-Key=PP44');
+    ['ZZ11', 'KK22', 'TT33', 'PP44'].forEach(s => assert.ok(!r.includes(s), s + ' -> ' + r));
+    const o = limparSegredos({ 'client-secret': 'a', 'api-key': 'b', 'x-token': 'c', 'content-type': 'ok', 'x-request-id': 'r1' });
+    assert.deepStrictEqual(o, { 'client-secret': '[removido]', 'api-key': '[removido]', 'x-token': '[removido]', 'content-type': 'ok', 'x-request-id': 'r1' });
+});
+
+test('r2: credenciais em enderecos — user:QUALQUER@ (com / e @ dentro) ate o ultimo @ antes do host', () => {
+    const a = limparSegredos('https://user:pa/ss@host.gov.br/API?x=1');
+    assert.ok(!a.includes('pa/ss') && a.includes('https://user:[removido]@host.gov.br/API?x=1'), a);
+    const b = limparSegredos('https://user:p@ss:w0rd@host.gov.br/x');
+    assert.ok(!b.includes('p@ss') && !b.includes('w0rd') && b.includes('@host.gov.br/x'), b);
+    // sem credencial: igual
+    assert.strictEqual(limparSegredos('https://host.gov.br/a/b@c'), 'https://host.gov.br/a/b@c');
+    assert.strictEqual(limparSegredos('http://localhost:3210/x'), 'http://localhost:3210/x');
+});
+
+test('r2: base64 quebrado em linhas (76 e 64 colunas, CRLF e LF) e base64url somem', () => {
+    const bin = Buffer.concat([Buffer.from([0x30, 0x82, 0x0b, 0xb8]), Buffer.alloc(2000, 11)]);
+    const b64 = bin.toString('base64');
+    const quebrar = (s, n, eol) => s.match(new RegExp('.{1,' + n + '}', 'g')).join(eol);
+    [[76, '\r\n'], [76, '\n'], [64, '\n'], [60, '\r\n']].forEach(([n, eol]) => {
+        const r = limparSegredos('arquivo:' + eol + quebrar(b64, n, eol) + eol + 'fim', { limite: 0 });
+        assert.ok(!r.includes(b64.slice(100, 140)) && !r.includes(b64.slice(1000, 1040)), n + ' ' + JSON.stringify(eol));
+        assert.ok(r.endsWith('fim') && r.includes('[base64:'));
+    });
+    const url = bin.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    assert.ok(!limparSegredos({ x: url }).x.includes(url.slice(50, 90)));
+    assert.ok(!limparSegredos('t ' + url + ' t').includes(url.slice(50, 90)));
+    // 3 linhas curtas de prosa/hash nao viram blob
+    const sha = 'a'.repeat(64);
+    assert.strictEqual(limparSegredos('sha256 ' + sha + '\nArquivo guardado: sim'), 'sha256 ' + sha + '\nArquivo guardado: sim');
+});
+
+test('r2: desempenho — 100 mil barras, 2 MB de entrada mista e aspas sem fechar, cada um em menos de 200 ms', () => {
+    const tempo = f => { let melhor = Infinity; for (let i = 0; i < 3; i++) { const t0 = process.hrtime.bigint(); f(); melhor = Math.min(melhor, Number(process.hrtime.bigint() - t0) / 1e6); } return melhor; };   // melhor de 3: ruido de maquina nao reprova
+    const barras = '\\'.repeat(100000);
+    const entradas = {
+        barras: barras,
+        barrasAspas: barras + '"senha":"x"',
+        barrasEAspas: ('\\"').repeat(50000),
+        misto: ('GET /x?senha=abc&ok=1 {"a":"b c"} \\"pfx\\":\\"AAAA\\" client-secret="v v" https://u:p@h/x QUJDREVGR0hJSktMTU5PUA== \r\n').repeat(Math.ceil(2 * 1024 * 1024 / 120)),
+        aspasSemFechar: 'senha="'.repeat(260000),
+        espacos: 'a' + ' '.repeat(2 * 1024 * 1024),
+        longoSemEspacos: 'ab-cd_ef/gh+'.repeat(170000),
+        x509Abertos: '<X509Certificate>'.repeat(120000),
+        begins: '-----BEGIN PRIVATE KEY-----'.repeat(60000),
+    };
+    Object.keys(entradas).forEach(k => {
+        const sem = tempo(() => limparSegredos(entradas[k], { limite: 0 }));   // sem corte: 2 MB inteiros
+        const com = tempo(() => limparSegredos(entradas[k]));                  // com o corte de 20 000
+        assert.ok(sem < 200, k + ' sem corte: ' + sem.toFixed(0) + ' ms');
+        assert.ok(com < 200, k + ' com corte: ' + com.toFixed(0) + ' ms');
+    });
+    // o texto e cortado ANTES das regex: o marcador usa o tamanho original
+    const r = limparSegredos('ab '.repeat(30000));
+    assert.ok(r.endsWith('…[cortado: ' + (90000 - 20000) + ' caracteres]'));
 });
