@@ -34,7 +34,7 @@
 
     // ---------- limpeza de TEXTO (todas as etapas sao lineares: nada de grupos opcionais aninhados) ----------
     const QUICK = /senha|pass|pwd|secret|segredo|token|pfx|p12|privat|pem|key|gzipb64/i;   // so entra no passo de pares se alguma palavra aparece
-    const PAR = /(^|[\s?&;,{("'=:])([A-Za-z_][A-Za-z0-9_-]{0,60})(["']?)(\s*[=:]\s*)/g;      // nome=  nome:  "nome":  (qualquer coisa antes: URL, outro nome=...)
+    const PAR = /(^|[\s?&;,{("'=:>\[|])([A-Za-z_][A-Za-z0-9_-]{0,60})(["']?)(\s*[=:]\s*)/g;      // nome=  nome:  "nome":  (qualquer coisa antes: URL, outro nome=...)
     const VALOR = /"[^"\n]*"|'[^'\n]*'|[^\s&,;)}\]"']+|["'][^\n]*/y;                         // entre aspas (com espacos) ou ate [&espaco,;)}]"']
 
     // tira as barras que escapam aspas (\" , \\\" ...) para varrer JSON embutido em mensagens; varredura simples, sem regex
@@ -80,12 +80,8 @@
     // scheme://usuario:QUALQUER-COISA@host : tudo entre ":" e o ultimo "@" do endereco some (a senha pode ter "/", "@"...)
     function mascararCredenciais(t) {
         if (t.indexOf('@') < 0) return t;
-        return t.replace(/:\/\/([^\s"'<>]{1,2000})/g, (m, tok) => {
-            const arroba = tok.lastIndexOf('@'); if (arroba < 0) return m;
-            const dois = tok.indexOf(':'); if (dois < 0 || dois > arroba) return m;
-            if (tok.slice(0, dois).indexOf('/') >= 0) return m;
-            return '://' + tok.slice(0, dois + 1) + MARCA + tok.slice(arroba);
-        });
+        // usuario sem "/", ":", "@" nem espaco; a senha vai ate o ULTIMO "@" da linha (ate 200 caracteres): espaco, aspas, "/"...
+        return t.replace(/:\/\/([^\/\s:@"'<>]{1,200}):[^\n]{1,200}@/g, (m, usuario) => '://' + usuario + ':' + MARCA + '@');
     }
 
     // base64 / base64url de 200+ caracteres (ou que comece como DER/PKCS#12: 0x30 0x82 = "MII"), inclusive quebrado em linhas de 60-80 colunas
@@ -126,7 +122,9 @@
             const a = t.indexOf(ABRE, i); if (a < 0) break;
             const ini = a + ABRE.length;
             const b = t.indexOf(FECHA, ini); if (b < 0) break;
-            guardados.push(t.slice(ini, b));
+            const conteudo = t.slice(ini, b);
+            if (!/^\s*[A-Za-z0-9+\/\s]{100,}={0,2}\s*$/.test(conteudo)) { out += t.slice(i, b); i = b; continue; }   // nao e base64 de certificado: passa pela limpeza normal
+            guardados.push(conteudo);
             out += t.slice(i, ini) + '\u0000' + (guardados.length - 1) + '\u0000';
             i = b;
         }
