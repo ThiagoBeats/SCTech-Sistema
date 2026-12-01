@@ -295,9 +295,10 @@ const NfseEmissao = (() => {
         // gravar a lista velha da memoria apagaria o que a outra aba escreveu.
         recarregarPedidos();
         const fresca = NfseEnvioCore.tentativas(pedidoDe(pedidoId)).find(x => x.id === t.id);
-        const alvo = fresca || t;
+        if (!fresca) { t.mensagem = 'O pedido mudou em outra janela. Atualize a tela.'; return null; }   // nunca cai no objeto velho: nada e gravado nem anexado
+        const alvo = fresca;
         const res = NfseEnvioCore.aplicarConsulta(alvo, r.json, Date.now());
-        if (alvo !== t) Object.assign(t, alvo);
+        Object.assign(t, alvo);
         if (res.mudou) gravarPedido();
         if (res.mudou && alvo.status === 'autorizada') registrarAutorizada(pedidoDe(pedidoId), alvo);
         if (res.conflito) return 'conflito';
@@ -488,6 +489,7 @@ const NfseEmissao = (() => {
             const r = await consultarTentativa(t, getEmpresa().fiscal || null, cert.sha256, pedidoId);
             if (r === true) return { r: 'existe', numero: t.numero_nfse || t.numero };
             if (r === 'conflito') return { r: 'conflito' };
+            if (r === null && t.mensagem === NfseEnvioCore.MSG_AINDA_NAO) return { r: 'cedo' };
             return { r: r === false ? 'nao_existe' : 'impossivel' };
         } catch (e) { return { r: 'impossivel' }; }
     }
@@ -702,6 +704,11 @@ const NfseHistorico = (() => {
         const msg = document.getElementById('nr-msg');
         const erro = t => { if (msg) { msg.textContent = t; msg.hidden = false; } };
         if (motivo.trim().length < 5) { erro('Informe o motivo (pelo menos 5 caracteres).'); return; }
+        // 0) pendente com menos de 5 min desde o ultimo envio: nem chega a consultar nem ao texto do risco
+        NfseEmissao.recarregarPedidos();
+        const t0 = NfseEnvioCore.tentativas(pedidoDe(pedidoId)).find(x => x.id === tid);
+        const pode = NfseEnvioCore.podeResolver(t0, Date.now());
+        if (!pode.ok) { erro(pode.erro); return; }
         // 1) primeiro tenta consultar a Receita: se a nota existe e confere, ela e anexada e nao ha o que resolver
         const bt = document.getElementById('nr-ok');
         if (bt) bt.disabled = true;
@@ -717,6 +724,7 @@ const NfseHistorico = (() => {
             atualizar();
             return;
         }
+        if (c.r === 'cedo') { erro(NfseEnvioCore.MSG_AGUARDE_5); return; }
         // 2) sem como consultar (ou a Receita nao confirma): so com o texto explicito do risco
         const aviso = c.r === 'impossivel' ? 'Não foi possível consultar a Receita agora, então não dá para saber se a nota existe. ' : 'A nota que a Receita tem para este número não confere com o pedido. ';
         if (!await showConfirm(aviso + 'Resolver esta emissão manualmente? Ela deixa de ser acompanhada e a nota pode ficar duplicada se a Receita já a gerou.', '⚠️', 'Resolver', 'Cancelar')) return;

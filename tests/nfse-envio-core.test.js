@@ -179,8 +179,8 @@ test('E4.1: rejeicao de um Id que ja foi incerto NAO reenvia: consulta antes (me
     assert.strictEqual(d.acao, 'consultar');
     // a consulta nao acha -> volta a reusar; acha -> autorizada
     const copia = JSON.parse(JSON.stringify(ped));
-    E.aplicarConsulta(copia.nfse_tentativas[0], { existe: false }, T0 + MIN5 + 4);
-    assert.strictEqual(E.decidir(copia, ctx({ agora: T0 + MIN5 + 5 })).acao, 'reusar');
+    E.aplicarConsulta(copia.nfse_tentativas[0], { existe: false }, T0 + 2 * MIN5 + 10);
+    assert.strictEqual(E.decidir(copia, ctx({ agora: T0 + 2 * MIN5 + 11 })).acao, 'reusar');
     E.aplicarConsulta(t, { existe: true, chave: '5'.repeat(50), numero: '8', xmlNfse: nfseXml(dados(20).id, '1', '10.00') }, T0 + MIN5 + 4);
     assert.strictEqual(t.status, 'autorizada');
     // rejeitada comum (nunca incerta) continua reusando direto
@@ -257,4 +257,58 @@ test('E4.5: resolver manualmente (conflito / pendente sem XML): motivo obrigator
     assert.strictEqual(E.resolverManual(a, { motivo: 'motivo valido', por: 'x' }, T0 + 1).ok, false);
     E.aplicar(a, { resultado: 'rejeitada', erros: [] }, T0);
     assert.strictEqual(E.resolverManual(a, { motivo: 'motivo valido', por: 'x' }, T0 + 1).ok, false);
+});
+
+// ---------- rodada 2 ----------
+test('R2.1: a regra dos 5 minutos vale para QUALQUER tentativa incerta (rejeitada/conflito incerta tambem), nao so enviando/desconhecido', () => {
+    const rej = () => { const ped = {}; const t = E.iniciar(ped, dados(60), T0); E.aplicar(t, { resultado: 'desconhecido' }, T0); E.aplicar(t, { resultado: 'rejeitada', erros: [] }, T0 + 1000); return t; };
+    let t = rej();
+    let r = E.aplicarConsulta(t, { existe: false }, T0 + 1000 + MIN5 - 1);
+    assert.deepStrictEqual([r.mudou, r.existe, r.cedo, t.status, t.mensagem], [false, null, true, 'rejeitada', E.MSG_AINDA_NAO]);
+    r = E.aplicarConsulta(t, { existe: false }, T0 + 1000 + MIN5);
+    assert.deepStrictEqual([r.mudou, t.status], [true, 'nao_enviada']);
+    // conflito de Id incerto
+    const ped = {};
+    const c = E.iniciar(ped, dados(61, { tomador_doc: '1', v_serv: '1.00' }), T0);
+    E.aplicar(c, { resultado: 'desconhecido' }, T0);
+    E.aplicarConsulta(c, { existe: true, chave: '1'.repeat(50), xmlNfse: nfseXml(dados(62).id, '1', '1.00') }, T0 + 1);
+    assert.strictEqual(c.status, 'conflito');
+    r = E.aplicarConsulta(c, { existe: false }, T0 + 2);
+    assert.deepStrictEqual([r.mudou, r.cedo, c.status], [false, true, 'conflito']);
+    // rejeitada que NUNCA foi incerta: sem espera
+    const p2 = {};
+    const u = E.iniciar(p2, dados(63), T0);
+    E.aplicar(u, { resultado: 'rejeitada', erros: [] }, T0);
+    assert.strictEqual(E.aplicarConsulta(u, { existe: false }, T0 + 1).mudou, true);
+});
+
+test('R2.2: consulta nunca rebaixa uma autorizada (existe:false, sem XML, XML que nao confere): nada muda', () => {
+    const ped = {};
+    const t = E.iniciar(ped, dados(70, { tomador_doc: '12345678909', v_serv: '10.00' }), T0);
+    E.aplicar(t, { resultado: 'autorizada', chave: '2'.repeat(50), numero: '5', xmlNfse: nfseXml(dados(70).id, '12345678909', '10.00') }, T0);
+    const antes = JSON.stringify(t);
+    for (const c of [{ existe: false }, { existe: null }, { existe: true, chave: '2'.repeat(50) }, { existe: true, xmlNfse: nfseXml(dados(71).id, '12345678909', '10.00') }, undefined]) {
+        const r = E.aplicarConsulta(t, c, T0 + 10 * MIN5);
+        assert.strictEqual(r.mudou, false);
+        assert.strictEqual(JSON.stringify(t), antes);
+    }
+    assert.strictEqual(E.aplicarConsulta(t, { existe: true, xmlNfse: nfseXml(dados(70).id, '12345678909', '10.00') }, T0 + 1).existe, true);   // so confirma
+    assert.strictEqual(t.status, 'autorizada');
+});
+
+test('R2.4: resolver manualmente: pendente com menos de 5 min e recusado (mensagem propria); conflito segue; podeResolver nao exige motivo', () => {
+    const ped = {};
+    const t = E.iniciar(ped, dados(80), T0);
+    E.aplicar(t, { resultado: 'desconhecido' }, T0);
+    let p = E.podeResolver(t, T0 + MIN5 - 1);
+    assert.deepStrictEqual([p.ok, p.cedo, p.erro], [false, true, 'Aguarde 5 minutos após o último envio para resolver manualmente.']);
+    const r = E.resolverManual(t, { motivo: 'motivo valido', por: 'x' }, T0 + MIN5 - 1);
+    assert.deepStrictEqual([r.ok, r.erro, t.status], [false, E.MSG_AGUARDE_5, 'desconhecido']);
+    assert.strictEqual(E.podeResolver(t, T0 + MIN5).ok, true);
+    assert.strictEqual(E.resolverManual(t, { motivo: 'motivo valido', por: 'x' }, T0 + MIN5).ok, true);
+    // enviando tambem (nao so 2 min)
+    const q = {};
+    const e = E.iniciar(q, dados(81), T0);
+    assert.strictEqual(E.podeResolver(e, T0 + 3 * 60 * 1000).cedo, true);
+    assert.strictEqual(E.podeResolver(e, T0 + MIN5).ok, true);
 });

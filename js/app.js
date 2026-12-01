@@ -4339,7 +4339,7 @@ async function moverStatus(id, direcao) {
     const novoIdx = idx + direcao;
     if (novoIdx < 0 || novoIdx >= STATUS_PIPELINE.length) return;
     if (STATUS_PIPELINE[novoIdx] === 'Orçamento' && _pedidoTemNotaAtiva(ped.id)) {
-        await showAlert('Este pedido tem nota fiscal emitida. Cancele a nota antes de voltar para Orçamento.', '⚠️');
+        await showAlert(_msgNotaAtivaOrcamento(ped.id), '⚠️');
         return;
     }
 
@@ -4769,6 +4769,15 @@ function _pedidoNfseEmAberto(id) {
     const ts = p && Array.isArray(p.nfse_tentativas) ? p.nfse_tentativas : [];
     const jaRegistrada = t => (db.notas_fiscais || []).some(n => n && n.tipo === 'nfse' && n.id_dps === t.id && n.ambiente === t.ambiente);
     return ts.find(t => t && ((t.status === 'autorizada' && !jaRegistrada(t)) || ['enviando', 'desconhecido', 'conflito'].includes(t.status))) || null;
+}
+// Mensagem de "voltar para Orcamento" com nota ativa: NFS-e do SCTech autorizada so se cancela no Emissor Nacional.
+function _msgNotaAtivaOrcamento(id) {
+    const p = (db.pedidos || []).find(x => x && x.id == id);
+    const nums = [];
+    (db.notas_fiscais || []).forEach(n => { if (n && n.pedido_id == id && n.tipo === 'nfse' && n.origem === 'sctech_nfse' && n.status !== 'cancelada') nums.push(n.numero || '—'); });
+    ((p && p.nfse_tentativas) || []).forEach(t => { if (t && t.status === 'autorizada' && !nums.includes(t.numero_nfse || t.numero)) nums.push(t.numero_nfse || t.numero); });
+    if (nums.length) return 'Este pedido tem a NFS-e nº ' + nums.join(', ') + ' autorizada. Para voltar para Orçamento, cancele a nota no Emissor Nacional (gov.br/nfse); o cancelamento pelo SCTech ainda não existe.';
+    return 'Este pedido tem nota fiscal emitida. Cancele a nota antes de voltar para Orçamento.';
 }
 // Pedido com emissao abandonada por "Resolver manualmente" (o Id pode existir na Receita).
 function _pedidoNfseResolvidaManual(id) {
@@ -8066,7 +8075,7 @@ async function voltarPedidoParaOrcamento(id) {
     const status = normalizarStatus(ped.status);
     if (status === 'Orçamento' || status === 'Instalado') return;
     if (_pedidoTemNotaAtiva(ped.id)) {
-        await showAlert('Este pedido tem nota fiscal emitida. Cancele a nota antes de voltar para Orçamento.', '⚠️');
+        await showAlert(_msgNotaAtivaOrcamento(ped.id), '⚠️');
         return;
     }
     const recebimentos = (db.contas_receber || []).filter(cr => cr.pedido_id == ped.id && cr.status !== 'Cancelado');

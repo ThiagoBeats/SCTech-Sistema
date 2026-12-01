@@ -126,6 +126,8 @@
     }
     function aplicarConsulta(t, c, agora) {
         agora = Number.isFinite(agora) ? agora : Date.now();
+        // Uma autorizada nunca e rebaixada por consulta: so confirma (existe:true com o XML que confere) ou nao muda nada.
+        if (t.status === 'autorizada') return { mudou: false, existe: c && c.existe === true && c.xmlNfse && confere(t, c.xmlNfse) ? true : null };
         if (!c || c.existe === null || c.existe === undefined) return { mudou: false, existe: null };
         if (c.existe && !c.xmlNfse) {
             t.mensagem = 'A Receita informa que a nota existe, mas não foi possível baixá-la para conferir. Não reenvie.';
@@ -133,8 +135,9 @@
         }
         const pendente = t.status === 'enviando' || t.status === 'desconhecido';
         if (pendente) t.incerta = true;
-        // "A Receita nao tem esta DPS" de um envio sem resposta so vale depois de 5 min (a Receita pode ainda estar processando)
-        if (!c.existe && pendente) {
+        // "A Receita nao tem esta DPS" so vale depois de 5 min para QUALQUER tentativa incerta (pendente, ou rejeitada/conflito/nao_enviada
+        // de um Id que ja foi incerto): a Receita pode ainda estar processando
+        if (!c.existe && (pendente || jaIncerta(t))) {
             const idade = agora - Date.parse(t.atualizada_em || t.criada_em || 0);
             if (!(idade >= DESCONHECIDO_MIN_MS)) { t.mensagem = MSG_AINDA_NAO; return { mudou: false, existe: null, cedo: true }; }
         }
@@ -165,12 +168,20 @@
     // Saida manual para 'conflito' e pendente sem XML (so Administrador; a tela confirma). Marca quem/quando/por que e libera emitir de novo.
     // O Id fica abandonado (nunca reutilizado): a proxima emissao reserva outro numero.
     // -> { ok:true } | { ok:false, erro }
+    const MSG_AGUARDE_5 = 'Aguarde 5 minutos após o último envio para resolver manualmente.';
+    // Pode abrir a saida manual? (sem motivo): conflito/pendente sem XML; pendente so com 5 min ou mais desde o ultimo envio.
+    function podeResolver(t, agora) {
+        agora = Number.isFinite(agora) ? agora : Date.now();
+        if (!t || !['conflito', 'enviando', 'desconhecido'].includes(t.status)) return { ok: false, erro: 'Só uma emissão em conflito ou sem resposta pode ser resolvida manualmente.' };
+        if (t.status !== 'conflito' && !(agora - Date.parse(t.atualizada_em || t.criada_em || 0) >= DESCONHECIDO_MIN_MS)) return { ok: false, cedo: true, erro: MSG_AGUARDE_5 };
+        if (t.status !== 'conflito' && t.xml_nfse) return { ok: false, erro: 'Esta emissão já tem o XML da nota.' };
+        return { ok: true };
+    }
     function resolverManual(t, dados, agora) {
         agora = Number.isFinite(agora) ? agora : Date.now();
         const motivo = String((dados && dados.motivo) || '').trim();
-        if (!t || !['conflito', 'enviando', 'desconhecido'].includes(t.status)) return { ok: false, erro: 'Só uma emissão em conflito ou sem resposta pode ser resolvida manualmente.' };
-        if (t.status === 'enviando' && agora - Date.parse(t.atualizada_em || t.criada_em || 0) < ENVIANDO_RECENTE_MS) return { ok: false, erro: 'Esta emissão ainda pode estar em andamento. Aguarde alguns minutos.' };
-        if (t.status !== 'conflito' && t.xml_nfse) return { ok: false, erro: 'Esta emissão já tem o XML da nota.' };
+        const pode = podeResolver(t, agora);
+        if (!pode.ok) return pode;
         if (motivo.length < MOTIVO_MIN) return { ok: false, erro: 'Informe o motivo (pelo menos ' + MOTIVO_MIN + ' caracteres).' };
         t.status_antes = t.status;
         t.status = 'resolvida_manual';
@@ -182,7 +193,7 @@
         return { ok: true };
     }
 
-    const api = { decidir, iniciar, aplicar, aplicarConsulta, confere, jaIncerta, resolverManual, MSG_CONFLITO, MSG_AINDA_NAO, tentativas, ENVIANDO_RECENTE_MS, DESCONHECIDO_MIN_MS, FINAIS };
+    const api = { decidir, iniciar, aplicar, aplicarConsulta, confere, jaIncerta, podeResolver, resolverManual, MSG_AGUARDE_5, MSG_CONFLITO, MSG_AINDA_NAO, tentativas, ENVIANDO_RECENTE_MS, DESCONHECIDO_MIN_MS, FINAIS };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     if (raiz) raiz.NfseEnvioCore = api;
 })(typeof window !== 'undefined' ? window : null);

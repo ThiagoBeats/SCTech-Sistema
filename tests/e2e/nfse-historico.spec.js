@@ -344,7 +344,7 @@ test('Pedido com NFS-e autorizada ou pendente nao pode ser excluido nem voltar p
     await page.locator('#sc-modal-ok').click();
     expect((await lerLS(page, 'sc_ped')).map(p => p.id)).toContain(26401);
     await page.evaluate(() => { voltarPedidoParaOrcamento(26401); });
-    await expect(page.locator('#sc-modal-msg')).toHaveText('Este pedido tem nota fiscal emitida. Cancele a nota antes de voltar para Orçamento.');
+    await expect(page.locator('#sc-modal-msg')).toHaveText('Este pedido tem a NFS-e nº 1 autorizada. Para voltar para Orçamento, cancele a nota no Emissor Nacional (gov.br/nfse); o cancelamento pelo SCTech ainda não existe.');
     await page.locator('#sc-modal-ok').click();
     // pendente (sem resposta) tambem protege
     await emitirNotaPendente(page);
@@ -508,6 +508,12 @@ test('M1: Resolver manualmente consulta antes: nota que a Receita tem e confere 
     await linha(page, 'pendente').locator('.nh-detalhes').click();
     await page.locator('#nd-resolver').click();
     await page.locator('#nr-motivo').fill('Tentando resolver sem conferir.');
+    // R2.4: com menos de 5 minutos desde o ultimo envio nem consulta nem texto do risco
+    await page.locator('#nr-ok').click();
+    await expect(page.locator('#nr-msg')).toHaveText('Aguarde 5 minutos após o último envio para resolver manualmente.');
+    await expect(page.locator('#sc-modal-msg')).toBeHidden();
+    expect(S.registros.some(r => r.metodo === 'HEAD')).toBe(false);
+    await page.clock.setFixedTime(MAIS6MIN);
     await page.locator('#nr-ok').click();
     await expect(page.locator('#nh-aviso')).toContainText('A Receita já tem esta NFS-e (nº 1): ela foi anexada ao pedido');
     await expect(linha(page, 'autorizada')).toHaveCount(1);
@@ -584,4 +590,28 @@ test('M5: restaurar backup mais antigo que as notas emitidas avisa e mantem o pr
     await page.waitForLoadState('load');
     expect(await proximoLS(page)).toBe(43);   // nunca volta o contador
     expect(await lerLS(page, 'sc_nf')).toEqual([]);
+});
+
+test('R2.3: se a tentativa some do pedido relido durante a consulta, aborta ("O pedido mudou em outra janela") e nao anexa nada', async ({ page }) => {
+    const ped = PEDIDOS();
+    ped[0].nfse_tentativas = [tent(ID_42, 42, '1', 'desconhecido', { incerta: true, historico: [{ em: VELHO, status: 'desconhecido', mensagem: '' }] })];
+    await abrir(page, { dps: { serie: '1', proximo_numero: 50 } }, { sc_ped: ped });
+    await page.route('**/api/nfse/consultar-dps', async rota => {
+        const resposta = await rota.fetch();
+        await page.evaluate(() => {   // "outra aba" refaz o pedido sem a tentativa
+            const l = JSON.parse(localStorage.getItem('sc_ped'));
+            delete l.find(p => p.id === 26401).nfse_tentativas;
+            localStorage.setItem('sc_ped', JSON.stringify(l));
+        });
+        await rota.fulfill({ response: resposta });
+    });
+    await abrirHist(page);
+    await page.locator('#nh-emitir').click();
+    await expect(page.locator('#ne-tom-ibge')).toHaveValue('3509502');
+    await page.locator('#ne-emitir').click();
+    await senha(page);
+    await expect(page.locator('#ne-resultado')).toContainText('O pedido mudou em outra janela. Atualize a tela.');
+    expect(S.registros.filter(r => r.metodo === 'POST')).toHaveLength(0);
+    expect(await lerLS(page, 'sc_nf')).toEqual([]);
+    expect((await pedido(page)).nfse_tentativas).toBeUndefined();
 });
