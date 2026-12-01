@@ -34,13 +34,15 @@
         return { cep: '', rua: texto || '', numero: '', complemento: '', bairro: '', cidade: cidade || '', uf: '' };
     }
 
-    function _resultado(rua, bairro, cidade, uf) {
+    // ibge: codigo do municipio (7 digitos) quando a fonte informa; senao ''.
+    function _resultado(rua, bairro, cidade, uf, ibge) {
         rua = t(rua);
-        return { ok: true, rua, bairro: t(bairro), cidade: t(cidade), uf: t(uf).toUpperCase(), cidadeToda: !rua };
+        const cod = String(ibge == null ? '' : ibge).replace(/\D/g, '');
+        return { ok: true, rua, bairro: t(bairro), cidade: t(cidade), uf: t(uf).toUpperCase(), cidadeToda: !rua, ibge: cod.length === 7 ? cod : '' };
     }
     function interpretarViaCep(j) {
         if (!j || j.erro === true || j.erro === 'true') return { ok: false, motivo: 'nao-encontrado' };
-        return _resultado(j.logradouro, j.bairro, j.localidade, j.uf);
+        return _resultado(j.logradouro, j.bairro, j.localidade, j.uf, j.ibge);
     }
     function interpretarBrasilApi(j) {
         if (!j || j.erro === true || j.erro === 'true') return { ok: false, motivo: 'nao-encontrado' };

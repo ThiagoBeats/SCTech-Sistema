@@ -1,4 +1,4 @@
-// Entrega 6 (pacote dez): certificado digital A1 em Configurar Empresa > Dados da Empresa.
+// Entrega 6 (pacote dez): certificado digital A1 em Configurar Empresa > Fiscal e NFS-e.
 // Relogio fixo: 01/12/2026 (alguns testes usam outra data). Certificados falsos em tests/fixtures/certificado (senha teste123).
 const { test, expect } = require('@playwright/test');
 const path = require('path');
@@ -12,7 +12,7 @@ const HOJE = new Date(2026, 11, 1, 10, 0, 0);
 async function abrir(page, extras, hoje) {
     await page.clock.setFixedTime(hoje || HOJE);
     await entrar(page, BASE, extras || {});
-    await page.goto(BASE + '/empresa.html');
+    await page.goto(BASE + '/empresa.html#fiscal');
     await expect(page.locator('#emp-cert-card')).toBeVisible();
     await expect(page.locator('#emp-cert-conferir, #emp-cert-trocar').first()).toBeVisible();
 }
@@ -88,6 +88,7 @@ test('salvar a pagina da empresa nao perde o certificado', async ({ page }) => {
     await abrir(page, { sc_empresa: { razao_social: 'TESTE LTDA' } });
     await enviar(page, 'teste-aes.pfx', SENHA);
     await expect(page.locator('#emp-cert-titular')).toBeVisible();
+    await page.locator('.emp-tab-btn[data-tab="dados"]').click();   // o Salvar fica na aba Dados da Empresa
     await page.locator('button', { hasText: 'Salvar Configurações' }).first().click();
     expect(await meta(page)).toMatchObject({ titular: 'EMPRESA TESTE LTDA' });
 });
@@ -272,6 +273,7 @@ test('salvar a empresa durante o Trocar nao apaga o formulario aberto', async ({
     await enviar(page, 'teste-aes.pfx', SENHA);
     await page.locator('#emp-cert-trocar').click();
     await page.locator('#emp-cert-senha').fill('rascunho');
+    await page.locator('.emp-tab-btn[data-tab="dados"]').click();   // o Salvar fica na aba Dados da Empresa
     await page.locator('button', { hasText: 'Salvar Configurações' }).first().click();
     await expect(page.locator('#emp-cert-senha')).toHaveValue('rascunho');
 });

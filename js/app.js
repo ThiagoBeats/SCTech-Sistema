@@ -12269,7 +12269,11 @@ async function buscarEnderecoCep(prefixo) {
     const set = (id, val) => { const el = document.getElementById(prefixo + '-' + id); if (el && val) el.value = val; };
     set('rua', r.rua); set('bairro', r.bairro); set('cidade', r.cidade);
     if (r.uf && EnderecoCore.UFS.includes(r.uf)) set('uf', r.uf);
-    if (r.cidadeToda) { msg('Esse CEP é da cidade toda: preencha a rua e o bairro.'); document.getElementById(prefixo + '-rua')?.focus(); }
+    // Codigo IBGE (so existe onde a tela tem o campo, ex.: Configuracoes fiscais da empresa). Sempre acompanha o CEP:
+    // a BrasilAPI nao informa o codigo, e o do CEP anterior nao vale para a cidade nova (a pessoa digita).
+    const ibgeEl = document.getElementById(prefixo + '-ibge');
+    if (ibgeEl) { ibgeEl.value = r.ibge || ''; ibgeEl.dispatchEvent(new Event('input', { bubbles: true })); }
+    if (r.cidadeToda && document.getElementById(prefixo + '-rua')) { msg('Esse CEP é da cidade toda: preencha a rua e o bairro.'); document.getElementById(prefixo + '-rua')?.focus(); }
     else { msg(''); document.getElementById(prefixo + '-numero')?.focus(); }
 }
 // Botao "Ir para endereco" ao lado da Rua: usa as partes digitadas.
@@ -14557,10 +14561,10 @@ function gravarMostruario(m) {
     localStorage.setItem('sc_mostruario', JSON.stringify(m));
 }
 
-// Configurar Empresa: abas Dados, Preferencias, Layout dos Documentos,
+// Configurar Empresa: abas Dados, Fiscal e NFS-e, Preferencias, Layout dos Documentos,
 // Etiquetas e Galeria e Mostruario. A aba aberta vai para o endereco (#layout), para o recarregar
 // e os atalhos voltarem nela.
-const ABAS_EMPRESA = ['dados', 'preferencias', 'layout', 'etiquetas', 'galeria'];
+const ABAS_EMPRESA = ['dados', 'fiscal', 'preferencias', 'layout', 'etiquetas', 'galeria'];
 function mostrarTabEmpresa(tab) {
     if (!ABAS_EMPRESA.includes(tab)) tab = 'dados';
     document.querySelectorAll('.emp-tab-panel').forEach(p => p.classList.toggle('active', p.id === 'tab-emp-' + tab));

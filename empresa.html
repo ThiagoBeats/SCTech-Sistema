@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Configurar Empresa - SCTech</title>
     <link rel="icon" href="images/logo.png">
-    <link rel="stylesheet" href="css/style.css?v=20261217a">
+    <link rel="stylesheet" href="css/style.css?v=20261218a">
     <style>
         .logo-upload-area {
             border: 2px dashed var(--border);
@@ -24,6 +24,11 @@
         .logo-placeholder { width: 100px; height: 60px; background: var(--surface-4); border-radius: 8px; display: flex; align-items: center; justify-content: center; color: #8F8F8F; font-size: 24px; }
         .remove-logo-btn { font-size: 12px; color: #F43927; cursor: pointer; background: none; border: none; padding: 0; margin-top: 4px; }
         .remove-logo-btn:hover { text-decoration: underline; }
+        .nf-titulo { margin: 0 0 14px; color: var(--primary); font-size: 15px; }
+        .nf-dica { font-size: 12px; color: #8F8F8F; margin-top: 4px; }
+        .nf-mun-row { display: grid; grid-template-columns: 110px 1fr 90px 90px 170px auto; gap: 8px; align-items: end; margin-bottom: 8px; }
+        .nf-falta { margin: 6px 0 0 18px; padding: 0; font-size: 13px; }
+        @media (max-width: 760px) { .nf-mun-row { grid-template-columns: 1fr 1fr; } }
     </style>
     <script>document.documentElement.setAttribute('data-theme',localStorage.getItem('sc_tema')||'light');document.documentElement.setAttribute('data-sidebar',localStorage.getItem('sc_sidebar')||'expanded')</script>
 </head>
@@ -34,6 +39,7 @@
 
         <div class="tab-nav emp-tab-nav">
             <button class="tab-btn emp-tab-btn active" data-tab="dados"        onclick="mostrarTabEmpresa('dados')">🏢 Dados da Empresa</button>
+            <button class="tab-btn emp-tab-btn"        data-tab="fiscal"       onclick="mostrarTabEmpresa('fiscal')">🧾 Fiscal e NFS-e</button>
             <button class="tab-btn emp-tab-btn"        data-tab="preferencias" onclick="mostrarTabEmpresa('preferencias')">⚙️ Preferências</button>
             <button class="tab-btn emp-tab-btn"        data-tab="layout"       onclick="mostrarTabEmpresa('layout')">📄 Layout dos Documentos</button>
             <button class="tab-btn emp-tab-btn"        data-tab="etiquetas"    onclick="mostrarTabEmpresa('etiquetas')">🏷️ Etiquetas</button>
@@ -124,6 +130,7 @@
                 <div class="form-group">
                     <label>% de imposto estimado</label>
                     <input type="text" inputmode="decimal" id="emp-aliquota" placeholder="0">
+                    <div style="font-size:11px;color:#8F8F8F;margin-top:4px">Estimativa para o Resultado financeiro. A emissão de NFS-e usa a aba <a href="#fiscal" style="color:var(--primary)">Fiscal e NFS-e</a>.</div>
                 </div>
             </div>
 
@@ -143,15 +150,226 @@
             </div>
         </div>
 
+        <div class="card" style="max-width:860px" id="emp-preview-card">
+            <h3 style="margin-bottom:14px;color:var(--primary)">Pré-visualização do Cabeçalho</h3>
+            <div id="emp-cabecalho-preview" class="doc-claro" style="border:1px solid var(--border);border-radius:8px;padding:16px 20px;background:var(--white)"></div>
+        </div>
+        </div>
+
+        <!-- ══════════════ ABA: FISCAL E NFS-e ══════════════ -->
+        <div id="tab-emp-fiscal" class="tab-panel emp-tab-panel">
+        <div class="card" style="max-width:860px">
+            <h3 style="margin-bottom:6px;color:var(--primary)">Configurações fiscais e emissão de NFS-e</h3>
+            <p style="font-size:12px;color:#8F8F8F;margin-bottom:6px">Configure uma vez; todas as emissões usam estes dados. O sistema não preenche nenhuma alíquota: quem define os códigos e a tributação é a empresa, junto com o contador. Sem configuração válida a nota não é emitida.</p>
+        </div>
+
+        <div class="card" style="max-width:860px">
+            <h4 class="nf-titulo">Ambiente</h4>
+            <div class="grid" style="margin-bottom:0">
+                <div class="form-group">
+                    <label for="nf-ambiente">Ambiente de emissão</label>
+                    <select id="nf-ambiente">
+                        <option value="testes">Testes (Produção Restrita — notas sem valor)</option>
+                        <option value="producao">Produção (notas com valor fiscal)</option>
+                    </select>
+                </div>
+            </div>
+        </div>
+
+        <div class="card" style="max-width:860px">
+            <h4 class="nf-titulo">Empresa no fisco</h4>
+            <div class="grid" style="margin-bottom:0">
+                <div class="form-group">
+                    <label for="nfse-cep">CEP da empresa <span class="info-tag">preenche cidade, UF e IBGE</span></label>
+                    <div class="campo-com-botao"><input type="text" id="nfse-cep" inputmode="numeric" autocomplete="off" placeholder="00000-000"><button type="button" class="btn btn-outline" id="nfse-buscar-cep" style="display:none" onclick="buscarEnderecoCep('nfse')">Buscar endereço</button></div>
+                    <div class="rota-status end-status" id="nfse-cep-status" role="status" aria-live="polite"></div>
+                </div>
+                <div class="form-group">
+                    <label for="nfse-cidade">Município</label>
+                    <input type="text" id="nfse-cidade" placeholder="Ex.: Curitiba">
+                </div>
+                <div class="form-group">
+                    <label for="nfse-uf">Estado</label>
+                    <select id="nfse-uf"><option value=""></option><option value="AC">AC</option><option value="AL">AL</option><option value="AM">AM</option><option value="AP">AP</option><option value="BA">BA</option><option value="CE">CE</option><option value="DF">DF</option><option value="ES">ES</option><option value="GO">GO</option><option value="MA">MA</option><option value="MG">MG</option><option value="MS">MS</option><option value="MT">MT</option><option value="PA">PA</option><option value="PB">PB</option><option value="PE">PE</option><option value="PI">PI</option><option value="PR">PR</option><option value="RJ">RJ</option><option value="RN">RN</option><option value="RO">RO</option><option value="RR">RR</option><option value="RS">RS</option><option value="SC">SC</option><option value="SE">SE</option><option value="SP">SP</option><option value="TO">TO</option></select>
+                </div>
+            </div>
+            <div class="grid" style="margin-bottom:0">
+                <div class="form-group">
+                    <label for="nfse-ibge">Código IBGE do município <span class="info-tag">7 dígitos</span></label>
+                    <input type="text" id="nfse-ibge" inputmode="numeric" maxlength="7" placeholder="Ex.: 4106902">
+                    <div class="nf-dica">Se a busca do CEP não trouxer o código, digite-o (consulte no site do IBGE).</div>
+                </div>
+                <div class="form-group">
+                    <label for="nf-im">Inscrição municipal <span class="info-tag">se tiver</span></label>
+                    <input type="text" id="nf-im" placeholder="Opcional">
+                </div>
+            </div>
+        </div>
+
+        <div class="card" style="max-width:860px">
+            <h4 class="nf-titulo">Regime</h4>
+            <div class="grid" style="margin-bottom:0">
+                <div class="form-group">
+                    <label for="nf-op">Simples Nacional</label>
+                    <select id="nf-op">
+                        <option value="">Escolha…</option>
+                        <option value="1">Não optante</option>
+                        <option value="2">MEI</option>
+                        <option value="3">ME / EPP</option>
+                    </select>
+                </div>
+                <div class="form-group" id="nf-regap-grupo">
+                    <label for="nf-regap">Como paga os tributos no Simples</label>
+                    <select id="nf-regap">
+                        <option value="">Escolha…</option>
+                        <option value="1">Federais e ISS pelo Simples</option>
+                        <option value="2">Federais pelo Simples e ISS fora do Simples</option>
+                        <option value="3">Federais e ISS fora do Simples</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="nf-regesp">Regime especial de tributação</label>
+                    <select id="nf-regesp">
+                        <option value="0">Nenhum</option>
+                        <option value="1">Ato cooperado</option>
+                        <option value="2">Estimativa</option>
+                        <option value="3">Microempresa municipal</option>
+                        <option value="4">Notário ou registrador</option>
+                        <option value="5">Profissional autônomo</option>
+                        <option value="6">Sociedade de profissionais</option>
+                        <option value="9">Outros</option>
+                    </select>
+                    <div class="nf-dica" id="nf-regesp-dica"></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card" style="max-width:860px">
+            <h4 class="nf-titulo">Serviço padrão</h4>
+            <div class="grid" style="margin-bottom:0">
+                <div class="form-group">
+                    <label for="nf-ctribnac">Código de tributação nacional <span class="info-tag">6 dígitos</span></label>
+                    <input type="text" id="nf-ctribnac" inputmode="numeric" maxlength="6" placeholder="Defina com o contador">
+                </div>
+                <div class="form-group">
+                    <label for="nf-ctribmun">Código de tributação municipal <span class="info-tag">opcional, 3 dígitos</span></label>
+                    <input type="text" id="nf-ctribmun" inputmode="numeric" maxlength="3">
+                </div>
+                <div class="form-group">
+                    <label for="nf-nbs">Código NBS <span class="info-tag">opcional, 9 dígitos</span></label>
+                    <input type="text" id="nf-nbs" inputmode="numeric" maxlength="9">
+                </div>
+            </div>
+            <div class="form-group">
+                <label for="nf-desc">Descrição padrão <span class="info-tag">abre a discriminação da nota</span></label>
+                <textarea id="nf-desc" rows="2" maxlength="1000" placeholder="Ex.: Fornecimento e instalação de cortinas"></textarea>
+            </div>
+        </div>
+
+        <div class="card" style="max-width:860px">
+            <h4 class="nf-titulo">ISS</h4>
+            <div class="grid" style="margin-bottom:0">
+                <div class="form-group">
+                    <label for="nf-tribiss">Tributação do ISS</label>
+                    <input type="text" id="nf-tribiss" value="Tributável no município" disabled>
+                </div>
+                <div class="form-group">
+                    <label for="nf-tpret">Retenção do ISS</label>
+                    <select id="nf-tpret">
+                        <option value="1">Não retido</option>
+                        <option value="2">Retido pelo tomador</option>
+                        <option value="3">Retido pelo intermediário</option>
+                    </select>
+                    <div class="nf-dica" id="nf-tpret-dica"></div>
+                </div>
+                <div class="form-group">
+                    <label for="nf-aliq">Alíquota do ISS (%)</label>
+                    <input type="text" inputmode="decimal" id="nf-aliq" placeholder="">
+                    <div class="nf-dica" id="nf-aliq-dica"></div>
+                </div>
+            </div>
+            <div class="grid" style="margin-bottom:0">
+                <div class="form-group">
+                    <label for="nf-local">Local da prestação</label>
+                    <select id="nf-local">
+                        <option value="instalacao">Endereço da instalação do pedido</option>
+                        <option value="empresa">Município da empresa</option>
+                    </select>
+                </div>
+            </div>
+        </div>
+
+        <div class="card" style="max-width:860px">
+            <h4 class="nf-titulo">Tributos aproximados</h4>
+            <div class="grid" style="margin-bottom:0" id="nf-tot-psn">
+                <div class="form-group">
+                    <label for="nf-psn">% total do Simples Nacional</label>
+                    <input type="text" inputmode="decimal" id="nf-psn">
+                </div>
+            </div>
+            <div class="grid" style="margin-bottom:0" id="nf-tot-vp">
+                <div class="form-group"><label for="nf-fed">% federal</label><input type="text" inputmode="decimal" id="nf-fed"></div>
+                <div class="form-group"><label for="nf-est">% estadual</label><input type="text" inputmode="decimal" id="nf-est"></div>
+                <div class="form-group"><label for="nf-mun">% municipal</label><input type="text" inputmode="decimal" id="nf-mun"></div>
+            </div>
+            <div class="nf-dica" id="nf-tot-ind0">MEI: a Receita dispensa o percentual de tributos aproximados.</div>
+            <div class="nf-dica" id="nf-tot-vazio">Escolha o regime acima para informar os tributos aproximados.</div>
+        </div>
+
+        <div class="card" style="max-width:860px" id="nf-pc-card">
+            <h4 class="nf-titulo">PIS/COFINS e retenções federais <span class="info-tag">só para não optante do Simples</span></h4>
+            <label style="display:flex;gap:8px;align-items:center;margin-bottom:10px"><input type="checkbox" id="nf-pc-usar"> Informar PIS/COFINS e retenções federais na nota</label>
+            <div id="nf-pc-campos">
+                <div class="grid" style="margin-bottom:0">
+                    <div class="form-group"><label for="nf-pc-cst">CST do PIS/COFINS <span class="info-tag">2 dígitos</span></label><input type="text" id="nf-pc-cst" inputmode="numeric" maxlength="2"></div>
+                    <div class="form-group"><label for="nf-pc-pis">Alíquota do PIS (%)</label><input type="text" inputmode="decimal" id="nf-pc-pis"></div>
+                    <div class="form-group"><label for="nf-pc-cofins">Alíquota da COFINS (%)</label><input type="text" inputmode="decimal" id="nf-pc-cofins"></div>
+                </div>
+                <div class="grid" style="margin-bottom:0">
+                    <div class="form-group"><label for="nf-pc-retpc">Retenção de PIS/COFINS</label>
+                        <select id="nf-pc-retpc"><option value="">Não informar</option><option value="1">Não retido</option><option value="2">Retido</option></select></div>
+                    <div class="form-group"><label for="nf-pc-ir">Retenção de IR (% do serviço)</label><input type="text" inputmode="decimal" id="nf-pc-ir"></div>
+                    <div class="form-group"><label for="nf-pc-csll">Retenção de CSLL (% do serviço)</label><input type="text" inputmode="decimal" id="nf-pc-csll"></div>
+                    <div class="form-group"><label for="nf-pc-cp">Retenção previdenciária (% do serviço)</label><input type="text" inputmode="decimal" id="nf-pc-cp"></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card" style="max-width:860px">
+            <h4 class="nf-titulo">Numeração da DPS</h4>
+            <div class="grid" style="margin-bottom:0">
+                <div class="form-group">
+                    <label for="nf-serie">Série <span class="info-tag">1 a 49999</span></label>
+                    <input type="text" id="nf-serie" inputmode="numeric" maxlength="5">
+                </div>
+                <div class="form-group">
+                    <label for="nf-prox">Próximo número</label>
+                    <input type="text" id="nf-prox" inputmode="numeric" maxlength="15">
+                    <div class="nf-dica" id="nf-prox-dica" style="color:#e08a00"></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card" style="max-width:860px">
+            <h4 class="nf-titulo">Ajustes por município</h4>
+            <p class="nf-dica" style="margin-bottom:8px">Quando a prestação for em outro município, a nota pode usar um código municipal, alíquota e retenção diferentes. A alíquota só vale onde a regra da Receita do seu regime a aceita.</p>
+            <div id="nf-mun-lista"></div>
+            <button type="button" class="btn btn-outline" id="nf-mun-add" onclick="NfseConfig.addMunicipio()">+ Adicionar município</button>
+        </div>
+
         <div class="card" style="max-width:860px" id="emp-cert-card">
             <h3 style="margin-bottom:6px;color:var(--primary)">Certificado digital (A1)</h3>
             <p style="font-size:12px;color:#8F8F8F;margin-bottom:14px">Anexe o certificado A1 (.pfx ou .p12) e digite a senha para conferir. Máx. 1 MB.</p>
             <div id="emp-cert-corpo"></div>
         </div>
 
-        <div class="card" style="max-width:860px" id="emp-preview-card">
-            <h3 style="margin-bottom:14px;color:var(--primary)">Pré-visualização do Cabeçalho</h3>
-            <div id="emp-cabecalho-preview" class="doc-claro" style="border:1px solid var(--border);border-radius:8px;padding:16px 20px;background:var(--white)"></div>
+        <div class="card" style="max-width:860px" id="nf-situacao-card">
+            <h4 class="nf-titulo">Situação da configuração</h4>
+            <div id="nf-situacao" role="status" aria-live="polite"></div>
+            <div style="margin-top:12px;display:flex;gap:10px;align-items:center">
+                <button class="btn btn-success" id="nf-salvar" onclick="NfseConfig.salvar()">💾 Salvar configuração fiscal</button>
+                <span id="nf-salvo-msg" style="font-size:12px;color:#8F8F8F"></span>
+            </div>
         </div>
         </div>
 
@@ -313,44 +531,46 @@
         </div>
 
     </main>
-    <script src="js/etiquetas-core.js?v=20261217a"></script>
-    <script src="js/etiquetas-render.js?v=20261217a"></script>
-    <script src="js/cortina-desenho.js?v=20261217a"></script>
-    <script src="js/docs-layout-core.js?v=20261217a"></script>
-    <script src="js/galeria-core.js?v=20261217a"></script>
-    <script src="js/galeria-imagens.js?v=20261217a"></script>
-    <script src="js/financeiro-core.js?v=20261217a"></script>
-    <script src="js/caixa-core.js?v=20261217a"></script>
-    <script src="js/carrinho-core.js?v=20261217a"></script>
-    <script src="js/resultado-core.js?v=20261217a"></script>
-    <script src="js/fechamento-core.js?v=20261217a"></script>
-    <script src="js/simulador-core.js?v=20261217a"></script>
-    <script src="js/rotas-core.js?v=20261217a"></script>
-    <script src="js/endereco-core.js?v=20261217a"></script>
-    <script src="js/agenda-core.js?v=20261217a"></script>
-    <script src="js/notificacoes.js?v=20261217a"></script>
-    <script src="js/feriados-core.js?v=20261217a"></script>
-    <script src="js/fin-cat-core.js?v=20261217a"></script>
-    <script src="js/dre-core.js?v=20261217a"></script>
-    <script src="js/fluxo-core.js?v=20261217a"></script>
-    <script src="js/conciliacao-core.js?v=20261217a"></script>
-    <script src="js/fiscal-core.js?v=20261217a"></script>
-    <script src="js/fiscal.js?v=20261217a"></script>
-    <script src="js/mascaras-core.js?v=20261217a"></script>
-    <script src="js/mascaras.js?v=20261217a"></script>
-    <script src="js/bancos-base.js?v=20261217a"></script>
-    <script src="js/bancos-core.js?v=20261217a"></script>
-    <script src="js/boleto-core.js?v=20261217a"></script>
-    <script src="js/cliente-sync-core.js?v=20261217a"></script>
-    <script src="js/certificado-core.js?v=20261217a"></script>
-    <script src="js/certificado.js?v=20261217a"></script>
-    <script src="js/app.js?v=20261217a"></script>
-    <script src="js/agenda.js?v=20261217a"></script>
-    <script src="js/rotas.js?v=20261217a"></script>
-    <script src="js/compartilhar-doc.js?v=20261217a"></script>
-    <script src="js/etiquetas-editor.js?v=20261217a"></script>
-    <script src="js/docs-layout-editor.js?v=20261217a"></script>
-    <script src="js/galeria-mostruario.js?v=20261217a"></script>
+    <script src="js/etiquetas-core.js?v=20261218a"></script>
+    <script src="js/etiquetas-render.js?v=20261218a"></script>
+    <script src="js/cortina-desenho.js?v=20261218a"></script>
+    <script src="js/docs-layout-core.js?v=20261218a"></script>
+    <script src="js/galeria-core.js?v=20261218a"></script>
+    <script src="js/galeria-imagens.js?v=20261218a"></script>
+    <script src="js/financeiro-core.js?v=20261218a"></script>
+    <script src="js/caixa-core.js?v=20261218a"></script>
+    <script src="js/carrinho-core.js?v=20261218a"></script>
+    <script src="js/resultado-core.js?v=20261218a"></script>
+    <script src="js/fechamento-core.js?v=20261218a"></script>
+    <script src="js/simulador-core.js?v=20261218a"></script>
+    <script src="js/rotas-core.js?v=20261218a"></script>
+    <script src="js/endereco-core.js?v=20261218a"></script>
+    <script src="js/agenda-core.js?v=20261218a"></script>
+    <script src="js/notificacoes.js?v=20261218a"></script>
+    <script src="js/feriados-core.js?v=20261218a"></script>
+    <script src="js/fin-cat-core.js?v=20261218a"></script>
+    <script src="js/dre-core.js?v=20261218a"></script>
+    <script src="js/fluxo-core.js?v=20261218a"></script>
+    <script src="js/conciliacao-core.js?v=20261218a"></script>
+    <script src="js/fiscal-core.js?v=20261218a"></script>
+    <script src="js/fiscal.js?v=20261218a"></script>
+    <script src="js/mascaras-core.js?v=20261218a"></script>
+    <script src="js/mascaras.js?v=20261218a"></script>
+    <script src="js/bancos-base.js?v=20261218a"></script>
+    <script src="js/bancos-core.js?v=20261218a"></script>
+    <script src="js/boleto-core.js?v=20261218a"></script>
+    <script src="js/cliente-sync-core.js?v=20261218a"></script>
+    <script src="js/certificado-core.js?v=20261218a"></script>
+    <script src="js/certificado.js?v=20261218a"></script>
+    <script src="js/nfse-config-core.js?v=20261218a"></script>
+    <script src="js/nfse-config.js?v=20261218a"></script>
+    <script src="js/app.js?v=20261218a"></script>
+    <script src="js/agenda.js?v=20261218a"></script>
+    <script src="js/rotas.js?v=20261218a"></script>
+    <script src="js/compartilhar-doc.js?v=20261218a"></script>
+    <script src="js/etiquetas-editor.js?v=20261218a"></script>
+    <script src="js/docs-layout-editor.js?v=20261218a"></script>
+    <script src="js/galeria-mostruario.js?v=20261218a"></script>
     <script>
         document.addEventListener('DOMContentLoaded', function() {
             carregarEmpresaConfigs();

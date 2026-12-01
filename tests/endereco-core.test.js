@@ -33,16 +33,24 @@ test('interpretarViaCep', () => {
     assert.strictEqual(E.interpretarViaCep({ erro: 'true' }).ok, false);
     assert.strictEqual(E.interpretarViaCep({ erro: true }).motivo, 'nao-encontrado');
     assert.deepStrictEqual(E.interpretarViaCep({ cep: '85960-000', logradouro: '', bairro: '', localidade: 'Marechal Cândido Rondon', uf: 'PR' }),
-        { ok: true, rua: '', bairro: '', cidade: 'Marechal Cândido Rondon', uf: 'PR', cidadeToda: true });
+        { ok: true, rua: '', bairro: '', cidade: 'Marechal Cândido Rondon', uf: 'PR', cidadeToda: true, ibge: '' });
     assert.deepStrictEqual(E.interpretarViaCep({ logradouro: 'Rua XV', bairro: 'Centro', localidade: 'Curitiba', uf: 'PR' }),
-        { ok: true, rua: 'Rua XV', bairro: 'Centro', cidade: 'Curitiba', uf: 'PR', cidadeToda: false });
+        { ok: true, rua: 'Rua XV', bairro: 'Centro', cidade: 'Curitiba', uf: 'PR', cidadeToda: false, ibge: '' });
 });
 
 test('interpretarBrasilApi', () => {
     assert.deepStrictEqual(E.interpretarBrasilApi({ street: 'Rua XV', neighborhood: 'Centro', city: 'Curitiba', state: 'PR' }),
-        { ok: true, rua: 'Rua XV', bairro: 'Centro', cidade: 'Curitiba', uf: 'PR', cidadeToda: false });
+        { ok: true, rua: 'Rua XV', bairro: 'Centro', cidade: 'Curitiba', uf: 'PR', cidadeToda: false, ibge: '' });
     assert.strictEqual(E.interpretarBrasilApi({ street: null, neighborhood: null, city: 'X', state: 'PR' }).cidadeToda, true);
     assert.strictEqual(E.interpretarBrasilApi(null).ok, false);
+});
+
+test('ibge: ViaCEP traz o codigo de 7 digitos; BrasilAPI nao tem e fica vazio; valor torto vira vazio', () => {
+    assert.strictEqual(E.interpretarViaCep({ logradouro: 'Rua XV', localidade: 'Curitiba', uf: 'PR', ibge: '4106902' }).ibge, '4106902');
+    assert.strictEqual(E.interpretarViaCep({ logradouro: 'Rua XV', localidade: 'Curitiba', uf: 'PR', ibge: 4106902 }).ibge, '4106902');
+    assert.strictEqual(E.interpretarViaCep({ logradouro: 'Rua XV', localidade: 'Curitiba', uf: 'PR', ibge: '41069' }).ibge, '');
+    assert.strictEqual(E.interpretarViaCep({ logradouro: 'Rua XV', localidade: 'Curitiba', uf: 'PR' }).ibge, '');
+    assert.strictEqual(E.interpretarBrasilApi({ street: 'Rua XV', city: 'Curitiba', state: 'PR', cep: '80010000' }).ibge, '');
 });
 
 test('UFS tem as 27 siglas em ordem alfabetica', () => {
