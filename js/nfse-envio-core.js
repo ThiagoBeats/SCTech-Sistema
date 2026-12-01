@@ -4,6 +4,7 @@
 //   { id (idDps), numero, serie, ambiente, status, criada_em, atualizada_em, envios, erros, mensagem, chave, numero_nfse, xml_nfse, historico }
 //   status: 'enviando' (saiu e ainda nao voltou) | 'desconhecido' (queda/tempo esgotado: pode ter gerado a nota)
 //         | 'rejeitada' (a Receita recusou: NAO gera nota) | 'nao_enviada' (nem chegou a conectar) | 'autorizada'
+//         | 'descartada' (numero ja usado por outro pedido: nao reutilizar)
 // Regras (decidir):
 //   1. tentativa 'enviando' recente (outra aba/clique duplo)      -> aguardar
 //   2. 'enviando' antiga ou 'desconhecido'                         -> consultar a Receita ANTES de qualquer envio
@@ -73,6 +74,9 @@
             t.status = 'rejeitada';
             t.erros = Array.isArray(r.erros) ? r.erros : [];
             t.mensagem = r.motivo === 'certificado' ? 'Certificado recusado pela Receita (TLS).' : '';
+        } else if (res === 'nao_enviada' && r.codigo === 'numero_usado') {
+            t.status = 'descartada';   // o numero ja pertence a outro pedido: nunca mais reutilizar; a proxima emissao reserva outro
+            t.mensagem = r.mensagem || 'Número da DPS já usado por outro pedido.';
         } else if (res === 'nao_enviada') {
             t.status = 'nao_enviada';
             t.mensagem = r.mensagem || 'A nota não foi enviada.';

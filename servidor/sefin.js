@@ -178,16 +178,27 @@ function xmlDaResposta(json) {
 }
 const chaveDoXml = xml => { const m = /<infNFSe[^>]*\sId="NFS(\d{50})"/.exec(xml || ''); return m ? m[1] : ''; };
 const numeroDoXml = xml => { const m = /<nNFSe>\s*(\d+)\s*<\/nNFSe>/.exec(xml || ''); return m ? m[1] : ''; };
+// So o campo conhecido "chaveAcesso" (qualquer caixa); nunca "qualquer chave que contenha 'chave'".
 function chaveDoJson(json) {
-    for (const [k, v] of varrer(json)) if (/chave/.test(k) && typeof v === 'string' && /^\d{50}$/.test(v.trim())) return v.trim();
+    for (const [k, v] of varrer(json)) if (k === 'chaveacesso' && typeof v === 'string' && /^\d{50}$/.test(v.trim())) return v.trim();
     return '';
+}
+// Valida um XML de NFS-e: infNFSe Id="NFS"+50 digitos (= a chave); se a DPS embutida traz o Id, precisa ser o enviado.
+// -> a chave (50 digitos) ou '' se o XML nao serve como prova da nota desta DPS.
+function validarNfse(xml, idDps, chaveEsperada) {
+    const c = chaveDoXml(xml);
+    if (!c) return '';
+    if (chaveEsperada && c !== chaveEsperada) return '';
+    const m = /<infDPS[^>]*\sId="(DPS\d{42})"/.exec(xml);
+    if (m && idDps && m[1] !== idDps) return '';
+    return c;
 }
 const pareceXml = buf => /^\s*(﻿)?<(\?xml|NFSe|nfse)/i.test(buf.toString('utf8', 0, Math.min(buf.length, 200)));
 
 // ---------- emissao (POST /nfse) ----------
 // -> { resultado:'autorizada', chave, numero, xmlNfse } | { resultado:'rejeitada', erros:[...], motivo? }
 //    | { resultado:'desconhecido', mensagem }
-function interpretarEmissao(status, corpoBuf) {
+function interpretarEmissao(status, corpoBuf, idDps) {
     const json = lerJson(corpoBuf);
     const erros = lerListaErros(json, ['erros', 'erro']);
     const alertas = lerListaErros(json, ['alertas']);
@@ -196,12 +207,19 @@ function interpretarEmissao(status, corpoBuf) {
     if (status === 200 || status === 201) {
         let xml = xmlDaResposta(json);
         if (!xml && pareceXml(corpoBuf)) xml = corpoBuf.toString('utf8').replace(/^\uFEFF/, '');
-        const chave = chaveDoXml(xml) || chaveDoJson(json);
-        if (xml || chave) return { resultado: 'autorizada', chave, numero: numeroDoXml(xml), xmlNfse: xml || null, alertas, precisaBuscar: !xml };
+        if (xml) {
+            // com XML: so vale se for uma NFS-e (infNFSe Id=NFS+50 digitos) desta DPS
+            const chave = validarNfse(xml, idDps);
+            if (chave) return { resultado: 'autorizada', chave, numero: numeroDoXml(xml), xmlNfse: xml, alertas, precisaBuscar: false };
+            return incerto('A Receita respondeu com sucesso, mas o corpo não traz a NFS-e desta DPS.');
+        }
+        // so a chave (campo chaveAcesso): provisoria; quem chama precisa baixar GET /nfse/{chave} e validar antes de aceitar
+        const chaveJ = chaveDoJson(json);
+        if (chaveJ) return { resultado: 'autorizada', chave: chaveJ, numero: '', xmlNfse: null, alertas, precisaBuscar: true };
         return incerto('A Receita respondeu com sucesso, mas o SCTech não conseguiu ler a nota na resposta.');
     }
-    // 403 (e 401): certificado recusado; nada foi gerado.
-    if (status === 401 || status === 403) {
+    // 403: certificado recusado; nada foi gerado. (401 nao: cai em "desconhecido", consulta antes de reenviar.)
+    if (status === 403) {
         return { resultado: 'rejeitada', motivo: 'certificado', erros: [{ codigo: 'HTTP' + status, descricao: 'Certificado recusado pela Receita (TLS).', complemento: 'Confira se o certificado A1 é ICP-Brasil, está válido e é o da empresa que emite a nota.' }] };
     }
     // Rejeicao de negocio: SO 400/422 COM lista de erros legivel.
@@ -219,7 +237,7 @@ function interpretarNfse(res) {
 }
 
 module.exports = {
-    configDoAmbiente, baseUrl, listaCas, requisitar, mensagemRede, lerJson, interpretarEmissao, interpretarNfse,
+    configDoAmbiente, baseUrl, listaCas, requisitar, mensagemRede, lerJson, interpretarEmissao, interpretarNfse, validarNfse,
     xmlDaResposta, chaveDoXml, numeroDoXml, chaveDoJson, lerListaErros, campo, pareceXml,
     CAMINHOS_TESTES, CAMINHO_TESTES_PADRAO, URL_TESTES, URL_PRODUCAO, CAMINHO_PRODUCAO,
 };

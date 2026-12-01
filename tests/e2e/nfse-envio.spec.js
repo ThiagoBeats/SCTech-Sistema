@@ -247,6 +247,7 @@ test('Queda ANTES de gerar: a consulta nao acha a nota e o reenvio usa o MESMO n
     S.modo = 'autorizada';
     await emitirBtn(page).click();
     await expect(page.locator('#ne-res-titulo')).toHaveText('NFS-e autorizada');
+    await expect(page.locator('#ne-resultado')).not.toContainText('Outra janela');   // a nova decisao antes de reservar nao aborta por engano
     expect(S.postsPorId[ID_42]).toBe(2);   // reenviou, mas so depois de consultar e com o mesmo numero
     expect(S.notas.size).toBe(1);
     const consultas = S.registros.map(r => r.metodo);
@@ -435,4 +436,24 @@ test('B2: o pedido ganha uma NFS-e AUTORIZADA em outra aba durante a janela da s
     if (await page.locator('#sc-modal-msg').isVisible().catch(() => false)) await page.locator('#sc-modal-cancel').click();
     expect(S.postsNfse()).toBe(0);
     expect(await proximo(page)).toBe(42);
+});
+
+test('R2.2: numero ja usado por OUTRO pedido (aba velha) e recusado pelo servidor e o navegador reserva um numero novo sozinho', async ({ page }) => {
+    await abrir(page);
+    await abrirTela(page);
+    await emitirBtn(page).click();
+    await senha(page);
+    await expect(page.locator('#ne-res-titulo')).toHaveText('NFS-e autorizada');
+    expect(await proximo(page)).toBe(43);
+    // aba "velha": o contador volta para 42 (ja usado pelo pedido 26401)
+    await page.evaluate(() => { const e = JSON.parse(localStorage.getItem('sc_empresa')); e.fiscal.dps.proximo_numero = 42; localStorage.setItem('sc_empresa', JSON.stringify(e)); });
+    await page.locator('#nfse-emissao .modal-close').click();
+    await abrirTela(page, 26402);
+    await emitirBtn(page).click();
+    await expect(page.locator('#ne-res-titulo')).toHaveText('NFS-e autorizada');
+    expect(S.postsNfse()).toBe(2);                        // so o segundo envio, com numero novo, chegou a Receita
+    expect(S.ultimaDps.idDps).toContain('000000000000043');
+    const t = (await pedido(page, 26402)).nfse_tentativas;
+    expect(t.map(x => [x.numero, x.status])).toEqual([[42, 'descartada'], [43, 'autorizada']]);
+    expect(await proximo(page)).toBe(44);
 });

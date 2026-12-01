@@ -64,8 +64,8 @@ function postar(porta, rota, corpo, h) {
         req.end();
     });
 }
-const emitir = (A, sha, n, extra) => A.api('emitir', Object.assign({ sha256: sha, ambiente: 'testes', idDps: idDe(n), xml: dpsXml(n) }, extra || {}));
-const consultar = (A, sha, n, extra) => A.api('consultar-dps', Object.assign({ sha256: sha, ambiente: 'testes', idDps: idDe(n) }, extra || {}));
+const emitir = (A, sha, n, extra) => A.api('emitir', Object.assign({ sha256: sha, ambiente: 'testes', idDps: idDe(n), xml: dpsXml(n), pedido_id: 1 }, extra || {}));
+const consultar = (A, sha, n, extra) => A.api('consultar-dps', Object.assign({ sha256: sha, ambiente: 'testes', idDps: idDe(n), pedido_id: 1 }, extra || {}));
 
 // ---------- protecao da API local ----------
 test('API: so aceita POST + JSON + X-SCTech + Origin/Host do proprio servidor; nada chega a Receita', async () => {
@@ -215,7 +215,7 @@ test('emitir: conferencias antes de enviar (ambiente, id, CNPJ do certificado, X
     const A = await subir();
     try {
         const sha = await A.certificado();
-        const base = { sha256: sha, ambiente: 'testes', idDps: idDe(5), xml: dpsXml(5) };
+        const base = { sha256: sha, ambiente: 'testes', idDps: idDe(5), xml: dpsXml(5), pedido_id: 1 };
         const so400 = async (extra, erro, texto) => {
             const r = await A.api('emitir', Object.assign({}, base, extra));
             assert.strictEqual(r.status, 400, r.texto);
@@ -487,7 +487,7 @@ test('interpretarEmissao: campos em qualquer caixa e qualquer *XmlGZipB64', () =
         assert.strictEqual(r.chave, CH);
         assert.strictEqual(r.numero, '77');
     });
-    const so = Sefin.interpretarEmissao(201, Buffer.from(JSON.stringify({ chaveNFSe: CH })));
+    const so = Sefin.interpretarEmissao(201, Buffer.from(JSON.stringify({ chaveAcesso: CH })));
     assert.deepStrictEqual([so.resultado, so.chave, so.precisaBuscar, so.xmlNfse], ['autorizada', CH, true, null]);
     // XML cru
     assert.strictEqual(Sefin.interpretarEmissao(200, Buffer.from(NFSE(CH))).resultado, 'autorizada');
@@ -502,7 +502,7 @@ test('interpretarEmissao: campos em qualquer caixa e qualquer *XmlGZipB64', () =
     // incertos: 409, 408, 5xx, 201 ilegivel
     for (const st of [409, 408, 500, 502, 503]) assert.strictEqual(Sefin.interpretarEmissao(st, Buffer.alloc(0)).resultado, 'desconhecido', String(st));
     assert.strictEqual(Sefin.interpretarEmissao(201, Buffer.from('{}')).resultado, 'desconhecido');
-    assert.strictEqual(Sefin.interpretarEmissao(401, Buffer.alloc(0)).motivo, 'certificado');
+    assert.strictEqual(Sefin.interpretarEmissao(403, Buffer.alloc(0)).motivo, 'certificado');
 });
 
 // ---------- configuracao por variavel de ambiente ----------
@@ -542,7 +542,7 @@ test('B1: autorizacao de Testes nunca responde um pedido de Producao com o mesmo
         const sha = await A.certificado();
         assert.strictEqual((await emitir(A, sha, 1)).json.resultado, 'autorizada');
         // mesmo Id em Producao: o servidor NAO devolve a nota de Testes (a DPS de Testes tem tpAmb=2, entao e recusada antes de enviar)
-        const prod = await A.api('emitir', { sha256: sha, ambiente: 'producao', idDps: idDe(1), xml: dpsXml(1, { tpAmb: '1' }) });
+        const prod = await A.api('emitir', { sha256: sha, ambiente: 'producao', idDps: idDe(1), xml: dpsXml(1, { tpAmb: '1' }), pedido_id: 1 });
         assert.notStrictEqual(prod.json.jaAutorizada, true);
         assert.notStrictEqual(prod.json.resultado, 'autorizada');
         // consulta em Producao tambem nao herda a nota de Testes: o ambiente faz parte da chave (consulta de Testes ainda acha)
@@ -558,7 +558,7 @@ test('B1: incerto em Testes nao bloqueia o mesmo Id em outro ambiente (e vice-ve
         A.S.modo = 'erro500';
         assert.strictEqual((await emitir(A, sha, 2)).json.resultado, 'desconhecido');
         assert.strictEqual((await emitir(A, sha, 2)).json.erro, 'consulta_pendente');
-        const prod = await A.api('emitir', { sha256: sha, ambiente: 'producao', idDps: idDe(2), xml: dpsXml(2, { tpAmb: '1' }) });
+        const prod = await A.api('emitir', { sha256: sha, ambiente: 'producao', idDps: idDe(2), xml: dpsXml(2, { tpAmb: '1' }), pedido_id: 1 });
         assert.notStrictEqual(prod.json.erro, 'consulta_pendente');
     } finally { await A.fechar(); }
 });
@@ -617,4 +617,67 @@ test('B7: prazo total — servidor que goteja bytes e cortado e vira desconhecid
 test('B5: requisitar recusa endereco que nao e https sem marcar como enviado', async () => {
     await assert.rejects(Sefin.requisitar({ urlTestes: 'http://localhost:1' }, { chavePem: '', cadeiaPem: '' }, { ambiente: 'testes', metodo: 'GET', caminho: '/x' }),
         e => e.rede === true && e.enviou === false);
+});
+
+// ---------- rodada 2 da revisao ----------
+test('R2.1: autorizada exige NFS-e (infNFSe Id=NFS+50 digitos) desta DPS; chave so do campo chaveAcesso', () => {
+    const id = idDe(5);
+    const dpsId = x => '<NFSe xmlns="' + NS + '"><infNFSe Id="NFS' + CH + '"><nNFSe>9</nNFSe>' + x + '</infNFSe></NFSe>';
+    // falso positivo 1: chave em campo que apenas "contem chave" nao vale
+    assert.strictEqual(Sefin.interpretarEmissao(201, Buffer.from(JSON.stringify({ chaveCliente: CH, chaveNFSe: CH, outraChave: CH })), id).resultado, 'desconhecido');
+    // falso positivo 2: XML que nao e NFS-e (pagina de erro), XML de outra DPS, XML com Id sem 50 digitos
+    assert.strictEqual(Sefin.interpretarEmissao(200, Buffer.from('<?xml version="1.0"?><erro>falha</erro>'), id).resultado, 'desconhecido');
+    assert.strictEqual(Sefin.interpretarEmissao(200, Buffer.from(dpsId('<DPS><infDPS Id="' + idDe(6) + '"></infDPS></DPS>')), id).resultado, 'desconhecido');
+    assert.strictEqual(Sefin.interpretarEmissao(200, Buffer.from('<NFSe><infNFSe Id="NFS123"></infNFSe></NFSe>'), id).resultado, 'desconhecido');
+    assert.strictEqual(Sefin.interpretarEmissao(200, Buffer.from(JSON.stringify({ nfseXmlGZipB64: gz('<erro/>') })), id).resultado, 'desconhecido');
+    // verdadeiros
+    const ok1 = Sefin.interpretarEmissao(200, Buffer.from(dpsId('<DPS><infDPS Id="' + id + '"></infDPS></DPS>')), id);
+    assert.deepStrictEqual([ok1.resultado, ok1.chave, ok1.precisaBuscar], ['autorizada', CH, false]);
+    assert.strictEqual(Sefin.interpretarEmissao(201, Buffer.from(JSON.stringify({ ChaveAcesso: CH })), id).precisaBuscar, true);
+    assert.strictEqual(Sefin.validarNfse(dpsId(''), id, CH), CH);
+    assert.strictEqual(Sefin.validarNfse(dpsId(''), id, '4'.repeat(50)), '');
+});
+
+test('R2.1: chave inventada (GET /nfse/{chave} 404) e NFS-e de outra DPS no corpo viram desconhecido e exigem consulta; nada vira autorizada', async () => {
+    for (const modo of ['chave-fantasma', 'xml-outra-dps', 'xml-erro']) {
+        const A = await subir();
+        try {
+            const sha = await A.certificado();
+            A.S.modo = modo;
+            const r = await emitir(A, sha, 7);
+            assert.strictEqual(r.json.resultado, 'desconhecido', modo);
+            assert.strictEqual((await emitir(A, sha, 7)).json.erro, 'consulta_pendente', modo);
+            assert.strictEqual(A.S.postsNfse(), 1, modo);
+        } finally { await A.fechar(); }
+    }
+});
+
+test('R2.2: DPS usada por outro pedido e recusada (nao_enviada, numero_usado); a consulta de outro pedido avisa outroPedido', async () => {
+    const A = await subir();
+    try {
+        const sha = await A.certificado();
+        const a = await emitir(A, sha, 8, { pedido_id: 'A' });
+        assert.strictEqual(a.json.resultado, 'autorizada');
+        const b = await emitir(A, sha, 8, { pedido_id: 'B' });
+        assert.deepStrictEqual([b.json.resultado, b.json.codigo, b.json.jaAutorizada], ['nao_enviada', 'numero_usado', undefined]);
+        assert.match(b.json.mensagem, /Número da DPS já usado por outro pedido; tente de novo/);
+        assert.strictEqual(b.json.chave, undefined);
+        const cb = await consultar(A, sha, 8, { pedido_id: 'B' });
+        assert.strictEqual(cb.json.outroPedido, true);
+        const ca = await consultar(A, sha, 8, { pedido_id: 'A' });
+        assert.strictEqual(ca.json.outroPedido, undefined);
+        assert.strictEqual(ca.json.existe, true);
+        assert.strictEqual(A.S.postsNfse(), 1);
+        // mesmo pedido de novo: devolve a propria nota
+        assert.strictEqual((await emitir(A, sha, 8, { pedido_id: 'A' })).json.jaAutorizada, true);
+        assert.strictEqual((await emitir(A, sha, 9, { pedido_id: 'B' })).json.resultado, 'autorizada');   // outro numero segue normal
+        // pedido_id obrigatorio
+        assert.strictEqual((await emitir(A, sha, 10, { pedido_id: '' })).status, 400);
+        assert.strictEqual((await consultar(A, sha, 10, { pedido_id: '' })).status, 400);
+    } finally { await A.fechar(); }
+});
+
+test('R2.3: 401 vira desconhecido (consulta antes de reenviar); 403 continua certificado recusado', async () => {
+    assert.strictEqual(Sefin.interpretarEmissao(401, Buffer.alloc(0)).resultado, 'desconhecido');
+    assert.strictEqual(Sefin.interpretarEmissao(403, Buffer.alloc(0)).resultado, 'rejeitada');
 });

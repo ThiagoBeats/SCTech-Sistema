@@ -119,6 +119,17 @@ async function iniciarSefinFalsa(opcoes) {
                 return json(res, 403, { message: 'Forbidden' });
             case 'erro500':
                 return json(res, 500, { erros: [{ Codigo: 'E999', Descricao: 'Erro nao catalogado' }] });
+            case 'chave-fantasma':   // 201 so com uma chave que a Receita nao conhece (GET /nfse/{chave} -> 404)
+                return json(res, 201, { chaveAcesso: '9'.repeat(50) });
+            case 'xml-outra-dps': {  // NFS-e valida, mas de OUTRA DPS
+                const nota = gerarNota(idDps, dpsXml.replace(idDps, 'DPS' + '1'.repeat(42)));
+                return json(res, 201, { chaveAcesso: nota.chave, nfseXmlGZipB64: gz(nota.xml) });
+            }
+            case 'xml-erro': {       // 200 com XML que e pagina de erro, nao NFS-e
+                const corpo = '<?xml version="1.0"?><erro>falha</erro>';
+                res.writeHead(200, { 'Content-Type': 'application/xml', 'Content-Length': Buffer.byteLength(corpo) });
+                return res.end(corpo);
+            }
             case 'gotejar': {   // manda os cabecalhos e depois 1 byte a cada 100 ms, sem terminar (derrota o tempo ocioso)
                 res.writeHead(200, { 'Content-Type': 'application/json' });
                 const iv = setInterval(() => { try { res.write(' '); } catch (e) { clearInterval(iv); } }, 100);

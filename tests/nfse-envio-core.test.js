@@ -109,3 +109,24 @@ test('historico fica limitado', () => {
     for (let i = 0; i < 40; i++) E.aplicar(t, { resultado: 'rejeitada', erros: [] }, T0 + i);
     assert.strictEqual(t.historico.length, 20);
 });
+
+test('R2.2: numero_usado descarta a tentativa e a proxima emissao pede numero novo (nunca reaproveita)', () => {
+    const ped = {};
+    const t = E.iniciar(ped, dados(5), T0);
+    E.aplicar(t, { resultado: 'nao_enviada', codigo: 'numero_usado', mensagem: 'x' }, T0);
+    assert.strictEqual(t.status, 'descartada');
+    assert.strictEqual(E.decidir(ped, ctx()).acao, 'novo');
+});
+
+test('R4: desconhecido -> consulta existe:false -> reusar o mesmo Id; a nova decisao antes de reservar coincide (nao aborta por engano)', () => {
+    const ped = {};
+    const t = E.iniciar(ped, dados(6), T0);
+    E.aplicar(t, { resultado: 'desconhecido' }, T0);
+    const antes = E.decidir(ped, ctx());
+    assert.strictEqual(antes.acao, 'consultar');
+    E.aplicarConsulta(t, { existe: false }, T0 + 1);
+    const decisao = E.decidir(ped, ctx());                 // o que o navegador carrega para reservar
+    const fresca = E.decidir(ped, ctx({ agora: T0 + 2 })); // a nova leitura dentro de reservar()
+    assert.deepStrictEqual([decisao.acao, decisao.tentativa.id], ['reusar', dados(6).id]);
+    assert.deepStrictEqual([fresca.acao, fresca.tentativa.id], [decisao.acao, decisao.tentativa.id]);
+});

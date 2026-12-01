@@ -256,11 +256,16 @@ const NfseEmissao = (() => {
     // Consulta a Receita sobre uma tentativa pendente. -> true (a nota existe) | false (nao existe) | null (nao deu para saber)
     async function consultarTentativa(t, fiscal, sha) {
         let r;
-        try { r = await NfseServidor.api('consultar-dps', { sha256: sha, ambiente: t.ambiente, caminhoTestes: caminhoDe(fiscal), idDps: t.id }, 60000); }
+        try { r = await NfseServidor.api('consultar-dps', { sha256: sha, ambiente: t.ambiente, caminhoTestes: caminhoDe(fiscal), idDps: t.id, pedido_id: est.pedidoId }, 60000); }
         catch (e) { t.mensagem = e.mensagem; return null; }
         if (r.json && r.json.erro === 'certificado_nao_carregado') { NfseServidor.esquecerLocal(); return null; }
         if (!r.json || !r.json.ok) return null;
         if (r.json.existe === null) { t.mensagem = r.json.mensagem || t.mensagem; return null; }
+        if (r.json.outroPedido) {   // essa DPS e de outro pedido: nao anexa a nota dele a este; o numero e descartado
+            NfseEnvioCore.aplicar(t, { resultado: 'nao_enviada', codigo: 'numero_usado' }, Date.now());
+            gravarPedido();
+            return false;
+        }
         const res = NfseEnvioCore.aplicarConsulta(t, r.json, Date.now());
         if (res.mudou) gravarPedido();
         return res.existe;
@@ -270,6 +275,13 @@ const NfseEmissao = (() => {
     // ANTES de reservar, relê pedido e configuracao do storage e decide DE NOVO: se outra aba criou uma tentativa pendente/autorizada
     // enquanto esta esperava (ex.: janela da senha), aborta. -> { dps, tentativa } | { erro:[texto], outra?:true }
     const MSG_OUTRA_JANELA = 'Outra janela já está emitindo/emitiu a nota deste pedido. Atualize a tela.';
+    // Em varias abas, a reserva roda dentro de um lock do navegador (navigator.locks); sem ele, o bloco sincrono abaixo.
+    function reservarComTrava(ped, decisao) {
+        if (typeof navigator !== 'undefined' && navigator.locks && typeof navigator.locks.request === 'function') {
+            return navigator.locks.request('sctech-nfse-numero', () => reservar(ped, decisao));
+        }
+        return Promise.resolve(reservar(ped, decisao));
+    }
     function reservar(ped0, decisao) {
         recarregarPedidos();
         const ped = pedidoDe(est.pedidoId);
@@ -358,13 +370,13 @@ const NfseEmissao = (() => {
         // 3) reserva o numero e grava a tentativa; 4) envia. A 2a volta so acontece se o servidor lembrar de um envio sem resposta que esta pagina nao conhecia.
         for (let volta = 0; volta < 2; volta++) {
             recarregarPedidos();
-            const r = reservar(pedidoDe(est.pedidoId), decisao);
+            const r = await reservarComTrava(pedidoDe(est.pedidoId), decisao);
             if (r.erro) { mostrar(caixa(r.outra ? 'aviso' : 'erro', r.outra ? 'Outra janela está emitindo este pedido' : 'Não foi possível preparar a nota', r.erro.concat(['Nada foi enviado.']))); return { ok: false, motivo: r.outra ? 'outra_janela' : 'preparo' }; }
             const t = r.tentativa;
             let resp = null;
             for (let tenta = 0; tenta < 2; tenta++) {
                 try {
-                    resp = await NfseServidor.api('emitir', { sha256: cert.sha256, ambiente: r.dps.ambiente, caminhoTestes: caminhoDe(fiscal), idDps: r.dps.id, xml: r.dps.xml, assinatura: f.assinatura }, 90000);
+                    resp = await NfseServidor.api('emitir', { sha256: cert.sha256, ambiente: r.dps.ambiente, caminhoTestes: caminhoDe(fiscal), idDps: r.dps.id, pedido_id: est.pedidoId, xml: r.dps.xml, assinatura: f.assinatura }, 90000);
                 } catch (e) { resp = { semResposta: true, mensagem: e.mensagem }; }
                 if (tenta === 0 && resp.json && resp.json.erro === 'certificado_nao_carregado') {   // servidor reiniciou no meio: nada saiu; pede a senha de novo
                     NfseServidor.esquecerLocal();
@@ -380,9 +392,10 @@ const NfseEmissao = (() => {
             gravarPedido();
             if (volta === 0 && resp.json && resp.json.erro === 'consulta_pendente') {
                 const existe = await consultarTentativa(t, fiscal, cert.sha256);
-                if (existe === false) { decisao = { acao: 'reusar', tentativa: t }; continue; }
+                if (existe === false) { decisao = t.status === 'descartada' ? { acao: 'novo' } : { acao: 'reusar', tentativa: t }; continue; }
                 if (existe) { mostrarTentativa(t); return { ok: true, resultado: 'autorizada', recuperada: true }; }
             }
+            if (volta === 0 && t.status === 'descartada') { decisao = { acao: 'novo' }; continue; }   // numero ja usado por outro pedido: reserva outro, uma vez
             mostrarTentativa(t);
             return { ok: t.status === 'autorizada', resultado: t.status, tentativa: t };
         }
