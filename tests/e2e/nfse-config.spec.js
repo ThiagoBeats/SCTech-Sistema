@@ -72,9 +72,9 @@ test('MEI desabilita aliquota e retencao; ME-EPP: aliquota so com retencao', asy
 test('salvar e recarregar mantem tudo; salvar a aba Dados nao apaga o fiscal e vice-versa', async ({ page }) => {
     await abrir(page, { sc_empresa: { razao_social: 'EMPRESA TESTE LTDA', cnpj: '12.345.678/0001-95' } });
     await page.locator('#nf-ambiente').selectOption('testes');
-    await page.locator('#nfse-ibge').fill('4106902');
     await page.locator('#nfse-cidade').fill('Curitiba');
     await page.locator('#nfse-uf').selectOption('PR');
+    await page.locator('#nfse-ibge').fill('4106902');
     await page.locator('#nf-im').fill('123456');
     await page.locator('#nf-op').selectOption('3');
     await page.locator('#nf-regap').selectOption('1');
@@ -166,8 +166,10 @@ test('situacao lista o que falta e vira "Pronta para emitir" quando completa (ce
     await expect(page.locator('#nf-situacao')).toContainText('código de tributação nacional tem 6 dígitos');
     await expect(page.locator('#nf-situacao')).toContainText('Anexe o certificado digital A1');
     await page.locator('#nf-op').selectOption('2');
-    await page.locator('#nfse-ibge').fill('4106902');
     await page.locator('#nfse-uf').selectOption('PR');
+    await page.locator('#nfse-ibge').fill('3550308');
+    await expect(page.locator('#nf-situacao')).toContainText('código IBGE não é da UF informada');
+    await page.locator('#nfse-ibge').fill('4106902');
     await page.locator('#nf-ctribnac').fill('140101');
     await expect(page.locator('#nf-situacao')).not.toContainText('IBGE');
     await expect(page.locator('#nf-situacao')).toContainText('Anexe o certificado digital A1');
@@ -208,4 +210,35 @@ test('BrasilAPI nao traz IBGE: o campo fica vazio e editavel', async ({ page }) 
     await expect(page.locator('#nfse-ibge')).toBeEditable();
     await page.locator('#nfse-ibge').fill('4106902');
     await expect(page.locator('#nf-situacao')).not.toContainText('código IBGE');
+});
+
+test('editar cidade ou UF a mao limpa o IBGE; regime especial em ME-EPP mostra aviso', async ({ page }) => {
+    await abrir(page);
+    await page.locator('#nfse-ibge').fill('4106902');
+    await page.locator('#nfse-cidade').fill('Curitiba');
+    await expect(page.locator('#nfse-ibge')).toHaveValue('');
+    await page.locator('#nfse-ibge').fill('4106902');
+    await page.locator('#nfse-uf').selectOption('SC');
+    await expect(page.locator('#nfse-ibge')).toHaveValue('');
+    await page.locator('#nf-op').selectOption('3');
+    await page.locator('#nf-regap').selectOption('2');
+    await page.locator('#nf-regesp').selectOption('5');
+    await page.locator('#nf-regap').selectOption('1');
+    await expect(page.locator('#nf-regesp')).toHaveValue('0');
+    await expect(page.locator('#nf-regesp-nota')).toBeVisible();
+    await expect(page.locator('#nf-regesp-nota')).toContainText('Com regime especial, a retenção e a alíquota não são informadas.');
+    await page.locator('#nf-op').selectOption('2');
+    await expect(page.locator('#nf-regesp-nota')).toBeHidden();
+});
+
+test('serie e proximo numero invalidos aparecem na situacao (sem coercao)', async ({ page }) => {
+    await abrir(page);
+    await page.locator('#nf-prox').fill('0x10');
+    await expect(page.locator('#nf-situacao')).toContainText('o próximo número precisa ser um número inteiro');
+    await page.locator('#nf-prox').fill('');
+    await expect(page.locator('#nf-situacao')).toContainText('o próximo número precisa ser um número inteiro');
+    await page.locator('#nf-prox').fill('5');
+    await expect(page.locator('#nf-situacao')).not.toContainText('o próximo número');
+    await page.locator('#nf-serie').fill('1a');
+    await expect(page.locator('#nf-situacao')).toContainText('a série precisa ser um número inteiro');
 });

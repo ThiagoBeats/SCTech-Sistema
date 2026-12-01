@@ -135,7 +135,7 @@ test('validar: formatos de codigo, serie e numero', () => {
     assert.match(txt(completa({ servico: { c_trib_nac: '14.01', descricao_padrao: '' } })), /6 dígitos/);
     assert.match(txt(completa({ servico: { c_trib_nac: '140101', c_trib_mun: '12' } })), /municipal tem 3 dígitos/);
     assert.match(txt(completa({ servico: { c_trib_nac: '140101', c_nbs: '123' } })), /NBS tem 9 dígitos/);
-    assert.match(txt(completa({ dps: { serie: '50000', proximo_numero: 1 } })), /série precisa estar entre 1 e 49999/);
+    assert.match(txt(completa({ dps: { serie: '50000', proximo_numero: 1 } })), /série precisa ser um número inteiro entre 1 e 49999/);
     assert.match(txt(completa({ dps: { serie: '0', proximo_numero: 1 } })), /série/);
     assert.match(txt(completa({ dps: { serie: '1', proximo_numero: 0 } })), /próximo número/);
     assert.match(txt(completa({ dps: { serie: '1', proximo_numero: 1.5 } })), /próximo número/);
@@ -207,4 +207,35 @@ test('validar: ajuste por municipio com IBGE ou aliquota fora do formato', () =>
     const txt = N.validar(f, { certificado: CERT, hoje: '2026-12-01' }).faltando.join('\n');
     assert.match(txt, /Ajuste do município[\s\S]*IBGE/);
     assert.match(txt, /alíquota precisa estar entre 0% e 5%/);
+});
+
+test('validar: IBGE precisa ser da UF informada (tabela das 27 UFs)', () => {
+    const cod = { RO: '11', AC: '12', AM: '13', RR: '14', PA: '15', AP: '16', TO: '17', MA: '21', PI: '22', CE: '23', RN: '24', PB: '25', PE: '26', AL: '27', SE: '28', BA: '29',
+        MG: '31', ES: '32', RJ: '33', SP: '35', PR: '41', SC: '42', RS: '43', MS: '50', MT: '51', GO: '52', DF: '53' };
+    assert.deepStrictEqual(N.COD_UF, cod);
+    assert.strictEqual(Object.keys(N.COD_UF).length, 27);
+    const txt = (ibge, uf) => N.validar(completa({ municipio_ibge: ibge, uf }), { certificado: CERT, hoje: '2026-12-01' }).faltando.join('\n');
+    for (const [uf, c] of Object.entries(cod)) {
+        assert.strictEqual(txt(c + '00000', uf), '', uf);
+        assert.match(txt((c === '35' ? '41' : '35') + '00000', uf), /código IBGE não é da UF informada/, uf);
+    }
+    assert.match(txt('4106902', 'SP'), /não é da UF informada/);
+    assert.strictEqual(txt('3550308', 'SP'), '');
+});
+
+test('validar: ajuste por municipio com UF confere IBGE x UF; sem UF nao confere', () => {
+    const txt = pm => N.validar(completa({ por_municipio: [pm] }), { certificado: CERT, hoje: '2026-12-01' }).faltando.join('\n');
+    assert.match(txt({ ibge: '3550308', uf: 'RJ', nome: 'X' }), /Ajuste do município X: o código IBGE não é da UF informada/);
+    assert.strictEqual(txt({ ibge: '3550308', uf: 'sp' }), '');
+    assert.strictEqual(txt({ ibge: '3550308' }), '');
+});
+
+test('validar: proximo numero e serie sem coercao silenciosa', () => {
+    const txt = d => N.validar(completa({ dps: d }), { certificado: CERT, hoje: '2026-12-01' }).faltando.join('\n');
+    for (const p of ['', ' ', '0x10', '2.5', '-3', '1e3', 'abc', 0, -1, 2.5, '1000000000000000', '0']) assert.match(txt({ serie: '1', proximo_numero: p }), /próximo número precisa ser um número inteiro entre 1 e 999999999999999/, JSON.stringify(p));
+    for (const p of ['1', 1, '42', 999999999999999, '999999999999999']) assert.strictEqual(txt({ serie: '1', proximo_numero: p }), '', JSON.stringify(p));
+    for (const s of ['', '0x1', '1.5', '-1', '1a', '0', '50000', '000000']) assert.match(txt({ serie: s, proximo_numero: 1 }), /série precisa ser um número inteiro entre 1 e 49999/, JSON.stringify(s));
+    for (const s of ['1', '49999', '007']) assert.strictEqual(txt({ serie: s, proximo_numero: 1 }), '', s);
+    assert.strictEqual(N.normalizar({ dps: { serie: '1a', proximo_numero: '0x10' } }).dps.proximo_numero, '0x10');
+    assert.strictEqual(N.normalizar({}).dps.proximo_numero, 1);
 });

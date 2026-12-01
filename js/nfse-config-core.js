@@ -18,6 +18,11 @@
     }
 
     const REG_ESP = ['0', '1', '2', '3', '4', '5', '6', '9'];
+    // Codigo IBGE da UF = 2 primeiros digitos do codigo do municipio
+    const COD_UF = { RO: '11', AC: '12', AM: '13', RR: '14', PA: '15', AP: '16', TO: '17', MA: '21', PI: '22', CE: '23', RN: '24', PB: '25',
+        PE: '26', AL: '27', SE: '28', BA: '29', MG: '31', ES: '32', RJ: '33', SP: '35', PR: '41', SC: '42', RS: '43', MS: '50', MT: '51', GO: '52', DF: '53' };
+    const ibgeDaUf = (ibge, uf) => !COD_UF[uf] || String(ibge).slice(0, 2) === COD_UF[uf];
+    const PROX_MAX = 999999999999999;
     const ALIQ_MAX = 5;            // E0595
     const ALIQ_MIN_SN_RETIDO = 1.8; // E0621 (ME/EPP, regApTribSN=1, com retencao)
 
@@ -35,6 +40,13 @@
             municipio_convenio_ativo: true,
             por_municipio: []
         };
+    }
+
+    function normalizarProximo(v) {
+        if (v == null) return 1;
+        if (typeof v === 'number') return v;
+        const s = t(v);
+        return /^\d{1,15}$/.test(s) ? Number(s) : s;
     }
 
     // Junta o que foi salvo com a estrutura padrao e LIMPA o que a Receita proibe para o regime escolhido
@@ -77,15 +89,20 @@
                 ret_cp: paraNumero(f.pis_cofins && f.pis_cofins.ret_cp)
             },
             dps: {
-                serie: t(f.dps && f.dps.serie) === '' ? '1' : soDig(f.dps.serie),
-                proximo_numero: f.dps && f.dps.proximo_numero != null && t(f.dps.proximo_numero) !== '' ? Number(f.dps.proximo_numero) : 1
+                // sem coercao silenciosa: so digitos viram numero; o resto (vazio, "0x10", "2.5", "-3") fica como esta e a validacao reclama
+                serie: f.dps && f.dps.serie != null ? t(f.dps.serie) : '1',
+                proximo_numero: normalizarProximo(f.dps && f.dps.proximo_numero)
             },
             municipio_convenio_ativo: f.municipio_convenio_ativo === false ? false : true,
-            por_municipio: (Array.isArray(f.por_municipio) ? f.por_municipio : []).map(m => ({
-                ibge: soDig(m && m.ibge).slice(0, 7), nome: t(m && m.nome), c_trib_mun: soDig(m && m.c_trib_mun),
-                aliquota: paraNumero(m && m.aliquota),
-                tp_ret: ['1', '2', '3'].includes(String(m && m.tp_ret)) ? String(m.tp_ret) : ''
-            }))
+            por_municipio: (Array.isArray(f.por_municipio) ? f.por_municipio : []).map(m => {
+                const o = {
+                    ibge: soDig(m && m.ibge).slice(0, 7), nome: t(m && m.nome), c_trib_mun: soDig(m && m.c_trib_mun),
+                    aliquota: paraNumero(m && m.aliquota),
+                    tp_ret: ['1', '2', '3'].includes(String(m && m.tp_ret)) ? String(m.tp_ret) : ''
+                };
+                if (t(m && m.uf)) o.uf = t(m.uf).toUpperCase();   // UF do ajuste (opcional): confere com o IBGE
+                return o;
+            })
         };
         return limparProibidos(o);
     }
@@ -167,6 +184,7 @@
         if (f.ambiente !== 'testes' && f.ambiente !== 'producao') falta.push('Escolha o ambiente (Testes ou Produção).');
         if (!/^\d{7}$/.test(f.municipio_ibge)) falta.push('Município da empresa: informe o código IBGE de 7 dígitos (preenchido pelo CEP).');
         if (!/^[A-Z]{2}$/.test(f.uf)) falta.push('Município da empresa: informe a UF.');
+        else if (/^\d{7}$/.test(f.municipio_ibge) && !ibgeDaUf(f.municipio_ibge, f.uf)) falta.push('Município da empresa: o código IBGE não é da UF informada.');
         if (!['1', '2', '3'].includes(f.op_simples)) falta.push('Escolha a situação no Simples Nacional.');
         if (r.regApTribSN === 'obrigatorio' && !f.reg_ap_trib_sn) falta.push('Informe como a empresa paga os tributos no Simples Nacional.');
         if (!/^\d{6}$/.test(f.servico.c_trib_nac)) falta.push('Serviço padrão: o código de tributação nacional tem 6 dígitos.');
@@ -199,12 +217,13 @@
                 if (pc[k] != null && !pct(pc[k])) falta.push('Retenção de ' + nome + ': use um % entre 0 e 100.');
             });
         }
-        const serie = Number(f.dps.serie);
-        if (!/^\d{1,5}$/.test(f.dps.serie) || serie < 1 || serie > 49999) falta.push('Numeração da DPS: a série precisa estar entre 1 e 49999.');
-        if (!Number.isInteger(f.dps.proximo_numero) || f.dps.proximo_numero < 1 || f.dps.proximo_numero > 999999999999999) falta.push('Numeração da DPS: o próximo número precisa ser um inteiro a partir de 1.');
+        const serie = /^\d{1,5}$/.test(f.dps.serie) ? Number(f.dps.serie) : NaN;
+        if (!(serie >= 1 && serie <= 49999)) falta.push('Numeração da DPS: a série precisa ser um número inteiro entre 1 e 49999.');
+        if (!Number.isInteger(f.dps.proximo_numero) || f.dps.proximo_numero < 1 || f.dps.proximo_numero > PROX_MAX) falta.push('Numeração da DPS: o próximo número precisa ser um número inteiro entre 1 e 999999999999999.');
         f.por_municipio.forEach((m, i) => {
             const rot = 'Ajuste do município ' + (m.nome || m.ibge || (i + 1)) + ': ';
             if (!/^\d{7}$/.test(m.ibge)) falta.push(rot + 'informe o código IBGE de 7 dígitos.');
+            else if (m.uf && !ibgeDaUf(m.ibge, m.uf)) falta.push(rot + 'o código IBGE não é da UF informada.');
             if (m.c_trib_mun && !/^\d{3}$/.test(m.c_trib_mun)) falta.push(rot + 'o código municipal tem 3 dígitos.');
             if (m.aliquota != null) { const e = faixaAliq(m.aliquota, { aliquotaMin: 0, aliquotaMax: ALIQ_MAX }); if (e) falta.push(rot + 'alíquota ' + e + '.'); }
         });
@@ -236,7 +255,7 @@
         return limparProibidos(f);
     }
 
-    const api = { padrao, normalizar, regras, validar, aplicarMunicipio, paraNumero, ALIQ_MAX, ALIQ_MIN_SN_RETIDO };
+    const api = { padrao, normalizar, regras, validar, aplicarMunicipio, paraNumero, COD_UF, ALIQ_MAX, ALIQ_MIN_SN_RETIDO };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     if (raiz) raiz.NfseConfigCore = api;
 

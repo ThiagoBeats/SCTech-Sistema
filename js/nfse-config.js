@@ -15,6 +15,7 @@
     let _ambiente = 'testes';   // ambiente aceito na tela (para desfazer a troca recusada)
     let _convenio = true;   // municipio_convenio_ativo: sem tela nesta entrega; preservado como esta
     let _pronto = false;
+    let _notaRegEsp = false;   // aviso: regime especial anulou retencao/aliquota (ME-EPP pagando ISS pelo Simples)
 
     const lerEmpresa = () => (typeof getEmpresa === 'function' ? getEmpresa() : JSON.parse(localStorage.getItem('sc_empresa') || '{}'));
 
@@ -110,6 +111,7 @@
             re.disabled = r.regEspTribSoZero;
             if (r.regEspTribSoZero) re.value = '0';
         }
+        mostrar('nf-regesp-nota', _notaRegEsp);
         dica('nf-regesp-dica', r.regEspTribSoZero ? (op === '2' ? 'MEI: a Receita exige "Nenhum".' : 'Para quem paga federais e ISS pelo Simples a Receita exige "Nenhum".') : '');
         // Retencao
         const tr = el('nf-tpret');
@@ -146,7 +148,11 @@
     }
     function atualizar() {
         if (!el('nf-situacao')) return;
-        const n = NC.normalizar(lerForm());
+        const bruto = lerForm();
+        const n = NC.normalizar(bruto);
+        const meEpp1 = n.op_simples === '3' && n.reg_ap_trib_sn === '1';
+        if (meEpp1 && bruto.reg_esp_trib !== '0') _notaRegEsp = true;   // o regime especial foi zerado: avisa (nao e silencioso)
+        else if (!meEpp1) _notaRegEsp = false;
         aplicarRegras(n);
         const v = NC.validar(n, { certificado: lerEmpresa().certificado || null });
         _pronto = v.ok;
@@ -205,8 +211,14 @@
         if (!painel || !NC) return;
         const emp = lerEmpresa();
         _salvo = NC.normalizar(emp.fiscal);
+        const bf = emp.fiscal || {};
+        _notaRegEsp = String(bf.op_simples) === '3' && String(bf.reg_ap_trib_sn) === '1' && String(bf.reg_esp_trib || '0') !== '0';
         preencher(_salvo, emp);
         if (typeof enderecoAnexar === 'function') enderecoAnexar('nfse');
+        // municipio ou UF mudados a mao: o IBGE antigo nao vale mais e precisa ser refeito (pelo CEP ou digitado)
+        const limparIbge = () => setv('nfse-ibge', '');
+        if (el('nfse-cidade')) el('nfse-cidade').addEventListener('input', limparIbge);
+        if (el('nfse-uf')) el('nfse-uf').addEventListener('change', limparIbge);
         painel.addEventListener('input', atualizar);
         painel.addEventListener('change', e => { if (e.target && e.target.id === 'nf-ambiente') trocouAmbiente(); else atualizar(); });
         // o cartao do certificado se redesenha sozinho: a situacao acompanha
