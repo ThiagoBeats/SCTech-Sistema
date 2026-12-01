@@ -1,0 +1,233 @@
+'use strict';
+// Tela "Configuracoes fiscais e emissao de NFS-e" (Configurar Empresa > Fiscal e NFS-e). Global: NfseConfig.
+// Os dados ficam em sc_empresa.fiscal; as regras da Receita e a validacao vem de NfseConfigCore (js/nfse-config-core.js).
+// Nada e preenchido com aliquota: o que a regra do regime proibe fica desabilitado e vazio.
+(function (raiz) {
+
+    const NC = raiz.NfseConfigCore;
+    const el = id => document.getElementById(id);
+    const esc = s => (typeof escapeHtml === 'function' ? escapeHtml(s) : String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])));
+    const val = id => { const e = el(id); return e ? e.value : ''; };
+    const setv = (id, v) => { const e = el(id); if (e) e.value = v == null ? '' : v; };
+    const numTxt = v => (v == null || (typeof v === 'number' && !Number.isFinite(v))) ? '' : String(v).replace('.', ',');
+
+    let _salvo = null;      // configuracao salva (normalizada)
+    let _ambiente = 'testes';   // ambiente aceito na tela (para desfazer a troca recusada)
+    let _convenio = true;   // municipio_convenio_ativo: sem tela nesta entrega; preservado como esta
+    let _pronto = false;
+    let _notaRegEsp = false;   // aviso: regime especial anulou retencao/aliquota (ME-EPP pagando ISS pelo Simples)
+
+    const lerEmpresa = () => (typeof getEmpresa === 'function' ? getEmpresa() : JSON.parse(localStorage.getItem('sc_empresa') || '{}'));
+
+    // ---------- tela <-> dados ----------
+    function lerMunicipios() {
+        return Array.from(document.querySelectorAll('#nf-mun-lista .nf-mun-row')).map(r => {
+            const q = k => (r.querySelector('[data-k="' + k + '"]') || {}).value || '';
+            return { ibge: q('ibge'), nome: q('nome'), c_trib_mun: q('c_trib_mun'), aliquota: q('aliquota'), tp_ret: q('tp_ret') };
+        });
+    }
+    function lerForm() {
+        return {
+            ambiente: val('nf-ambiente'),
+            cep: EnderecoCore.soDigitosCep(val('nfse-cep')),
+            municipio_nome: val('nfse-cidade'), uf: val('nfse-uf'), municipio_ibge: val('nfse-ibge'),
+            inscricao_municipal: val('nf-im'),
+            op_simples: val('nf-op'), reg_ap_trib_sn: val('nf-regap'), reg_esp_trib: val('nf-regesp'),
+            servico: { c_trib_nac: val('nf-ctribnac'), c_trib_mun: val('nf-ctribmun'), c_nbs: val('nf-nbs'), descricao_padrao: val('nf-desc') },
+            iss: { trib_issqn: '1', tp_ret: val('nf-tpret'), aliquota: val('nf-aliq') },
+            local_prestacao: val('nf-local'),
+            tot_trib: { p_sn: val('nf-psn'), fed: val('nf-fed'), est: val('nf-est'), mun: val('nf-mun') },
+            pis_cofins: { usar: !!(el('nf-pc-usar') || {}).checked, cst: val('nf-pc-cst'), aliq_pis: val('nf-pc-pis'), aliq_cofins: val('nf-pc-cofins'),
+                ret_pis_cofins: val('nf-pc-retpc'), ret_ir: val('nf-pc-ir'), ret_csll: val('nf-pc-csll'), ret_cp: val('nf-pc-cp') },
+            dps: { serie: val('nf-serie'), proximo_numero: val('nf-prox') },
+            municipio_convenio_ativo: _convenio,
+            por_municipio: lerMunicipios()
+        };
+    }
+    function renderMunicipios(lista) {
+        const box = el('nf-mun-lista');
+        if (!box) return;
+        box.innerHTML = lista.map((m, i) =>
+            '<div class="nf-mun-row" data-i="' + i + '">' +
+            '<div class="form-group"><label>IBGE</label><input type="text" data-k="ibge" inputmode="numeric" maxlength="7" value="' + esc(m.ibge) + '" aria-label="IBGE do município ' + (i + 1) + '"></div>' +
+            '<div class="form-group"><label>Município</label><input type="text" data-k="nome" value="' + esc(m.nome) + '" aria-label="Nome do município ' + (i + 1) + '"></div>' +
+            '<div class="form-group"><label>Cód. municipal</label><input type="text" data-k="c_trib_mun" inputmode="numeric" maxlength="3" value="' + esc(m.c_trib_mun) + '" aria-label="Código municipal do município ' + (i + 1) + '"></div>' +
+            '<div class="form-group"><label>Alíquota %</label><input type="text" data-k="aliquota" inputmode="decimal" value="' + esc(numTxt(m.aliquota)) + '" aria-label="Alíquota do município ' + (i + 1) + '"></div>' +
+            '<div class="form-group"><label>Retenção</label><select data-k="tp_ret" aria-label="Retenção do município ' + (i + 1) + '">' +
+            [['', 'Não alterar'], ['1', 'Não retido'], ['2', 'Retido pelo tomador'], ['3', 'Retido pelo intermediário']]
+                .map(o => '<option value="' + o[0] + '"' + (o[0] === m.tp_ret ? ' selected' : '') + '>' + o[1] + '</option>').join('') +
+            '</select></div>' +
+            '<button type="button" class="btn btn-outline" onclick="NfseConfig.removerMunicipio(' + i + ')" aria-label="Remover município ' + (i + 1) + '">Remover</button>' +
+            '</div>').join('');
+    }
+    function addMunicipio() {
+        const l = lerMunicipios();
+        l.push({ ibge: '', nome: '', c_trib_mun: '', aliquota: '', tp_ret: '' });
+        renderMunicipios(l);
+    }
+    function removerMunicipio(i) {
+        const l = lerMunicipios();
+        l.splice(i, 1);
+        renderMunicipios(l);
+        atualizar();
+    }
+    function preencher(f, emp) {
+        _convenio = f.municipio_convenio_ativo !== false;
+        _ambiente = f.ambiente;
+        setv('nf-ambiente', f.ambiente);
+        // CEP, cidade e UF: se a empresa ainda nao informou aqui, sugere o que ja consta em "Dados da Empresa" (nao o IBGE)
+        let cep = f.cep;
+        if (!cep) { const m = /(\d{5})-?(\d{3})/.exec(String((emp && emp.endereco) || '')); if (m) cep = m[1] + m[2]; }
+        setv('nfse-cep', EnderecoCore.mascaraCep(cep));
+        setv('nfse-cidade', f.municipio_nome || (emp && emp.cidade) || '');
+        setv('nfse-uf', f.uf || String((emp && emp.uf) || '').toUpperCase());
+        setv('nfse-ibge', f.municipio_ibge);
+        setv('nf-im', f.inscricao_municipal);
+        setv('nf-op', f.op_simples); setv('nf-regap', f.reg_ap_trib_sn); setv('nf-regesp', f.reg_esp_trib);
+        setv('nf-ctribnac', f.servico.c_trib_nac); setv('nf-ctribmun', f.servico.c_trib_mun); setv('nf-nbs', f.servico.c_nbs);
+        setv('nf-desc', f.servico.descricao_padrao);
+        setv('nf-tpret', f.iss.tp_ret); setv('nf-aliq', numTxt(f.iss.aliquota));
+        setv('nf-local', f.local_prestacao);
+        setv('nf-psn', numTxt(f.tot_trib.p_sn)); setv('nf-fed', numTxt(f.tot_trib.fed)); setv('nf-est', numTxt(f.tot_trib.est)); setv('nf-mun', numTxt(f.tot_trib.mun));
+        const pc = f.pis_cofins;
+        if (el('nf-pc-usar')) el('nf-pc-usar').checked = !!pc.usar;
+        setv('nf-pc-cst', pc.cst); setv('nf-pc-pis', numTxt(pc.aliq_pis)); setv('nf-pc-cofins', numTxt(pc.aliq_cofins));
+        setv('nf-pc-retpc', pc.ret_pis_cofins); setv('nf-pc-ir', numTxt(pc.ret_ir)); setv('nf-pc-csll', numTxt(pc.ret_csll)); setv('nf-pc-cp', numTxt(pc.ret_cp));
+        setv('nf-serie', f.dps.serie); setv('nf-prox', f.dps.proximo_numero);
+        renderMunicipios(f.por_municipio);
+    }
+
+    // ---------- regras na tela ----------
+    const mostrar = (id, sim) => { const e = el(id); if (e) e.style.display = sim ? '' : 'none'; };
+    const dica = (id, txt) => { const e = el(id); if (e) e.textContent = txt || ''; };
+    function aplicarRegras(n) {
+        const r = NC.regras(n);
+        const op = n.op_simples;
+        // Como paga no Simples: so ME/EPP
+        mostrar('nf-regap-grupo', op === '3');
+        // Regime especial
+        const re = el('nf-regesp');
+        if (re) {
+            re.disabled = r.regEspTribSoZero;
+            if (r.regEspTribSoZero) re.value = '0';
+        }
+        mostrar('nf-regesp-nota', _notaRegEsp);
+        dica('nf-regesp-dica', r.regEspTribSoZero ? (op === '2' ? 'MEI: a Receita exige "Nenhum".' : 'Para quem paga federais e ISS pelo Simples a Receita exige "Nenhum".') : '');
+        // Retencao
+        const tr = el('nf-tpret');
+        if (tr) { tr.disabled = !r.retencaoPermitida; if (!r.retencaoPermitida) tr.value = '1'; }
+        dica('nf-tpret-dica', r.retencaoPermitida ? '' : (op === '2' ? 'MEI: a Receita não permite retenção do ISS.' : 'Com regime especial de tributação a Receita não permite retenção do ISS.'));
+        // Aliquota
+        const al = el('nf-aliq');
+        if (al) {
+            al.disabled = r.aliquota === 'proibida';
+            if (r.aliquota === 'proibida') al.value = '';
+            al.setAttribute('aria-required', r.aliquota === 'obrigatoria' ? 'true' : 'false');
+        }
+        dica('nf-aliq-dica',
+            r.aliquota === 'proibida' ? 'Não informar: pela sua configuração a Receita calcula/proíbe a alíquota.'
+                : r.aliquota === 'obrigatoria' ? 'Obrigatória: entre ' + String(r.aliquotaMin).replace('.', ',') + '% e ' + String(r.aliquotaMax).replace('.', ',') + '%, com no máximo 2 casas.'
+                    : op ? '' : 'Escolha o regime acima.');
+        // Tributos aproximados
+        mostrar('nf-tot-psn', op && r.totTrib === 'p_sn');
+        mostrar('nf-tot-vp', op && r.totTrib === 'v_ou_p');
+        mostrar('nf-tot-ind0', r.totTrib === 'ind0');
+        mostrar('nf-tot-vazio', !op);
+        // PIS/COFINS: so nao optante
+        mostrar('nf-pc-card', op === '1');
+        mostrar('nf-pc-campos', op === '1' && n.pis_cofins.usar);
+        // Numeracao: avisa ao diminuir
+        const prox = Number(val('nf-prox'));
+        const antes = _salvo ? _salvo.dps.proximo_numero : 0;
+        dica('nf-prox-dica', _salvo && Number.isFinite(prox) && prox < antes
+            ? 'Atenção: o número salvo é ' + antes + '. Diminuir pode repetir um número de nota já usado.' : '');
+    }
+    function lista(faltando) {
+        return '<div id="nf-situacao-falta" style="color:#e08a00;font-weight:600">⚠️ Falta configurar</div><ul class="nf-falta">' +
+            faltando.map(t => '<li>' + esc(t) + '</li>').join('') + '</ul>';
+    }
+    function atualizar() {
+        if (!el('nf-situacao')) return;
+        const bruto = lerForm();
+        const n = NC.normalizar(bruto);
+        const meEpp1 = n.op_simples === '3' && n.reg_ap_trib_sn === '1';
+        if (meEpp1 && bruto.reg_esp_trib !== '0') _notaRegEsp = true;   // o regime especial foi zerado: avisa (nao e silencioso)
+        else if (!meEpp1) _notaRegEsp = false;
+        aplicarRegras(n);
+        const v = NC.validar(n, { certificado: lerEmpresa().certificado || null });
+        _pronto = v.ok;
+        el('nf-situacao').innerHTML = v.ok
+            ? '<div id="nf-situacao-ok" style="color:#1a9d4d;font-weight:600">✅ Pronta para emitir</div>'
+            : lista(v.faltando);
+        const msg = el('nf-salvo-msg');
+        if (msg && _salvo) msg.textContent = JSON.stringify(n) === JSON.stringify(_salvo) ? '' : 'Há alterações não salvas.';
+    }
+
+    // ---------- ambiente ----------
+    async function trocouAmbiente() {
+        const novo = val('nf-ambiente');
+        if (novo === 'producao' && _ambiente !== 'producao') {
+            const ok = typeof showConfirm === 'function'
+                ? await showConfirm('Trocar para PRODUÇÃO? As notas emitidas passam a ter valor fiscal e não podem ser desfeitas por aqui. Para testar, mantenha o ambiente de Testes.', '⚠️', 'Usar Produção', 'Continuar em Testes')
+                : true;
+            if (!ok) { setv('nf-ambiente', _ambiente); atualizar(); return; }
+        }
+        _ambiente = novo;
+        atualizar();
+    }
+
+    // ---------- salvar ----------
+    function temNumeroInvalido(n) {
+        const ruim = v => typeof v === 'number' && !Number.isFinite(v);
+        return [n.iss.aliquota, n.dps.proximo_numero, ...Object.values(n.tot_trib),
+            n.pis_cofins.aliq_pis, n.pis_cofins.aliq_cofins, n.pis_cofins.ret_ir, n.pis_cofins.ret_csll, n.pis_cofins.ret_cp,
+            ...n.por_municipio.map(m => m.aliquota)].some(ruim);
+    }
+    async function salvar() {
+        const n = NC.normalizar(lerForm());
+        if (temNumeroInvalido(n)) {
+            if (typeof showAlert === 'function') await showAlert('Há campos numéricos com valor inválido. Use só números (ex.: 2,5).', '⚠️');
+            return;
+        }
+        const antes = _salvo ? _salvo.dps.proximo_numero : 0;
+        if (_salvo && n.dps.proximo_numero < antes && typeof showConfirm === 'function'
+            && !await showConfirm('O próximo número da DPS (' + n.dps.proximo_numero + ') é menor que o salvo (' + antes + '). Isso pode repetir um número já usado e a Receita rejeitar a nota. Salvar mesmo assim?', '⚠️', 'Salvar mesmo assim', 'Cancelar')) return;
+        try {
+            const emp = lerEmpresa();
+            emp.fiscal = n;
+            localStorage.setItem('sc_empresa', JSON.stringify(emp));
+        } catch (e) {
+            if (typeof showAlert === 'function') showAlert('Não foi possível salvar: o armazenamento do navegador está cheio.', '⚠️');
+            return;
+        }
+        _salvo = n;
+        preencher(n, lerEmpresa());
+        atualizar();
+        if (typeof toast === 'function') toast('Configuração fiscal salva!', 'success');
+    }
+
+    function iniciar() {
+        const painel = el('tab-emp-fiscal');
+        if (!painel || !NC) return;
+        const emp = lerEmpresa();
+        _salvo = NC.normalizar(emp.fiscal);
+        const bf = emp.fiscal || {};
+        _notaRegEsp = String(bf.op_simples) === '3' && String(bf.reg_ap_trib_sn) === '1' && String(bf.reg_esp_trib || '0') !== '0';
+        preencher(_salvo, emp);
+        if (typeof enderecoAnexar === 'function') enderecoAnexar('nfse');
+        // municipio ou UF mudados a mao: o IBGE antigo nao vale mais e precisa ser refeito (pelo CEP ou digitado)
+        const limparIbge = () => setv('nfse-ibge', '');
+        if (el('nfse-cidade')) el('nfse-cidade').addEventListener('input', limparIbge);
+        if (el('nfse-uf')) el('nfse-uf').addEventListener('change', limparIbge);
+        painel.addEventListener('input', atualizar);
+        painel.addEventListener('change', e => { if (e.target && e.target.id === 'nf-ambiente') trocouAmbiente(); else atualizar(); });
+        // o cartao do certificado se redesenha sozinho: a situacao acompanha
+        const corpo = el('emp-cert-corpo');
+        if (corpo && raiz.MutationObserver) new MutationObserver(() => atualizar()).observe(corpo, { childList: true });
+        atualizar();
+    }
+
+    const api = { salvar, addMunicipio, removerMunicipio, atualizar, pronto: () => _pronto };
+    raiz.NfseConfig = api;
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar();
+})(window);

@@ -9,7 +9,7 @@
 
     const BANCO = 'sctech_certificado', LOJA = 'a1', CHAVE = 'atual';
     const LIMITE = 1024 * 1024;   // 1 MB
-    const FORGE_SRC = 'js/vendor/forge.min.js?v=20261217a';
+    const FORGE_SRC = 'js/vendor/forge.min.js?v=20261218a';
 
     // ---------- IndexedDB ----------
     function abrirBanco() {

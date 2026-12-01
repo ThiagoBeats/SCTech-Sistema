@@ -2659,7 +2659,31 @@ Campos:
   - Botão "💾 Salvar Configurações"
   - Nota: "As informações serão aplicadas imediatamente em todos os documentos gerados"
 
-Certificado digital (A1) (cartão logo depois de "Dados da Empresa"):
+Fiscal e NFS-e (aba "🧾 Fiscal e NFS-e" de Configurar Empresa, ao lado de Dados da Empresa):
+  - "Configurações fiscais e emissão de NFS-e" pelo Emissor Nacional: configurada uma vez, usada
+    por todas as emissões (a emissão em si vem nas próximas entregas). Fica em sc_empresa.fiscal
+  - NADA vem preenchido com alíquota: campos numéricos começam vazios e o regime precisa ser escolhido
+  - Seções: Ambiente (Testes — notas sem valor, padrão; Produção pede confirmação ao trocar);
+    Empresa no fisco (CEP da empresa preenche cidade, UF e código IBGE pelo ViaCEP; a BrasilAPI
+    não traz o IBGE: o campo fica vazio e se digita; inscrição municipal); Regime (Simples:
+    Não optante / MEI / ME-EPP; "Como paga os tributos no Simples" só para ME-EPP; regime
+    especial); Serviço padrão (código de tributação nacional de 6 dígitos, municipal de 3 e NBS
+    de 9 opcionais, descrição padrão); ISS (retenção e alíquota); Local da prestação (instalação
+    do pedido ou município da empresa); Tributos aproximados; PIS/COFINS e retenções federais
+    (só não optante, desligado por padrão); Numeração da DPS (série 1–49999, próximo número,
+    aviso ao diminuir); Ajustes por município; Certificado digital A1
+  - Regras da Receita aplicadas na tela: MEI sem alíquota, sem retenção e sem tributos federais;
+    ME-EPP pagando ISS pelo Simples: alíquota só com retenção (1,8% a 5%) e proibida sem retenção;
+    demais casos: alíquota proibida em município com convênio (tratado como ativo nesta etapa);
+    onde proibido o campo fica desabilitado: "Não informar: pela sua configuração a Receita
+    calcula/proíbe a alíquota"; regime especial e retenção também seguem a regra
+  - Rodapé "Situação da configuração": "Pronta para emitir" ou a lista do que falta (inclui
+    certificado A1 anexado e dentro da validade)
+  - O CEP/IBGE: as buscas de CEP do sistema agora também guardam o código IBGE quando a fonte informa
+  - "Dados da Empresa" continua com Regime Tributário e % de imposto estimado, que servem só às
+    estimativas do Resultado financeiro (não à NFS-e)
+
+Certificado digital (A1) (cartão na aba "Fiscal e NFS-e", antes do cartão de situação):
   - Anexar o arquivo .pfx/.p12 (até 1 MB) e digitar a senha; "Conferir e guardar"
     abre o arquivo no navegador (biblioteca node-forge, carregada só nesse
     momento) e mostra Titular, CNPJ, Válido de/até e o selo Válido / Vence em
