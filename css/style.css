@@ -3364,3 +3364,19 @@ html[data-theme="dark"] .banco-combo-lista { background: #1D1F23; border-color: 
 html[data-theme="dark"] .banco-combo-op { color: #F1F1F1; }
 html[data-theme="dark"] .banco-combo-op.ativo, html[data-theme="dark"] .banco-combo-op:hover { background: rgba(201, 247, 117, 0.12); }
 .res-selo.selo-logo { border-radius: 12px; }
+
+/* ── Emissao de NFS-e no pedido ────────────────────────────────── */
+.ne-topo { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin-bottom: 4px; }
+.ne-selo { display: inline-block; padding: 4px 12px; border-radius: 999px; font-size: 12px; font-weight: 800; letter-spacing: .3px; }
+.ne-selo-testes { background: var(--warn-bg); color: var(--warn-text); border: 1px solid #F2C924; }
+.ne-selo-prod { background: var(--danger-bg); color: #F43927; border: 1px solid #F43927; }
+.ne-prestador { background: var(--light); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; font-size: 13px; color: var(--dark); line-height: 1.5; overflow-wrap: anywhere; }
+.ne-linha { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; padding: 6px 0; border-bottom: 1px solid var(--border); font-size: 14px; }
+.ne-k { color: var(--muted); }
+.ne-v { color: var(--dark); font-weight: 600; text-align: right; min-width: 0; overflow-wrap: anywhere; }
+.ne-cont { float: right; font-weight: 400; font-size: 12px; color: var(--muted); }
+.ne-cont.ne-estouro { color: #F43927; font-weight: 700; }
+.ne-pend { margin: 0 0 8px; padding-left: 20px; color: #F43927; font-size: 13px; overflow-wrap: anywhere; }
+.ne-ok { background: var(--info-bg); color: var(--dark); border-radius: 6px; padding: 8px 12px; font-size: 13px; }
+.ne-xml { max-height: 260px; overflow: auto; background: var(--light); border: 1px solid var(--border); border-radius: 6px; padding: 10px; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--dark); margin-top: 12px; }
+html[data-theme="dark"] .ne-ok { color: #F5F6F8; }

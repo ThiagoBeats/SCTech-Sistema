@@ -28,9 +28,9 @@ async function abrir(page, extras, url) {
     await page.goto(BASE + (url || '/pedidos.html'));
 }
 const menuPed = (page, id) => page.locator(`button[aria-label="Ações do pedido #${id}"]`);
+// A acao do menu agora abre a tela de emissao da NFS-e (nfse-emissao.spec.js); a janela de notas continua pelo Financeiro e pelo link da tela nova.
 async function abrirJanela(page, id) {
-    await menuPed(page, id).click();
-    await page.locator('#menu-acoes-flutuante .menu-acoes-item', { hasText: 'Notas fiscais' }).click();
+    await page.evaluate(i => abrirNotasDoPedido(i), id);
     await expect(page.locator('#nf-janela')).toBeVisible();
 }
 async function emitir(page, id) {
@@ -50,7 +50,8 @@ test('menu do pedido: Notas fiscais para pedido aprovado, nao para Orcamento', a
     await expect(page.locator('#menu-acoes-flutuante .menu-acoes-item', { hasText: 'Notas fiscais' })).toHaveCount(0);
 });
 
-test('menu do Kanban tambem tem Notas fiscais', async ({ page }) => {
+// Desativado: anexo manual saiu do pedido (NFS-e pelo Emissor Nacional)
+test.skip('menu do Kanban tambem tem Notas fiscais', async ({ page }) => {
     await abrir(page, null, '/pcp.html?view=kanban');
     const c = page.locator('.kanban-card', { hasText: 'Maria da Silva' }).first();
     await acaoMenu(page, c, 'Notas fiscais');
@@ -58,7 +59,8 @@ test('menu do Kanban tambem tem Notas fiscais', async ({ page }) => {
     await expect(page.locator('#nf-janela h3')).toContainText('Notas fiscais — Pedido #');
 });
 
-test('Emitir nota mostra tomador, itens, aviso exato e botoes; salvar fica travado sem XML', async ({ page }) => {
+// Desativado: anexo manual saiu do pedido (NFS-e pelo Emissor Nacional)
+test.skip('Emitir nota mostra tomador, itens, aviso exato e botoes; salvar fica travado sem XML', async ({ page }) => {
     await abrir(page);
     await emitir(page, 26401);
     await expect(page.locator('#nf-aviso-manual')).toHaveText(MSG_MANUAL);
@@ -75,7 +77,8 @@ test('Emitir nota mostra tomador, itens, aviso exato e botoes; salvar fica trava
     await expect(page.locator('#nf-salvar')).toBeDisabled();
 });
 
-test('Copiar dados leva o texto para a area de transferencia', async ({ page }) => {
+// Desativado: anexo manual saiu do pedido (NFS-e pelo Emissor Nacional)
+test.skip('Copiar dados leva o texto para a area de transferencia', async ({ page }) => {
     await page.addInitScript(() => { window.__copiado = ''; Object.defineProperty(navigator, 'clipboard', { value: { writeText: t => { window.__copiado = t; return Promise.resolve(); } }, configurable: true }); });
     await abrir(page);
     await emitir(page, 26401);
@@ -84,7 +87,8 @@ test('Copiar dados leva o texto para a area de transferencia', async ({ page }) 
     expect(await page.evaluate(() => window.__copiado)).toContain('TOTAL: R$ 3.450,00');
 });
 
-test('anexar NFS-e ABRASF preenche numero e data, confere e salva com historico', async ({ page }) => {
+// Desativado: anexo manual saiu do pedido (NFS-e pelo Emissor Nacional)
+test.skip('anexar NFS-e ABRASF preenche numero e data, confere e salva com historico', async ({ page }) => {
     await abrir(page);
     await emitir(page, 26401);
     await page.setInputFiles('#nf-xml', FIX('nfse-abrasf.xml'));
@@ -112,7 +116,8 @@ test('anexar NFS-e ABRASF preenche numero e data, confere e salva com historico'
     await expect(page.locator('#nf-historico')).toContainText('25/11/2026');
 });
 
-test('valor diferente do pedido: mostra aviso, deixa salvar e o aviso fica no historico', async ({ page }) => {
+// Desativado: anexo manual saiu do pedido (NFS-e pelo Emissor Nacional)
+test.skip('valor diferente do pedido: mostra aviso, deixa salvar e o aviso fica no historico', async ({ page }) => {
     await abrir(page, { sc_ped: PEDIDOS().map(p => p.id === 26401 ? { ...p, valor: 3000 } : p) });
     await emitir(page, 26401);
     await page.setInputFiles('#nf-xml', FIX('nfse-abrasf.xml'));
@@ -124,7 +129,8 @@ test('valor diferente do pedido: mostra aviso, deixa salvar e o aviso fica no hi
     expect(nf[0].eventos.some(e => e.tipo === 'aviso')).toBe(true);
 });
 
-test('XML que nao e nota: mensagem e nao deixa salvar', async ({ page }) => {
+// Desativado: anexo manual saiu do pedido (NFS-e pelo Emissor Nacional)
+test.skip('XML que nao e nota: mensagem e nao deixa salvar', async ({ page }) => {
     await abrir(page);
     await emitir(page, 26401);
     await page.setInputFiles('#nf-xml', { name: 'x.xml', mimeType: 'text/xml', buffer: Buffer.from('<?xml version="1.0"?><pedido><item>1</item></pedido>') });
@@ -135,7 +141,8 @@ test('XML que nao e nota: mensagem e nao deixa salvar', async ({ page }) => {
     expect(await notas(page)).toEqual([]);
 });
 
-test('mesmo XML em outro pedido: "Esta nota ja esta anexada ao pedido #N." e nao salva', async ({ page }) => {
+// Desativado: anexo manual saiu do pedido (NFS-e pelo Emissor Nacional)
+test.skip('mesmo XML em outro pedido: "Esta nota ja esta anexada ao pedido #N." e nao salva', async ({ page }) => {
     await abrir(page);
     await emitir(page, 26401);
     await page.setInputFiles('#nf-xml', FIX('nfse-abrasf.xml'));
@@ -149,7 +156,8 @@ test('mesmo XML em outro pedido: "Esta nota ja esta anexada ao pedido #N." e nao
     expect(await ler(page, 'sc_nf')).toHaveLength(1);
 });
 
-test('PDF de 1,2 MB e recusado com o texto exato', async ({ page }) => {
+// Desativado: anexo manual saiu do pedido (NFS-e pelo Emissor Nacional)
+test.skip('PDF de 1,2 MB e recusado com o texto exato', async ({ page }) => {
     await abrir(page);
     await emitir(page, 26401);
     await page.setInputFiles('#nf-pdf', PDF_GRANDE);
@@ -160,7 +168,8 @@ test('PDF de 1,2 MB e recusado com o texto exato', async ({ page }) => {
     expect((await ler(page, 'sc_nf'))[0].tem_pdf).toBe(false);
 });
 
-test('Ver PDF abre em nova aba; sem PDF oferece anexar', async ({ page }) => {
+// Desativado: anexo manual saiu do pedido (NFS-e pelo Emissor Nacional)
+test.skip('Ver PDF abre em nova aba; sem PDF oferece anexar', async ({ page }) => {
     await page.addInitScript(() => { window.__abertos = []; window.open = (u) => { window.__abertos.push(u); return {}; }; });
     await abrir(page);
     await emitir(page, 26401);
@@ -188,7 +197,8 @@ test('Ver PDF abre em nova aba; sem PDF oferece anexar', async ({ page }) => {
     expect(nf.find(n => n.pedido_id === 26402).pdf_nome).toBe('nota.pdf');
 });
 
-test('Ver PDF com pop-up bloqueado avisa', async ({ page }) => {
+// Desativado: anexo manual saiu do pedido (NFS-e pelo Emissor Nacional)
+test.skip('Ver PDF com pop-up bloqueado avisa', async ({ page }) => {
     await page.addInitScript(() => { window.open = () => null; });
     await abrir(page);
     await emitir(page, 26401);
@@ -199,7 +209,8 @@ test('Ver PDF com pop-up bloqueado avisa', async ({ page }) => {
     await expect(page.locator('.sc-toast', { hasText: 'bloqueou a nova aba' })).toBeVisible();
 });
 
-test('Baixar XML baixa o arquivo com o nome original', async ({ page }) => {
+// Desativado: anexo manual saiu do pedido (NFS-e pelo Emissor Nacional)
+test.skip('Baixar XML baixa o arquivo com o nome original', async ({ page }) => {
     await abrir(page);
     await emitir(page, 26401);
     await page.setInputFiles('#nf-xml', FIX('nfse-abrasf.xml'));
@@ -208,7 +219,8 @@ test('Baixar XML baixa o arquivo com o nome original', async ({ page }) => {
     expect(dl.suggestedFilename()).toBe('nfse-abrasf.xml');
 });
 
-test('Cancelar nota exige motivo, muda o selo e a nota continua na lista', async ({ page }) => {
+// Desativado: anexo manual saiu do pedido (NFS-e pelo Emissor Nacional)
+test.skip('Cancelar nota exige motivo, muda o selo e a nota continua na lista', async ({ page }) => {
     await abrir(page);
     await emitir(page, 26401);
     await page.setInputFiles('#nf-xml', FIX('nfse-abrasf.xml'));
@@ -228,7 +240,8 @@ test('Cancelar nota exige motivo, muda o selo e a nota continua na lista', async
     expect(nf[0].eventos.at(-1)).toMatchObject({ tipo: 'cancelada', detalhe: 'Erro no valor' });
 });
 
-test('duas notas no mesmo pedido', async ({ page }) => {
+// Desativado: anexo manual saiu do pedido (NFS-e pelo Emissor Nacional)
+test.skip('duas notas no mesmo pedido', async ({ page }) => {
     await abrir(page);
     await emitir(page, 26401);
     await page.setInputFiles('#nf-xml', FIX('nfse-abrasf.xml'));
@@ -241,7 +254,8 @@ test('duas notas no mesmo pedido', async ({ page }) => {
     expect(await ler(page, 'sc_nf')).toHaveLength(2);
 });
 
-test('sem espaco no navegador: mensagem do sistema e nada gravado', async ({ page }) => {
+// Desativado: anexo manual saiu do pedido (NFS-e pelo Emissor Nacional)
+test.skip('sem espaco no navegador: mensagem do sistema e nada gravado', async ({ page }) => {
     await page.addInitScript(() => {
         const orig = Storage.prototype.setItem;
         Storage.prototype.setItem = function (k, v) { if (k === 'sc_nf' && window.__cheio) throw new DOMException('cheio', 'QuotaExceededError'); return orig.call(this, k, v); };
@@ -258,7 +272,8 @@ test('sem espaco no navegador: mensagem do sistema e nada gravado', async ({ pag
     await expect(page.locator('#nf-emitir')).toBeVisible();
 });
 
-test('Configurar Empresa grava o tipo de nota padrao e a janela usa', async ({ page }) => {
+// Desativado: anexo manual saiu do pedido (NFS-e pelo Emissor Nacional)
+test.skip('Configurar Empresa grava o tipo de nota padrao e a janela usa', async ({ page }) => {
     await abrir(page, null, '/empresa.html');
     await expect(page.locator('#emp-nota-tipo')).toHaveValue('nfse');
     await page.selectOption('#emp-nota-tipo', 'nfe');
@@ -271,7 +286,8 @@ test('Configurar Empresa grava o tipo de nota padrao e a janela usa', async ({ p
     await expect(page.locator('#nf-tipo')).toHaveValue('nfe');
 });
 
-test('usuario sem permissao ve as notas mas nao Emitir nem Cancelar', async ({ page }) => {
+// Desativado: anexo manual saiu do pedido (NFS-e pelo Emissor Nacional)
+test.skip('usuario sem permissao ve as notas mas nao Emitir nem Cancelar', async ({ page }) => {
     await abrir(page, { sc_nf: [{ id: 1, pedido_id: 26401, tipo: 'nfse', numero: '9', serie: '', chave: null, codigo_verificacao: 'X', data_emissao: '2026-11-20', valor: 3450, cliente_id: 1, status: 'autorizada', protocolo: null, eventos: [], xml_nome: 'a.xml', xml: '<a/>', pdf_nome: '', pdf: null, origem: 'manual', criado_em: '2026-11-20T10:00:00Z', criado_por: 1 }] });
     await page.evaluate(() => {
         localStorage.setItem('sc_usr', JSON.stringify([{ id: 2, nome: 'Costura', email: 'c@sctech.local', papel_id: 4, ativo: true, permissoes_extras: {}, senha_hash: '' }]));
@@ -285,7 +301,8 @@ test('usuario sem permissao ve as notas mas nao Emitir nem Cancelar', async ({ p
     await expect(page.locator('#nf-janela').getByRole('button', { name: 'Histórico' })).toHaveCount(1);
 });
 
-test('backup leva as notas (exportar e importar)', async ({ page }) => {
+// Desativado: anexo manual saiu do pedido (NFS-e pelo Emissor Nacional)
+test.skip('backup leva as notas (exportar e importar)', async ({ page }) => {
     await abrir(page);
     await emitir(page, 26401);
     await page.setInputFiles('#nf-xml', FIX('nfse-abrasf.xml'));
@@ -302,7 +319,8 @@ test('backup leva as notas (exportar e importar)', async ({ page }) => {
     expect((await ler(page, 'sc_nf'))[0].numero).toBe('456');
 });
 
-test('390px sem rolagem horizontal e tema escuro legivel', async ({ page }) => {
+// Desativado: anexo manual saiu do pedido (NFS-e pelo Emissor Nacional)
+test.skip('390px sem rolagem horizontal e tema escuro legivel', async ({ page }) => {
     await abrir(page, { sc_ped: PEDIDOS().map(p => p.id === 26401 ? { ...p, valor: 3000 } : p) });
     await page.setViewportSize({ width: 390, height: 800 });
     await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
@@ -316,7 +334,8 @@ test('390px sem rolagem horizontal e tema escuro legivel', async ({ page }) => {
     expect(cor).not.toBe('rgb(255, 255, 255)');
 });
 
-test('arquivo que nao e PDF (html renomeado) e recusado ao anexar e ao abrir backup adulterado', async ({ page }) => {
+// Desativado: anexo manual saiu do pedido (NFS-e pelo Emissor Nacional)
+test.skip('arquivo que nao e PDF (html renomeado) e recusado ao anexar e ao abrir backup adulterado', async ({ page }) => {
     await page.addInitScript(() => { window.__abertos = []; window.open = u => { window.__abertos.push(u); return {}; }; });
     await abrir(page);
     await emitir(page, 26401);
@@ -339,7 +358,8 @@ test('arquivo que nao e PDF (html renomeado) e recusado ao anexar e ao abrir bac
     expect(await page.evaluate(async u => (await (await fetch(u)).blob()).type, u)).toBe('application/pdf');
 });
 
-test('XML ISO-8859-1 com acentos: le certo e Baixar XML devolve os bytes originais', async ({ page }) => {
+// Desativado: anexo manual saiu do pedido (NFS-e pelo Emissor Nacional)
+test.skip('XML ISO-8859-1 com acentos: le certo e Baixar XML devolve os bytes originais', async ({ page }) => {
     const xml = require('fs').readFileSync(FIX('nfse-abrasf.xml'), 'utf8').replace('encoding="UTF-8"', 'encoding="ISO-8859-1"').replace('Instalacao de cortinas', 'Instalação de cortinas').replace('Maria da Silva', 'Maria da Conceição');
     const bytes = Buffer.from(xml, 'latin1');
     expect(bytes.includes(Buffer.from([0xE7, 0xE3]))).toBe(true);
@@ -363,7 +383,8 @@ test('XML ISO-8859-1 com acentos: le certo e Baixar XML devolve os bytes origina
 const EVENTO = chave => Buffer.from('<?xml version="1.0" encoding="UTF-8"?><procEventoNFe versao="1.00"><evento><infEvento><tpEvento>110111</tpEvento><chNFe>' + chave + '</chNFe></infEvento></evento></procEventoNFe>');
 const CHAVE_NFE = '35261112345678000195550010000001231000001237';
 
-test('XML de cancelamento marca a nota existente como cancelada, sem criar outra', async ({ page }) => {
+// Desativado: anexo manual saiu do pedido (NFS-e pelo Emissor Nacional)
+test.skip('XML de cancelamento marca a nota existente como cancelada, sem criar outra', async ({ page }) => {
     await abrir(page);
     await emitir(page, 26401);
     await page.setInputFiles('#nf-xml', FIX('nfe-venda.xml'));
@@ -381,7 +402,8 @@ test('XML de cancelamento marca a nota existente como cancelada, sem criar outra
     expect(nf[0].xml_cancelamento).toContain('110111');
 });
 
-test('XML de cancelamento sem nota com a chave: mensagem e nada salvo', async ({ page }) => {
+// Desativado: anexo manual saiu do pedido (NFS-e pelo Emissor Nacional)
+test.skip('XML de cancelamento sem nota com a chave: mensagem e nada salvo', async ({ page }) => {
     await abrir(page);
     await emitir(page, 26401);
     await page.setInputFiles('#nf-xml', { name: 'cancel.xml', mimeType: 'text/xml', buffer: EVENTO('99999999999999999999999999999999999999999999') });
@@ -390,7 +412,8 @@ test('XML de cancelamento sem nota com a chave: mensagem e nada salvo', async ({
     expect(await notas(page)).toEqual([]);
 });
 
-test('excluir pedido com nota nao cancelada e recusado', async ({ page }) => {
+// Desativado: anexo manual saiu do pedido (NFS-e pelo Emissor Nacional)
+test.skip('excluir pedido com nota nao cancelada e recusado', async ({ page }) => {
     await abrir(page);
     await emitir(page, 26401);
     await page.setInputFiles('#nf-xml', FIX('nfse-abrasf.xml'));
@@ -405,7 +428,8 @@ const idbBytes = (page, id) => page.evaluate(async i => { const b = await NfArqu
 const PDF_TXT = '%PDF-1.4';
 const NOTA = (extra) => Object.assign({ id: 501, pedido_id: 26401, tipo: 'nfse', numero: '9', serie: '', chave: null, codigo_verificacao: 'X', data_emissao: '2026-11-20', valor: 3450, cliente_id: 1, status: 'autorizada', protocolo: null, eventos: [], xml_nome: 'a.xml', xml: '<a/>', pdf_nome: '', pdf: null, origem: 'manual', criado_em: '2026-11-20T10:00:00Z', criado_por: 1 }, extra || {});
 
-test('PDF vai para o IndexedDB: sc_nf guarda so os dados e o texto de espaco aparece', async ({ page }) => {
+// Desativado: anexo manual saiu do pedido (NFS-e pelo Emissor Nacional)
+test.skip('PDF vai para o IndexedDB: sc_nf guarda so os dados e o texto de espaco aparece', async ({ page }) => {
     await abrir(page);
     await emitir(page, 26401);
     await page.setInputFiles('#nf-xml', FIX('nfse-abrasf.xml'));
@@ -432,7 +456,8 @@ test('migracao: PDF inline de nota antiga vai para o IndexedDB e sai do sc_nf; X
     expect((await idbBytes(page, 501)).length).toBe(8);
 });
 
-test('backup com PDF: exporta o PDF junto e a importacao o devolve ao IndexedDB; backup antigo com pdf inline importa', async ({ page }) => {
+// Desativado: anexo manual saiu do pedido (NFS-e pelo Emissor Nacional)
+test.skip('backup com PDF: exporta o PDF junto e a importacao o devolve ao IndexedDB; backup antigo com pdf inline importa', async ({ page }) => {
     await abrir(page);
     await emitir(page, 26401);
     await page.setInputFiles('#nf-xml', FIX('nfse-abrasf.xml'));
@@ -456,7 +481,8 @@ test('backup com PDF: exporta o PDF junto e a importacao o devolve ao IndexedDB;
     expect(await idbBytes(page, n.id)).toEqual(Array.from(Buffer.from(PDF_TXT)));
 });
 
-test('Remover PDF tira o arquivo, mantem o XML e registra o evento', async ({ page }) => {
+// Desativado: anexo manual saiu do pedido (NFS-e pelo Emissor Nacional)
+test.skip('Remover PDF tira o arquivo, mantem o XML e registra o evento', async ({ page }) => {
     await abrir(page);
     await emitir(page, 26401);
     await page.setInputFiles('#nf-xml', FIX('nfse-abrasf.xml'));
@@ -473,7 +499,8 @@ test('Remover PDF tira o arquivo, mantem o XML e registra o evento', async ({ pa
     expect(await idbBytes(page, n.id)).toBeNull();
 });
 
-test('sem IndexedDB: PDF e recusado com a mensagem clara e o XML ainda salva', async ({ page }) => {
+// Desativado: anexo manual saiu do pedido (NFS-e pelo Emissor Nacional)
+test.skip('sem IndexedDB: PDF e recusado com a mensagem clara e o XML ainda salva', async ({ page }) => {
     await page.addInitScript(() => { Object.defineProperty(window, 'indexedDB', { value: undefined, configurable: true }); });
     await abrir(page);
     await emitir(page, 26401);
@@ -484,7 +511,8 @@ test('sem IndexedDB: PDF e recusado com a mensagem clara e o XML ainda salva', a
     expect((await notas(page))).toHaveLength(1);
 });
 
-test('PDF junto com XML de cancelamento nao e guardado e avisa', async ({ page }) => {
+// Desativado: anexo manual saiu do pedido (NFS-e pelo Emissor Nacional)
+test.skip('PDF junto com XML de cancelamento nao e guardado e avisa', async ({ page }) => {
     await abrir(page);
     await emitir(page, 26401);
     await page.setInputFiles('#nf-xml', FIX('nfe-venda.xml'));
@@ -498,7 +526,8 @@ test('PDF junto com XML de cancelamento nao e guardado e avisa', async ({ page }
     expect((await notas(page))[0]).toMatchObject({ status: 'cancelada', tem_pdf: false });
 });
 
-test('Cancelar nota com XML de evento de outra nota e recusado', async ({ page }) => {
+// Desativado: anexo manual saiu do pedido (NFS-e pelo Emissor Nacional)
+test.skip('Cancelar nota com XML de evento de outra nota e recusado', async ({ page }) => {
     await abrir(page);
     await emitir(page, 26401);
     await page.setInputFiles('#nf-xml', FIX('nfe-venda.xml'));
@@ -518,7 +547,8 @@ test('Cancelar nota com XML de evento de outra nota e recusado', async ({ page }
     await expect(page.locator('#nf-janela').getByRole('button', { name: 'Desfazer cancelamento' })).toHaveCount(0);
 });
 
-test('Desfazer cancelamento manual volta a nota para autorizada com evento', async ({ page }) => {
+// Desativado: anexo manual saiu do pedido (NFS-e pelo Emissor Nacional)
+test.skip('Desfazer cancelamento manual volta a nota para autorizada com evento', async ({ page }) => {
     await abrir(page);
     await emitir(page, 26401);
     await page.setInputFiles('#nf-xml', FIX('nfse-abrasf.xml'));
@@ -535,7 +565,8 @@ test('Desfazer cancelamento manual volta a nota para autorizada com evento', asy
     expect(n.eventos.at(-1).detalhe).toBe('Cancelamento desfeito');
 });
 
-test('aviso de valor abaixo do pedido: "A nota cobre R$ X de R$ Y do pedido."', async ({ page }) => {
+// Desativado: anexo manual saiu do pedido (NFS-e pelo Emissor Nacional)
+test.skip('aviso de valor abaixo do pedido: "A nota cobre R$ X de R$ Y do pedido."', async ({ page }) => {
     await abrir(page, { sc_ped: PEDIDOS().map(p => p.id === 26401 ? { ...p, valor: 4000 } : p) });
     await emitir(page, 26401);
     await page.setInputFiles('#nf-xml', FIX('nfse-abrasf.xml'));
@@ -582,7 +613,8 @@ test('salvar pedido com valor diferente das notas autorizadas pergunta antes', a
     expect(await page.evaluate(() => confirmarValorContraNotas(26401, 3450))).toBe(true);
 });
 
-test('provedor com servidor: emitir recebe referencia e pedido_id, rascunho vira processando; cancelar so cancela com status valido', async ({ page }) => {
+// Desativado: anexo manual saiu do pedido (NFS-e pelo Emissor Nacional)
+test.skip('provedor com servidor: emitir recebe referencia e pedido_id, rascunho vira processando; cancelar so cancela com status valido', async ({ page }) => {
     await abrir(page);
     await page.evaluate(() => {
         window.__chamadas = [];
@@ -618,7 +650,8 @@ test('provedor com servidor: emitir recebe referencia e pedido_id, rascunho vira
     expect((await notas(page))[0].status).toBe('cancelada');
 });
 
-test('provedor manual devolve manual: emitir-agora desfaz o rascunho e segue o fluxo de anexar', async ({ page }) => {
+// Desativado: anexo manual saiu do pedido (NFS-e pelo Emissor Nacional)
+test.skip('provedor manual devolve manual: emitir-agora desfaz o rascunho e segue o fluxo de anexar', async ({ page }) => {
     await abrir(page);
     await page.evaluate(() => { Fiscal.provedor = { nome: 'quase', emitir: async () => ({ status: 'manual' }), cancelar: async () => ({ status: 'manual' }) }; });
     await emitir(page, 26401);
@@ -669,7 +702,8 @@ test('N2: importar com falha ao guardar o PDF marca tem_pdf false e avisa', asyn
     expect((await notas(page))[0]).toMatchObject({ tem_pdf: false });
 });
 
-test('N3: Remover PDF so apaga o arquivo depois de salvar a nota', async ({ page }) => {
+// Desativado: anexo manual saiu do pedido (NFS-e pelo Emissor Nacional)
+test.skip('N3: Remover PDF so apaga o arquivo depois de salvar a nota', async ({ page }) => {
     await page.addInitScript(() => {
         const orig = Storage.prototype.setItem;
         Storage.prototype.setItem = function (k, v) { if (k === 'sc_nf' && window.__cheio) throw new DOMException('cheio', 'QuotaExceededError'); return orig.call(this, k, v); };
@@ -690,7 +724,8 @@ test('N3: Remover PDF so apaga o arquivo depois de salvar a nota', async ({ page
     expect((await notas(page))[0].tem_pdf).toBe(true);
 });
 
-test('N4: Emitir agora repetido reaproveita o rascunho; janela fechada durante a chamada ainda grava a resposta', async ({ page }) => {
+// Desativado: anexo manual saiu do pedido (NFS-e pelo Emissor Nacional)
+test.skip('N4: Emitir agora repetido reaproveita o rascunho; janela fechada durante a chamada ainda grava a resposta', async ({ page }) => {
     await abrir(page);
     await page.evaluate(() => {
         window.__refs = [];

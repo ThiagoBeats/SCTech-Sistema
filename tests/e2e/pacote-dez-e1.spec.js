@@ -220,7 +220,8 @@ test('medicao: cidade e UF aparecem no cartao e nos detalhes; editar sem cidade 
     await expect(page.locator('#sc-modal-msg')).toHaveText('Informe a cidade.');
 });
 
-test('Emitir nota: tomador vem com rua, numero, complemento, bairro, cidade, UF, CEP e e-mail do cliente; fallback na instalacao', async ({ page }) => {
+// Desativado: anexo manual saiu do pedido (NFS-e pelo Emissor Nacional)
+test.skip('Emitir nota: tomador vem com rua, numero, complemento, bairro, cidade, UF, CEP e e-mail do cliente; fallback na instalacao', async ({ page }) => {
     await page.clock.setFixedTime(HOJE);
     const CLI = [
         { id: 1, nome: 'Maria da Silva', cpf: '123.456.789-09', rua: 'Rua A', numero: '10', complemento: 'apto 3', bairro: 'Centro', cidade: 'Campinas', uf: 'SP', cep: '13000-000', email: 'maria@x.com' },

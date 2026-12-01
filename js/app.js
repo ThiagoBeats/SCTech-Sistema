@@ -4772,7 +4772,7 @@ function abrirMenuAcoesPedido(ev, id) {
             ? { icone: '🏷️', rotulo: 'Imprimir etiquetas', acao: () => abrirImpressaoEtiquetas(id) }
             : { icone: '🏷️', rotulo: 'Imprimir etiquetas', bloqueado: true, dica: 'Liberado a partir de "Pronto p/ Instalação"', acao: () => toast(msgEtiquetaBloqueada(p), 'warning', 4500) },
         { icone: '⏱', rotulo: 'Ver timeline', acao: () => verTimeline(id) },
-        (status !== 'Orçamento' || _pedidoTemNota(id)) && typeof abrirNotasDoPedido === 'function' ? { icone: '🧾', rotulo: 'Notas fiscais', acao: () => abrirNotasDoPedido(id) } : null,
+        (status !== 'Orçamento' || _pedidoTemNota(id)) && typeof abrirNfseDoPedido === 'function' ? { icone: '🧾', rotulo: 'Notas fiscais', acao: () => abrirNfseDoPedido(id) } : null,
         podeEditar ? { sep: true } : null,
         podeEditar ? { icone: '🗑️', rotulo: 'Excluir pedido', perigo: true, acao: () => excluirPedido(id) } : null,
     ]);
@@ -8408,7 +8408,7 @@ function _menuAcoesCardPedido(p, { podeVoltar, podeAvancar } = {}) {
             ? { icone: '🏷️', rotulo: 'Imprimir etiquetas', onclick: `abrirImpressaoEtiquetas(${p.id})` }
             : { icone: '🏷️', rotulo: 'Imprimir etiquetas', bloqueado: true, dica: 'Liberado a partir de "Pronto p/ Instalação"', onclick: `toast(msgEtiquetaBloqueada(db.pedidos.find(x => x.id == ${p.id})), 'warning', 4500)` },
         { icone: '⏱', rotulo: 'Ver timeline', onclick: `verTimeline(${p.id})` },
-        { icone: '🧾', rotulo: 'Notas fiscais', onclick: `abrirNotasDoPedido(${p.id})`, oculto: (normalizarStatus(p.status) === 'Orçamento' && !_pedidoTemNota(p.id)) || typeof abrirNotasDoPedido !== 'function' },
+        { icone: '🧾', rotulo: 'Notas fiscais', onclick: `abrirNfseDoPedido(${p.id})`, oculto: (normalizarStatus(p.status) === 'Orçamento' && !_pedidoTemNota(p.id)) || typeof abrirNfseDoPedido !== 'function' },
         { icone: '←', rotulo: 'Voltar etapa', onclick: `moverStatus(${p.id},-1)`, oculto: !podeVoltar },
         { icone: '→', rotulo: 'Avançar etapa', onclick: `moverStatus(${p.id},1)`, oculto: !podeAvancar }
     ]);
