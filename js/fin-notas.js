@@ -17,6 +17,9 @@ const NF_STATUS = {
     processando: ['Processando', 'fin-badge-blue'], rejeitada: ['Rejeitada', 'fin-badge-red']
 };
 
+// Anexar nota feita fora (modo manual) saiu da tela do pedido: a NFS-e agora e emitida pelo SCTech (js/nfse-emissao.js).
+// O codigo fica aqui, desligado; ligue para voltar o botao "Emitir nota" na janela de notas do pedido.
+const NOTA_ANEXO_MANUAL_NO_PEDIDO = false;
 let _nfEst = null; // estado da janela de emissao
 
 const _nfEsc = s => escapeHtml(String(s == null ? '' : s));
@@ -126,7 +129,11 @@ async function _nfLerXmlArquivo(file) {
 }
 
 // ---------- janela do pedido ----------
-function abrirNotasDoPedido(pedidoId) {
+// origem: 'pedido' (link da tela de emissao da NFS-e) esconde o anexo manual (NOTA_ANEXO_MANUAL_NO_PEDIDO); qualquer outra
+// origem (Financeiro > Notas etc.) mantem o botao "Emitir nota" como sempre.
+let _nfOrigemJanela = 'financeiro';
+function abrirNotasDoPedido(pedidoId, origem) {
+    _nfOrigemJanela = origem === 'pedido' ? 'pedido' : 'financeiro';
     const ped = db.pedidos.find(p => p.id == pedidoId);
     if (!ped || !_nfPodeVer()) return;
     _nfJanela('nf-janela', `Notas fiscais — Pedido #${_nfEsc(formatPedidoId(ped.id))}`, '', 820);
@@ -164,7 +171,7 @@ function _nfRenderLista(pedidoId) {
     o.querySelector('.modal-body').innerHTML = `
         <div class="nf-topo">
             <span class="nf-resumo">${ped ? _nfEsc(ped.clienteNome || '') + ' · R$ ' + _nfBrl(ped.valor) : ''}</span>
-            ${pode ? `<button type="button" class="btn btn-success" id="nf-btn-emitir" onclick="emitirNotaPedido(${_nfEsc(id)})">Emitir nota</button>` : ''}
+            ${pode && (NOTA_ANEXO_MANUAL_NO_PEDIDO || _nfOrigemJanela !== 'pedido') ? `<button type="button" class="btn btn-success" id="nf-btn-emitir" onclick="emitirNotaPedido(${_nfEsc(id)})">Emitir nota</button>` : ''}
         </div>
         <div class="nf-lista">${linhas || '<p class="nf-vazio">Nenhuma nota fiscal neste pedido.</p>'}</div>
         <p class="nf-espaco" id="nf-espaco">Notas fiscais ocupam ${_nfEspacoMb()} MB no navegador.</p>`;

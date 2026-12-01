@@ -1367,6 +1367,7 @@ Na janela do carrinho:
       mensal do saldo" (12 meses até o mês atual, na conta escolhida na tela). Cada um com PDF, Excel e Imprimir
       (documento claro, paisagem).
     * O alerta "falta de caixa" do sino continua levando a esta aba.
+  - ATUALIZADO (NFS-e pelo Emissor Nacional): "🧾 Notas fiscais" no menu ⋮ do pedido agora abre a tela "Emitir NFS-e" (ver a secao "Emitir NFS-e no pedido" no fim deste arquivo). O anexo manual (botao Emitir nota da janela abaixo) saiu da tela do pedido: o código continua, desligado em NOTA_ANEXO_MANUAL_NO_PEDIDO = false (js/fin-notas.js). As notas já registradas aparecem pelo botão "Notas já registradas neste pedido" da tela nova e pelo Financeiro > Notas, que não mudou.
   - Notas fiscais do pedido (modo manual): no menu ⋮ do pedido (Pedidos, Painel inicial e Painel de Produção — lista e
     Kanban), "🧾 Notas fiscais", para pedido fora de Orçamento. A janela "Notas fiscais — Pedido #N" lista as notas
     (tipo NF-e/NFS-e, número e série ou código de verificação, data, valor e selo Autorizada/Cancelada) com Ver PDF,
@@ -2682,6 +2683,24 @@ Fiscal e NFS-e (aba "🧾 Fiscal e NFS-e" de Configurar Empresa, ao lado de Dado
   - O CEP/IBGE: as buscas de CEP do sistema agora também guardam o código IBGE quando a fonte informa
   - "Dados da Empresa" continua com Regime Tributário e % de imposto estimado, que servem só às
     estimativas do Resultado financeiro (não à NFS-e)
+
+Emitir NFS-e no pedido (entrega 2; o envio à Receita vem na entrega 3):
+  - Menu ⋮ do pedido (Pedidos, Painel inicial, Painel de Produção) > "🧾 Notas fiscais" abre a janela "Emitir NFS-e — Pedido #N"
+    (continua só para pedido fora de Orçamento ou com nota registrada)
+  - Selo do ambiente: "TESTES — sem valor" ou "PRODUÇÃO" (vem das Configurações fiscais SALVAS)
+  - Prestador (só leitura: empresa, CNPJ, IM, regime, município) com o link "Editar em Configurações fiscais"
+  - Tomador (do cadastro do cliente; editável só para esta nota): nome, CPF/CNPJ, e-mail, CEP, rua, número, complemento,
+    bairro, cidade, UF e código IBGE da cidade. O IBGE vem do CEP (ViaCEP, depois BrasilAPI); sem ele digita-se
+  - Serviço: código de tributação nacional, local da prestação e a discriminação do serviço, editável, com contador (máx. 1000):
+    descrição padrão (se houver) + uma linha por ambiente "Cortina Sala — 3,20 m × 2,60 m — R$ 1.500,00" (o valor é o do tecido do
+    ambiente, a mesma conta que fecha o total do pedido; nunca nomes de estoque, códigos ou kits) + linhas de diferença
+    (Acessórios, Instalação, Desconto, Ajuste do pedido) para a soma bater com o total + "Pedido #N". Passou de 1000: resume os ambientes
+  - Valores e tributos: total do pedido (a nota sai com ele), ISS (alíquota só onde a regra da Receita exige; senão "alíquota não informada"),
+    retenção, tributos aproximados, PIS/COFINS e retenções federais em reais (não optante; % da config sobre o valor do serviço)
+  - "Antes de emitir": lista do que falta ou está errado (configuração fiscal, certificado A1 presente e válido, tomador, discriminação)
+    com o link "Abrir Configurações fiscais". "Emitir NFS-e" fica desabilitado enquanto houver pendência
+  - "Ver XML da DPS": prévia do XML (sem assinatura; o servidor assina na entrega 3). Muda quando se edita qualquer campo
+  - Nesta versão "Emitir NFS-e" mostra "Servidor de emissão ainda não disponível nesta versão." e não grava nada nem reserva número
 
 Certificado digital (A1) (cartão na aba "Fiscal e NFS-e", antes do cartão de situação):
   - Anexar o arquivo .pfx/.p12 (até 1 MB) e digitar a senha; "Conferir e guardar"

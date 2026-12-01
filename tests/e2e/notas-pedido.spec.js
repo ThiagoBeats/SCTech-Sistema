@@ -28,9 +28,9 @@ async function abrir(page, extras, url) {
     await page.goto(BASE + (url || '/pedidos.html'));
 }
 const menuPed = (page, id) => page.locator(`button[aria-label="Ações do pedido #${id}"]`);
+// A acao do menu agora abre a tela de emissao da NFS-e (nfse-emissao.spec.js); a janela de notas continua pelo Financeiro e pelo link da tela nova.
 async function abrirJanela(page, id) {
-    await menuPed(page, id).click();
-    await page.locator('#menu-acoes-flutuante .menu-acoes-item', { hasText: 'Notas fiscais' }).click();
+    await page.evaluate(i => abrirNotasDoPedido(i), id);
     await expect(page.locator('#nf-janela')).toBeVisible();
 }
 async function emitir(page, id) {
@@ -54,8 +54,9 @@ test('menu do Kanban tambem tem Notas fiscais', async ({ page }) => {
     await abrir(page, null, '/pcp.html?view=kanban');
     const c = page.locator('.kanban-card', { hasText: 'Maria da Silva' }).first();
     await acaoMenu(page, c, 'Notas fiscais');
-    await expect(page.locator('#nf-janela')).toBeVisible();
-    await expect(page.locator('#nf-janela h3')).toContainText('Notas fiscais — Pedido #');
+    // a acao do menu abre a tela de emissao da NFS-e (detalhes em nfse-emissao.spec.js)
+    await expect(page.locator('#nfse-emissao')).toBeVisible();
+    await expect(page.locator('#nfse-emissao h3')).toContainText('Emitir NFS-e — Pedido #');
 });
 
 test('Emitir nota mostra tomador, itens, aviso exato e botoes; salvar fica travado sem XML', async ({ page }) => {

@@ -1,0 +1,247 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert');
+const D = require('../js/nfse-dps-core.js');
+const N = require('../js/nfse-config-core.js');
+
+const AGORA = new Date('2026-12-01T13:00:00Z');   // 10:00 em Brasilia
+const EMPRESA = { razao_social: 'EMPRESA TESTE LTDA', cnpj: '12.345.678/0001-95' };
+const CLIENTE = { id: 1, nome: 'Maria da Silva', cpf: '123.456.789-09', rua: 'Rua A', numero: '10', bairro: 'Centro', cidade: 'Campinas', uf: 'SP', cep: '13000-000', email: 'maria@x.com' };
+const amb = (nome, l, a, v) => ({ amb: nome, largura: l, altura: a, tecidos: [{ tecidoNome: 'Linho Premium', total_material: v }], total_material: v });
+const PEDIDO3 = { id: 26401, clienteId: 1, valor: 3450, ambientes: [amb('Sala', 3.2, 2.6, 1500), amb('Quarto', 2.5, 2.5, 1200), amb('Cozinha', 1.8, 1.4, 750)] };
+const base = extra => Object.assign(N.padrao(), { municipio_ibge: '4106902', uf: 'PR', cep: '80020310', servico: { c_trib_nac: '140101', c_trib_mun: '', c_nbs: '', descricao_padrao: '' } }, extra);
+const FISCAL_ME = () => base({ op_simples: '3', reg_ap_trib_sn: '1', tot_trib: { p_sn: 6, fed: null, est: null, mun: null } });
+const montar = (extra, fiscal) => D.montarDps(Object.assign({ pedido: PEDIDO3, cliente: CLIENTE, empresa: EMPRESA, fiscal: fiscal || FISCAL_ME(), agora: AGORA, tomadorIbge: '3509502' }, extra || {}));
+
+test('discriminacao: 3 ambientes, texto exato (sem nomes de estoque)', () => {
+    const t = D.discriminacao(PEDIDO3, N.padrao());
+    assert.strictEqual(t, [
+        'Cortina Sala — 3,20 m × 2,60 m — R$ 1.500,00',
+        'Cortina Quarto — 2,50 m × 2,50 m — R$ 1.200,00',
+        'Cortina Cozinha — 1,80 m × 1,40 m — R$ 750,00',
+        'Pedido #26401'].join('\n'));
+    assert.ok(!/Linho/.test(t));
+});
+
+test('discriminacao: descricao padrao no topo', () => {
+    const f = base({ servico: { c_trib_nac: '140101', c_trib_mun: '', c_nbs: '', descricao_padrao: 'Fornecimento e instalação de cortinas' } });
+    assert.ok(D.discriminacao(PEDIDO3, f).startsWith('Fornecimento e instalação de cortinas\nCortina Sala'));
+});
+
+test('discriminacao: instalacao, acessorios e desconto viram linhas e a soma bate com o total', () => {
+    const p = { id: 7, valor: 3100, maoObra: 400, total_acessorios: 200, desconto_valor: 300, ambientes: [amb('Sala', 3, 2.5, 2800)] };
+    const t = D.discriminacao(p, N.padrao());
+    assert.strictEqual(t, ['Cortina Sala — 3,00 m × 2,50 m — R$ 2.800,00', 'Acessórios — R$ 200,00', 'Instalação — R$ 400,00', 'Desconto — -R$ 300,00', 'Pedido #7'].join('\n'));
+    assert.strictEqual(2800 + 200 + 400 - 300, 3100);
+});
+
+test('discriminacao: valor do pedido diferente da conta vira "Ajuste do pedido" e a soma bate', () => {
+    const p = { id: 8, valor: 1000, ambientes: [amb('Sala', 3, 2.5, 900)] };
+    assert.ok(D.discriminacao(p, N.padrao()).includes('Ajuste do pedido — R$ 100,00'));
+    const q = { id: 9, valor: 800, ambientes: [amb('Sala', 3, 2.5, 900)] };
+    assert.ok(D.discriminacao(q, N.padrao()).includes('Ajuste do pedido — -R$ 100,00'));
+});
+
+test('discriminacao: sem ambientes usa uma linha com o total', () => {
+    assert.strictEqual(D.discriminacao({ id: 5, valor: 1234.5 }, N.padrao()), 'Serviços do pedido — R$ 1.234,50\nPedido #5');
+});
+
+test('discriminacao: acima de 1000 caracteres resume os ambientes e mantem o total', () => {
+    const ambs = []; let soma = 0;
+    for (let i = 0; i < 40; i++) { ambs.push(amb('Ambiente com nome comprido numero ' + i, 3, 2.5, 100)); soma += 100; }
+    const p = { id: 10, valor: soma, ambientes: ambs };
+    const t = D.discriminacao(p, N.padrao());
+    assert.ok(t.length <= 1000);
+    assert.strictEqual(t, 'Cortinas — 40 ambientes — R$ 4.000,00\nPedido #10');
+});
+
+test('montarDps ME-EPP sem retencao: sem pAliq, pTotTribSN, Id de 45 caracteres, valores e dhEmi', () => {
+    const r = montar({ numero: 42 });
+    assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
+    assert.strictEqual(r.id, 'DPS' + '4106902' + '2' + '12345678000195' + '00001' + '000000000000042');
+    assert.strictEqual(r.id.length, 45);
+    assert.ok(r.xml.includes('<infDPS Id="' + r.id + '">'));
+    assert.ok(!r.xml.includes('pAliq>'));
+    assert.ok(!r.xml.includes('<pAliq'));
+    assert.ok(r.xml.includes('<pTotTribSN>6.00</pTotTribSN>'));
+    assert.ok(r.xml.includes('<vServ>3450.00</vServ>'));
+    assert.ok(r.xml.includes('<dhEmi>2026-12-01T09:58:00-03:00</dhEmi>'));
+    assert.ok(r.xml.includes('<dCompet>2026-12-01</dCompet>'));
+    assert.ok(r.xml.includes('<tpAmb>2</tpAmb>'));
+    assert.ok(r.xml.includes('<regTrib><opSimpNac>3</opSimpNac><regApTribSN>1</regApTribSN><regEspTrib>0</regEspTrib></regTrib>'));
+    assert.ok(r.xml.includes('<serie>1</serie><nDPS>42</nDPS>'));
+    assert.ok(!r.xml.includes('Signature'));
+    assert.ok(!/<[a-z]+:[A-Za-z]/.test(r.xml.replace('<?xml', '')));   // sem prefixo de namespace
+    assert.ok(r.xml.startsWith('<?xml version="1.0" encoding="UTF-8"?><DPS xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.01">'));
+});
+
+test('montarDps ordem do xs:sequence', () => {
+    const x = montar().xml;
+    const ordem = ['<tpAmb>', '<dhEmi>', '<verAplic>', '<serie>', '<nDPS>', '<dCompet>', '<tpEmit>', '<cLocEmi>', '<prest>', '<toma>', '<serv>', '<valores>'];
+    let ult = -1;
+    for (const e of ordem) { const i = x.indexOf(e); assert.ok(i > ult, e); ult = i; }
+    assert.ok(x.indexOf('<vServPrest>') < x.indexOf('<trib>'));
+    assert.ok(x.indexOf('<tribMun>') < x.indexOf('<totTrib>'));
+});
+
+test('montarDps ME-EPP com retencao: pAliq presente (2.50) e tpRetISSQN 2', () => {
+    const f = FISCAL_ME(); f.iss = { trib_issqn: '1', tp_ret: '2', aliquota: 2.5 };
+    const r = montar({}, f);
+    assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
+    assert.ok(r.xml.includes('<tribMun><tribISSQN>1</tribISSQN><tpRetISSQN>2</tpRetISSQN><pAliq>2.50</pAliq></tribMun>'));
+});
+
+test('montarDps MEI: sem regApTribSN, sem pAliq, indTotTrib 0, sem tribFed', () => {
+    const r = montar({}, base({ op_simples: '2' }));
+    assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
+    assert.ok(r.xml.includes('<regTrib><opSimpNac>2</opSimpNac><regEspTrib>0</regEspTrib></regTrib>'));
+    assert.ok(!r.xml.includes('pAliq'));
+    assert.ok(!r.xml.includes('regApTribSN'));
+    assert.ok(r.xml.includes('<totTrib><indTotTrib>0</indTotTrib></totTrib>'));
+    assert.ok(!r.xml.includes('tribFed'));
+});
+
+test('montarDps nao optante: pTotTrib fed/est/mun, sem pAliq (convenio ativo); PIS/COFINS e retencoes em valores', () => {
+    const f = base({ op_simples: '1', tot_trib: { p_sn: null, fed: 13.45, est: 0, mun: 3 } });
+    f.pis_cofins = { usar: true, cst: '01', aliq_pis: 0.65, aliq_cofins: 3, ret_pis_cofins: '1', ret_ir: 1.5, ret_csll: 1, ret_cp: 11 };
+    const r = montar({ pedido: { id: 1, valor: 1000, ambientes: [amb('Sala', 3, 2, 1000)] } }, f);
+    assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
+    assert.ok(r.xml.includes('<totTrib><pTotTrib><pTotTribFed>13.45</pTotTribFed><pTotTribEst>0.00</pTotTribEst><pTotTribMun>3.00</pTotTribMun></pTotTrib></totTrib>'));
+    assert.ok(!r.xml.includes('<pAliq>'));
+    assert.ok(r.xml.includes('<tribFed><piscofins><CST>01</CST><vBCPisCofins>1000.00</vBCPisCofins><pAliqPis>0.65</pAliqPis><pAliqCofins>3.00</pAliqCofins><vPis>6.50</vPis><vCofins>30.00</vCofins><tpRetPisCofins>1</tpRetPisCofins></piscofins><vRetCP>110.00</vRetCP><vRetIRRF>15.00</vRetIRRF><vRetCSLL>10.00</vRetCSLL></tribFed>'));
+    assert.ok(!r.xml.includes('regApTribSN'));
+    assert.ok(r.xml.includes('<tribFed>') && r.xml.indexOf('</tribMun>') < r.xml.indexOf('<tribFed>') && r.xml.indexOf('</tribFed>') < r.xml.indexOf('<totTrib>'));
+});
+
+test('montarDps nao optante: PIS/COFINS com arredondamento de 2 casas', () => {
+    const f = base({ op_simples: '1', tot_trib: { p_sn: null, fed: 1, est: 1, mun: 1 } });
+    f.pis_cofins = { usar: true, cst: '01', aliq_pis: 0.65, aliq_cofins: 3, ret_pis_cofins: '', ret_ir: null, ret_csll: null, ret_cp: null };
+    const r = montar({ pedido: { id: 1, valor: 333.33, ambientes: [amb('Sala', 3, 2, 333.33)] } }, f);
+    assert.ok(r.xml.includes('<vPis>2.17</vPis><vCofins>10.00</vCofins>'), r.xml);   // 2,166645 -> 2,17 ; 9,9999 -> 10,00
+});
+
+test('montarDps nao optante sem alíquota local: ajuste por municipio so zera o que o regime proibe', () => {
+    const f = base({ op_simples: '1', tot_trib: { p_sn: null, fed: 1, est: 1, mun: 1 }, por_municipio: [{ ibge: '3509502', nome: 'Campinas', c_trib_mun: '007', aliquota: 3, tp_ret: '' }] });
+    const r = montar({}, f);
+    assert.ok(r.xml.includes('<cTribMun>007</cTribMun>'));
+    assert.ok(!r.xml.includes('pAliq'));   // nao optante com convenio ativo: proibida
+});
+
+test('montarDps tomador CPF e CNPJ, com complemento e e-mail', () => {
+    let r = montar({ tomador: { complemento: 'Apto 5' } });
+    assert.ok(r.xml.includes('<toma><CPF>12345678909</CPF><xNome>Maria da Silva</xNome><end><endNac><cMun>3509502</cMun><CEP>13000000</CEP></endNac><xLgr>Rua A</xLgr><nro>10</nro><xCpl>Apto 5</xCpl><xBairro>Centro</xBairro></end><email>maria@x.com</email></toma>'), r.xml);
+    r = montar({ tomador: { doc: '11.222.333/0001-81', nome: 'Loja LTDA', email: '' } });
+    assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
+    assert.ok(r.xml.includes('<toma><CNPJ>11222333000181</CNPJ><xNome>Loja LTDA</xNome>'));
+    assert.ok(!r.xml.includes('<email>'));
+});
+
+test('montarDps local da prestacao: instalacao usa o IBGE do local; empresa usa o da empresa', () => {
+    let r = montar({ localIbge: '3550308' });
+    assert.ok(r.xml.includes('<cLocPrestacao>3550308</cLocPrestacao>'));
+    r = montar({}, Object.assign(FISCAL_ME(), { local_prestacao: 'empresa' }));
+    assert.ok(r.xml.includes('<cLocPrestacao>4106902</cLocPrestacao>'));
+    r = montar({});
+    assert.ok(r.xml.includes('<cLocPrestacao>3509502</cLocPrestacao>'));   // sem localIbge: o do tomador
+});
+
+test('montarDps escapa & < > " e nao deixa o nome quebrar o XML', () => {
+    const r = montar({ tomador: { nome: 'Silva & "Filhos" <ME>' }, discriminacao: 'Cortina "A" & <B>\nPedido #1' });
+    assert.ok(r.xml.includes('<xNome>Silva &amp; &quot;Filhos&quot; &lt;ME&gt;</xNome>'));
+    assert.ok(r.xml.includes('<xDescServ>Cortina &quot;A&quot; &amp; &lt;B&gt;\nPedido #1</xDescServ>'));
+});
+
+test('montarDps: discriminacao editada vale e passa de 1000 caracteres e recusada', () => {
+    const r = montar({ discriminacao: 'x'.repeat(1001) });
+    assert.strictEqual(r.ok, false);
+    assert.ok(r.erros.some(e => /1000 caracteres/.test(e)));
+    assert.strictEqual(montar({ discriminacao: 'x'.repeat(1000) }).ok, true);
+});
+
+test('montarDps: pendencias bloqueiam (config vazia, tomador sem doc/endereco/IBGE, CNPJ ruim, pedido sem valor)', () => {
+    let r = D.montarDps({ pedido: PEDIDO3, cliente: CLIENTE, empresa: EMPRESA, fiscal: N.padrao(), agora: AGORA, tomadorIbge: '3509502' });
+    assert.strictEqual(r.ok, false);
+    assert.ok(r.erros.some(e => /Simples Nacional/.test(e)));
+    r = montar({ cliente: { id: 2, nome: 'Sem Doc' }, tomadorIbge: '' });
+    assert.strictEqual(r.ok, false);
+    ['CPF ou o CNPJ', 'CEP', 'IBGE', 'rua', 'bairro'].forEach(p => assert.ok(r.erros.some(e => e.includes(p)), p));
+    r = montar({ empresa: { cnpj: '12.345.678/0001-96' } });
+    assert.ok(r.erros.some(e => /CNPJ não é válido/.test(e)));
+    r = montar({ pedido: { id: 1, valor: 0, ambientes: [] } });
+    assert.ok(r.erros.some(e => /não tem valor/.test(e)));
+    r = montar({ tomador: { doc: '111.111.111-11' } });
+    assert.ok(r.erros.some(e => /CPF não é válido/.test(e)));
+});
+
+test('montarDps: ambiente producao -> tpAmb 1; Id com serie e numero com zeros a esquerda; fuso fixo -03:00 independente da hora UTC', () => {
+    const f = FISCAL_ME(); f.ambiente = 'producao'; f.dps = { serie: '7', proximo_numero: 123 };
+    const r = montar({ agora: new Date('2026-12-02T02:30:00Z') }, f);   // 23:30 do dia 1 em Brasilia
+    assert.ok(r.xml.includes('<tpAmb>1</tpAmb>'));
+    assert.ok(r.xml.includes('<dhEmi>2026-12-01T23:28:00-03:00</dhEmi>'));
+    assert.ok(r.xml.includes('<dCompet>2026-12-01</dCompet>'));
+    assert.ok(r.id.endsWith('00007000000000000123'));
+});
+
+test('montarDps: valor com centavos e o IM quando ha', () => {
+    const f = FISCAL_ME(); f.inscricao_municipal = '12345';
+    const r = montar({ pedido: { id: 1, valor: 1234.5, ambientes: [amb('Sala', 3, 2, 1234.5)] } }, f);
+    assert.ok(r.xml.includes('<vServ>1234.50</vServ>'));
+    assert.ok(r.xml.includes('<CNPJ>12345678000195</CNPJ><IM>12345</IM><regTrib>'));
+});
+
+test('cpfValido / cnpjValido', () => {
+    assert.ok(D.cpfValido('12345678909'));
+    assert.ok(!D.cpfValido('12345678900'));
+    assert.ok(D.cnpjValido('12345678000195'));
+    assert.ok(!D.cnpjValido('11111111111111'));
+});
+
+test('I1: ajuste do municipio que torna a aliquota obrigatoria (ME-EPP regAp=1, retido) sem aliquota BLOQUEIA, nunca XML sem pAliq', () => {
+    const f = FISCAL_ME();
+    f.por_municipio = [{ ibge: '3509502', nome: 'Campinas', c_trib_mun: '', aliquota: null, tp_ret: '2' }];
+    const r = montar({}, f);
+    assert.strictEqual(r.ok, false);
+    assert.ok(r.erros.some(e => /Ajuste do município 3509502/.test(e) && /alíquota do ISS/.test(e)), JSON.stringify(r.erros));
+    // com aliquota valida no ajuste, sai com pAliq
+    f.por_municipio[0].aliquota = 2.5;
+    const ok = montar({}, f);
+    assert.strictEqual(ok.ok, true, JSON.stringify(ok.erros));
+    assert.ok(ok.xml.includes('<tpRetISSQN>2</tpRetISSQN><pAliq>2.50</pAliq>'));
+    // aliquota abaixo do minimo de 1,8 apos virar retido
+    f.por_municipio[0].aliquota = 1.5;
+    const baixo = montar({}, f);
+    assert.strictEqual(baixo.ok, false);
+    assert.ok(baixo.erros.some(e => /entre 1,8% e 5%/.test(e)));
+});
+
+test('centavos: dois ambientes com meio-centavo nao geram "Ajuste do pedido" de 1 centavo e a soma bate', () => {
+    const p = { id: 3, valor: 20.01, ambientes: [amb('A', 1, 1, 10.005), amb('B', 1, 1, 10.005)] };
+    const t = D.discriminacao(p, N.padrao());
+    assert.ok(!/Ajuste/.test(t), t);
+    const valores = [...t.matchAll(/R\$ ([\d.]+),(\d\d)/g)].map(m => Number(m[1].replace('.', '')) * 100 + Number(m[2]));
+    assert.strictEqual(valores.reduce((a, b) => a + b, 0), 2001);
+    // diferenca de 2 centavos ou mais continua aparecendo
+    assert.ok(D.discriminacao({ id: 4, valor: 20.03, ambientes: [amb('A', 1, 1, 10), amb('B', 1, 1, 10)] }, N.padrao()).includes('Ajuste do pedido — R$ 0,03'));
+});
+
+test('pedido legado de ambiente unico (sem ambientes) mostra a linha do ambiente', () => {
+    const p = { id: 6, valor: 1500, maoObra: 300, amb: 'Sala', tecidoId: 5, largura: 3, altura: 2.5, total_material: 1200 };
+    assert.strictEqual(D.discriminacao(p, N.padrao()), ['Cortina Sala — 3,00 m × 2,50 m — R$ 1.200,00', 'Instalação — R$ 300,00', 'Pedido #6'].join('\n'));
+});
+
+test('limites do XSD: nome, rua, numero, complemento, bairro e IM; quebras de linha viram espaco', () => {
+    const r = montar({ tomador: { nome: 'n'.repeat(301), rua: 'r'.repeat(256), numero: '1'.repeat(61), complemento: 'c'.repeat(157), bairro: 'b'.repeat(61) } });
+    assert.strictEqual(r.ok, false);
+    ['o nome', 'a rua', 'o número', 'o complemento', 'o bairro'].forEach(x => assert.ok(r.erros.some(e => e.includes(x)), x));
+    const f = FISCAL_ME(); f.inscricao_municipal = '1'.repeat(16);
+    assert.ok(montar({}, f).erros.some(e => /Inscrição municipal/.test(e)));
+    const ok = montar({ tomador: { rua: 'Rua A\nfundos' } });
+    assert.ok(ok.xml.includes('<xLgr>Rua A fundos</xLgr>'));
+});
+
+test('PIS/COFINS em centavos inteiros: meio-centavo arredonda para cima', () => {
+    const f = base({ op_simples: '1', tot_trib: { p_sn: null, fed: 1, est: 1, mun: 1 } });
+    f.pis_cofins = { usar: true, cst: '01', aliq_pis: 0.65, aliq_cofins: 3, ret_pis_cofins: '', ret_ir: null, ret_csll: null, ret_cp: null };
+    const r = montar({ pedido: { id: 1, valor: 3450, ambientes: [amb('Sala', 3, 2, 3450)] } }, f);
+    assert.ok(r.xml.includes('<vPis>22.43</vPis><vCofins>103.50</vCofins>'), r.xml);   // 22,425 -> 22,43
+});

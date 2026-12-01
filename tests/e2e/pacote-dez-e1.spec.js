@@ -233,8 +233,8 @@ test('Emitir nota: tomador vem com rua, numero, complemento, bairro, cidade, UF,
     await entrar(page, BASE, { sc_ped: PED, sc_cli: CLI, sc_empresa: { razao_social: 'X Ltda', cnpj: '12.345.678/0001-95' } });
     await page.goto(BASE + '/pedidos.html');
     const abrirEmitir = async id => {
-        await page.locator(`button[aria-label="Ações do pedido #${id}"]`).click();
-        await page.locator('#menu-acoes-flutuante .menu-acoes-item', { hasText: 'Notas fiscais' }).click();
+        // o menu do pedido abre a tela da NFS-e; o anexo manual segue valendo na janela aberta pelo Financeiro
+        await page.evaluate(i => abrirNotasDoPedido(i), id);
         await page.locator('#nf-btn-emitir').click();
         await expect(page.locator('#nf-emitir')).toBeVisible();
     };
