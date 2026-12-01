@@ -2777,6 +2777,18 @@ Servidor local da NFS-e (servidor/, só módulos do Node + js/vendor/forge.min.j
   - O certificado do servidor da Receita é SEMPRE verificado. Se a cadeia for desconhecida (raiz ICP-Brasil), coloque o .pem em
     servidor/ca/ (veja servidor/LEIA-ME.txt); a mensagem de erro diz isso
 
+Diagnóstico da NFS-e (entrega 5a, para o teste real com a Receita):
+  - Cartão "Diagnóstico da NFS-e" na aba "Fiscal e NFS-e": "Gerar relatório" abre o texto numa janela com Copiar, Baixar .txt
+    (diagnostico-nfse-AAAA-MM-DD-HHMM.txt) e Limpar registros. O relatório tem a configuração fiscal resumida e sua validação,
+    o certificado (titular, CNPJ, validade, sha256 — nunca senha/chave/arquivo), as tentativas do pedido, os últimos eventos do
+    navegador (200 em localStorage sc_nfse_diag) e do servidor (500 em memória)
+  - "Copiar detalhes para o suporte" em toda mensagem de erro/rejeição/pendência/conflito da emissão, no histórico do pedido
+    e no resultado do "Testar conexão"
+  - Servidor: servidor/diagnostico.js grava servidor/logs/nfse-AAAA-MM-DD.log (uma linha JSON por evento; fora do .git e nunca servida)
+    e escreve uma linha curta por evento na janela preta; rota POST /api/nfse/diagnostico { limite, limpar }
+  - js/diag-core.js (limparSegredos) é usado pelos dois lados: senha, chaves privadas/PEM, .pfx somem; dpsXmlGZipB64 vira só o tamanho
+  - servidor/LEIA-ME.txt: seção "TESTANDO A NFS-e (para quem tem o certificado)"
+
 Pré-visualização do Cabeçalho:
   - Card que aparece após preencher ao menos nome ou logo
   - Mostra exatamente como o cabeçalho será renderizado nos documentos

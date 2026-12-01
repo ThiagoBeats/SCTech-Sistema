@@ -12,6 +12,9 @@ const Servidor = require('../servidor/servidor.js');
 const Sefin = require('../servidor/sefin.js');
 const { iniciarSefinFalsa } = require('./sefin-falsa.js');
 
+// diagnostico (servidor/diagnostico.js): estes testes nunca escrevem em servidor/logs nem na janela preta
+process.env.SCTECH_LOG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'sctech-logs-'));
+process.env.SCTECH_DIAG_CONSOLE = '0';
 const pfxArq = n => fs.readFileSync(path.join(__dirname, 'fixtures', 'certificado', n));
 const SENHA = 'teste123';
 const CNPJ = '12345678000195';
@@ -30,7 +33,7 @@ async function subir(opcoes) {
     opcoes = opcoes || {};
     const S = await iniciarSefinFalsa(opcoes.fake);
     const cfg = { urlTestes: S.url, casTestes: opcoes.semCa ? [] : [S.caPem], timeoutMs: opcoes.timeoutMs || 15000, prazoMs: opcoes.prazoMs };
-    const srv = Servidor.criarServidor({ sefin: cfg });
+    const srv = Servidor.criarServidor({ sefin: cfg, diagnostico: opcoes.diagnostico });
     await new Promise(r => srv.listen(0, '127.0.0.1', r));
     const porta = srv.address().port;
     const A = {
@@ -757,4 +760,172 @@ test('R3: rejeitada ou nao_enviada libera a posse: outro pedido pode usar o nume
 test('R2.3: 401 vira desconhecido (consulta antes de reenviar); 403 continua certificado recusado', async () => {
     assert.strictEqual(Sefin.interpretarEmissao(401, Buffer.alloc(0)).resultado, 'desconhecido');
     assert.strictEqual(Sefin.interpretarEmissao(403, Buffer.alloc(0)).resultado, 'rejeitada');
+});
+
+
+// ---------- diagnostico (entrega 5a) ----------
+const lerLog = pasta => fs.readdirSync(pasta).filter(n => /^nfse-\d{4}-\d{2}-\d{2}\.log$/.test(n)).map(n => fs.readFileSync(path.join(pasta, n), 'utf8')).join('');
+
+test('diagnostico: depois de certificado, emissao, rejeicao, consulta e teste, NADA (arquivo, buffer, janela, rota) tem a senha, a chave privada ou o .pfx', async () => {
+    const pasta = fs.mkdtempSync(path.join(os.tmpdir(), 'sctech-diag-'));
+    const linhas = [];
+    const A = await subir({ diagnostico: { pasta, console: l => linhas.push(l) } });
+    try {
+        const pfxB64 = pfxArq('teste-aes.pfx').toString('base64');
+        const sha = await A.certificado();
+        A.S.modo = 'rejeitada';
+        const rej = await emitir(A, sha, 31);
+        assert.strictEqual(rej.json.resultado, 'rejeitada');
+        A.S.modo = 'autorizada';
+        const aut = await emitir(A, sha, 31);
+        assert.strictEqual(aut.json.resultado, 'autorizada');
+        assert.strictEqual((await consultar(A, sha, 32)).json.existe, false);
+        assert.strictEqual((await A.api('testar-conexao', { sha256: sha, ambiente: 'testes', municipioIbge: '4106902' })).json.resultado, true);
+        // senha errada tambem passa pelo registro
+        await A.api('certificado', { pfxB64, senha: 'errada-QqQ-77' });
+        const rota = await A.api('diagnostico', { limite: 500 });
+        assert.strictEqual(rota.status, 200);
+        assert.strictEqual(rota.json.ok, true);
+
+        const arquivo = lerLog(pasta), buffer = JSON.stringify(rota.json), janela = linhas.join('\n');
+        assert.ok(arquivo.length > 0 && buffer.length > 0 && janela.length > 0);
+        [['arquivo', arquivo], ['buffer', buffer], ['janela', janela], ['rota', rota.texto]].forEach(([nome, txt]) => {
+            ['teste123', 'errada-QqQ-77', 'PRIVATE KEY', pfxB64.slice(0, 120), pfxB64.slice(-120)].forEach(s => assert.ok(!txt.includes(s), nome + ' contem ' + s.slice(0, 20)));
+        });
+        // o log tem o XML da DPS assinada, o status HTTP, os erros da rejeicao e o certificado (so dados publicos)
+        const ev = arquivo.trim().split('\n').map(l => JSON.parse(l));
+        const tipos = ev.map(e => e.tipo);
+        ['certificado', 'dps_assinada', 'envio_inicio', 'tls', 'http_resposta', 'emissao_resultado', 'consulta_resultado', 'testar_passo', 'testar_conexao'].forEach(t => assert.ok(tipos.includes(t), t));
+        const dps = ev.find(e => e.tipo === 'dps_assinada');
+        assert.ok(dps.xml.includes('<Signature') && dps.xml.includes('<infDPS Id="' + idDe(31) + '"'));
+        assert.strictEqual(dps.algoritmo, 'sha1');
+        assert.strictEqual(dps.idDps, idDe(31));
+        const ini = ev.find(e => e.tipo === 'envio_inicio');
+        assert.strictEqual(ini.metodo, 'POST');
+        assert.ok(ini.url.endsWith('/API/SefinNacional/nfse'), ini.url);
+        assert.strictEqual(ini.caminhoTestes, '/API/SefinNacional');
+        assert.strictEqual(ini.ambiente, 'testes');
+        assert.ok(ini.tamanhoXml > 100);
+        const tls = ev.find(e => e.tipo === 'tls');
+        assert.strictEqual(tls.ok, true);
+        assert.ok(tls.servidorEmissor || tls.servidorAssunto, 'emissor/assunto do certificado do servidor');
+        assert.match(tls.protocolo, /TLS/);
+        const h400 = ev.find(e => e.tipo === 'http_resposta' && e.status === 400);
+        assert.ok(h400 && h400.contentType && h400.cabecalhos['content-type'], 'resposta 400 com cabecalhos');
+        assert.ok(JSON.stringify(h400.corpo).includes('E0600'));
+        const res = ev.filter(e => e.tipo === 'emissao_resultado');
+        assert.strictEqual(res[0].resultado, 'rejeitada');
+        assert.strictEqual(res[0].httpStatus, 400);
+        assert.strictEqual(res[0].erros[0].codigo, 'E0600');
+        assert.strictEqual(res[0].pedido_id, '1');
+        assert.ok(Number.isFinite(res[0].ms));
+        assert.strictEqual(res[1].resultado, 'autorizada');
+        assert.match(res[1].chave, /^\d{50}$/);
+        const okCert = ev.find(e => e.tipo === 'certificado' && e.ok);
+        assert.match(okCert.titular, /EMPRESA TESTE LTDA/);
+        assert.strictEqual(okCert.cnpj, CNPJ);
+        assert.ok(okCert.validoAte);
+        const falhaCert = ev.find(e => e.tipo === 'certificado' && !e.ok);
+        assert.strictEqual(falhaCert.erro, 'senha');
+        // resposta de sucesso: XML da NFS-e descompactado tambem no registro, base64 nao
+        const h201 = ev.find(e => e.tipo === 'http_resposta' && e.status === 201);
+        assert.ok(h201.xmlDescompactado.includes('<infNFSe Id="NFS'));
+        assert.ok(!/GZipB64"?:\s*"[A-Za-z0-9+/=]{60,}/.test(arquivo));
+        // janela preta: uma linha curta em portugues por evento
+        assert.ok(janela.split('\n').every(l => /^\[NFS-e \d\d:\d\d:\d\d\] /.test(l)));
+        assert.match(janela, /Envio DPS\d{3}…0031 → HTTP 400 em \d+ ms: rejeitada: E0600 Aliquota do ISSQN/);
+        assert.match(janela, /Envio DPS\d{3}…0031 → HTTP 201 em \d+ ms: autorizada/);
+        assert.match(janela, /Conexão segura ok com/);
+        assert.match(janela, /Certificado carregado: EMPRESA TESTE LTDA/);
+        assert.match(janela, /Certificado NÃO carregado: senha/);
+        assert.match(janela, /Testar conexão funcionou/);
+        // o buffer devolvido pela rota e o mesmo que o arquivo, ja limpo
+        assert.strictEqual(rota.json.eventos.length, ev.length);
+        assert.ok(rota.json.servidor.pastaLogs === pasta && rota.json.servidor.node);
+    } finally { await A.fechar(); }
+});
+
+test('diagnostico: falha de TLS (raiz desconhecida) e excecao interna deixam evento com codigo e pilha', async () => {
+    const pasta = fs.mkdtempSync(path.join(os.tmpdir(), 'sctech-diag-'));
+    const A = await subir({ semCa: true, diagnostico: { pasta, console: false } });
+    try {
+        const sha = await A.certificado();
+        await emitir(A, sha, 33);
+        const ev = (await A.api('diagnostico', { limite: 100 })).json.eventos;
+        const tls = ev.find(e => e.tipo === 'tls');
+        assert.strictEqual(tls.ok, false);
+        assert.ok(['UNABLE_TO_VERIFY_LEAF_SIGNATURE', 'DEPTH_ZERO_SELF_SIGNED_CERT', 'SELF_SIGNED_CERT_IN_CHAIN', 'UNABLE_TO_GET_ISSUER_CERT_LOCALLY'].includes(tls.codigo), tls.codigo);
+        const erro = ev.find(e => e.tipo === 'http_erro');
+        assert.strictEqual(erro.enviou, false);
+        assert.strictEqual(ev.find(e => e.tipo === 'emissao_resultado').resultado, 'nao_enviada');
+        assert.ok(!ev.some(e => e.tipo === 'http_resposta'));
+    } finally { await A.fechar(); }
+    // excecao inesperada: o envio quebra por dentro -> evento 'excecao' com a pilha; a resposta nao traz detalhes
+    const linhas = [];
+    const B = await subir({ diagnostico: { pasta, console: l => linhas.push(l) } });
+    try {
+        const sha = await B.certificado();
+        const orig = Sefin.interpretarEmissao;
+        Sefin.interpretarEmissao = () => { throw new TypeError('boom interno'); };
+        let r;
+        try { r = await emitir(B, sha, 34); } finally { Sefin.interpretarEmissao = orig; }
+        assert.strictEqual(r.json.erro, 'interno');
+        assert.ok(!r.texto.includes('boom'));
+        const ex = (await B.api('diagnostico', { limite: 50 })).json.eventos.find(e => e.tipo === 'excecao');
+        assert.ok(ex && ex.mensagem === 'boom interno' && /TypeError/.test(ex.stack) && ex.onde === 'rota emitir');
+        assert.match(linhas.join('\n'), /ERRO inesperado: boom interno/);
+    } finally { await B.fechar(); }
+});
+
+test('diagnostico: a rota segue as mesmas protecoes da API (POST, JSON, X-SCTech, origem); limite e limpar', async () => {
+    const pasta = fs.mkdtempSync(path.join(os.tmpdir(), 'sctech-diag-'));
+    const A = await subir({ diagnostico: { pasta, console: false } });
+    try {
+        assert.strictEqual((await A.api('diagnostico', {}, { metodo: 'GET' })).status, 405);
+        assert.strictEqual((await A.api('diagnostico', {}, { headers: { 'X-SCTech': null } })).status, 403);
+        assert.strictEqual((await A.api('diagnostico', {}, { headers: { Origin: 'http://evil.example' } })).status, 403);
+        assert.strictEqual((await A.api('diagnostico', {}, { headers: { Host: 'evil.example' } })).status, 403);
+        assert.strictEqual((await A.api('diagnostico', {}, { headers: { 'Content-Type': 'text/plain' } })).status, 415);
+        assert.strictEqual((await A.api('diagnostico', {}, { headers: { 'Sec-Fetch-Site': 'cross-site' } })).status, 403);
+        assert.strictEqual((await A.api('diagnostico', {}, { bruto: '{' })).status, 400);
+        assert.strictEqual(A.srv.diag.total(), 0);   // recusas nao viram eventos nem tocam a Receita
+        await A.certificado(); await A.certificado();
+        let r = await A.api('diagnostico', { limite: 1 });
+        assert.strictEqual(r.json.eventos.length, 1);
+        r = await A.api('diagnostico', {});
+        assert.strictEqual(r.json.eventos.length, 2);
+        r = await A.api('diagnostico', { limpar: true });
+        assert.strictEqual(r.json.eventos.length, 0);
+        assert.ok(lerLog(pasta).length > 0, 'limpar esvazia so a memoria; os arquivos ficam');
+        assert.strictEqual(A.S.registros.length, 0);
+    } finally { await A.fechar(); }
+});
+
+test('diagnostico: buffer guarda so os ultimos 500 eventos; pasta de logs nao e servida; falha ao gravar arquivo e silenciosa', async () => {
+    const { criarDiagnostico } = require('../servidor/diagnostico.js');
+    const pasta = fs.mkdtempSync(path.join(os.tmpdir(), 'sctech-diag-'));
+    const logs = path.join(pasta, 'nova', 'logs');
+    const d = criarDiagnostico({ pasta: logs, console: false });
+    for (let i = 0; i < 520; i++) d.registrar('x', { i });
+    assert.strictEqual(d.total(), 500);
+    assert.strictEqual(d.ultimos(1000)[0].i, 20);
+    assert.strictEqual(d.ultimos(3).map(e => e.i).join(), '517,518,519');
+    assert.strictEqual(fs.readdirSync(logs).length, 1);   // pasta criada sozinha
+    assert.strictEqual(fs.readFileSync(path.join(logs, fs.readdirSync(logs)[0]), 'utf8').trim().split('\n').length, 520);
+    // arquivo no lugar da pasta: nao pode derrubar nem lancar
+    const arq = path.join(pasta, 'arquivo.txt'); fs.writeFileSync(arq, 'x');
+    const avisos = [];
+    const d2 = criarDiagnostico({ pasta: path.join(arq, 'dentro'), console: l => avisos.push(l) });
+    assert.doesNotThrow(() => { d2.registrar('a', {}); d2.registrar('b', {}); });
+    assert.strictEqual(d2.total(), 2);
+    assert.strictEqual(avisos.filter(l => /não foi possível gravar o arquivo/.test(l)).length, 1);
+    // o servidor estatico nunca serve servidor/ nem servidor/logs
+    const A = await subir({ diagnostico: { pasta, console: false } });
+    try {
+        for (const caminho of ['/servidor/logs/nfse-2026-12-01.log', '/servidor/diagnostico.js', '/servidor/logs/', '/js/../servidor/logs/x.log']) {
+            const r = await new Promise(res => http.get({ host: '127.0.0.1', port: A.porta, path: caminho }, x => { x.resume(); res(x.statusCode); }));
+            assert.strictEqual(r, 404, caminho);
+        }
+    } finally { await A.fechar(); }
+    assert.match(fs.readFileSync(path.join(Servidor.RAIZ, '.gitignore'), 'utf8'), /^servidor\/logs\/\s*$/m);
 });

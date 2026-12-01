@@ -181,10 +181,15 @@
     function caixaTeste(html) { const b = el('nf-teste-resultado'); if (b) b.innerHTML = html; }
     const passoHtml = p => '<div class="nf-passo" data-passo="' + esc(p.id) + '" style="font-size:13px;margin-top:6px;overflow-wrap:anywhere"><span style="color:' + (p.ok ? '#1a9d4d' : '#F43927') + ';font-weight:700">'
         + (p.ok ? '✅ ' : '❌ ') + '</span>' + esc(p.texto) + (p.detalhe ? '<div style="font-size:11px;color:#8F8F8F;margin-left:22px">' + esc(p.detalhe) + '</div>' : '') + '</div>';
-    const erroTeste = t => '<div id="nf-teste-erro" style="color:#F43927;font-size:13px">' + esc(t) + '</div>';
+    // Botao "Copiar detalhes para o suporte" (relatorio de diagnostico, sem senha) em toda mensagem de falha do teste.
+    const btSuporte = () => typeof NfseDiag !== 'undefined'
+        ? '<div style="margin-top:10px"><button type="button" class="btn btn-outline btn-sm" id="nf-teste-suporte" onclick="NfseDiag.copiarDetalhes({})">Copiar detalhes para o suporte</button></div>' : '';
+    const erroTeste = t => { dg('testar_conexao_tela', { erro: t }); return '<div id="nf-teste-erro" style="color:#F43927;font-size:13px">' + esc(t) + '</div>' + btSuporte(); };
+    const dg = (tipo, d) => { try { if (typeof NfseDiag !== 'undefined') NfseDiag.registrar(tipo, d); } catch (e) { /* diagnostico nunca atrapalha */ } };
     async function testarConexao() {
         const n = NC.normalizar(lerForm());
         if (!/^\d{7}$/.test(n.municipio_ibge)) { caixaTeste(erroTeste('Informe o código IBGE do município da empresa para testar.')); return; }
+        dg('testar_conexao_clique', { ambiente: n.ambiente, caminhoTestes: n.caminho_testes, municipioIbge: n.municipio_ibge });
         const bt = el('nf-testar-conexao');
         if (bt) bt.disabled = true;
         caixaTeste('<div style="font-size:13px;color:#8F8F8F">Testando a conexão com a Receita…</div>');
@@ -197,9 +202,11 @@
             const j = r.json || {};
             if (!j.ok) { caixaTeste(erroTeste(j.mensagem || 'O teste não pôde ser feito.')); return; }
             if (j.precisaSenha) NfseServidor.esquecerLocal();
+            dg('testar_conexao_tela', { resultado: !!j.resultado, passos: (j.passos || []).map(p => ({ id: p.id, ok: p.ok, texto: p.texto, codigo: p.codigo })) });
             caixaTeste('<div id="nf-teste-titulo" style="font-weight:700;color:' + (j.resultado ? '#1a9d4d' : '#F43927') + '">' + (j.resultado ? 'Conexão com a Receita funcionando' : 'A conexão com a Receita não está pronta') + '</div>'
                 + (j.passos || []).map(passoHtml).join('')
-                + '<div style="font-size:11px;color:#8F8F8F;margin-top:8px">Ambiente testado: ' + (n.ambiente === 'producao' ? 'Produção' : 'Testes') + '. Nenhuma nota é emitida neste teste.</div>');
+                + '<div style="font-size:11px;color:#8F8F8F;margin-top:8px">Ambiente testado: ' + (n.ambiente === 'producao' ? 'Produção' : 'Testes') + '. Nenhuma nota é emitida neste teste.</div>'
+                + (j.resultado ? '' : btSuporte()));
         } finally { if (bt) bt.disabled = false; }
     }
     async function esquecerSenha() {

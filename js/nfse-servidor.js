@@ -14,7 +14,20 @@
 
     // POST /api/nfse/<rota>. Resolve { status, json }. Rejeita com { offline:true, mensagem } se nao falou com o servidor
     // ou se o tempo acabou (o chamador decide o que isso significa: antes de enviar = nada saiu; durante o envio = resultado desconhecido).
+    // Diagnostico: cada chamada deixa rota, status, duracao e um resumo do resultado em NfseDiag (NUNCA o corpo enviado: tem senha e arquivo do certificado).
+    const dg = (tipo, d) => { try { if (typeof NfseDiag !== 'undefined') NfseDiag.registrar(tipo, d); } catch (e) { /* diagnostico nunca atrapalha */ } };
     async function api(rota, corpo, ms) {
+        const t0 = Date.now();
+        try {
+            const r = await apiBruta(rota, corpo, ms);
+            if (rota !== 'diagnostico') dg('api', Object.assign({ rota, status: r.status, ms: Date.now() - t0 }, typeof NfseDiag !== 'undefined' ? NfseDiag.resumoApi(r.json) : {}));
+            return r;
+        } catch (e) {
+            if (rota !== 'diagnostico') dg('api', { rota, offline: true, abortou: !!(e && e.abortou), ms: Date.now() - t0, mensagem: e && e.mensagem });
+            throw e;
+        }
+    }
+    async function apiBruta(rota, corpo, ms) {
         const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
         const t = ctl ? setTimeout(() => ctl.abort(), ms || 30000) : null;
         let r;

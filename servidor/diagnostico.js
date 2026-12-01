@@ -1,0 +1,99 @@
+'use strict';
+// Registro de eventos da NFS-e no servidor (diagnostico para o teste real com a Receita).
+// - Buffer em memoria (ultimos 500 eventos) + arquivo servidor/logs/nfse-AAAA-MM-DD.log (uma linha JSON por evento; a pasta e criada
+//   so na primeira gravacao; fica fora das pastas servidas pelo servidor e no .gitignore).
+// - Uma linha curta em portugues por evento na janela preta (console.log).
+// - TUDO passa por DiagCore.limparSegredos antes de ir para o buffer, o arquivo ou a janela: senha, chave privada e .pfx nunca saem daqui.
+//   Quem chama tambem nao deve passar esses dados (a senha do certificado nem entra neste modulo).
+// Pasta dos logs: opcao { pasta } > variavel de ambiente SCTECH_LOG_DIR > servidor/logs. SCTECH_DIAG_CONSOLE=0 silencia a janela (testes).
+
+const fs = require('node:fs');
+const path = require('node:path');
+const { limparSegredos } = require('../js/diag-core.js');
+
+const MAX_EVENTOS = 500;
+const PASTA_PADRAO = path.join(__dirname, 'logs');
+
+const dois = n => String(n).padStart(2, '0');
+const dataLocal = d => d.getFullYear() + '-' + dois(d.getMonth() + 1) + '-' + dois(d.getDate());
+const horaLocal = d => dois(d.getHours()) + ':' + dois(d.getMinutes()) + ':' + dois(d.getSeconds());
+const curto = id => { const s = String(id || ''); return s.length > 14 ? s.slice(0, 6) + '…' + s.slice(-4) : s; };
+const rotaDe = url => { try { return new URL(url).pathname; } catch (e) { return String(url || ''); } };
+const erros1 = ev => (ev.erros && ev.erros.length) ? ': ' + ev.erros.slice(0, 2).map(e => [e.codigo, e.descricao].filter(Boolean).join(' ')).join('; ') : '';
+
+// Uma linha curta em portugues (sem a hora) para a janela preta.
+function resumo(ev) {
+    const id = ev.idDps ? curto(ev.idDps) : '';
+    const ms = ev.ms != null ? ' em ' + ev.ms + ' ms' : '';
+    switch (ev.tipo) {
+        case 'servidor_iniciado': return 'Servidor pronto (Node ' + ev.node + ', ' + ev.plataforma + ', ' + ev.autoridadesExtras + ' certificado(s) extra(s) em servidor/ca). Registros em ' + ev.pastaLogs;
+        case 'certificado': return ev.ok ? 'Certificado carregado: ' + ev.titular + ' (CNPJ ' + ev.cnpj + ', vale até ' + ev.validoAte + ')' : 'Certificado NÃO carregado: ' + (ev.erro || '') + ' ' + (ev.mensagem || '');
+        case 'certificado_esquecido': return 'Certificado esquecido (a senha será pedida de novo)';
+        case 'envio_inicio': return 'Enviando ' + id + ' → ' + ev.metodo + ' ' + ev.url + ' (assinatura ' + ev.algoritmo + ', XML ' + ev.tamanhoXml + ' bytes)';
+        case 'dps_assinada': return 'DPS ' + id + ' assinada (' + ev.algoritmo + ', ' + ev.tamanhoXml + ' bytes)';
+        case 'http_pedido': return ev.metodo + ' ' + rotaDe(ev.url);
+        case 'tls': return ev.ok
+            ? 'Conexão segura ok com ' + (ev.servidorAssunto || 'a Receita') + ' (emissor: ' + (ev.servidorEmissor || '?') + ')' + ms
+            : 'Conexão segura FALHOU: ' + (ev.codigo || '') + ms + (ev.servidorEmissor ? ' (emissor do servidor: ' + ev.servidorEmissor + ')' : '');
+        case 'http_resposta': return ev.metodo + ' ' + rotaDe(ev.url) + ' → HTTP ' + ev.status + ms;
+        case 'http_erro': return ev.metodo + ' ' + rotaDe(ev.url) + ' → falha ' + (ev.codigo || '') + ms + (ev.enviou ? ' (a requisição já tinha sido enviada)' : '');
+        case 'emissao_resultado': {
+            const http = ev.httpStatus ? 'HTTP ' + ev.httpStatus : 'sem resposta HTTP';
+            return 'Envio ' + (id || '(sem id)') + ' → ' + http + ms + ': '
+                + (ev.resultado || ev.erro || '?') + (ev.erros && ev.erros.length ? erros1(ev) : (ev.mensagem ? ' — ' + ev.mensagem : ''));
+        }
+        case 'consulta_resultado': return 'Consulta ' + id + ' → ' + (ev.existe === true ? 'a nota existe' + (ev.chave ? ' (chave ' + ev.chave + ')' : '') : ev.existe === false ? 'não existe' : 'inconclusiva') + (ev.mensagem ? ' — ' + ev.mensagem : '') + ms;
+        case 'testar_passo': return 'Testar conexão: ' + (ev.ok ? 'ok' : 'FALHOU') + ' — ' + ev.texto;
+        case 'testar_conexao': return 'Testar conexão ' + (ev.resultado ? 'funcionou' : 'NÃO funcionou') + ms;
+        case 'excecao': return 'ERRO inesperado: ' + (ev.mensagem || '') + (ev.onde ? ' (' + ev.onde + ')' : '');
+        default: return ev.tipo + (ev.mensagem ? ': ' + ev.mensagem : '');
+    }
+}
+
+// opcoes: { pasta, console: function|false, relogio: () => Date }
+function criarDiagnostico(opcoes) {
+    opcoes = opcoes || {};
+    const pasta = opcoes.pasta || process.env.SCTECH_LOG_DIR || PASTA_PADRAO;
+    const relogio = opcoes.relogio || (() => new Date());
+    const eventos = [];
+    let avisouArquivo = false;
+
+    function saida(linha) {
+        if (opcoes.console === false) return;
+        if (typeof opcoes.console === 'function') { try { opcoes.console(linha); } catch (e) { /* a janela nao pode derrubar a emissao */ } return; }
+        if (process.env.SCTECH_DIAG_CONSOLE === '0') return;
+        try { console.log(linha); } catch (e) { /* idem */ }
+    }
+
+    // Nunca lanca: diagnostico nao pode alterar o resultado de uma emissao.
+    function registrar(tipo, dados) {
+        try {
+            const agora = relogio();
+            const ev = limparSegredos(Object.assign({ em: agora.toISOString(), tipo: String(tipo) }, dados && typeof dados === 'object' ? dados : {}));
+            ev.em = agora.toISOString(); ev.tipo = String(tipo);
+            eventos.push(ev);
+            if (eventos.length > MAX_EVENTOS) eventos.splice(0, eventos.length - MAX_EVENTOS);
+            try {
+                fs.mkdirSync(pasta, { recursive: true });
+                fs.appendFileSync(path.join(pasta, 'nfse-' + dataLocal(agora) + '.log'), JSON.stringify(ev) + '\n', 'utf8');
+            } catch (e) {
+                if (!avisouArquivo) { avisouArquivo = true; saida('[NFS-e ' + horaLocal(agora) + '] Aviso: não foi possível gravar o arquivo de registro (' + (e && e.code || 'erro') + '). Os eventos continuam na memória.'); }
+            }
+            saida('[NFS-e ' + horaLocal(agora) + '] ' + limparSegredos(resumo(ev)));
+            return ev;
+        } catch (e) { return null; }
+    }
+
+    return {
+        registrar,
+        ultimos(limite) {
+            const n = Math.min(Math.max(parseInt(limite, 10) || 100, 1), MAX_EVENTOS);
+            return eventos.slice(-n);
+        },
+        limpar() { eventos.length = 0; },
+        pasta: () => pasta,
+        total: () => eventos.length,
+    };
+}
+
+module.exports = { criarDiagnostico, resumo, limparSegredos, MAX_EVENTOS };

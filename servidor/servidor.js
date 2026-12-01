@@ -104,10 +104,11 @@ function tratarApiNfse(req, res, caminho, rotas) {
     req.on('error', () => { /* conexao caiu: nada a responder */ });
 }
 
-// opcoes (so para testes): { sefin: { urlTestes, cas, timeoutMs }, cofre }. Sem opcoes: le as variaveis de ambiente (so aqui, ao ligar).
+// opcoes (so para testes): { sefin: { urlTestes, cas, timeoutMs }, cofre, diagnostico: { pasta, console } }. Sem opcoes: le as variaveis de ambiente (so aqui, ao ligar).
+// O registro de diagnostico da NFS-e fica em servidor.diag (servidor/diagnostico.js).
 function criarServidor(opcoes) {
     const rotas = nfse.criarRotas(opcoes || {});
-    return http.createServer((req, res) => {
+    const servidor = http.createServer((req, res) => {
         const rotaApi = String(req.url || '/').split('?')[0];
         if (rotaApi.startsWith('/api/nfse/')) return tratarApiNfse(req, res, rotaApi, rotas);
         if (req.method !== 'GET' && req.method !== 'HEAD') return responder(res, 405, 'Método não permitido');
@@ -125,6 +126,8 @@ function criarServidor(opcoes) {
             res.end(req.method === 'HEAD' ? undefined : dados);
         });
     });
+    servidor.diag = rotas.diag;
+    return servidor;
 }
 
 function lerArgs(argv) {
@@ -146,6 +149,10 @@ function iniciar(opcoes) {
     const { porta, abrir } = opcoes;
     const endereco = `http://localhost:${porta}/`;
     const servidor = criarServidor();
+    // diagnostico: o que o servidor sabe sobre si (aparece no relatorio); excecoes que derrubariam o servidor ficam registradas (so observa)
+    servidor.diag.registrar('servidor_iniciado', { versao: VERSAO, node: process.version, plataforma: process.platform + ' ' + process.arch, porta, pastaLogs: servidor.diag.pasta(),
+        autoridadesExtras: require('./sefin.js').configDoAmbiente(process.env).cas.length });
+    process.on('uncaughtExceptionMonitor', e => { servidor.diag.registrar('excecao', { onde: 'servidor (erro fatal)', mensagem: e && e.message, nome: e && e.name, stack: e && e.stack }); });
     servidor.on('error', erro => {
         if (erro.code === 'EADDRINUSE') {
             console.error(`\n  A porta ${porta} já está em uso por outro programa.`);

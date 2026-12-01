@@ -3,11 +3,14 @@
 // Todas recebem POST com JSON (a protecao de cabecalhos/Origem fica em servidor.js).
 // Respostas de negocio vem com HTTP 200 e `ok`/`resultado`; erro de uso (JSON ruim, campo faltando) vem 400/409.
 // A senha do certificado so aparece na rota /certificado e nunca e devolvida, escrita em log ou guardada.
+// Diagnostico (servidor/diagnostico.js): cada etapa deixa um evento no buffer/arquivo/janela preta; so OBSERVA, nunca muda o resultado.
 
 const zlib = require('node:zlib');
 const certificado = require('./certificado.js');
 const sefin = require('./sefin.js');
 const xmldsig = require('./xmldsig.js');
+const diagnostico = require('./diagnostico.js');
+const VERSAO = require('../package.json').version;
 
 const SHA = /^[0-9a-f]{64}$/;
 const ID_DPS = /^DPS\d{42}$/;
@@ -16,10 +19,23 @@ const AMBIENTES = ['testes', 'producao'];
 const erroUso = (status, erro, mensagem) => ({ status, json: { ok: false, erro, mensagem } });
 const ok = json => ({ status: 200, json: Object.assign({ ok: true }, json) });
 
+const CABECALHOS_UTEIS = ['content-type', 'content-length', 'content-encoding', 'location', 'www-authenticate', 'retry-after', 'server', 'date', 'via', 'allow'];
+const LIMITE_LOG = 20000;
+
+// Corpo da resposta da Receita para o log: JSON como objeto (campos *GZipB64 viram so o tamanho), senao texto; XML compactado tambem descompactado.
+function corpoParaLog(buf) {
+    const texto = buf.toString('utf8');
+    const j = sefin.lerJson(buf);
+    const o = { tamanhoCorpo: buf.length, corpo: j && texto.length <= LIMITE_LOG ? j : texto };
+    if (j) { const xml = sefin.xmlDaResposta(j); if (xml) o.xmlDescompactado = xml; }
+    return o;
+}
+
 function criarRotas(opcoes) {
     opcoes = opcoes || {};
     const cfg = opcoes.sefin || sefin.configDoAmbiente(process.env);
     const cofre = opcoes.cofre || certificado.criarCofre();
+    const diag = opcoes.diag || diagnostico.criarDiagnostico(opcoes.diagnostico);
     const emAndamento = new Set();          // idDps sendo enviado agora (clique duplo / duas abas)
     const autorizadas = new Map();          // idDps -> nota que ja existe na Receita (autorizada aqui ou achada pela consulta): nunca reenvia. Todas as chaves sao 'ambiente|idDps'
     const donos = new Map();                // 'ambiente|idDps' -> pedido_id que usou essa DPS (so memoria)
@@ -37,8 +53,29 @@ function criarRotas(opcoes) {
         if (!cred) return { erro: erroUso(409, 'certificado_nao_carregado', 'A senha do certificado ainda não foi informada neste servidor.') };
         return { cred };
     }
-    async function pedir(cred, amb, metodo, caminho, corpo) {
-        return sefin.requisitar(cfg, cred, { ambiente: amb.ambiente, caminhoTestes: amb.caminhoTestes, metodo, caminho, corpo });
+    // ctx (so diagnostico): { idDps, pedido_id, inicio?:{...} (vira o evento envio_inicio), http? (preenchido com { status, ms }) }
+    async function pedir(cred, amb, metodo, caminho, corpo, ctx) {
+        ctx = ctx || {};
+        const base = { ambiente: amb.ambiente, idDps: ctx.idDps, pedido_id: ctx.pedido_id, metodo };
+        let url = '';
+        const observador = ev => {
+            if (ev.fase === 'pedido') {
+                url = ev.url;
+                diag.registrar(ctx.inicio ? 'envio_inicio' : 'http_pedido', Object.assign({}, base, { url, tamanhoCorpo: ev.tamanhoCorpo,
+                    caminhoTestes: amb.ambiente === 'testes' ? amb.caminhoTestes : '(produção)' }, ctx.inicio || {}));
+            } else if (ev.fase === 'tls') {
+                diag.registrar('tls', Object.assign({}, base, { url }, ev, { fase: undefined }));
+            } else if (ev.fase === 'resposta') {
+                ctx.http = { status: ev.status, ms: ev.ms };
+                const h = {};
+                Object.keys(ev.headers || {}).forEach(k => { if (CABECALHOS_UTEIS.indexOf(k) >= 0 || k.indexOf('x-') === 0) h[k] = ev.headers[k]; });
+                diag.registrar('http_resposta', Object.assign({}, base, { url, status: ev.status, contentType: ev.headers && ev.headers['content-type'], cabecalhos: h, ms: ev.ms }, corpoParaLog(ev.corpo)));
+            } else if (ev.fase === 'erro') {
+                ctx.http = { erro: ev.codigo, ms: ev.ms };
+                diag.registrar('http_erro', Object.assign({}, base, { url, codigo: ev.codigo, mensagem: ev.mensagem, enviou: ev.enviou, ms: ev.ms }));
+            }
+        };
+        return sefin.requisitar(cfg, cred, { ambiente: amb.ambiente, caminhoTestes: amb.caminhoTestes, metodo, caminho, corpo, observador });
     }
 
     // ---------- certificado ----------
@@ -48,9 +85,12 @@ function criarRotas(opcoes) {
         const senha = typeof c.senha === 'string' ? c.senha : '';
         if (!pfx || !pfx.length) return erroUso(400, 'arquivo', 'Falta o arquivo do certificado.');
         if (pfx.length > 1024 * 1024) return erroUso(400, 'arquivo', 'O arquivo do certificado é grande demais.');
+        const t0 = Date.now();
         const r = certificado.abrir(pfx, senha);
-        if (!r.ok) return { status: 200, json: { ok: false, erro: r.erro, mensagem: r.mensagem } };
+        // nunca a senha, a chave nem o arquivo: so quem e o titular, validade e o tipo do erro
+        if (!r.ok) { diag.registrar('certificado', { ok: false, erro: r.erro, mensagem: r.mensagem, tamanhoArquivo: pfx.length, ms: Date.now() - t0 }); return { status: 200, json: { ok: false, erro: r.erro, mensagem: r.mensagem } }; }
         cofre.guardar(r);
+        diag.registrar('certificado', { ok: true, titular: r.titular, cnpj: r.cnpj, validoDe: r.validoDe, validoAte: r.validoAte, emissorCertificado: r.emissor, sha256: r.sha256, tamanhoArquivo: pfx.length, ms: Date.now() - t0 });
         return ok({ titular: r.titular, cnpj: r.cnpj, validoAte: r.validoAte, sha256: r.sha256 });
     }
 
@@ -73,7 +113,7 @@ function criarRotas(opcoes) {
     }
 
     // ---------- emitir ----------
-    async function rotaEmitir(c) {
+    async function emitirInterno(c, d) {
         const amb = lerAmbiente(c); if (amb.erro) return amb.erro;
         const idDps = String(c.idDps || '');
         const chaveMem = amb.ambiente + '|' + idDps;   // o Id da DPS e igual em Testes e Producao: o ambiente faz parte da chave
@@ -106,9 +146,13 @@ function criarRotas(opcoes) {
             try { assinado = xmldsig.assinarDps(c.xml, { chavePem: lc.cred.chavePem, certDerB64: lc.cred.certDerB64, algoritmo }); }
             catch (e) { return erroUso(400, 'dps_invalida', e.message); }
             const corpo = JSON.stringify({ dpsXmlGZipB64: zlib.gzipSync(Buffer.from(assinado, 'utf8')).toString('base64') });
+            const tamanhoXml = Buffer.byteLength(assinado, 'utf8');
+            diag.registrar('dps_assinada', { ambiente: amb.ambiente, idDps, pedido_id: pedidoId, algoritmo, tamanhoXml, xml: assinado });
             let res;
-            try { res = await pedir(lc.cred, amb, 'POST', '/nfse', corpo); }
+            const dEnvio = { idDps, pedido_id: pedidoId, inicio: { algoritmo, tamanhoXml } };
+            try { res = await pedir(lc.cred, amb, 'POST', '/nfse', corpo, dEnvio); d.http = dEnvio.http; }
             catch (e) {
+                d.http = dEnvio.http;
                 if (e && e.rede && !e.enviou) return ok({ resultado: 'nao_enviada', mensagem: e.mensagem });
                 incertos.add(chaveMem);
                 return ok({ resultado: 'desconhecido', mensagem: (e && e.mensagem) || 'Falha na comunicação com a Receita.' });
@@ -119,7 +163,7 @@ function criarRotas(opcoes) {
                 if (r.precisaBuscar) {
                     // so a chave veio: confirma baixando a NFS-e e conferindo que e desta DPS; se nao der, nao e autorizada
                     let xml = null;
-                    try { xml = sefin.interpretarNfse(await pedir(lc.cred, amb, 'GET', '/nfse/' + encodeURIComponent(r.chave))); } catch (e) { xml = null; }
+                    try { xml = sefin.interpretarNfse(await pedir(lc.cred, amb, 'GET', '/nfse/' + encodeURIComponent(r.chave), undefined, { idDps, pedido_id: pedidoId })); } catch (e) { xml = null; }
                     if (!xml || sefin.validarNfse(xml, idDps, r.chave) !== r.chave) {
                         incertos.add(chaveMem);
                         return ok({ resultado: 'desconhecido', mensagem: 'A Receita informou uma chave, mas o SCTech não conseguiu confirmar a NFS-e desta DPS.' });
@@ -138,8 +182,19 @@ function criarRotas(opcoes) {
         return resp;
     }
 
+    async function rotaEmitir(c) {
+        const t0 = Date.now();
+        const d = { http: null };
+        const r = await emitirInterno(c, d);   // uma excecao aqui sobe para tratar(), que a registra com a pilha
+        const j = r.json || {};
+        diag.registrar('emissao_resultado', { ambiente: String(c.ambiente || ''), idDps: String(c.idDps || ''), pedido_id: c.pedido_id == null ? undefined : String(c.pedido_id), ms: Date.now() - t0,
+            httpStatus: d.http && d.http.status, httpErro: d.http && d.http.erro, statusLocal: r.status, resultado: j.resultado, erro: j.ok === false ? j.erro : undefined, codigo: j.codigo, motivo: j.motivo,
+            mensagem: j.mensagem, erros: j.erros, alertas: j.alertas, chave: j.chave, numero: j.numero, jaAutorizada: j.jaAutorizada });
+        return r;
+    }
+
     // ---------- consultar ----------
-    async function rotaConsultar(c) {
+    async function consultarInterno(c, d) {
         const amb = lerAmbiente(c); if (amb.erro) return amb.erro;
         const idDps = String(c.idDps || '');
         const chaveMem = amb.ambiente + '|' + idDps;   // o Id da DPS e igual em Testes e Producao: o ambiente faz parte da chave
@@ -155,7 +210,7 @@ function criarRotas(opcoes) {
         // O "DPS" no inicio do id nao esta confirmado na documentacao: testa com e sem.
         for (const id of [idDps, idDps.slice(3)]) {
             let h;
-            try { h = await pedir(lc.cred, amb, 'HEAD', '/dps/' + id); }
+            try { h = await pedir(lc.cred, amb, 'HEAD', '/dps/' + id, undefined, d); }
             catch (e) { return ok({ existe: null, mensagem: e.mensagem || 'Falha na comunicação com a Receita.' }); }
             if (h.status >= 200 && h.status < 300) { usado = id; break; }
             if (h.status !== 404) inconclusivo = 'A Receita respondeu ' + h.status + ' à consulta.';
@@ -167,7 +222,7 @@ function criarRotas(opcoes) {
         }
         const r = { existe: true, chave: '', numero: '', xmlNfse: null };
         try {
-            const g = await pedir(lc.cred, amb, 'GET', '/dps/' + usado);
+            const g = await pedir(lc.cred, amb, 'GET', '/dps/' + usado, undefined, d);
             if (g.status >= 200 && g.status < 300) {
                 const j = sefin.lerJson(g.corpo);
                 r.chave = sefin.chaveDoJson(j);   // so do campo chaveAcesso (ou do XML validado)
@@ -175,7 +230,7 @@ function criarRotas(opcoes) {
                 if (xml && sefin.validarNfse(xml, idDps)) { r.xmlNfse = xml; r.chave = r.chave || sefin.chaveDoXml(xml); }
             }
             if (r.chave && !r.xmlNfse) {
-                const n = await pedir(lc.cred, amb, 'GET', '/nfse/' + encodeURIComponent(r.chave));
+                const n = await pedir(lc.cred, amb, 'GET', '/nfse/' + encodeURIComponent(r.chave), undefined, d);
                 const xn = sefin.interpretarNfse(n);
                 r.xmlNfse = xn && sefin.validarNfse(xn, idDps, r.chave) ? xn : null;
             }
@@ -189,8 +244,18 @@ function criarRotas(opcoes) {
         return ok(r);
     }
 
+    async function rotaConsultar(c) {
+        const t0 = Date.now();
+        const d = { idDps: String(c.idDps || ''), pedido_id: c.pedido_id == null ? undefined : String(c.pedido_id) };
+        const r = await consultarInterno(c, d);
+        const j = r.json || {};
+        diag.registrar('consulta_resultado', { ambiente: String(c.ambiente || ''), idDps: d.idDps, pedido_id: d.pedido_id, ms: Date.now() - t0, statusLocal: r.status,
+            existe: j.existe, chave: j.chave, numero: j.numero, temXml: j.xmlNfse ? true : (j.existe ? false : undefined), erro: j.ok === false ? j.erro : undefined, mensagem: j.mensagem });
+        return r;
+    }
+
     // ---------- testar conexao ----------
-    async function rotaTestar(c) {
+    async function testarInterno(c) {
         const amb = lerAmbiente(c); if (amb.erro) return amb.erro;
         const ibge = String(c.municipioIbge || '');
         if (!/^\d{7}$/.test(ibge)) return erroUso(400, 'municipio', 'Informe o código IBGE do município (7 dígitos) em Configurações fiscais.');
@@ -202,7 +267,7 @@ function criarRotas(opcoes) {
         }
         passos.push({ id: 'certificado', ok: true, texto: 'Certificado digital carregado (' + lc.cred.titular + ').' });
         let res;
-        try { res = await pedir(lc.cred, amb, 'GET', '/parametros_municipais/' + ibge + '/convenio'); }
+        try { res = await pedir(lc.cred, amb, 'GET', '/parametros_municipais/' + ibge + '/convenio', undefined, {}); }
         catch (e) {
             passos.push({ id: 'tls', ok: false, texto: 'Conexão segura com a Receita: ' + (e.mensagem || 'falhou.'), codigo: e.codigo || '' });
             return ok({ resultado: false, passos });
@@ -224,16 +289,37 @@ function criarRotas(opcoes) {
         return ok({ resultado: false, passos });
     }
 
+    async function rotaTestar(c) {
+        const t0 = Date.now();
+        const r = await testarInterno(c);
+        const j = r.json || {};
+        (j.passos || []).forEach(p => diag.registrar('testar_passo', { ambiente: String(c.ambiente || ''), id: p.id, ok: p.ok, texto: p.texto, codigo: p.codigo, detalhe: p.detalhe }));
+        diag.registrar('testar_conexao', { ambiente: String(c.ambiente || ''), municipioIbge: String(c.municipioIbge || ''), ms: Date.now() - t0, resultado: j.ok ? !!j.resultado : false, erro: j.ok === false ? j.erro : undefined, mensagem: j.ok === false ? j.mensagem : undefined, certificadoAusente: j.precisaSenha });
+        return r;
+    }
+
+    // ---------- diagnostico (para o relatorio) ----------
+    // { limite } -> ultimos eventos ja limpos + dados do servidor. { limpar:true } esvazia a memoria antes (os arquivos de log ficam).
+    async function rotaDiagnostico(c) {
+        if (c.limpar === true) diag.limpar();
+        return ok({
+            eventos: diag.ultimos(c.limite),
+            servidor: { versao: VERSAO, node: process.version, plataforma: process.platform + ' ' + process.arch, pastaLogs: diag.pasta(), autoridadesExtras: (cfg.cas || []).length,
+                urlTestes: cfg.urlTestes || sefin.URL_TESTES, timeoutMs: cfg.timeoutMs },
+        });
+    }
+
     const rotas = {
         'certificado': rotaCertificado,
         'certificado/situacao': async c => {
             if (!SHA.test(String(c.sha256 || ''))) return erroUso(400, 'sha256', 'Identificação do certificado inválida.');
             return ok({ carregado: cofre.tem(c.sha256) });
         },
-        'certificado/esquecer': async () => { cofre.esquecer(); return ok({ esquecido: true }); },
+        'certificado/esquecer': async () => { cofre.esquecer(); diag.registrar('certificado_esquecido', {}); return ok({ esquecido: true }); },
         'emitir': rotaEmitir,
         'consultar-dps': rotaConsultar,
         'testar-conexao': rotaTestar,
+        'diagnostico': rotaDiagnostico,
     };
 
     // rota: texto depois de /api/nfse/. corpo: objeto JSON ja lido.
@@ -242,10 +328,14 @@ function criarRotas(opcoes) {
         if (!fn) return erroUso(404, 'rota', 'Rota não encontrada.');
         if (!corpo || typeof corpo !== 'object' || Array.isArray(corpo)) return erroUso(400, 'json', 'O corpo precisa ser um objeto JSON.');
         try { return await fn(corpo); }
-        catch (e) { return erroUso(500, 'interno', 'Erro interno ao processar o pedido.'); }   // sem detalhes: nada de senha em mensagem
+        catch (e) {
+            // a pilha vai so para o registro de diagnostico (limpo); a resposta continua sem detalhes: nada de senha em mensagem
+            diag.registrar('excecao', { onde: 'rota ' + rota, mensagem: e && e.message, nome: e && e.name, codigo: e && e.code, stack: e && e.stack });
+            return erroUso(500, 'interno', 'Erro interno ao processar o pedido.');
+        }
     }
 
-    return { tratar, cofre };
+    return { tratar, cofre, diag };
 }
 
 module.exports = { criarRotas };
