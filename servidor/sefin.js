@@ -95,17 +95,30 @@ function listaCas(cfg, ambiente) {
 // ---------- requisicao ----------
 // cred: { chavePem, cadeiaPem } do cofre. Resolve { status, headers, corpo:Buffer }.
 // Rejeita com { rede:true, codigo, mensagem, enviou } — enviou:false = a conexao nem chegou a ser estabelecida (nada saiu).
-function requisitar(cfg, cred, { ambiente, caminhoTestes, metodo, caminho, corpo }) {
+// observador (opcional, so para o diagnostico; nunca altera o resultado): chamado com
+//   { fase:'pedido', url, metodo, tamanhoCorpo } | { fase:'tls', ok, codigo?, ms, protocolo?, servidorEmissor?, servidorAssunto?, servidorValidoAte? }
+//   | { fase:'resposta', status, headers, corpo:Buffer, ms } | { fase:'erro', codigo, mensagem, enviou, ms }
+function requisitar(cfg, cred, { ambiente, caminhoTestes, metodo, caminho, corpo, observador }) {
+    const t0 = Date.now();
+    const ver = ev => { if (typeof observador !== 'function') return; try { observador(ev); } catch (e) { /* observar nunca quebra o envio */ } };
+    const nomeCert = c => { const n = x => (x && (x.CN || x.O)) || ''; return c && c.subject ? { assunto: n(c.subject), emissor: n(c.issuer), validoAte: c.valid_to || '' } : null; };
     return new Promise((resolve, reject) => {
         let url;
-        try { url = new URL(baseUrl(cfg, ambiente, caminhoTestes) + caminho); if (url.protocol !== 'https:') throw new Error('protocolo'); } catch (e) { reject({ rede: true, codigo: 'URL', mensagem: 'Endereço da Receita inválido.', enviou: false }); return; }
+        try { url = new URL(baseUrl(cfg, ambiente, caminhoTestes) + caminho); if (url.protocol !== 'https:') throw new Error('protocolo'); } catch (e) { ver({ fase: 'erro', codigo: 'URL', mensagem: 'Endereço da Receita inválido.', enviou: false, ms: 0 }); reject({ rede: true, codigo: 'URL', mensagem: 'Endereço da Receita inválido.', enviou: false }); return; }
         const dados = corpo == null ? null : Buffer.from(corpo, 'utf8');
+        ver({ fase: 'pedido', url: url.href, metodo, tamanhoCorpo: dados ? dados.length : 0 });
         const headers = { Accept: 'application/json, application/xml;q=0.9, */*;q=0.5', 'User-Agent': 'SCTech' };
         if (dados) { headers['Content-Type'] = 'application/json'; headers['Content-Length'] = dados.length; }
-        let conectou = false, terminou = false, relogio = null;
+        let conectou = false, terminou = false, relogio = null, soquete = null;
         const falhar = e => {
             if (terminou) return; terminou = true; clearTimeout(relogio);
-            reject({ rede: true, codigo: e && e.code ? e.code : 'ERRO', mensagem: mensagemRede(e), enviou: conectou });
+            const codigo = e && e.code ? e.code : 'ERRO';
+            if (!conectou) {   // a conexao segura nao subiu: diz o que o servidor da Receita apresentou (se chegou a apresentar)
+                let c = null; try { c = soquete && soquete.getPeerCertificate && nomeCert(soquete.getPeerCertificate()); } catch (x) { c = null; }
+                ver({ fase: 'tls', ok: false, codigo, ms: Date.now() - t0, servidorEmissor: c && c.emissor, servidorAssunto: c && c.assunto });
+            }
+            ver({ fase: 'erro', codigo, mensagem: mensagemRede(e), enviou: conectou, ms: Date.now() - t0 });
+            reject({ rede: true, codigo, mensagem: mensagemRede(e), enviou: conectou });
         };
         const req = https.request({
             protocol: url.protocol, hostname: url.hostname, port: url.port || 443, path: url.pathname + url.search, method: metodo,
@@ -117,11 +130,19 @@ function requisitar(cfg, cred, { ambiente, caminhoTestes, metodo, caminho, corpo
         }, res => {
             const partes = []; let total = 0;
             res.on('data', d => { total += d.length; if (total > LIMITE_RESPOSTA) { res.destroy(Object.assign(new Error('resposta grande demais'), { code: 'SCTECH_GRANDE' })); return; } partes.push(d); });
-            res.on('end', () => { if (terminou) return; terminou = true; clearTimeout(relogio); resolve({ status: res.statusCode, headers: res.headers, corpo: Buffer.concat(partes) }); });
+            res.on('end', () => { if (terminou) return; terminou = true; clearTimeout(relogio); const r = { status: res.statusCode, headers: res.headers, corpo: Buffer.concat(partes) }; ver({ fase: 'resposta', status: r.status, headers: r.headers, corpo: r.corpo, ms: Date.now() - t0 }); resolve(r); });
             res.on('error', falhar);
             res.on('aborted', () => falhar({ code: 'ECONNRESET' }));
         });
-        req.on('socket', s => { s.once('secureConnect', () => { conectou = true; }); });
+        req.on('socket', s => {
+            soquete = s;
+            s.once('secureConnect', () => {
+                conectou = true;
+                let c = null, protocolo = '';
+                try { c = nomeCert(s.getPeerCertificate()); protocolo = s.getProtocol() || ''; } catch (x) { c = null; }
+                ver({ fase: 'tls', ok: true, ms: Date.now() - t0, protocolo, servidorEmissor: c && c.emissor, servidorAssunto: c && c.assunto, servidorValidoAte: c && c.validoAte });
+            });
+        });
         req.setTimeout(cfg.timeoutMs || TIMEOUT_PADRAO_MS, () => req.destroy(Object.assign(new Error('tempo esgotado'), { code: 'SCTECH_TIMEOUT' })));
         req.on('error', falhar);
         // prazo total: um servidor que goteja bytes nao mantem a chamada viva para sempre (o tempo ocioso nao pega isso)

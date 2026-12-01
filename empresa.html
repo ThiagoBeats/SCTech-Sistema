@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Configurar Empresa - SCTech</title>
     <link rel="icon" href="images/logo.png">
-    <link rel="stylesheet" href="css/style.css?v=20261221a">
+    <link rel="stylesheet" href="css/style.css?v=20261222a">
     <style>
         .logo-upload-area {
             border: 2px dashed var(--border);
@@ -394,6 +394,12 @@
             </details>
         </div>
 
+        <div class="card" style="max-width:860px" id="nf-diag-card">
+            <h4 class="nf-titulo">Diagnóstico da NFS-e</h4>
+            <p class="nf-dica" style="margin-bottom:10px">Se der algum erro, gere o relatório e mande o arquivo para o suporte. Ele não contém a senha do certificado.</p>
+            <button type="button" class="btn btn-outline" id="nf-diag-gerar" onclick="NfseDiag.gerarRelatorio({})">Gerar relatório</button>
+        </div>
+
         <div class="card" style="max-width:860px" id="nf-situacao-card">
             <h4 class="nf-titulo">Situação da configuração</h4>
             <div id="nf-situacao" role="status" aria-live="polite"></div>
@@ -562,48 +568,50 @@
         </div>
 
     </main>
-    <script src="js/etiquetas-core.js?v=20261221a"></script>
-    <script src="js/etiquetas-render.js?v=20261221a"></script>
-    <script src="js/cortina-desenho.js?v=20261221a"></script>
-    <script src="js/docs-layout-core.js?v=20261221a"></script>
-    <script src="js/galeria-core.js?v=20261221a"></script>
-    <script src="js/galeria-imagens.js?v=20261221a"></script>
-    <script src="js/financeiro-core.js?v=20261221a"></script>
-    <script src="js/caixa-core.js?v=20261221a"></script>
-    <script src="js/carrinho-core.js?v=20261221a"></script>
-    <script src="js/resultado-core.js?v=20261221a"></script>
-    <script src="js/fechamento-core.js?v=20261221a"></script>
-    <script src="js/simulador-core.js?v=20261221a"></script>
-    <script src="js/rotas-core.js?v=20261221a"></script>
-    <script src="js/endereco-core.js?v=20261221a"></script>
-    <script src="js/agenda-core.js?v=20261221a"></script>
-    <script src="js/notificacoes.js?v=20261221a"></script>
-    <script src="js/feriados-core.js?v=20261221a"></script>
-    <script src="js/fin-cat-core.js?v=20261221a"></script>
-    <script src="js/dre-core.js?v=20261221a"></script>
-    <script src="js/fluxo-core.js?v=20261221a"></script>
-    <script src="js/conciliacao-core.js?v=20261221a"></script>
-    <script src="js/fiscal-core.js?v=20261221a"></script>
-    <script src="js/fiscal.js?v=20261221a"></script>
-    <script src="js/mascaras-core.js?v=20261221a"></script>
-    <script src="js/mascaras.js?v=20261221a"></script>
-    <script src="js/bancos-base.js?v=20261221a"></script>
-    <script src="js/bancos-core.js?v=20261221a"></script>
-    <script src="js/boleto-core.js?v=20261221a"></script>
-    <script src="js/cliente-sync-core.js?v=20261221a"></script>
-    <script src="js/certificado-core.js?v=20261221a"></script>
-    <script src="js/certificado.js?v=20261221a"></script>
-    <script src="js/nfse-envio-core.js?v=20261221a"></script>
-    <script src="js/nfse-servidor.js?v=20261221a"></script>
-    <script src="js/nfse-config-core.js?v=20261221a"></script>
-    <script src="js/nfse-config.js?v=20261221a"></script>
-    <script src="js/app.js?v=20261221a"></script>
-    <script src="js/agenda.js?v=20261221a"></script>
-    <script src="js/rotas.js?v=20261221a"></script>
-    <script src="js/compartilhar-doc.js?v=20261221a"></script>
-    <script src="js/etiquetas-editor.js?v=20261221a"></script>
-    <script src="js/docs-layout-editor.js?v=20261221a"></script>
-    <script src="js/galeria-mostruario.js?v=20261221a"></script>
+    <script src="js/etiquetas-core.js?v=20261222a"></script>
+    <script src="js/etiquetas-render.js?v=20261222a"></script>
+    <script src="js/cortina-desenho.js?v=20261222a"></script>
+    <script src="js/docs-layout-core.js?v=20261222a"></script>
+    <script src="js/galeria-core.js?v=20261222a"></script>
+    <script src="js/galeria-imagens.js?v=20261222a"></script>
+    <script src="js/financeiro-core.js?v=20261222a"></script>
+    <script src="js/caixa-core.js?v=20261222a"></script>
+    <script src="js/carrinho-core.js?v=20261222a"></script>
+    <script src="js/resultado-core.js?v=20261222a"></script>
+    <script src="js/fechamento-core.js?v=20261222a"></script>
+    <script src="js/simulador-core.js?v=20261222a"></script>
+    <script src="js/rotas-core.js?v=20261222a"></script>
+    <script src="js/endereco-core.js?v=20261222a"></script>
+    <script src="js/agenda-core.js?v=20261222a"></script>
+    <script src="js/notificacoes.js?v=20261222a"></script>
+    <script src="js/feriados-core.js?v=20261222a"></script>
+    <script src="js/fin-cat-core.js?v=20261222a"></script>
+    <script src="js/dre-core.js?v=20261222a"></script>
+    <script src="js/fluxo-core.js?v=20261222a"></script>
+    <script src="js/conciliacao-core.js?v=20261222a"></script>
+    <script src="js/fiscal-core.js?v=20261222a"></script>
+    <script src="js/fiscal.js?v=20261222a"></script>
+    <script src="js/mascaras-core.js?v=20261222a"></script>
+    <script src="js/mascaras.js?v=20261222a"></script>
+    <script src="js/bancos-base.js?v=20261222a"></script>
+    <script src="js/bancos-core.js?v=20261222a"></script>
+    <script src="js/boleto-core.js?v=20261222a"></script>
+    <script src="js/cliente-sync-core.js?v=20261222a"></script>
+    <script src="js/certificado-core.js?v=20261222a"></script>
+    <script src="js/certificado.js?v=20261222a"></script>
+    <script src="js/diag-core.js?v=20261222a"></script>
+    <script src="js/nfse-diagnostico.js?v=20261222a"></script>
+    <script src="js/nfse-envio-core.js?v=20261222a"></script>
+    <script src="js/nfse-servidor.js?v=20261222a"></script>
+    <script src="js/nfse-config-core.js?v=20261222a"></script>
+    <script src="js/nfse-config.js?v=20261222a"></script>
+    <script src="js/app.js?v=20261222a"></script>
+    <script src="js/agenda.js?v=20261222a"></script>
+    <script src="js/rotas.js?v=20261222a"></script>
+    <script src="js/compartilhar-doc.js?v=20261222a"></script>
+    <script src="js/etiquetas-editor.js?v=20261222a"></script>
+    <script src="js/docs-layout-editor.js?v=20261222a"></script>
+    <script src="js/galeria-mostruario.js?v=20261222a"></script>
     <script>
         document.addEventListener('DOMContentLoaded', function() {
             carregarEmpresaConfigs();

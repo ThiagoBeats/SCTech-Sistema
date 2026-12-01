@@ -7,3 +7,6 @@ LandingPage/
 # Worktrees do Claude Code (copias locais do repositorio)
 .claude/worktrees/
 .superpowers/
+
+# Registros de diagnostico da NFS-e (podem ter dados da empresa; nunca vao para o repositorio)
+servidor/logs/

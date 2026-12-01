@@ -78,3 +78,13 @@
 
 ### Entrega 5 — Teste real (dono + eu), sem código novo planejado
 Com o certificado A1 real da empresa e a configuração fiscal preenchida (com o contador), em **Testes (Produção Restrita)**: "Testar conexão" → emitir uma nota de um pedido de teste → conferir no Consulta Pública. Ajustar o que a pesquisa marcou como **não confirmado** (algoritmo da assinatura sha1/sha256, campos da resposta, caminho `/API`, formato do `{id}` em `/dps/{id}`) e gravar os valores confirmados como padrão. Só depois o dono troca para Produção.
+
+**Entrega 5a (diagnóstico, feita antes do teste real):** o irmão do dono testa sozinho e manda o relatório (aba Fiscal e NFS-e › Diagnóstico da NFS-e › Gerar relatório › Baixar .txt, ou "Copiar detalhes para o suporte" em qualquer erro). O relatório nunca tem senha/chave/.pfx. **O que olhar no relatório:**
+- assinatura: `algoritmo` em `dps_assinada`/`envio_inicio` (sha1 × sha256) e erro **E0714** em `http_resposta`/`emissao_resultado` → trocar o algoritmo em Avançado;
+- caminho de Testes: URL em `envio_inicio` (`/API/SefinNacional` × `/SefinNacional`) e HTTP **404** → trocar o caminho;
+- corpo da resposta de sucesso: `http_resposta` (nomes dos campos, `xmlDescompactado`) → ajustar `interpretarEmissao`/`xmlDaResposta`;
+- formato do `{id}` em `/dps/{id}`: eventos `http_pedido`/`http_resposta` dos HEAD/GET `/dps/...` (com e sem "DPS") e `consulta_resultado`;
+- cadeia TLS: evento `tls` com `ok:false` e `codigo` (`UNABLE_TO_GET_ISSUER_CERT_LOCALLY`...) e `servidorEmissor` → raiz ICP-Brasil em `servidor/ca/`;
+- convênio: códigos **E0037–E0039** em `erros`; regime: **E0160**;
+- limites do XSD: erros de tamanho/formato em `erros` (complemento = campo) e `tamanhoXml` em `envio_inicio`;
+- também: `certificado` (titular/CNPJ/validade/erro), `decisao` (por que enviou/consultou), `excecao` (pilha).

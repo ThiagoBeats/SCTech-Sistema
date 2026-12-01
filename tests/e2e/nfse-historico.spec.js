@@ -9,6 +9,9 @@ const path = require('path');
 const crypto = require('crypto');
 const { entrar } = require('./ajuda.js');
 const Servidor = require('../../servidor/servidor.js');
+// diagnostico: o servidor de teste nao escreve em servidor/logs nem na janela preta
+process.env.SCTECH_LOG_DIR = process.env.SCTECH_LOG_DIR || fs.mkdtempSync(path.join(require('os').tmpdir(), 'sctech-logs-'));
+process.env.SCTECH_DIAG_CONSOLE = '0';
 const { iniciarSefinFalsa } = require('../sefin-falsa.js');
 
 const HOJE = new Date(2026, 11, 1, 10, 0, 0);

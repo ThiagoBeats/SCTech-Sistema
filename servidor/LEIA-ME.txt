@@ -52,6 +52,40 @@ segura (TLS mutuo).
  - "Testar conexao com a Receita" (mesma tela) confere certificado, conexao e
    municipio sem emitir nenhuma nota.
 
+TESTANDO A NFS-e (para quem tem o certificado)
+==============================================
+Passo a passo, sem precisar entender de programacao:
+ 1) Atualize a pasta do sistema com a versao que o suporte mandou (substitua os
+    arquivos antigos pelos novos).
+ 2) Abra o sistema pelo Iniciar-SCTech.bat (abre uma janela preta: NAO feche
+    enquanto estiver testando).
+ 3) Entre em Configurar Empresa > Fiscal e NFS-e e preencha com os dados que o
+    contador passou. Deixe o ambiente em "Testes". Clique em Salvar.
+ 4) No cartao "Certificado digital (A1)", anexe o arquivo do certificado (.pfx ou
+    .p12) e digite a senha para conferir.
+ 5) Clique em "Testar conexao com a Receita". O sistema pede a senha do
+    certificado (so uma vez; ela fica so na memoria e nunca e gravada).
+    Aparecem os passos com um visto verde ou um X vermelho.
+ 6) Abra um pedido de TESTE: Acoes > Notas fiscais > Emitir NFS-e. Confira os
+    dados e clique em "Emitir NFS-e".
+ 7) Se a nota sair, confira no site "Consulta Publica" da NFS-e
+    (nfse.gov.br) usando a chave de acesso que aparece na tela.
+
+SE DER ERRO:
+ a) Na mensagem de erro, clique em "Copiar detalhes para o suporte" e cole na
+    conversa com o suporte; OU
+ b) Em Configurar Empresa > Fiscal e NFS-e, no cartao "Diagnostico da NFS-e",
+    clique em "Gerar relatorio" e depois em "Baixar .txt". Mande o arquivo
+    (diagnostico-nfse-AAAA-MM-DD-HHMM.txt) para o suporte.
+ c) Se puder, tire uma foto (ou print) da janela preta do servidor: nela cada
+    passo aparece numa linha, ex.: [NFS-e 10:32:01] Envio DPS...0042 -> HTTP 400.
+ O relatorio NAO contem a senha do certificado, a chave privada nem o arquivo
+ .pfx. Alem disso, o servidor guarda um registro de cada dia na pasta
+ servidor\logs\ (arquivos nfse-AAAA-MM-DD.log); se o suporte pedir, mande o do dia.
+
+IMPORTANTE: NAO troque para "Producao" durante este teste. Producao emite notas
+com valor fiscal.
+
 Erro "cadeia de certificacao desconhecida" (UNABLE_TO_GET_ISSUER_CERT_LOCALLY)
 -----------------------------------------------------------------------------
 O SCTech sempre confere o certificado do servidor da Receita. O Node.js so
@@ -71,4 +105,6 @@ Para desenvolvedores / testes (variaveis lidas so ao ligar o servidor)
                       usado para apontar para a "Receita falsa" dos testes
    SEFIN_CA_ARQUIVO   arquivo .pem extra de autoridade confiavel (a Receita falsa)
    SEFIN_TIMEOUT_MS   tempo limite de cada chamada a Receita (padrao 60000)
+   SCTECH_LOG_DIR     pasta dos registros de diagnostico (padrao servidor\logs)
+   SCTECH_DIAG_CONSOLE=0  silencia as linhas de diagnostico na janela preta
 Producao nunca usa SEFIN_URL_TESTES.

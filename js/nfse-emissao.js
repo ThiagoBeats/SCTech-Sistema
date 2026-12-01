@@ -11,6 +11,10 @@
 const NfseEmissao = (() => {
     const ID = 'nfse-emissao';
     let est = null;               // { pedidoId, ibgeLocal, enviando }
+    // Diagnostico (NfseDiag): so observa e registra; nunca muda o fluxo nem derruba a emissao.
+    const dg = (tipo, d) => { try { if (typeof NfseDiag !== 'undefined') NfseDiag.registrar(tipo, d); } catch (e) { /* diagnostico nunca atrapalha */ } };
+    const tentDg = t => (typeof NfseDiag !== 'undefined' ? NfseDiag.resumoTentativa(t) : null);
+    const motivoDg = acao => (typeof NfseDiag !== 'undefined' ? NfseDiag.motivoDecisao(acao) : '');
     const cacheIbge = new Map();  // cep -> ibge ('' = nao achou)
     const esc = s => (typeof _nfEsc === 'function' ? _nfEsc(s) : escapeHtml(String(s == null ? '' : s)));
     const v = id => { const e = document.getElementById(id); return e ? e.value : ''; };
@@ -115,6 +119,12 @@ const NfseEmissao = (() => {
         else box.innerHTML = '<ul class="ne-pend">' + todas.map(x => `<li>${esc(x.t)}</li>`).join('') + '</ul>'
             + (s.cfg.length ? '<a class="btn btn-outline btn-sm" id="ne-pend-link" href="empresa.html#fiscal">Abrir Configurações fiscais</a>' : '');
         const sem = typeof _nfPode === 'function' && !_nfPode();
+        const assinaturaPend = JSON.stringify([todas.map(x => x.t), sem]);
+        if (est.pendSig !== assinaturaPend) {   // so quando muda: a tela se redesenha a cada tecla
+            est.pendSig = assinaturaPend;
+            dg('emissao_pendencias', { pedidoId: est.pedidoId, bloqueiaBotao: todas.length > 0 || sem, semPermissao: sem || undefined,
+                configuracao: s.cfg, nota: s.nota });
+        }
         const bt = document.getElementById('ne-emitir');
         bt.disabled = todas.length > 0 || sem || est.enviando;
         bt.title = sem ? 'Você não tem permissão para emitir notas.' : (todas.length ? 'Resolva o que está em "Antes de emitir".' : '');
@@ -135,6 +145,7 @@ const NfseEmissao = (() => {
         const f = NfseConfigCore.normalizar(emp.fiscal);
         const tom = NfseDpsCore.tomadorDoPedido(ped, clienteDe(ped), emp, null);
         est = { pedidoId: ped.id, ibgeLocal: '', enviando: false };
+        dg('emissao_abrir', { pedidoId: ped.id, ambiente: f.ambiente, valor: ped.valor, tentativas: NfseEnvioCore.tentativas(ped).map(tentDg) });
         const testes = f.ambiente !== 'producao';
         const anexadas = typeof _nfNotas === 'function' ? _nfNotas().filter(n => String(n.pedido_id) === String(ped.id)).length : 0;
         const local = f.local_prestacao === 'empresa' ? 'Sede da empresa (' + esc(f.municipio_nome || f.municipio_ibge || '—') + ')' : 'Local da instalação (município do endereço do cliente)';
@@ -205,11 +216,15 @@ const NfseEmissao = (() => {
     }
 
     // ---------- resultado na tela ----------
-    function caixa(tipo, titulo, linhas, extra) {
+    // semSuporte: mensagem passageira (ex.: "Consultando a Receita..."), sem o botao de detalhes.
+    function caixa(tipo, titulo, linhas, extra, semSuporte) {
         const cor = { ok: 'var(--success, #2e7d32)', erro: '#F43927', aviso: '#e08a00' }[tipo] || '#e08a00';
+        dg('emissao_mensagem', { pedidoId: est && est.pedidoId, nivel: tipo, titulo, linhas: (linhas || []).filter(Boolean), erros: undefined });
+        const suporte = tipo !== 'ok' && !semSuporte && typeof NfseDiag !== 'undefined' && est
+            ? `<div style="margin-top:10px"><button type="button" class="btn btn-outline btn-sm ne-suporte" onclick="NfseDiag.copiarDetalhes({ pedidoId: ${esc(JSON.stringify(est.pedidoId))} })">Copiar detalhes para o suporte</button></div>` : '';
         return `<div class="ne-res ne-res-${tipo}" style="border:1px solid ${cor};border-radius:8px;padding:10px 12px;margin-top:12px">
             <div style="font-weight:700;color:${cor}" id="ne-res-titulo">${esc(titulo)}</div>
-            ${(linhas || []).map(l => `<div style="font-size:13px;margin-top:4px;overflow-wrap:anywhere">${esc(l)}</div>`).join('')}${extra || ''}</div>`;
+            ${(linhas || []).map(l => `<div style="font-size:13px;margin-top:4px;overflow-wrap:anywhere">${esc(l)}</div>`).join('')}${extra || ''}${suporte}</div>`;
     }
     function mostrar(html) { const e = document.getElementById('ne-resultado'); if (e) e.innerHTML = html || ''; }
     const listaErros = erros => '<ul class="ne-pend" id="ne-erros" style="margin-top:6px">' + (erros || []).map(e =>
@@ -253,7 +268,8 @@ const NfseEmissao = (() => {
         if (!est || est.enviando) return;
         atualizar();   // revalida no instante do clique
         const s = est.ultima;
-        if (!s || !s.dps.ok || s.cfg.length || s.nota.length) return;
+        if (!s || !s.dps.ok || s.cfg.length || s.nota.length) { dg('emissao_clique', { pedidoId: est.pedidoId, bloqueado: true, motivo: 'pendências antes de emitir' }); return; }
+        dg('emissao_clique', { pedidoId: est.pedidoId, bloqueado: false });
         est.enviando = true;
         document.getElementById('ne-emitir').disabled = true;
         try { await enviar(); }
@@ -288,9 +304,9 @@ const NfseEmissao = (() => {
         pedidoId = pedidoId != null ? pedidoId : est.pedidoId;
         try { r = await NfseServidor.api('consultar-dps', { sha256: sha, ambiente: t.ambiente, caminhoTestes: caminhoDe(fiscal), idDps: t.id, pedido_id: pedidoId }, 60000); }
         catch (e) { t.mensagem = e.mensagem; return null; }
-        if (r.json && r.json.erro === 'certificado_nao_carregado') { NfseServidor.esquecerLocal(); return null; }
-        if (!r.json || !r.json.ok) return null;
-        if (r.json.existe === null) { t.mensagem = r.json.mensagem || t.mensagem; return null; }
+        if (r.json && r.json.erro === 'certificado_nao_carregado') { NfseServidor.esquecerLocal(); dg('consulta', { pedidoId, idDps: t.id, resultado: 'certificado_nao_carregado' }); return null; }
+        if (!r.json || !r.json.ok) { dg('consulta', { pedidoId, idDps: t.id, resultado: 'falhou', erro: r.json && r.json.erro, mensagem: r.json && r.json.mensagem }); return null; }
+        if (r.json.existe === null) { t.mensagem = r.json.mensagem || t.mensagem; dg('consulta', { pedidoId, idDps: t.id, resultado: 'inconclusiva', mensagem: r.json.mensagem }); return null; }
         // Relê o pedido do armazenamento (outra aba pode ter gravado durante a consulta) e aplica o resultado na tentativa de la:
         // gravar a lista velha da memoria apagaria o que a outra aba escreveu.
         recarregarPedidos();
@@ -298,6 +314,7 @@ const NfseEmissao = (() => {
         if (!fresca) { t.mensagem = MSG_PEDIDO_MUDOU; return null; }   // nunca cai no objeto velho: nada e gravado nem anexado
         const alvo = fresca;
         const res = NfseEnvioCore.aplicarConsulta(alvo, r.json, Date.now());
+        dg('consulta', { pedidoId, idDps: t.id, existe: r.json.existe, mudou: res.mudou, conflito: res.conflito || undefined, tentativa: tentDg(alvo) });
         Object.assign(t, alvo);
         if (res.mudou) gravarPedido();
         if (res.mudou && alvo.status === 'autorizada') registrarAutorizada(pedidoDe(pedidoId), alvo);
@@ -313,6 +330,7 @@ const NfseEmissao = (() => {
         if (!t) return { tipo: 'erro', texto: 'Emissão não encontrada neste pedido.' };
         if (!['enviando', 'desconhecido', 'rejeitada'].includes(t.status)) return { tipo: 'aviso', texto: 'Esta emissão não está pendente.' };
         const fiscal = getEmpresa().fiscal || null;
+        dg('verificar_agora', { pedidoId, tentativa: tentDg(t) });
         const cert = await NfseServidor.garantirCertificado();
         if (!cert.ok) return { tipo: cert.motivo === 'cancelado' ? 'aviso' : 'erro', texto: cert.mensagem + ' Nada foi consultado.' };
         const r = await consultarTentativa(t, fiscal, cert.sha256, pedidoId);
@@ -399,6 +417,7 @@ const NfseEmissao = (() => {
 
         // 1) certificado/senha no servidor (ate aqui nada foi reservado nem enviado)
         let cert = await NfseServidor.garantirCertificado();
+        dg('certificado_navegador', { pedidoId: est.pedidoId, ok: cert.ok, motivo: cert.motivo, mensagem: cert.ok ? undefined : cert.mensagem, titular: cert.titular });
         if (!cert.ok) {
             mostrar(caixa(cert.motivo === 'cancelado' ? 'aviso' : 'erro', cert.motivo === 'cancelado' ? 'Emissão não iniciada' : 'Não foi possível usar o certificado', [cert.mensagem, 'Nada foi enviado.']));
             return { ok: false, motivo: cert.motivo };
@@ -412,6 +431,7 @@ const NfseEmissao = (() => {
         const consultadas = new Set();
         for (;;) {
             decisao = decidir();
+            dg('decisao', { pedidoId: est.pedidoId, acao: decisao.acao, motivo: motivoDg(decisao.acao), tentativa: tentDg(decisao.tentativa) });
             if (decisao.acao === 'conflito') { mostrarTentativa(decisao.tentativa); return { ok: false, motivo: 'conflito' }; }
             if (decisao.acao === 'aguardar') {
                 mostrar(caixa('aviso', 'Já existe uma emissão em andamento neste pedido', ['Pode ser outra janela do SCTech enviando agora. Aguarde um instante e clique em Emitir NFS-e de novo: nada foi enviado.']));
@@ -424,7 +444,7 @@ const NfseEmissao = (() => {
                 return { ok: false, motivo: 'consulta_incerta' };
             }
             consultadas.add(t.id);
-            mostrar(caixa('aviso', 'Consultando a Receita…', ['Há uma emissão deste pedido sem resposta. Antes de enviar de novo, o SCTech confere se a Receita já gerou a nota.']));
+            mostrar(caixa('aviso', 'Consultando a Receita…', ['Há uma emissão deste pedido sem resposta. Antes de enviar de novo, o SCTech confere se a Receita já gerou a nota.'], '', true));
             const existe = await consultarTentativa(t, fiscal, cert.sha256);
             if (existe === null) {
                 mostrar(caixa('aviso', 'Não foi possível confirmar na Receita se a nota foi gerada', [t.mensagem || 'Tente de novo em instantes.', 'Por segurança nada foi reenviado.']));
@@ -448,6 +468,7 @@ const NfseEmissao = (() => {
         for (let volta = 0; volta < 2; volta++) {
             recarregarPedidos();
             const r = await reservarComTrava(pedidoDe(est.pedidoId), decisao);
+            dg('reserva', { pedidoId: est.pedidoId, ok: !r.erro, erro: r.erro, outraJanela: r.outra, idDps: r.dps && r.dps.id, numero: r.dps && r.dps.numero, tentativa: tentDg(r.tentativa) });
             if (r.erro) { mostrar(caixa(r.outra ? 'aviso' : 'erro', r.outra ? 'Outra janela está emitindo este pedido' : 'Não foi possível preparar a nota', r.erro.concat(['Nada foi enviado.']))); return { ok: false, motivo: r.outra ? 'outra_janela' : 'preparo' }; }
             const t = r.tentativa;
             let resp = null;
@@ -466,6 +487,7 @@ const NfseEmissao = (() => {
                 break;
             }
             NfseEnvioCore.aplicar(t, desfecho(resp), Date.now());
+            dg('emissao_desfecho', { pedidoId: est.pedidoId, statusHttpLocal: resp && resp.status, semResposta: resp && resp.semResposta || undefined, tentativa: tentDg(t) });
             gravarPedido();
             if (t.status === 'autorizada') registrarAutorizada(pedidoDe(est.pedidoId), t);
             if (volta === 0 && resp.json && resp.json.erro === 'consulta_pendente') {
@@ -509,6 +531,7 @@ const NfseEmissao = (() => {
 // Corrigir e tentar de novo. "Emitir NFS-e" abre a tela de emissao. Notas anexadas a mao (antigas) continuam em abrirNotasDoPedido.
 const NfseHistorico = (() => {
     const ID = 'nfse-hist', ID_DET = 'nfse-det', ID_RES = 'nfse-resolver';
+    const dg = (tipo, d) => { try { if (typeof NfseDiag !== 'undefined') NfseDiag.registrar(tipo, d); } catch (e) { /* diagnostico nunca atrapalha */ } };
     let pedidoId = null;
     let verificando = false;
     const esc = s => (typeof _nfEsc === 'function' ? _nfEsc(s) : escapeHtml(String(s == null ? '' : s)));
@@ -562,6 +585,7 @@ const NfseHistorico = (() => {
         if ((st === 'pendente' || (st === 'rejeitada' && NfseEnvioCore.jaIncerta(t))) && pode) acoes.push(bt('nh-verificar', 'Verificar agora', `NfseHistorico.verificar(${JSON.stringify(t.id)})`));
         if ((st === 'rejeitada' || st === 'nao_enviada') && pode) acoes.push(`<button type="button" class="btn btn-success btn-sm nh-corrigir" onclick="NfseHistorico.emitir()">Corrigir e tentar de novo</button>`);
         acoes.push(bt('nh-detalhes', 'Detalhes', `NfseHistorico.detalhes(${r})`));
+        if (t && !n && ['rejeitada', 'conflito', 'nao_enviada', 'pendente'].includes(st) && typeof NfseDiag !== 'undefined') acoes.push(bt('nh-suporte', 'Copiar detalhes para o suporte', `NfseDiag.copiarDetalhes({ pedidoId: ${JSON.stringify(pedidoId)} })`));
         const msg = t && (st === 'rejeitada' || st === 'conflito' || st === 'nao_enviada' || st === 'pendente') && t.mensagem
             ? `<div class="nh-msg" style="font-size:13px;margin-top:6px;overflow-wrap:anywhere">${esc(t.mensagem)}</div>` : '';
         const erros = t && st === 'rejeitada' && (t.erros || []).length
@@ -602,6 +626,7 @@ const NfseHistorico = (() => {
         if (!ped) return;
         pedidoId = ped.id;
         ultimoAviso = null;
+        dg('historico_abrir', { pedidoId: ped.id });
         _nfJanela(ID, `Notas fiscais — Pedido #${esc(formatPedidoId(ped.id))}`, '', 820);
         conciliar(ped);
         desenhar();
@@ -621,7 +646,7 @@ const NfseHistorico = (() => {
         if (!_qrPromessa) {
             _qrPromessa = new Promise(ok => {
                 const s = document.createElement('script');
-                s.src = 'js/vendor/qrcode-generator.js?v=20261221a';
+                s.src = 'js/vendor/qrcode-generator.js?v=20261222a';
                 s.onload = () => ok(typeof qrcode === 'function');
                 s.onerror = () => { if (s.parentNode) s.parentNode.removeChild(s); ok(false); };
                 document.head.appendChild(s);
@@ -721,6 +746,7 @@ const NfseHistorico = (() => {
         if (bt) bt.disabled = true;
         erro('Consultando a Receita…');
         const c = await NfseEmissao.consultarParaResolver(pedidoId, tid);
+        dg('resolver_manual', { pedidoId, idDps: tid, etapa: 'consulta_antes', resultado: c.r, numero: c.numero });
         if (bt) bt.disabled = false;
         if (msg) msg.hidden = true;
         if (c.r === 'existe' || c.r === 'nao_existe') {   // a consulta ja resolveu: nota anexada, ou a Receita confirmou que nao gerou (emissao liberada)
@@ -748,6 +774,7 @@ const NfseHistorico = (() => {
         ped.nfse_log = (Array.isArray(ped.nfse_log) ? ped.nfse_log : []).concat([{ em: t.resolucao.em, por: t.resolucao.por, por_id: t.resolucao.por_id, id_dps: t.id,
             texto: 'NFS-e: DPS nº ' + t.numero + ' (' + (t.ambiente === 'producao' ? 'Produção' : 'Testes') + ') resolvida manualmente — ' + t.resolucao.motivo }]);
         if (!NfseEmissao.gravarPedido()) { if (antesLog === undefined) delete ped.nfse_log; else ped.nfse_log = antesLog; Object.keys(t).forEach(k => delete t[k]); Object.assign(t, JSON.parse(copia)); erro('Não foi possível guardar no navegador.'); return; }
+        dg('resolver_manual', { pedidoId, idDps: tid, etapa: 'resolvida', motivo: t.resolucao.motivo, por: t.resolucao.por });
         _nfFechar(ID_RES); _nfFechar(ID_DET);
         ultimoAviso = { tipo: 'aviso', texto: 'Emissão resolvida manualmente. Já é possível emitir de novo (será usado um número novo).' };
         atualizar();
