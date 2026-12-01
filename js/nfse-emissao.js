@@ -713,6 +713,7 @@ const NfseHistorico = (() => {
         // 0) pendente com menos de 5 min desde o ultimo envio: nem chega a consultar nem ao texto do risco
         NfseEmissao.recarregarPedidos();
         const t0 = NfseEnvioCore.tentativas(pedidoDe(pedidoId)).find(x => x.id === tid);
+        if (!t0) { erro('O pedido mudou em outra janela. Atualize a tela.'); return; }
         const pode = NfseEnvioCore.podeResolver(t0, Date.now());
         if (!pode.ok) { erro(pode.erro); return; }
         // 1) primeiro tenta consultar a Receita: se a nota existe e confere, ela e anexada e nao ha o que resolver
