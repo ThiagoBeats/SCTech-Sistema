@@ -1453,7 +1453,8 @@ Na janela do carrinho:
         - GNRE, DAE/DARE, DAM e outras estaduais/municipais: nome do órgão como está no documento (ex.
           "Prefeitura Municipal de Curitiba"; senão Secretaria da Fazenda da UF/Prefeitura da cidade) e CNPJ do órgão
           buscado até 3 linhas em volta do nome e nas 15 primeiras linhas; o CNPJ/CPF do contribuinte/pagador e o da
-          própria empresa nunca entram (sem CNPJ do órgão no papel, fica vazio, nada é inventado).
+          própria empresa (nem as filiais, mesma raiz do CNPJ) nunca entram; com mais de um candidato ou sem CNPJ do órgão
+          no papel, fica vazio, nada é inventado). Nota XML emitida pela própria empresa não vira conta a pagar.
       Conta de consumo (energia, água, gás, telefone/internet, código de barras de 48 dígitos): fornecedor = nome da
       empresa emissora do cabeçalho (linha com CNPJ que não é da empresa nem do cliente, ou a linha logo acima) e o
       CNPJ dela. Nota: XML de NF-e (CNPJ ou CPF do emitente) e de NFS-e (prestador), e DANFE em PDF/foto (emitente

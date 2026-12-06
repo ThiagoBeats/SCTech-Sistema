@@ -269,12 +269,28 @@
             if (c2 >= 0) resto = resto.slice(0, c2);
             nome = limparNome(resto.replace(new RegExp(reDocLabel.source, 'gi'), ' '));
         }
-        return { nome, doc: doc ? doc.doc : null };
+        return { nome, doc: doc ? doc.doc : null, pos: doc ? doc.i + doc.len : -1 };
     }
     function beneficiarioPorRotulo(ctx, empresaDoc) {
         // Com "Beneficiario final" no documento, ele e o fornecedor (o outro costuma ser intermediario).
         return beneficiarioComRotulo(ctx, empresaDoc, /beneficiario\s+final(?![a-z])/g)
             || beneficiarioComRotulo(ctx, empresaDoc, /(?:beneficiario(?!\s+final)|cedente|favorecido)(?![a-z])/g);
+    }
+    // CPF/CNPJ que na verdade e do pagador: o rotulo Pagador/Sacado vem logo DEPOIS dele na mesma linha, ou ele esta numa
+    // linha abaixo do rotulo do beneficiario (sem rotulo proprio na linha do nome) e a proxima linha comeca por Pagador/Sacado.
+    function docDoPagadorNoBoleto(ctx, i, trecho, fimDoc) {
+        const rePag = /^\s*[:\-]?\s*(?:pagador|sacado)(?![a-z])/;
+        const linhaIni = trecho.lastIndexOf('\n', fimDoc - 1) + 1;
+        const linhaFim = trecho.indexOf('\n', fimDoc) < 0 ? trecho.length : trecho.indexOf('\n', fimDoc);
+        if (rePag.test(semAcento(trecho.slice(fimDoc, linhaFim)))) return true;
+        const k = (trecho.slice(0, linhaIni).match(/\n/g) || []).length;
+        if (k > 0) {
+            for (let j = i + k + 1; j < Math.min(ctx.n.length, i + k + 3); j++) {
+                if (!ctx.n[j].trim()) continue;
+                return rePag.test(ctx.n[j]);
+            }
+        }
+        return false;
     }
     function beneficiarioComRotulo(ctx, empresaDoc, reRot) {
         for (let i = 0; i < Math.min(ctx.n.length, 6000); i++) {
@@ -289,10 +305,12 @@
                     if (reStop.test(ln.slice(0, 22)) && !new RegExp('^' + reDocLabel.source).test(ln)) break;
                     trecho += '\n' + ctx.l[i + k];
                 }
+                const completo = trecho;
                 const iStop = semAcento(trecho).search(reStop);
                 if (iStop > 0) trecho = trecho.slice(0, iStop);
                 const r = nomeEDoc(trecho, empresaDoc);
                 if (r.proprio) continue;
+                if (r.doc && docDoPagadorNoBoleto(ctx, i, completo, r.pos)) r.doc = null;
                 if (r.nome || r.doc) return { nome: r.nome || null, doc: r.doc || null };
             }
         }
@@ -315,51 +333,66 @@
         return uf ? 'Secretaria da Fazenda ' + uf : 'Secretaria da Fazenda';
     }
 
-    // CNPJ/CPF do contribuinte/pagador nunca vira credor: marca o documento que aparece numa linha com
-    // "contribuinte/pagador/sacado/empregador/identificador" antes dele, ou logo apos uma linha que COMECA por um desses
-    // rotulos (as 2 linhas de cima). "Cliente/titular/consumidor/destinatario" so contam no comeco da linha.
-    const reForte = /(?<![a-z])(?:contribuinte|pagador|sacado|empregador|identificador|numero do cpf)(?![a-z])/;
-    const reInicio = /^[\s\d.:\-)]*(?:razao social d[oa] )?(?:contribuinte|pagador|sacado|empregador|identificador|cliente|titular|consumidor|destinatario|numero do cpf|nome ou razao social)(?![a-z])/;
-    function docDoPagador(ctx, i, pos) {
+    // CNPJ/CPF do contribuinte/pagador nunca vira credor. Fica de fora: o da empresa (e das filiais: mesma raiz de 8 digitos)
+    // e todo documento numa linha com um rotulo de "quem paga" antes dele, ou logo apos uma linha (as 2 de cima) que COMECA
+    // por um desses rotulos. Rotulos fracos (cliente, titular, filial, nome:...) so contam no comeco da linha. Nas guias
+    // "emitente" tambem conta (o orgao nunca e o emitente).
+    const FORTES = 'contribuinte|sujeito passivo|responsavel|prestador|tomador|destinatario|remetente|pagador|sacado|empregador|identificador|numero do cpf|unidade consumidora';
+    const reForteG = new RegExp('(?<![a-z])(?:' + FORTES + '|emitente)(?![a-z])');
+    const reForteC = new RegExp('(?<![a-z])(?:' + FORTES + ')(?![a-z])');
+    const reInicioG = new RegExp('^[\\s\\d.:\\-)]*(?:dados d[oa]s? )?(?:razao social d[oa] )?(?:' + FORTES + '|emitente|cliente|titular|consumidor|filial|nome ou razao social|nome\\s*:)(?![a-z])');
+    const reInicio = new RegExp('^[\\s\\d.:\\-)]*(?:dados d[oa]s? )?(?:razao social d[oa] )?(?:' + FORTES + '|cliente|titular|consumidor|filial|nome ou razao social|nome\\s*:)(?![a-z])');
+    function docDoPagador(ctx, i, pos, guia) {
+        const rf = guia ? reForteG : reForteC, ri = guia ? reInicioG : reInicio;
         const ate = ctx.n[i].slice(0, pos);
-        if (reForte.test(ate) || reInicio.test(ctx.n[i])) return true;
-        for (let k = 1; k <= 2 && i - k >= 0; k++) if (reInicio.test(ctx.n[i - k])) return true;
+        if (rf.test(ate) || ri.test(ctx.n[i])) return true;
+        for (let k = 1; k <= 2 && i - k >= 0; k++) if (ri.test(ctx.n[i - k])) return true;
         return false;
     }
-    // Conjunto de documentos que nunca entram: o da empresa e todos os que aparecem em contexto de contribuinte/pagador.
-    function docsExcluidos(ctx, empresaDoc) {
+    // Excluidos: objeto com has(doc). `guia`: tambem exclui o que esta sob "emitente".
+    function docsExcluidos(ctx, empresaDoc, guia) {
         const s = new Set();
-        if (empresaDoc) s.add(empresaDoc);
-        for (let i = 0; i < Math.min(ctx.l.length, 6000); i++) for (const d of docsEm(ctx.l[i])) if (docDoPagador(ctx, i, d.i)) s.add(d.doc);
-        return s;
+        const raiz = empresaDoc.length === 14 ? empresaDoc.slice(0, 8) : null;
+        for (let i = 0; i < Math.min(ctx.l.length, 6000); i++) for (const d of docsEm(ctx.l[i])) if (docDoPagador(ctx, i, d.i, guia)) s.add(d.doc);
+        return { has: d => !!d && (d === empresaDoc || s.has(d) || (raiz && d.length === 14 && d.slice(0, 8) === raiz)) };
     }
-    // CNPJ "rotulado" (precedido de "CNPJ" na linha, ou a linha anterior termina em "CNPJ") da linha i, fora do conjunto excluido.
-    function cnpjRotuladoDaLinha(ctx, i, excl) {
+    // CNPJs "rotulados" (precedidos de "CNPJ" na linha, ou a linha anterior termina em "CNPJ") da linha i, fora dos excluidos.
+    function cnpjsRotuladosDaLinha(ctx, i, excl) {
+        const out = [];
         for (const d of docsEm(ctx.l[i])) {
             if (d.doc.length !== 14 || excl.has(d.doc)) continue;
             const antes = ctx.n[i].slice(Math.max(0, d.i - 14), d.i);
-            if (/cnpj/.test(antes) || (!ctx.n[i].slice(0, d.i).trim() && i > 0 && /cnpj\s*[:\-]?\s*$/.test(ctx.n[i - 1]))) return d.doc;
+            if (/cnpj/.test(antes) || (!ctx.n[i].slice(0, d.i).trim() && i > 0 && /cnpj\s*[:\-]?\s*$/.test(ctx.n[i - 1]))) out.push(d.doc);
         }
-        return null;
+        return out;
     }
+    const cnpjRotuladoDaLinha = (ctx, i, excl) => cnpjsRotuladosDaLinha(ctx, i, excl)[0] || null;
     const reOrg = /receita federal|secretaria (?:municipal |de estado |do estado )?(?:da |de |das )?(?:fazenda|financas)|\bsefaz\b|prefeitura|municipio de|fundo (?:municipal|estadual|de)|autarquia|caixa economica|previdencia social|ministerio da fazenda/;
     const reOrgNome = /secretaria (?:municipal |de estado |do estado )?(?:da |de |das )?(?:fazenda|financas)|prefeitura|municipio de|fundo (?:municipal|estadual|de)|autarquia/;
     // CNPJ do orgao: num bloco de `raio` linhas em volta do nome do orgao e, se pedido, nas primeiras `cabecalho` linhas.
+    // Mais de um candidato distinto depois das exclusoes: devolve null (nunca adivinhar).
+    const reIntroTitular = /^[\s\d.:\-)]*(?:razao social|nome empresarial|nome\s*:|inscricao)/;
     function docDoOrgao(ctx, excl, opts) {
         const raio = (opts && opts.raio) || 0, cab = (opts && opts.cabecalho) || 0;
         const nLin = Math.min(ctx.n.length, 6000);
         const desloc = [0]; for (let k = 1; k <= raio; k++) desloc.push(k, -k);
+        const bloco = new Set();
         for (let i = 0; i < nLin; i++) {
             if (!reOrg.test(ctx.n[i])) continue;
             for (const dk of desloc) {
                 const j = i + dk;
-                if (j < 0 || j >= nLin) continue;
-                const d = cnpjRotuladoDaLinha(ctx, j, excl);
-                if (d) return d;
+                // CNPJ seguido de "Razao social/Nome/Inscricao" (fora da linha do orgao) e o do titular da guia, nao do orgao
+                if (j >= 0 && j < nLin && !(dk && j + 1 < nLin && !reOrg.test(ctx.n[j]) && reIntroTitular.test(ctx.n[j + 1]))) for (const d of cnpjsRotuladosDaLinha(ctx, j, excl)) bloco.add(d);
             }
         }
-        for (let i = 0; i < Math.min(cab, nLin); i++) { const d = cnpjRotuladoDaLinha(ctx, i, excl); if (d) return d; }
-        return null;
+        if (bloco.size) return bloco.size === 1 ? [...bloco][0] : null;
+        const topo = new Set();
+        for (let i = 0; i < Math.min(cab, nLin); i++) {
+            // no cabecalho, CNPJ seguido de "Razao social/Nome/Inscricao" e o do titular da guia
+            if (i + 1 < nLin && reIntroTitular.test(ctx.n[i + 1])) continue;
+            for (const d of cnpjsRotuladosDaLinha(ctx, i, excl)) topo.add(d);
+        }
+        return topo.size === 1 ? [...topo][0] : null;
     }
     // Nome do orgao como esta impresso no documento (ex.: "Prefeitura Municipal de Curitiba"); null se nao houver.
     function nomeDoOrgao(ctx) {
@@ -377,21 +410,35 @@
     }
     // Conta de consumo (convenio) sem rotulo de beneficiario: emissora = primeira linha do cabecalho com CNPJ que nao
     // e da empresa nem do pagador; o nome vem da propria linha ou da linha logo acima.
+    // O nome so vale se parece nome de empresa (sufixo/palavra de empresa, ou linha em maiusculas sem digitos) e nao e endereco nem rotulo.
+    function pareceEmpresa(nome) {
+        if (!nome) return false;
+        const n = semAcento(nome);
+        if (/(?<![a-z])(?:rua|av|avenida|alameda|travessa|rodovia|estrada|praca|bairro|cep)(?![a-z])|n[ºo°.]\s*\d|\/\s*[a-z]{2}(?![a-z\/])/.test(n)) return false;
+        if (/^\s*(?:unidade|cliente|titular|filial|nome\s*:|codigo|instalacao|matricula|consumidor|dados)/.test(n)) return false;
+        if (/(?<![a-z])(?:s\.?\s?\/\s?a|s\.\s?a\.?|sa|ltda|eireli|me|epp|companhia|cia|distribuidora|energia|saneamento|telecom|comunicacoes|gas)(?![a-z])/.test(n)) return true;
+        const letras = nome.replace(/[^A-Za-zÀ-ÿ]/g, '');
+        return !/\d/.test(nome) && letras.length >= 4 && letras.replace(/[^A-ZÀ-Ý]/g, '').length / letras.length >= 0.8;
+    }
     function emissoraDeConsumo(ctx, excl) {
         const nLin = Math.min(ctx.l.length, 30);
         const semRotulo = s => { const m = /^[\s\d.:\-)]*(?:razao social|nome empresarial|empresa|emitente|cedente|concessionaria|beneficiario)\s*[:\-]?\s*/.exec(semAcento(s)); return m ? s.slice(m[0].length) : s; };
-        const aceita = nome => nome && !reInicio.test(semAcento(nome)) && !reStop.test(semAcento(nome).slice(0, 22)) && !/^\d/.test(nome);
+        // mais de um CNPJ candidato no cabecalho (ex.: emissora e cliente sem rotulo): nao adivinha
+        const cands = new Set();
+        for (let i = 0; i < nLin; i++) for (const d of cnpjsRotuladosDaLinha(ctx, i, excl)) cands.add(d);
+        if (cands.size > 1) return null;
         for (let i = 0; i < nLin; i++) {
             const doc = cnpjRotuladoDaLinha(ctx, i, excl);
             if (!doc) continue;
             const r = nomeEDoc(ctx.l[i], '');
             let nome = r.nome ? limparNome(semRotulo(semAcento(r.nome).startsWith('cnpj') ? '' : r.nome)) : null;
-            if (nome && !aceita(nome)) nome = null;
+            if (nome && !pareceEmpresa(nome)) nome = null;
             for (let k = 1; !nome && k <= 2 && i - k >= 0; k++) {
                 const ant = ctx.l[i - k];
                 if (!ant.trim()) continue;
                 const cand = limparNome(semRotulo(ant));
-                if (aceita(cand) && !docsEm(ant).length) nome = cand;
+                if (!docsEm(ant).length && pareceEmpresa(cand)) nome = cand;
+                else if (cand) break;   // linha de cima que nao e nome (endereco, rotulo): nao anda mais para cima
             }
             return { nome: nome || null, doc };
         }
@@ -456,7 +503,7 @@
         if (nd) r.numeroDocumento = nd;
 
         if (ehGuia) {
-            const excl = docsExcluidos(ctx, empresaDoc);
+            const excl = docsExcluidos(ctx, empresaDoc, true);
             const fed = FEDERAL[tipo];
             if (fed) {
                 const impresso = docDoOrgao(ctx, excl, { raio: 1 });
@@ -474,7 +521,7 @@
             if (comp) r.competencia = comp;
         } else {
             let b = beneficiarioPorRotulo(ctx, empresaDoc);
-            if (!b && cod && cod.tipo === 'convenio') b = emissoraDeConsumo(ctx, docsExcluidos(ctx, empresaDoc));
+            if (!b && cod && cod.tipo === 'convenio') b = emissoraDeConsumo(ctx, docsExcluidos(ctx, empresaDoc, false));
             if (b) {
                 r.beneficiario = { nome: b.nome, doc: b.doc, origemDoc: b.doc ? 'documento' : null, origemNome: b.nome ? 'documento' : null };
                 r.confianca.beneficiario = b.nome && b.doc ? 'alta' : 'media';
@@ -488,14 +535,29 @@
     // O documento da propria empresa nunca vira emitente. -> { nome, doc } (campos ausentes = null).
     function emitenteDanfe(texto, opts) {
         const empresaDoc = soDigitos(opts && opts.cnpjEmpresa);
-        const l = String(texto == null ? '' : texto).slice(0, 400000).normalize('NFC').replace(/\u00a0/g, ' ').split(/\r?\n/).map(compactar);
-        const n = l.map(semAcento);
-        const r = beneficiarioComRotulo({ l, n }, empresaDoc, /emitente(?![a-z])/g);
-        if (r) return { nome: r.nome || null, doc: r.doc || null };
-        const iDest = n.findIndex(x => /destinatario|remetente/.test(x));
-        const ate = iDest > 0 ? iDest : n.length;
-        const r2 = beneficiarioComRotulo({ l: l.slice(0, ate), n: n.slice(0, ate) }, empresaDoc, /razao social(?![a-z])/g);
-        return r2 ? { nome: r2.nome || null, doc: r2.doc || null } : { nome: null, doc: null };
+        const reFim = /(?<![a-z])(?:destinatario|remetente|transportador|transportadora|dados d[oa]s? produtos?)(?![a-z])/;
+        let l = String(texto == null ? '' : texto).slice(0, 400000).normalize('NFC').replace(/\u00a0/g, ' ').split(/\r?\n/).map(compactar);
+        let n = l.map(semAcento);
+        // texto de cada linha so ate a palavra que abre o bloco seguinte (destinatario, remetente...)
+        const fronteiras = [];   // indice a partir do qual ja e outro bloco
+        n.forEach((x, i) => { const c = x.search(reFim); if (c === 0) fronteiras.push(i); else if (c > 0) fronteiras.push(i + 1); });
+        l = l.map((x, i) => { const c = n[i].search(reFim); return c > 0 ? x.slice(0, c) : x; });
+        n = l.map(semAcento);
+        const iFim = fronteiras.length ? fronteiras[0] : -1;
+        const bloco = (ini, rot) => {
+            // o bloco do emitente vai do rotulo ate o primeiro marcador de outro bloco que venha depois dele
+            const fim = fronteiras.find(f => f > ini);
+            const ate = fim === undefined ? n.length : fim;
+            const ctx = { l: l.slice(0, ate), n: n.slice(0, ate) };
+            return beneficiarioComRotulo(ctx, empresaDoc, rot);
+        };
+        const iEm = n.findIndex(x => /emitente(?![a-z])/.test(x));
+        let r = iEm >= 0 ? bloco(iEm, /emitente(?![a-z])/g) : null;
+        if (!r) {
+            const ate = iFim > 0 ? iFim : n.length;
+            r = beneficiarioComRotulo({ l: l.slice(0, ate), n: n.slice(0, ate) }, empresaDoc, /razao social(?![a-z])/g);
+        }
+        return r ? { nome: r.nome || null, doc: r.doc || null } : { nome: null, doc: null };
     }
 
     const api = { ler, emitenteDanfe, compactar, validarCPF, validarCNPJ, decodificarLinha, fatorParaData, semAcento };

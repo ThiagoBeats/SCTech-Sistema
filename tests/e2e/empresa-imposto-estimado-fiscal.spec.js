@@ -34,6 +34,7 @@ test('nao optante soma federal + estadual + municipal; MEI nao estima imposto', 
     expect((await imposto(page)).valor).toBe(700);
     await abrir(page, { aliquota_estimada: 10, fiscal: fiscal('2', {}) });
     expect(await imposto(page)).toEqual({ valor: 0, estimado: true, semAliquota: true });
+    expect(await aviso(page)).toBe('MEI: imposto fixo mensal (DAS-MEI), sem % sobre o faturamento');
 });
 
 test('sem configuracao fiscal: usa o valor antigo gravado (e mostra a origem); sem nada, pede para informar em Fiscal e NFS-e', async ({ page }) => {

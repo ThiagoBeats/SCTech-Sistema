@@ -17043,6 +17043,13 @@ function _preencherModalComExtracao(dados, nomeArquivo) {
     // So preenche campo vazio: o que a pessoa ja digitou manda, e o que nao foi lido nunca apaga nada.
     const vazio = el => !!el && !String(el.value || '').trim();
     const set = (id, val) => { if (val === undefined || val === null || val === '') return; const el = document.getElementById(id); if (vazio(el)) el.value = val; };
+    if (dados.ok && dados.emitidaPelaEmpresa) {
+        // Nota que a propria empresa emitiu: nao e conta a pagar; nada do emitente vira credor/fornecedor.
+        set('cpm-descricao', `Documento importado — ${nomeArquivo}`);
+        const h = document.getElementById('cpm-doc-help');
+        if (h) { h.style.color = '#B45309'; h.textContent = 'Esta nota foi emitida pela sua empresa — não é uma conta a pagar. Os campos ficaram vazios; preencha à mão se for o caso.'; }
+        return;
+    }
     if (dados.ok) {
         if (dados.cnpj) set('cpm-cnpj', _mascaraDocFornecedor(dados.cnpj));
         // CNPJ vindo da tabela do arrecadador federal (DARF/DAS/GPS/FGTS), nao do papel: pede conferencia.
@@ -17123,9 +17130,10 @@ async function _extrairDadosXmlNFe(file) {
         const n = (typeof FiscalCore !== 'undefined') ? FiscalCore.lerXmlNota(texto) : null;
         if (n && n.ok && n.nota.tipo === 'nfse' && !n.nota.cancelada && (n.nota.emitente_doc || n.nota.valor)) {
             const x = n.nota;
+            if (_docEhDaEmpresa(x.emitente_doc)) return { ok: true, tipo: 'nota', emitidaPelaEmpresa: true };
             const r = await _completarCredorImportado({ doc: x.emitente_doc || null, credor: x.emitente_nome || null, consultar: true });
             return {
-                ok: true, tipo: 'nota', cnpj: r.doc, credor: r.credor, valor: x.valor || null, vencimento: x.data_emissao || null,
+                ok: true, tipo: 'nota', cnpj: r.doc, credor: r.credor, valor: x.valor || null, vencimento: null,
                 numeroDocumento: x.numero || null, chaveAcesso: /^\d{44}$/.test(x.chave || '') ? x.chave : null, dupInfo: null,
             };
         }
@@ -17134,6 +17142,7 @@ async function _extrairDadosXmlNFe(file) {
     const get = sel => infNFe.querySelector(sel)?.textContent?.trim() || '';
 
     const cnpj = get('emit > CNPJ') || get('emit > CPF');
+    if (_docEhDaEmpresa(cnpj)) return { ok: true, tipo: 'nota', emitidaPelaEmpresa: true };
     const credor = get('emit > xFant') || get('emit > xNome');
     const valorStr = get('total > ICMSTot > vNF');
     const valor = valorStr ? parseFloat(valorStr) : null;
@@ -17185,6 +17194,14 @@ async function _extrairTextoPdf(file) {
     return texto;
 }
 
+// Nota emitida pela propria empresa (mesmo CNPJ ou mesma raiz de 8 digitos = filial): nao e conta a pagar.
+function _docEhDaEmpresa(doc) {
+    const d = String(doc || '').replace(/\D/g, '');
+    const e = String((getEmpresa() || {}).cnpj || '').replace(/\D/g, '');
+    if (!d || e.length !== 14) return false;
+    return d === e || (d.length === 14 && d.slice(0, 8) === e.slice(0, 8));
+}
+
 // Completa o credor de um documento importado: CNPJ/CPF ja cadastrado como fornecedor -> nome do cadastro (sem consulta);
 // senao, com CNPJ de 14 digitos e sem nome (e `consultar`), consulta publica. `credorPadrao` e o nome de reserva
 // (ex.: "Secretaria da Fazenda SP") quando nada melhor aparece. -> { doc, credor }
@@ -17195,8 +17212,12 @@ async function _completarCredorImportado({ doc, credor, credorPadrao, consultar 
     if (forn) nome = forn.nome_fantasia || forn.nome || nome;
     else if (!nome && consultar && digitos.length === 14) {
         try {
-            const res = await fetch(`https://publica.cnpj.ws/cnpj/${digitos}`);
-            if (res.ok) { const d = await res.json(); nome = d.estabelecimento?.nome_fantasia || d.razao_social || null; }
+            const ctl = new AbortController();
+            const timer = setTimeout(() => ctl.abort(), 8000);   // conexao pendurada nao trava a importacao
+            try {
+                const res = await fetch(`https://publica.cnpj.ws/cnpj/${digitos}`, { signal: ctl.signal });
+                if (res.ok) { const d = await res.json(); nome = d.estabelecimento?.nome_fantasia || d.razao_social || null; }
+            } finally { clearTimeout(timer); }
         } catch { /* segue sem nome — usuario preenche */ }
     }
     return { doc: digitos || null, credor: nome || credorPadrao || null };
@@ -17758,6 +17779,10 @@ function aliquotaEstimadaFinanceira() {
     if (emp.aliquota_estimada != null && emp.aliquota_estimada !== '' && Number.isFinite(antigo) && antigo > 0) return { pct: antigo, origem: 'antigo' };
     return { pct: 0, origem: null };
 }
+// Sem % para estimar: MEI (fiscal com 0%) paga valor fixo mensal; os demais precisam informar em Fiscal e NFS-e.
+function _textoSemAliquota(origem) {
+    return origem === 'fiscal' ? 'MEI: imposto fixo mensal (DAS-MEI), sem % sobre o faturamento' : 'Informe o % de tributos em Fiscal e NFS-e para estimar o imposto';
+}
 function _textoOrigemAliquota(o) {
     const pct = String(o.pct).replace('.', ',') + '%';
     return o.origem === 'fiscal' ? `Imposto estimado: ${pct} (Configurações fiscais)` : o.origem === 'antigo' ? `Imposto estimado: ${pct} (valor salvo antes em Dados da Empresa)` : '';
@@ -17919,7 +17944,7 @@ function renderResultadoMes(mes) {
     }).join('');
     const elAv = document.getElementById('res-imposto-aviso');
     let avImp = '';
-    if (r.imposto.estimado) avImp = r.imposto.semAliquota ? 'Informe o % de tributos em Fiscal e NFS-e para estimar o imposto' : `guia ainda não lançada — estimativa ${_resBrl(r.imposto.valor)} · ${_textoOrigemAliquota({ pct: d.aliquota, origem: d.aliquotaOrigem })}`.replace(/ · $/, '');
+    if (r.imposto.estimado) avImp = r.imposto.semAliquota ? _textoSemAliquota(d.aliquotaOrigem) : `guia ainda não lançada — estimativa ${_resBrl(r.imposto.valor)} · ${_textoOrigemAliquota({ pct: d.aliquota, origem: d.aliquotaOrigem })}`.replace(/ · $/, '');
     elAv.textContent = avImp;
     elAv.style.display = avImp ? '' : 'none';
 
@@ -18048,7 +18073,7 @@ function exportarResultadoPDF(mes) {
     let meta = `Faturamento líquido ${_resBrl(r.faturamento)}`;
     if (d.meta > 0) { const f = CaixaCore.arredondar(d.meta - r.faturamento); meta += ` · meta ${_resBrl(d.meta)} — ` + (f <= 0 ? 'bateu a meta' : `faltou ${_resBrl(f)}`); }
     let imp = '';
-    if (r.imposto.estimado) imp = r.imposto.semAliquota ? 'Informe o % de tributos em Fiscal e NFS-e para estimar o imposto' : `guia ainda não lançada — estimativa ${_resBrl(r.imposto.valor)} · ${_textoOrigemAliquota({ pct: d.aliquota, origem: d.aliquotaOrigem })}`.replace(/ · $/, '');
+    if (r.imposto.estimado) imp = r.imposto.semAliquota ? _textoSemAliquota(d.aliquotaOrigem) : `guia ainda não lançada — estimativa ${_resBrl(r.imposto.valor)} · ${_textoOrigemAliquota({ pct: d.aliquota, origem: d.aliquotaOrigem })}`.replace(/ · $/, '');
     const eq = _resTextosEquilibrio(d);
     const orc = d.orcamento.map(o => `<tr><td style="${td}">${escapeHtml(o.rotulo)}</td><td style="${td};text-align:right">${_resBrl(o.limite)}</td><td style="${td};text-align:right">${_resBrl(o.gasto)}</td><td style="${td};text-align:right">${_resBrl(Math.max(0, o.falta))}</td><td style="${td};text-align:right">${_resPctTxt(o)}</td><td style="${td}">${escapeHtml(_resSituacao(o))}</td></tr>`).join('');
     const and = _resAndamento(mes, d);

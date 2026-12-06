@@ -125,6 +125,7 @@ test('NFS-e em XML (ABRASF e nacional): CNPJ e nome do prestador', async ({ page
     expect(await v(page, 'cpm-cnpj')).toBe('12.345.678/0001-95');
     expect(await v(page, 'cpm-credor')).toBe('Cortinas Exemplo Ltda');
     expect(await page.evaluate(() => lerCampoMoeda('cpm-valor'))).toBe(3450);
+    expect(await v(page, 'cpm-vencimento')).toBe('');   // a data de emissao nao e vencimento
     await abrir(page, null);
     await anexar(page, xml('nfse-nacional.xml'));
     expect((await v(page, 'cpm-cnpj')).replace(/\D/g, '')).toMatch(/^\d{14}$/);
@@ -138,4 +139,34 @@ test('NF-e em XML de emitente pessoa fisica (CPF): CPF e nome no formulario', as
     expect(await v(page, 'cpm-cnpj')).toBe('123.456.789-09');
     expect(await v(page, 'cpm-credor')).toBe('JOAO PRODUTOR RURAL');
     expect(await page.evaluate(() => lerCampoMoeda('cpm-valor'))).toBe(250);
+});
+
+test('nota (NFS-e e NF-e) emitida pela propria empresa ou filial: nao vira conta a pagar nem fornecedor', async ({ page }) => {
+    // abrasf: prestador 12.345.678/0001-95; a empresa e a propria (ou a matriz, com a filial emitindo)
+    for (const cnpj of ['12.345.678/0001-95', '12.345.678/0002-76']) {
+        await abrir(page, null, { sc_empresa: { cnpj, razao_social: 'Cortinas Exemplo Ltda' } });
+        await anexar(page, xml('nfse-abrasf.xml'));
+        expect(await v(page, 'cpm-cnpj')).toBe('');
+        expect(await v(page, 'cpm-credor')).toBe('');
+        expect(await v(page, 'cpm-vencimento')).toBe('');
+        expect(await page.evaluate(() => lerCampoMoeda('cpm-valor'))).toBeFalsy();
+        await expect(page.locator('#cpm-doc-help')).toContainText('Esta nota foi emitida pela sua empresa');
+    }
+    const nfe = '<?xml version="1.0"?><nfeProc xmlns="http://www.portalfiscal.inf.br/nfe"><NFe><infNFe Id="NFe35261100000000000000550010000001231000001237" versao="4.00"><ide><nNF>123</nNF><dhEmi>2026-11-20T10:00:00-03:00</dhEmi></ide><emit><CNPJ>12345678000195</CNPJ><xNome>CORTINAS EXEMPLO</xNome></emit><total><ICMSTot><vNF>250.00</vNF></ICMSTot></total></infNFe></NFe></nfeProc>';
+    await abrir(page, null, { sc_empresa: { cnpj: '12.345.678/0001-95' } });
+    await anexar(page, { name: 'nota.xml', mimeType: 'text/xml', buffer: Buffer.from(nfe) });
+    expect(await v(page, 'cpm-credor')).toBe('');
+    await expect(page.locator('#cpm-doc-help')).toContainText('Esta nota foi emitida pela sua empresa');
+});
+
+test('consulta publica de CNPJ que nao responde: depois de 8 s o credor fica vazio e o modal abre', async ({ page }) => {
+    test.setTimeout(60000);
+    await abrir(page, 'Beneficiário\nCNPJ 45.012.345/0001-01\nVencimento\n18/12/2026\nValor do documento\n250,00\nPagador\nCORTINAS HORIZONTE LTDA\n');
+    await page.context().unroute(/publica\.cnpj\.ws/);
+    await page.context().route(/publica\.cnpj\.ws/, () => { /* nunca responde */ });
+    await page.evaluate(() => abrirModalContaPagar('arquivo'));
+    await page.locator('#cpi-file-input').setInputFiles(PDF);
+    await expect(page.locator('#cpm-descricao')).toBeVisible({ timeout: 20000 });   // 8 s de espera da consulta + abertura
+    expect(await v(page, 'cpm-cnpj')).toBe('45.012.345/0001-01');
+    expect(await v(page, 'cpm-credor')).toBe('');
 });

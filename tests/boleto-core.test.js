@@ -403,3 +403,127 @@ test('DANFE em texto: emitente por rotulo (nome e CNPJ); o destinatario (empresa
     assert.deepStrictEqual(B.emitenteDanfe(so, OP), { nome: null, doc: null });
     assert.deepStrictEqual(B.emitenteDanfe('', OP), { nome: null, doc: null });
 });
+
+// ---------- Rodada 1 da revisao: contribuinte, filial, emissora, DANFE, pagador (casos adversariais) ----------
+function gcnpj(base8, filial = '0001') {
+    const b = (base8 + filial).split('').map(Number);
+    const c = x => { let p = x.length - 7, s = 0; for (const n of x) { s += n * p--; if (p < 2) p = 9; } const r = s % 11; return r < 2 ? 0 : 11 - r; };
+    const d1 = c(b), d2 = c(b.concat(d1)); const s = b.join('') + d1 + d2;
+    return s.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5');
+}
+function gcpf(b9) {
+    const b = b9.split('').map(Number);
+    const c = x => { let s = 0; for (let i = 0; i < x.length; i++) s += x[i] * (x.length + 1 - i); const r = (s * 10) % 11; return r === 10 ? 0 : r; };
+    const d1 = c(b), d2 = c(b.concat(d1)); const s = b.join('') + d1 + d2;
+    return s.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, '$1.$2.$3-$4');
+}
+const d14 = s => s.replace(/\D/g, '');
+const PREF = gcnpj('12345678'), CONTR = gcnpj('87654321'), EMP = gcnpj('11223344'), ENER = gcnpj('55667788'), CLI = gcnpj('99887766');
+const PF1 = gcpf('123456789'), PF2 = gcpf('987654321');
+const LD = '83600000001-5 87450123987-3 65432109876-0 54321012345-0';
+const lerT = (t, o) => B.ler(t, Object.assign({ hoje: HOJE }, o || {}));
+const DAM = (corpo) => 'Documento de Arrecadação Municipal\n' + corpo + '\nVencimento 22/12/2026\nValor total R$ 100,00';
+
+test('guia: CNPJ do contribuinte nunca vira o do orgao, com ou sem CNPJ da empresa configurado', () => {
+    // sem rotulo "contribuinte": o CNPJ vem logo antes de "Razao Social" (titular da guia)
+    assert.strictEqual(lerT(DAM('CNPJ: ' + CONTR + '\nRazão Social: CORTINAS HORIZONTE LTDA\nPREFEITURA MUNICIPAL DE CURITIBA')).beneficiario.doc, null);
+    assert.strictEqual(lerT(DAM('PREFEITURA MUNICIPAL DE CURITIBA\nCNPJ: ' + CONTR + '\nRazão Social: CORTINAS HORIZONTE LTDA')).beneficiario.doc, null);
+    // rotulos diferentes de "contribuinte", antes na linha ou na linha de cima
+    for (const rot of ['Sujeito passivo: X - CNPJ: ' + CONTR, 'Responsável: X\nCNPJ: ' + CONTR, 'Prestador: X\nCNPJ: ' + CONTR, 'Tomador: X\nCNPJ: ' + CONTR,
+        'CNPJ do Contribuinte: ' + CONTR, 'Dados do Contribuinte\nCNPJ: ' + CONTR, 'Tomador/Contribuinte dados\nCNPJ: ' + CONTR]) {
+        for (const o of [{}, { cnpjEmpresa: EMP }]) {
+            const r = lerT(DAM('PREFEITURA MUNICIPAL DE CURITIBA\n' + rot), o);
+            assert.strictEqual(r.beneficiario.doc, null, rot);
+            assert.strictEqual(r.beneficiario.origemDoc, null);
+        }
+    }
+    assert.strictEqual(lerT(DAM('CPF: ' + PF1 + '\nNome: JOAO\nPREFEITURA MUNICIPAL DE CURITIBA')).beneficiario.doc, null);
+});
+
+test('guia: filial da empresa (mesma raiz de 8 digitos) nunca vira CNPJ do orgao; federal cai na tabela', () => {
+    const FIL = gcnpj('11223344', '0002');
+    const das = lerT('Documento de Arrecadação do Simples Nacional\nReceita Federal do Brasil\nCNPJ: ' + FIL + '\nPagar até 20/12/2026\nValor total R$ 300,00', { cnpjEmpresa: d14(EMP) });
+    assert.strictEqual(das.beneficiario.doc, '00394460005887');
+    assert.strictEqual(das.beneficiario.origemDoc, 'tabela');
+    const fgts = lerT('Guia de Recolhimento do FGTS\nCaixa Econômica Federal\nCNPJ: ' + FIL + '\nValor total R$ 300,00\nVencimento 07/12/2026', { cnpjEmpresa: d14(EMP) });
+    assert.strictEqual(fgts.beneficiario.doc, '00360305000104');
+    const dae = lerT('DAE - Documento de Arrecadação Estadual\nSECRETARIA DE ESTADO DA FAZENDA DO PARANÁ\nCNPJ ' + FIL + '\nValor total R$ 100,00\nVencimento 15/12/2026', { cnpjEmpresa: d14(EMP) });
+    assert.strictEqual(dae.beneficiario.doc, null);
+});
+
+test('GNRE: emitente e destinatario nunca viram CNPJ da SEFAZ', () => {
+    const t = 'GNRE - Guia Nacional de Recolhimento de Tributos Estaduais\nEmitente: CORTINAS HORIZONTE LTDA\nCNPJ: ' + EMP + '\nSecretaria da Fazenda do Estado de São Paulo\nDestinatário: XYZ\nCNPJ: ' + CONTR + '\nValor total R$ 50,00\nVencimento 10/12/2026';
+    for (const o of [{}, { cnpjEmpresa: d14(gcnpj('00000001')) }, { cnpjEmpresa: d14(EMP) }]) assert.strictEqual(lerT(t, o).beneficiario.doc, null);
+});
+
+test('guia: mais de um CNPJ candidato para o orgao -> vazio (nunca adivinha); um so e lido', () => {
+    const dois = lerT('DAE - Documento de Arrecadação Estadual\nSECRETARIA DE ESTADO DA FAZENDA DO PARANÁ\nCNPJ ' + PREF + '\nOutro órgão CNPJ ' + ENER + '\nValor total R$ 100,00\nVencimento 15/12/2026');
+    assert.strictEqual(dois.beneficiario.doc, null);
+    const um = lerT('DAE - Documento de Arrecadação Estadual\nSECRETARIA DE ESTADO DA FAZENDA DO PARANÁ\nCNPJ ' + PREF + '\nValor total R$ 100,00\nVencimento 15/12/2026');
+    assert.strictEqual(d14(um.beneficiario.doc), d14(PREF));
+});
+
+test('conta de consumo: nome so se parece empresa; endereco e rotulo viram vazio e o CNPJ continua lido', () => {
+    const casos = [
+        ['CENTRAIS ELETRICAS DO SUL S/A\nRua das Usinas, 100 - Centro - Curitiba/PR\nCNPJ ' + ENER, null],
+        ['Matrícula 123\nCNPJ ' + ENER, null],
+        ['Instalação 55/9\nCNPJ ' + ENER, null],
+        ['CENTRAIS ELETRICAS DO SUL S/A\nCNPJ ' + ENER, 'CENTRAIS ELETRICAS DO SUL S/A'],
+        ['Companhia de Saneamento do Vale\nCNPJ ' + ENER, 'Companhia de Saneamento do Vale'],
+    ];
+    for (const [cab, nome] of casos) {
+        const r = lerT(cab + '\nVencimento 15/12/2026\nTotal a pagar R$ 187,45\n' + LD, { cnpjEmpresa: d14(EMP) });
+        assert.strictEqual(r.beneficiario.doc, d14(ENER), cab);
+        assert.strictEqual(r.beneficiario.nome, nome, cab);
+    }
+});
+
+test('conta de consumo: CNPJ/CPF do cliente nunca e a emissora (rotulo, filial, ou dois candidatos sem rotulo)', () => {
+    const base = '\nVencimento 15/12/2026\nTotal a pagar R$ 187,45\n' + LD;
+    const nada = { nome: null, doc: null };
+    const so = t => { const r = lerT(t + base).beneficiario; return { nome: r.nome, doc: r.doc }; };
+    assert.deepStrictEqual(so('Nome: CORTINAS HORIZONTE LTDA\nCNPJ: ' + CLI), nada);
+    assert.deepStrictEqual(so('Filial: CNPJ ' + gcnpj('11223344', '0002')), nada);
+    assert.deepStrictEqual(so('Unidade consumidora 001\nCNPJ: ' + CLI), nada);
+    assert.deepStrictEqual(so('JOAO DA SILVA\nCPF/CNPJ: ' + PF1), nada);
+    assert.deepStrictEqual(so('Titular: JOAO\nCNPJ/CPF: ' + PF1), nada);
+    // cliente sem rotulo + emissora (empresa nao configurada): ambiguo -> vazio
+    assert.deepStrictEqual(so('CORTINAS HORIZONTE LTDA\nCNPJ: ' + CLI + '\nRua das Flores 10\nCENTRAIS ELETRICAS DO SUL S/A\nCNPJ ' + ENER), nada);
+    // com a empresa configurada, o cliente sai e a emissora e lida
+    const ok = lerT('CORTINAS HORIZONTE LTDA\nCNPJ: ' + CLI + '\nRua das Flores 10\nCENTRAIS ELETRICAS DO SUL S/A\nCNPJ ' + ENER + base, { cnpjEmpresa: d14(CLI) }).beneficiario;
+    assert.strictEqual(ok.doc, d14(ENER));
+    assert.strictEqual(ok.nome, 'CENTRAIS ELETRICAS DO SUL S/A');
+    // emissora primeiro, cliente rotulado depois
+    const ag = lerT('COMPANHIA DE SANEAMENTO DO PARANA - SANEPAR\nCNPJ 76.484.013/0001-45\nCliente: CORTINAS LTDA CNPJ ' + CLI + base).beneficiario;
+    assert.strictEqual(ag.doc, '76484013000145');
+});
+
+test('DANFE: emitente so dentro do bloco do emitente (para em destinatario/remetente/transportador/produtos)', () => {
+    const E = (t, o) => B.emitenteDanfe(t, o || {});
+    assert.deepStrictEqual(E('DANFE\nEMITENTE\nFORNECEDORA SUL LTDA\nCNPJ ' + ENER + '\nDESTINATARIO\nRazão Social: CORTINAS\nCNPJ ' + EMP), { nome: 'FORNECEDORA SUL LTDA', doc: d14(ENER) });
+    // CNPJ so no bloco do destinatario: nome lido, CNPJ vazio, nome sem a palavra seguinte
+    assert.deepStrictEqual(E('DANFE\nEMITENTE: FORNECEDORA SUL LTDA\nDESTINATARIO\nCNPJ ' + CONTR), { nome: 'FORNECEDORA SUL LTDA', doc: null });
+    assert.deepStrictEqual(E('DANFE\nEMITENTE: FORNECEDORA SUL LTDA DESTINATARIO\nCNPJ ' + CONTR), { nome: 'FORNECEDORA SUL LTDA', doc: null });
+    assert.deepStrictEqual(E('DANFE\nEMITENTE: FORNECEDORA SUL LTDA\nTRANSPORTADOR\nCNPJ ' + CONTR), { nome: 'FORNECEDORA SUL LTDA', doc: null });
+    // razao social de devolucao da propria empresa: nada
+    assert.deepStrictEqual(E('DANFE\nRazão Social: CORTINAS HORIZONTE\nCNPJ: ' + EMP + '\nDESTINATARIO\nRazão Social: CLIENTE\nCNPJ: ' + CONTR, { cnpjEmpresa: d14(EMP) }), { nome: null, doc: null });
+});
+
+test('boleto: CPF/CNPJ do pagador nunca vira o do beneficiario (rotulo antes ou depois, na mesma linha ou na seguinte)', () => {
+    const LB = '\n34191.09008 12345.678903 12345.678903 1 66640000123456';
+    const op = { cnpjEmpresa: d14(EMP) };
+    const docs = [
+        'Beneficiário: MARIA APARECIDA SOUZA\nCPF/CNPJ do Pagador: ' + PF2 + '\nPagador\nCORTINAS HORIZONTE LTDA',
+        'Beneficiário\nMARIA APARECIDA SOUZA\nCPF/CNPJ ' + PF2 + ' Pagador: CORTINAS',
+        'Pagador: JOAO ' + PF2 + '\nBeneficiário: MARIA APARECIDA SOUZA\nVencimento 10/12/2026',
+        'Beneficiário MARIA APARECIDA SOUZA\nVencimento 10/12/2026\nCPF/CNPJ: ' + PF2 + '\nPagador JOAO',
+        'Beneficiário\nMARIA APARECIDA SOUZA\nCPF: ' + PF2 + '\nPagador: JOAO',
+    ];
+    for (const t of docs) {
+        const r = B.ler(t + LB, Object.assign({ hoje: HOJE }, op)).beneficiario;
+        assert.strictEqual(r.doc, null, t);
+        assert.strictEqual(r.nome, 'MARIA APARECIDA SOUZA', t);
+    }
+    // o CPF do proprio beneficiario (na linha do rotulo, mesmo com o Pagador logo abaixo) continua valendo
+    assert.strictEqual(B.ler('Beneficiário: MARIA APARECIDA SOUZA CPF ' + PF1 + '\nPagador: X CPF ' + PF2 + LB, Object.assign({ hoje: HOJE }, op)).beneficiario.doc, d14(PF1));
+});
