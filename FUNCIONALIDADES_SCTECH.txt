@@ -1372,7 +1372,7 @@ Na janela do carrinho:
     Kanban), "🧾 Notas fiscais", para pedido fora de Orçamento. A janela "Notas fiscais — Pedido #N" lista as notas
     (tipo NF-e/NFS-e, número e série ou código de verificação, data, valor e selo Autorizada/Cancelada) com Ver PDF,
     Baixar XML, Histórico e Cancelar nota, e o botão Emitir nota. Um pedido pode ter várias notas.
-    * Emitir nota: tipo (NF-e produto / NFS-e serviço; o padrão vem de Configurar Empresa > "Tipo de nota mais usado"),
+    * Emitir nota: tipo (NF-e produto / NFS-e serviço; o padrão é NFS-e; empresa que já tinha NF-e gravada como padrão continua com ela),
       tomador (nome, CPF/CNPJ, rua, número, complemento, bairro, cidade, UF, CEP, e-mail; vem do cadastro do cliente e,
       se ele não tiver endereço em partes, do endereço da instalação do pedido) e itens (descrição, quantidade, valor) já preenchidos
       com os dados do cliente e do pedido (o valor do pedido é repartido pela quantidade dos itens) e editáveis;
@@ -1444,10 +1444,21 @@ Na janela do carrinho:
     * Leitura automática de boleto e guia de imposto (PDF com texto ou OCR de foto/escaneado): lê pelos rótulos
       do documento, sem depender do banco ou do modelo. Boleto bancário e arrecadação (48 dígitos): nome e CNPJ/CPF
       do beneficiário (nunca o pagador nem o CNPJ da própria empresa), vencimento, valor, número do documento e
-      linha digitável (confere os dígitos verificadores). Guias DARF, DAS (Simples), GPS (INSS), GNRE, DAE/DARE,
-      DAM/ISS e FGTS Digital: o órgão vira o fornecedor (Receita Federal, Secretaria da Fazenda da UF,
-      Prefeitura da cidade, INSS, Caixa/FGTS), a categoria vira Impostos e o mês de referência vira a competência
-      da guia. CNPJ já cadastrado em Fornecedores usa o cadastro; nome não lido mas CNPJ lido é completado pela
+      linha digitável (confere os dígitos verificadores); beneficiário pessoa física: CPF válido. Guias DARF, DAS
+      (Simples), GPS (INSS), GNRE, DAE/DARE, DAM/ISS e FGTS Digital: a categoria vira Impostos e o mês de
+      referência vira a competência da guia, e o órgão vira o fornecedor com o CNPJ:
+        - DARF, DAS e GPS: "Receita Federal do Brasil", CNPJ 00.394.460/0058-87; FGTS: "Caixa Econômica Federal",
+          CNPJ 00.360.305/0001-04 (tabela do sistema; aparece "CNPJ do órgão arrecadador — confira" sob o campo).
+          CNPJ impresso no documento ao lado do órgão sempre vence a tabela.
+        - GNRE, DAE/DARE, DAM e outras estaduais/municipais: nome do órgão como está no documento (ex.
+          "Prefeitura Municipal de Curitiba"; senão Secretaria da Fazenda da UF/Prefeitura da cidade) e CNPJ do órgão
+          buscado até 3 linhas em volta do nome e nas 15 primeiras linhas; o CNPJ/CPF do contribuinte/pagador e o da
+          própria empresa nunca entram (sem CNPJ do órgão no papel, fica vazio, nada é inventado).
+      Conta de consumo (energia, água, gás, telefone/internet, código de barras de 48 dígitos): fornecedor = nome da
+      empresa emissora do cabeçalho (linha com CNPJ que não é da empresa nem do cliente, ou a linha logo acima) e o
+      CNPJ dela. Nota: XML de NF-e (CNPJ ou CPF do emitente) e de NFS-e (prestador), e DANFE em PDF/foto (emitente
+      por rótulo, junto da chave). CNPJ/CPF já cadastrado em Fornecedores (qualquer tipo de documento) usa o nome do
+      cadastro e liga o lançamento a ele; CNPJ lido sem nome (ou só com o nome padrão da guia) é completado pela
       consulta pública de CNPJ. Campo já digitado nunca é sobrescrito e o que não foi lido fica vazio com o aviso
       "Não consegui ler: ... Preencha à mão.". O campo do documento do fornecedor aceita CNPJ ou CPF.
       Também corrigido: o fator de vencimento dos boletos emitidos desde 22/02/2025 (base nova) agora dá a data certa.
@@ -1925,11 +1936,13 @@ Nota fiscal já lançada:
 
 ── 10.12 REGIME TRIBUTÁRIO ─────────────────────────────────────────────────────
 
-  - No cadastro da empresa (Configurar Empresa): regime tributário (MEI, Simples
-    Nacional, Lucro Presumido, Lucro Real) e alíquota estimada em %
-  - Por enquanto os dados só são guardados; nenhum imposto é calculado
-  - A alíquota aceita de 0 a 100 (vírgula ou ponto); recarregar mostra "0" e
-    "6,5" (e não "0.0" ou "6.5")
+  - Regime tributário, alíquota estimada e tipo de nota mais usado SAÍRAM de Configurar Empresa > Dados da
+    Empresa (agora ficam em Fiscal e NFS-e). Salvar Dados da Empresa não apaga o que já estava gravado
+    (regime, alíquota antiga, tipo de nota, configuração fiscal)
+  - O % de imposto estimado do Resultado/Visão Geral vem das Configurações fiscais: ME-EPP = total do
+    Simples (tributos aproximados); não optante = federal + estadual + municipal; MEI = 0. Sem configuração
+    fiscal, usa o valor antigo gravado (empresas que já tinham); sem nada, 0 e avisa. A tela do Resultado
+    mostra a origem: "Imposto estimado: X% (Configurações fiscais)"
 
 ── 10.13 CORREÇÃO ÚNICA DOS DADOS ANTIGOS ──────────────────────────────────────
 
@@ -2183,9 +2196,9 @@ Nova aba (8ª) que mostra se o mês fechou no azul. Escolha o mês no campo "Mê
   - Imposto: conta pelo mês de referência da guia (o mês a que ela se refere),
     não pela data do pagamento. Se há guia lançada para o mês, vale o valor
     dela (paga ou em aberto). Se não há, o sistema estima pela alíquota da
-    Empresa sobre o faturamento líquido e mostra "guia ainda não lançada —
-    estimativa R$ X". Sem alíquota, avisa "Informe a alíquota em Empresa para
-    estimar o imposto"
+    configuração fiscal (Fiscal e NFS-e) sobre o faturamento líquido e mostra
+    "guia ainda não lançada — estimativa R$ X · Imposto estimado: Y% (Configurações fiscais)". Sem alíquota,
+    avisa "Informe o % de tributos em Fiscal e NFS-e para estimar o imposto"
   - Resultado = entradas − saídas (saídas já incluem o imposto)
   - Meta: mostra o faturamento líquido, a meta do mês e "bateu a meta" ou
     "faltou R$ X". Sem meta: "sem meta definida"
@@ -2681,8 +2694,8 @@ Fiscal e NFS-e (aba "🧾 Fiscal e NFS-e" de Configurar Empresa, ao lado de Dado
   - Rodapé "Situação da configuração": "Pronta para emitir" ou a lista do que falta (inclui
     certificado A1 anexado e dentro da validade)
   - O CEP/IBGE: as buscas de CEP do sistema agora também guardam o código IBGE quando a fonte informa
-  - "Dados da Empresa" continua com Regime Tributário e % de imposto estimado, que servem só às
-    estimativas do Resultado financeiro (não à NFS-e)
+  - "Dados da Empresa" não tem mais Regime Tributário, % de imposto estimado nem Tipo de nota mais usado:
+    o % estimado do Resultado financeiro passa a vir daqui (tributos aproximados)
 
 Emitir NFS-e no pedido (entrega 2; o envio à Receita vem na entrega 3):
   - Menu ⋮ do pedido (Pedidos, Painel inicial, Painel de Produção) > "🧾 Notas fiscais" abre a janela "Emitir NFS-e — Pedido #N"

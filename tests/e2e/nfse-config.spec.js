@@ -27,10 +27,9 @@ test('a aba nova abre e o certificado A1 aparece nela e nao em Dados da Empresa'
     await expect(page.locator('#nf-ambiente')).toHaveValue('testes');
     await expect(page.locator('#nf-serie')).toHaveValue('1');
     await expect(page.locator('#nf-prox')).toHaveValue('1');
-    // a aba Dados continua com o campo de estimativa e a dica para a aba nova
+    // a aba Dados nao tem mais regime, estimativa de imposto nem tipo de nota (ficam nesta aba)
     await page.locator('.emp-tab-btn[data-tab="dados"]').click();
-    await expect(page.locator('#emp-aliquota')).toBeVisible();
-    await expect(page.locator('#tab-emp-dados a[href="#fiscal"]')).toBeVisible();
+    for (const id of ['emp-regime', 'emp-aliquota', 'emp-nota-tipo']) await expect(page.locator('#' + id)).toHaveCount(0);
 });
 
 test('MEI desabilita aliquota e retencao; ME-EPP: aliquota so com retencao', async ({ page }) => {

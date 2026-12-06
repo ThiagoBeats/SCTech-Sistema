@@ -272,24 +272,16 @@ test('parcelar 100 em 3 da 33,33 + 33,33 + 33,34 com vencimentos mensais', async
     expect(Math.round(cps.reduce((s, c) => s + c.valor, 0) * 100)).toBe(10000);
 });
 
-// ---- 5. Aliquota fora da faixa / invalida ----
-test('aliquota fora da faixa ou invalida: acima de 100 vira 100; negativa, texto e vazia viram 0', async ({ page }) => {
+// ---- 5. Aliquota antiga: a tela nao tem mais o campo, salvar nao a mexe ----
+test('salvar Dados da Empresa nao altera a aliquota antiga gravada (sem campo na tela)', async ({ page }) => {
     await entrar(page, BASE, { sc_empresa: { razao_social: 'CORTINAS X', regime_tributario: 'simples', aliquota_estimada: 6 } });
     await page.goto(BASE + '/empresa.html');
-    await expect(page.locator('#emp-aliquota')).toHaveValue('6');
-    const salvar = async texto => {
-        await page.fill('#emp-aliquota', texto);
-        await page.evaluate(() => salvarEmpresaConfigs());
-        return (await lerChave(page, 'sc_empresa')).aliquota_estimada;
-    };
-    expect(await salvar('150')).toBe(100);
-    expect(await salvar('-5')).toBe(0);
-    expect(await salvar('12,5')).toBe(12.5);
-    expect(await salvar('abc')).toBe(0);
-    expect(await salvar('')).toBe(0);
-    await page.reload();
-    await expect(page.locator('#emp-aliquota')).toHaveValue('0');
-    expect((await lerChave(page, 'sc_empresa')).razao_social).toBe('CORTINAS X');
+    await expect(page.locator('#emp-aliquota')).toHaveCount(0);
+    await page.evaluate(() => salvarEmpresaConfigs());
+    const emp = await lerChave(page, 'sc_empresa');
+    expect(emp.aliquota_estimada).toBe(6);
+    expect(emp.regime_tributario).toBe('simples');
+    expect(emp.razao_social).toBe('CORTINAS X');
 });
 
 // ---- 6. Ciclo estorno -> exportar -> importar ----

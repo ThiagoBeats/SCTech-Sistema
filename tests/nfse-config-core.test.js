@@ -251,3 +251,19 @@ test('assinatura e caminho de Testes: padrao sha1 e /API/SefinNacional; valores 
     assert.strictEqual(ruim.caminho_testes, '/API/SefinNacional');
     assert.strictEqual(N.normalizar(null).assinatura, 'sha1');
 });
+
+test('aliquotaEstimada: ME-EPP usa p_sn; nao optante soma fed+est+mun; MEI = 0; sem configuracao/valor = null', () => {
+    const tt = (o) => ({ p_sn: null, fed: null, est: null, mun: null, ...o });
+    assert.strictEqual(N.aliquotaEstimada(com('3', '1', '1', { tot_trib: tt({ p_sn: 6 }) })), 6);
+    assert.strictEqual(N.aliquotaEstimada(com('3', '1', '1', { tot_trib: tt({ p_sn: '6,5' }) })), 6.5);
+    assert.strictEqual(N.aliquotaEstimada(com('3', '1', '1', { tot_trib: tt({}) })), null);
+    assert.strictEqual(N.aliquotaEstimada(com('1', '', '1', { tot_trib: tt({ fed: 4.5, est: 1, mun: 2.25 }) })), 7.75);
+    assert.strictEqual(N.aliquotaEstimada(com('1', '', '1', { tot_trib: tt({ fed: 4.5, est: 1 }) })), null);
+    assert.strictEqual(N.aliquotaEstimada(com('2', '', '1', { tot_trib: tt({ p_sn: 6 }) })), 0);
+    assert.strictEqual(N.aliquotaEstimada(base({ op_simples: '' })), null);
+    assert.strictEqual(N.aliquotaEstimada(undefined), null);
+    assert.strictEqual(N.aliquotaEstimada(null), null);
+    assert.strictEqual(N.aliquotaEstimada({}), null);
+    // MEI e ME-EPP ignoram os campos do outro regime
+    assert.strictEqual(N.aliquotaEstimada(com('3', '1', '1', { tot_trib: tt({ p_sn: 6, fed: 9, est: 9, mun: 9 }) })), 6);
+});

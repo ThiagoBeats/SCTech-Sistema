@@ -93,13 +93,15 @@ test('reaprovar com entrada paga em parte: a descricao mostra o % que falta', as
     expect(lista).toEqual([['Entrada (30%) — Pedido #' + (await page.evaluate(() => formatPedidoId(26500))), 300]]);
 });
 
-test('aliquota 0 e 6,5 voltam como foram digitadas', async ({ page }) => {
+test('aliquota antiga (0 ou 6,5) segue gravada e e a usada pelo Resultado quando nao ha configuracao fiscal', async ({ page }) => {
     await entrar(page, BASE, { sc_empresa: { aliquota_estimada: 0 } });
     await page.goto(BASE + '/empresa.html');
-    await expect(page.locator('#emp-aliquota')).toHaveValue('0');
-    await page.evaluate(() => { localStorage.setItem('sc_empresa', JSON.stringify({ aliquota_estimada: 6.5 })); });
+    await expect(page.locator('#emp-aliquota')).toHaveCount(0);
+    await page.evaluate(() => { localStorage.setItem('sc_empresa', JSON.stringify({ razao_social: 'X', aliquota_estimada: 6.5 })); });
     await page.reload();
-    await expect(page.locator('#emp-aliquota')).toHaveValue('6,5');
+    await page.evaluate(() => salvarEmpresaConfigs());
+    expect((await page.evaluate(() => JSON.parse(localStorage.getItem('sc_empresa')))).aliquota_estimada).toBe(6.5);
+    expect(await page.evaluate(() => aliquotaEstimadaFinanceira())).toEqual({ pct: 6.5, origem: 'antigo' });
 });
 
 test('"Entrada de 30%" no nome da forma vale 30%', async ({ page }) => {

@@ -262,14 +262,18 @@ test('sem espaco no navegador: mensagem do sistema e nada gravado', async ({ pag
     await expect(page.locator('#nf-emitir')).toBeVisible();
 });
 
-test('Configurar Empresa grava o tipo de nota padrao e a janela usa', async ({ page }) => {
+test('Configurar Empresa nao tem mais o tipo de nota; sem valor gravado a janela usa NFS-e e o valor antigo e respeitado', async ({ page }) => {
     await abrir(page, null, '/empresa.html');
-    await expect(page.locator('#emp-nota-tipo')).toHaveValue('nfse');
-    await page.selectOption('#emp-nota-tipo', 'nfe');
+    await expect(page.locator('#emp-nota-tipo')).toHaveCount(0);
+    await page.evaluate(() => salvarEmpresaConfigs());
+    expect((await ler(page, 'sc_empresa')).nota_tipo_padrao).toBeUndefined();
+    await page.goto(BASE + '/pedidos.html');
+    await emitir(page, 26401);
+    await expect(page.locator('#nf-tipo')).toHaveValue('nfse');
+    // empresa que ja tinha NF-e gravada: salvar Dados da Empresa nao apaga, e a janela continua usando
+    await abrir(page, { sc_empresa: Object.assign({}, EMPRESA, { nota_tipo_padrao: 'nfe' }) }, '/empresa.html');
     await page.evaluate(() => salvarEmpresaConfigs());
     expect((await ler(page, 'sc_empresa')).nota_tipo_padrao).toBe('nfe');
-    await page.reload();
-    await expect(page.locator('#emp-nota-tipo')).toHaveValue('nfe');
     await page.goto(BASE + '/pedidos.html');
     await emitir(page, 26401);
     await expect(page.locator('#nf-tipo')).toHaveValue('nfe');
