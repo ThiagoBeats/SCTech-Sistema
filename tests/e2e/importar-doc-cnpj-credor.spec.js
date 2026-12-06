@@ -49,7 +49,7 @@ test('FGTS sem CNPJ no papel: Caixa Economica Federal, com o aviso para conferir
 test('DARF com CNPJ do orgao impresso: o do papel vence a tabela e nao pede conferencia', async ({ page }) => {
     await abrir(page, fx('darf-cnpj-orgao.txt'));
     await anexar(page);
-    expect(await v(page, 'cpm-cnpj')).toBe('33.000.000/0001-40');
+    expect(await v(page, 'cpm-cnpj')).toBe('00.394.460/0001-41');
     expect(await v(page, 'cpm-credor')).toBe('Receita Federal do Brasil');
     await expect(page.locator('#cpm-cnpj-status')).not.toContainText(AVISO);
 });

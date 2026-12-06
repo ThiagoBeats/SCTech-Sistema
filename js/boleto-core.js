@@ -318,7 +318,7 @@
     }
 
     // ---------- orgaos das guias ----------
-    // Guias federais: o arrecadador e sempre o mesmo. CNPJ impresso ao lado do orgao no documento vence esta tabela.
+    // Guias federais: o arrecadador e sempre o mesmo. CNPJ impresso ao lado do orgao so vence esta tabela se for do mesmo orgao (mesma raiz).
     const FEDERAL = {
         darf: { nome: 'Receita Federal do Brasil', cnpj: '00394460005887' },
         das: { nome: 'Receita Federal do Brasil', cnpj: '00394460005887' },
@@ -506,7 +506,9 @@
             const excl = docsExcluidos(ctx, empresaDoc, true);
             const fed = FEDERAL[tipo];
             if (fed) {
-                const impresso = docDoOrgao(ctx, excl, { raio: 1 });
+                // so vale o CNPJ impresso se for do proprio arrecadador (mesma raiz da tabela): o do contribuinte colado ao nome nunca entra
+                const lido = docDoOrgao(ctx, excl, { raio: 1 });
+                const impresso = lido && lido.slice(0, 8) === fed.cnpj.slice(0, 8) ? lido : null;
                 r.beneficiario.nome = fed.nome; r.beneficiario.origemNome = 'tabela';
                 r.beneficiario.doc = impresso || fed.cnpj; r.beneficiario.origemDoc = impresso ? 'documento' : 'tabela';
             } else {

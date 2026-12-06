@@ -292,7 +292,11 @@ test('guia federal: CNPJ impresso ao lado do orgao vence a tabela; o do contribu
     const r = ler('darf-cnpj-orgao.txt');
     assert.strictEqual(r.tipo, 'darf');
     assert.strictEqual(r.beneficiario.nome, 'Receita Federal do Brasil');
-    assert.strictEqual(r.beneficiario.doc, '33000000000140');
+    assert.strictEqual(r.beneficiario.doc, '00394460000141');   // impresso, mesma raiz da Receita: vale o do documento
+    // CNPJ de outra raiz colado ao nome da Receita (ex.: o da empresa sem cadastro) nao vence a tabela
+    const outro = B.ler(fx('darf-cnpj-orgao.txt').replace('00.394.460/0001-41', '45.012.345/0001-01'), { hoje: HOJE });
+    assert.strictEqual(outro.beneficiario.doc, '00394460005887');
+    assert.strictEqual(outro.beneficiario.origemDoc, 'tabela');
     assert.strictEqual(r.beneficiario.origemDoc, 'documento');
     // mesmo sem informar o CNPJ da empresa, o do contribuinte (apos "NUMERO DO CPF OU CNPJ") nao e usado
     const s = B.ler(fx('darf.txt'), { hoje: HOJE });
