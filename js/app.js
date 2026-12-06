@@ -564,7 +564,6 @@ function salvarEmpresaConfigs() {
     // O Salvar da pagina tambem grava os feriados da cidade (linhas novas nao se perdem).
     const fer = _lerFeriadosCidadeDaTela();
     if (fer && fer.invalido) { showAlert('Informe o dia (válido para o mês) e o nome de cada feriado da cidade (aba Preferências).', '⚠️'); return; }
-    const aliq = parseFloat(String(document.getElementById('emp-aliquota')?.value || '').replace(',', '.'));
     const emp = {
         ...getEmpresa(),
         razao_social:  razao,
@@ -576,11 +575,10 @@ function salvarEmpresaConfigs() {
         telefone:      (document.getElementById('emp-tel')?.value       || '').trim(),
         email:         (document.getElementById('emp-email')?.value     || '').trim(),
         site:          (document.getElementById('emp-site')?.value      || '').trim(),
-        logo_base64:   document.getElementById('emp-logo-preview')?.dataset.base64 || '',
-        regime_tributario: document.getElementById('emp-regime')?.value || '',
-        nota_tipo_padrao: document.getElementById('emp-nota-tipo')?.value === 'nfe' ? 'nfe' : 'nfse',
-        aliquota_estimada: Number.isFinite(aliq) ? Math.min(100, Math.max(0, aliq)) : 0
+        logo_base64:   document.getElementById('emp-logo-preview')?.dataset.base64 || ''
     };
+    // regime_tributario, aliquota_estimada e nota_tipo_padrao nao tem mais campo nesta tela (o regime e o % ficam em
+    // Fiscal e NFS-e): os valores antigos seguem gravados porque o `...getEmpresa()` acima os preserva.
     if (fer) { emp.feriados_municipais = fer.lista; emp.corpus_municipal = fer.corpus; }
     localStorage.setItem('sc_empresa', JSON.stringify(emp));
     if (fer) renderFeriadosCidade(emp);
@@ -1553,12 +1551,6 @@ function carregarEmpresaConfigs() {
     set('emp-tel',      emp.telefone);
     set('emp-email',    emp.email);
     set('emp-site',     emp.site);
-    set('emp-regime',   emp.regime_tributario);
-    set('emp-nota-tipo', typeof FiscalCore !== 'undefined' ? FiscalCore.tipoPadrao(emp) : (emp.nota_tipo_padrao || 'nfse'));
-    // Alíquota 0 volta como "0" e decimal com vírgula ("6,5"); nunca salva = vazio.
-    const aliqSalva = emp.aliquota_estimada;
-    const aliqEl = document.getElementById('emp-aliquota');
-    if (aliqEl) aliqEl.value = (aliqSalva == null || aliqSalva === '' || !Number.isFinite(Number(aliqSalva))) ? '' : String(Number(aliqSalva)).replace('.', ',');
     definirCampoMoeda('emp-meta-padrao', emp.meta_faturamento_padrao > 0 ? emp.meta_faturamento_padrao : null);
     renderOrcamentoCfg(emp);
     set('emp-msg-cobranca', emp.mensagem_cobranca || (typeof CaixaCore !== 'undefined' ? CaixaCore.MENSAGEM_COBRANCA_PADRAO : ''));
@@ -17051,8 +17043,21 @@ function _preencherModalComExtracao(dados, nomeArquivo) {
     // So preenche campo vazio: o que a pessoa ja digitou manda, e o que nao foi lido nunca apaga nada.
     const vazio = el => !!el && !String(el.value || '').trim();
     const set = (id, val) => { if (val === undefined || val === null || val === '') return; const el = document.getElementById(id); if (vazio(el)) el.value = val; };
+    if (dados.ok && dados.emitidaPelaEmpresa) {
+        // Nota que a propria empresa emitiu: nao e conta a pagar; nada do emitente vira credor/fornecedor.
+        set('cpm-descricao', `Documento importado — ${nomeArquivo}`);
+        const h = document.getElementById('cpm-doc-help');
+        if (h) { h.style.color = '#B45309'; h.textContent = 'Esta nota foi emitida pela sua empresa — não é uma conta a pagar. Os campos ficaram vazios; preencha à mão se for o caso.'; }
+        return;
+    }
     if (dados.ok) {
         if (dados.cnpj) set('cpm-cnpj', _mascaraDocFornecedor(dados.cnpj));
+        // CNPJ vindo da tabela do arrecadador federal (DARF/DAS/GPS/FGTS), nao do papel: pede conferencia.
+        const stCnpj = document.getElementById('cpm-cnpj-status');
+        if (stCnpj && dados.ehGuia && dados.origemDoc === 'tabela' && dados.cnpj
+            && String(document.getElementById('cpm-cnpj')?.value || '').replace(/\D/g, '') === String(dados.cnpj).replace(/\D/g, '')) {
+            stCnpj.innerHTML = '<span style="color:#B45309">CNPJ do órgão arrecadador — confira.</span>';
+        }
         set('cpm-credor', dados.credor || '');
         if (dados.valor != null && !(lerCampoMoeda('cpm-valor') > 0)) definirCampoMoeda('cpm-valor', dados.valor);
         set('cpm-vencimento', dados.vencimento || '');
@@ -17120,10 +17125,24 @@ async function _extrairDadosXmlNFe(file) {
     const doc = new DOMParser().parseFromString(texto, 'application/xml');
     if (doc.querySelector('parsererror')) return { ok: false, motivo: 'xml_invalido' };
     const infNFe = doc.querySelector('infNFe');
-    if (!infNFe) return { ok: false, motivo: 'xml_sem_nfe' };
+    if (!infNFe) {
+        // NFS-e (nacional ou ABRASF): prestador = credor (CNPJ/CPF e nome pelos campos do XML)
+        const n = (typeof FiscalCore !== 'undefined') ? FiscalCore.lerXmlNota(texto) : null;
+        if (n && n.ok && n.nota.tipo === 'nfse' && !n.nota.cancelada && (n.nota.emitente_doc || n.nota.valor)) {
+            const x = n.nota;
+            if (_docEhDaEmpresa(x.emitente_doc)) return { ok: true, tipo: 'nota', emitidaPelaEmpresa: true };
+            const r = await _completarCredorImportado({ doc: x.emitente_doc || null, credor: x.emitente_nome || null, consultar: true });
+            return {
+                ok: true, tipo: 'nota', cnpj: r.doc, credor: r.credor, valor: x.valor || null, vencimento: null,
+                numeroDocumento: x.numero || null, chaveAcesso: /^\d{44}$/.test(x.chave || '') ? x.chave : null, dupInfo: null,
+            };
+        }
+        return { ok: false, motivo: 'xml_sem_nfe' };
+    }
     const get = sel => infNFe.querySelector(sel)?.textContent?.trim() || '';
 
-    const cnpj = get('emit > CNPJ');
+    const cnpj = get('emit > CNPJ') || get('emit > CPF');
+    if (_docEhDaEmpresa(cnpj)) return { ok: true, tipo: 'nota', emitidaPelaEmpresa: true };
     const credor = get('emit > xFant') || get('emit > xNome');
     const valorStr = get('total > ICMSTot > vNF');
     const valor = valorStr ? parseFloat(valorStr) : null;
@@ -17137,8 +17156,9 @@ async function _extrairDadosXmlNFe(file) {
     if (!vencimento) vencimento = (get('ide > dhEmi') || get('ide > dEmi')).slice(0, 10);
 
     if (!cnpj && !valor) return { ok: false, motivo: 'xml_sem_campos' };
+    const comp = await _completarCredorImportado({ doc: cnpj || null, credor: credor || null, consultar: true });
     return {
-        ok: true, tipo: 'nota', cnpj: cnpj || null, credor: credor || null, valor, vencimento: vencimento || null,
+        ok: true, tipo: 'nota', cnpj: comp.doc, credor: comp.credor, valor, vencimento: vencimento || null,
         numeroDocumento: numeroDocumento || null, chaveAcesso: chaveAcesso || null,
         dupInfo: duplicatas.length > 1 ? duplicatas.length : null,
     };
@@ -17174,6 +17194,35 @@ async function _extrairTextoPdf(file) {
     return texto;
 }
 
+// Nota emitida pela propria empresa (mesmo CNPJ ou mesma raiz de 8 digitos = filial): nao e conta a pagar.
+function _docEhDaEmpresa(doc) {
+    const d = String(doc || '').replace(/\D/g, '');
+    const e = String((getEmpresa() || {}).cnpj || '').replace(/\D/g, '');
+    if (!d || e.length !== 14) return false;
+    return d === e || (d.length === 14 && d.slice(0, 8) === e.slice(0, 8));
+}
+
+// Completa o credor de um documento importado: CNPJ/CPF ja cadastrado como fornecedor -> nome do cadastro (sem consulta);
+// senao, com CNPJ de 14 digitos e sem nome (e `consultar`), consulta publica. `credorPadrao` e o nome de reserva
+// (ex.: "Secretaria da Fazenda SP") quando nada melhor aparece. -> { doc, credor }
+async function _completarCredorImportado({ doc, credor, credorPadrao, consultar }) {
+    const digitos = String(doc || '').replace(/\D/g, '');
+    let nome = credor || null;
+    const forn = digitos ? (db.fornecedores || []).find(f => String(f.cnpj || '').replace(/\D/g, '') === digitos) : null;
+    if (forn) nome = forn.nome_fantasia || forn.nome || nome;
+    else if (!nome && consultar && digitos.length === 14) {
+        try {
+            const ctl = new AbortController();
+            const timer = setTimeout(() => ctl.abort(), 8000);   // conexao pendurada nao trava a importacao
+            try {
+                const res = await fetch(`https://publica.cnpj.ws/cnpj/${digitos}`, { signal: ctl.signal });
+                if (res.ok) { const d = await res.json(); nome = d.estabelecimento?.nome_fantasia || d.razao_social || null; }
+            } finally { clearTimeout(timer); }
+        } catch { /* segue sem nome — usuario preenche */ }
+    }
+    return { doc: digitos || null, credor: nome || credorPadrao || null };
+}
+
 // Extrai os campos (linha digitável, chave de acesso, CNPJ, valor) de um texto já
 // obtido por qualquer via (camada de texto do PDF OU saída de OCR). Compartilhado
 // entre o caminho de PDF-com-texto e os caminhos de OCR (imagem e PDF escaneado).
@@ -17181,25 +17230,19 @@ async function _extrairCamposGenericos(texto) {
     if (!texto || texto.replace(/\s/g, '').length < 10) return { ok: false, motivo: 'sem_texto' };
     const cnpjEmpresa = String((getEmpresa() || {}).cnpj || '').replace(/\D/g, '');
 
-    // 1) boleto ou guia de imposto: leitura por rotulos no nucleo (BoletoCore). O pagador e o CNPJ da
-    // propria empresa nunca viram fornecedor.
+    // 1) boleto, guia de imposto ou conta de consumo: leitura por rotulos no nucleo (BoletoCore). O pagador e o CNPJ da
+    // propria empresa nunca viram fornecedor. CNPJ/CPF e credor saem para qualquer tipo de guia.
     const b = BoletoCore.ler(texto, { cnpjEmpresa });
     if (b.tipo) {
         const ehGuia = !['boleto', 'convenio'].includes(b.tipo);
-        let cnpj = b.beneficiario.doc || null, credor = b.beneficiario.nome || null;
-        const digitos = String(cnpj || '').replace(/\D/g, '');
-        // CNPJ ja cadastrado como fornecedor: usa o cadastro (nome certo, sem consulta).
-        const forn = digitos ? (db.fornecedores || []).find(f => String(f.cnpj || '').replace(/\D/g, '') === digitos) : null;
-        if (forn) credor = forn.nome_fantasia || forn.nome || credor;
-        else if (!credor && digitos.length === 14 && !ehGuia) {
-            try {
-                const res = await fetch(`https://publica.cnpj.ws/cnpj/${digitos}`);
-                if (res.ok) { const d = await res.json(); credor = d.estabelecimento?.nome_fantasia || d.razao_social || null; }
-            } catch { /* segue sem nome — usuario preenche */ }
-        }
+        const ben = b.beneficiario;
+        // Consulta publica so quando ha CNPJ e falta o nome (ou o nome e so o padrao por UF/cidade, nao o do documento) e
+        // o CNPJ nao veio da tabela do arrecadador federal.
+        const consultar = ben.origemDoc === 'documento' && (!ben.nome || ben.origemNome === 'padrao');
+        const r = await _completarCredorImportado({ doc: ben.doc, credor: ben.origemNome === 'padrao' ? null : ben.nome, credorPadrao: ben.nome, consultar });
         return {
             ok: true, tipo: 'boleto', tipoDoc: b.tipo, ehGuia,
-            cnpj, credor, valor: b.valor, vencimento: b.vencimento, linhaDigitavel: b.linhaDigitavel,
+            cnpj: r.doc, credor: r.credor, origemDoc: ben.doc ? ben.origemDoc : null, valor: b.valor, vencimento: b.vencimento, linhaDigitavel: b.linhaDigitavel,
             numeroDocumento: b.numeroDocumento, competencia: b.competencia, chaveAcesso: null
         };
     }
@@ -17212,18 +17255,20 @@ async function _extrairCamposGenericos(texto) {
         if (d.length === 44) { chaveAcesso = d; break; }
     }
 
-    // 3) primeiro CNPJ valido que nao seja o da propria empresa — consulta a API publica ja usada no lancamento manual
+    // 3) DANFE: emitente por rotulo (nome + CNPJ/CPF). So o CNPJ -> consulta publica (como no lancamento manual).
+    // Sem rotulo, cai no primeiro CNPJ valido que nao seja o da propria empresa.
     let cnpj = null, credor = null;
-    for (const m of (texto.match(/\d{2}[.\s]?\d{3}[.\s]?\d{3}[\/\s]?\d{4}[-\s]?\d{2}/g) || [])) {
-        const digitos = m.replace(/\D/g, '');
-        if (!validarCNPJ(digitos) || digitos === cnpjEmpresa) continue;
-        cnpj = digitos;
-        try {
-            const res = await fetch(`https://publica.cnpj.ws/cnpj/${digitos}`);
-            if (res.ok) { const d = await res.json(); credor = d.estabelecimento?.nome_fantasia || d.razao_social || null; }
-        } catch { /* segue sem nome — usuario preenche */ }
-        break;
+    const em = BoletoCore.emitenteDanfe(texto, { cnpjEmpresa });
+    if (em.doc) { cnpj = em.doc; credor = em.nome; }
+    else {
+        for (const m of (texto.match(/\d{2}[.\s]?\d{3}[.\s]?\d{3}[\/\s]?\d{4}[-\s]?\d{2}/g) || [])) {
+            const digitos = m.replace(/\D/g, '');
+            if (!validarCNPJ(digitos) || digitos === cnpjEmpresa) continue;
+            cnpj = digitos;
+            break;
+        }
     }
+    if (cnpj) { const c = await _completarCredorImportado({ doc: cnpj, credor, consultar: true }); cnpj = c.doc; credor = c.credor; }
 
     // 4) valor em reais no texto (ex.: "R$ 1.234,56")
     let valor = null;
@@ -17724,8 +17769,27 @@ function _resPedidosFallback() {
 
 // Dados de entrada do ResultadoCore (os mesmos para Resultado do mes, Visao Geral e Hoje).
 // `contas`: para o recebimento no cartao sem movimento cair nas datas de repasse da maquininha.
+// % de imposto estimado do Resultado: o da configuracao fiscal (Fiscal e NFS-e); sem ele, o valor antigo gravado em
+// Dados da Empresa (quem ja tinha); senao 0. `origem` diz de onde veio (null = nenhum).
+function aliquotaEstimadaFinanceira() {
+    const emp = getEmpresa() || {};
+    const fiscal = typeof NfseConfigCore !== 'undefined' ? NfseConfigCore.aliquotaEstimada(emp.fiscal) : null;
+    if (fiscal != null) return { pct: fiscal, origem: 'fiscal' };
+    const antigo = Number(emp.aliquota_estimada);
+    if (emp.aliquota_estimada != null && emp.aliquota_estimada !== '' && Number.isFinite(antigo) && antigo > 0) return { pct: antigo, origem: 'antigo' };
+    return { pct: 0, origem: null };
+}
+// Sem % para estimar: MEI (fiscal com 0%) paga valor fixo mensal; os demais precisam informar em Fiscal e NFS-e.
+function _textoSemAliquota(origem) {
+    return origem === 'fiscal' ? 'MEI: imposto fixo mensal (DAS-MEI), sem % sobre o faturamento' : 'Informe o % de tributos em Fiscal e NFS-e para estimar o imposto';
+}
+function _textoOrigemAliquota(o) {
+    const pct = String(o.pct).replace('.', ',') + '%';
+    return o.origem === 'fiscal' ? `Imposto estimado: ${pct} (Configurações fiscais)` : o.origem === 'antigo' ? `Imposto estimado: ${pct} (valor salvo antes em Dados da Empresa)` : '';
+}
 function dadosFinanceirosBase() {
-    return { contasReceber: db.contas_receber, contasPagar: db.contas_pagar, movimentos: db.movimentos_fin, aliquota: getEmpresa().aliquota_estimada, contas: getContasFin(), categorias: db.fin_categorias };
+    const aliq = aliquotaEstimadaFinanceira();
+    return { contasReceber: db.contas_receber, contasPagar: db.contas_pagar, movimentos: db.movimentos_fin, aliquota: aliq.pct, aliquotaOrigem: aliq.origem, contas: getContasFin(), categorias: db.fin_categorias };
 }
 function resultadoFinanceiroDoMes(mes, ateData) {
     return ResultadoCore.resultadoDoMes({ mes, ...dadosFinanceirosBase(), ateData });
@@ -17762,7 +17826,7 @@ function _resDados(mes) {
     if (margem.base === null) margem = ResultadoCore.margemContribuicao({ mesAtual: mes, dadosPorMes: () => ({}), pedidosFallback: _resPedidosFallback(), aliquota });
     const equilibrio = ResultadoCore.pontoEquilibrio(fixas, margem.pct);
     const orcamento = orcamentoFinanceiroDoMes(mes, r.porGrupo);
-    return { r, meta, fixas, margem, equilibrio, orcamento, aliquota };
+    return { r, meta, fixas, margem, equilibrio, orcamento, aliquota, aliquotaOrigem: base.aliquotaOrigem };
 }
 
 // Entradas e saidas ainda previstas ate o ultimo dia do mes (hoje em diante). O que ja foi baixado e cai depois
@@ -17880,7 +17944,7 @@ function renderResultadoMes(mes) {
     }).join('');
     const elAv = document.getElementById('res-imposto-aviso');
     let avImp = '';
-    if (r.imposto.estimado) avImp = r.imposto.semAliquota ? 'Informe a alíquota em Empresa para estimar o imposto' : `guia ainda não lançada — estimativa ${_resBrl(r.imposto.valor)}`;
+    if (r.imposto.estimado) avImp = r.imposto.semAliquota ? _textoSemAliquota(d.aliquotaOrigem) : `guia ainda não lançada — estimativa ${_resBrl(r.imposto.valor)} · ${_textoOrigemAliquota({ pct: d.aliquota, origem: d.aliquotaOrigem })}`.replace(/ · $/, '');
     elAv.textContent = avImp;
     elAv.style.display = avImp ? '' : 'none';
 
@@ -18009,7 +18073,7 @@ function exportarResultadoPDF(mes) {
     let meta = `Faturamento líquido ${_resBrl(r.faturamento)}`;
     if (d.meta > 0) { const f = CaixaCore.arredondar(d.meta - r.faturamento); meta += ` · meta ${_resBrl(d.meta)} — ` + (f <= 0 ? 'bateu a meta' : `faltou ${_resBrl(f)}`); }
     let imp = '';
-    if (r.imposto.estimado) imp = r.imposto.semAliquota ? 'Informe a alíquota em Empresa para estimar o imposto' : `guia ainda não lançada — estimativa ${_resBrl(r.imposto.valor)}`;
+    if (r.imposto.estimado) imp = r.imposto.semAliquota ? _textoSemAliquota(d.aliquotaOrigem) : `guia ainda não lançada — estimativa ${_resBrl(r.imposto.valor)} · ${_textoOrigemAliquota({ pct: d.aliquota, origem: d.aliquotaOrigem })}`.replace(/ · $/, '');
     const eq = _resTextosEquilibrio(d);
     const orc = d.orcamento.map(o => `<tr><td style="${td}">${escapeHtml(o.rotulo)}</td><td style="${td};text-align:right">${_resBrl(o.limite)}</td><td style="${td};text-align:right">${_resBrl(o.gasto)}</td><td style="${td};text-align:right">${_resBrl(Math.max(0, o.falta))}</td><td style="${td};text-align:right">${_resPctTxt(o)}</td><td style="${td}">${escapeHtml(_resSituacao(o))}</td></tr>`).join('');
     const and = _resAndamento(mes, d);

@@ -64,7 +64,7 @@ test('beneficiario pessoa fisica: CPF no campo do documento', async ({ page }) =
 test('guia DAS: categoria Impostos, mes de referencia = competencia, orgao como fornecedor; lancar grava tudo', async ({ page }) => {
     await abrir(page, fx('das.txt'));
     await anexar(page);
-    expect(await v(page, 'cpm-credor')).toBe('Simples Nacional (DAS)');
+    expect(await v(page, 'cpm-credor')).toBe('Receita Federal do Brasil');
     expect(await v(page, 'cpm-vencimento')).toBe('2026-12-21');
     expect(await valor(page)).toBe(2347.89);
     expect(await v(page, 'cpm-doc')).toBe('07.18.26255.2345678-9');
@@ -72,7 +72,9 @@ test('guia DAS: categoria Impostos, mes de referencia = competencia, orgao como 
     await expect(page.locator('#cpm-mes-ref-grupo')).toBeVisible();
     // competencia 10/2026 (e nao o mes anterior ao vencimento, que seria 11/2026)
     expect(await v(page, 'cpm-mes-ref')).toBe('2026-10');
-    expect(await v(page, 'cpm-cnpj')).toBe('');
+    // sem CNPJ do orgao no papel: usa o do arrecadador federal e pede para conferir
+    expect(await v(page, 'cpm-cnpj')).toBe('00.394.460/0058-87');
+    await expect(page.locator('#cpm-cnpj-status')).toContainText('CNPJ do órgão arrecadador — confira');
     await expect(page.locator('#cpm-doc-help')).not.toContainText('Não consegui ler');
     await page.getByRole('button', { name: 'Lançar Conta a Pagar' }).click();
     await expect.poll(async () => (await page.evaluate(() => JSON.parse(localStorage.getItem('sc_cp') || '[]'))).length).toBe(1);
@@ -85,10 +87,10 @@ test('guia DAS: categoria Impostos, mes de referencia = competencia, orgao como 
 });
 
 for (const [arq, nome, venc, val, comp] of [
-    ['darf.txt', 'Receita Federal (DARF)', '2026-11-30', 1500, '2026-10'],
-    ['gps.txt', 'INSS - Previdência Social (GPS)', '2026-12-15', 3210.45, '2026-11'],
-    ['fgts.txt', 'FGTS - Caixa Econômica Federal', '2026-12-20', 1126.4, '2026-11'],
-    ['dam.txt', 'Prefeitura de Campinas', '2026-12-10', 389, '2026-11'],
+    ['darf.txt', 'Receita Federal do Brasil', '2026-11-30', 1500, '2026-10'],
+    ['gps.txt', 'Receita Federal do Brasil', '2026-12-15', 3210.45, '2026-11'],
+    ['fgts.txt', 'Caixa Econômica Federal', '2026-12-20', 1126.4, '2026-11'],
+    ['dam.txt', 'Prefeitura Municipal de Campinas', '2026-12-10', 389, '2026-11'],
 ]) {
     test(`guia ${arq.replace('.txt', '').toUpperCase()}: orgao, vencimento, valor e competencia`, async ({ page }) => {
         await abrir(page, fx(arq));
@@ -183,9 +185,17 @@ test('DANFE em PDF (rodape Sefaz Autorizadora): segue o caminho da nota com chav
     await anexar(page);
     expect(await v(page, 'cpm-categoria')).not.toBe('cat_impostos');
     expect(await v(page, 'cpm-cnpj')).toBe('45.012.345/0001-01');
-    expect(await v(page, 'cpm-credor')).toBe('ALVORADA MOCK LTDA');
+    // o nome do emitente vem do proprio DANFE (sem consulta)
+    expect(await v(page, 'cpm-credor')).toBe('TECIDOS ALVORADA COMÉRCIO LTDA');
     expect(await valor(page)).toBe(1234.56);
     expect(await v(page, 'cpm-doc')).toBe('35261145012345000101550010000001231000001237');
+});
+
+test('DANFE so com o CNPJ (sem rotulo de emitente): a consulta publica completa o nome', async ({ page }) => {
+    await abrir(page, 'DANFE\nDocumento Auxiliar da Nota Fiscal Eletrônica\n45.012.345/0001-01\nCHAVE DE ACESSO\n3526 1145 0123 4500 0101 5500 1000 0001 2310 0000 1237\nVALOR TOTAL DA NOTA R$ 99,00\n');
+    await anexar(page);
+    expect(await v(page, 'cpm-cnpj')).toBe('45.012.345/0001-01');
+    expect(await v(page, 'cpm-credor')).toBe('ALVORADA MOCK LTDA');
 });
 
 test('boleto que cita DANFE e traz 44 digitos continua boleto (linha, valor, CPF do beneficiario)', async ({ page }) => {

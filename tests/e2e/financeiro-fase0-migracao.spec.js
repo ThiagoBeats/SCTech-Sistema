@@ -22,7 +22,7 @@ const PEDIDOS = [
 const CRS = [
     { id: 601, pedido_id: 26500, cliente_nome: 'Ana', descricao: 'Entrada — Pedido #26500', valor: 500, data_vencimento: '2026-09-01', data_pagamento: '2026-09-01', status: 'Pago' },
     { id: 602, pedido_id: 26500, cliente_nome: 'Ana', descricao: 'Saldo — Pedido #26500', valor: 500, data_vencimento: '2026-10-01', data_pagamento: null, status: 'Atrasado' },
-    { id: 603, pedido_id: 26501, cliente_nome: 'Ana', descricao: 'Pagamento — Pedido #26501', valor: 800, data_vencimento: '2026-12-01', data_pagamento: null, status: 'Pendente' },
+    { id: 603, pedido_id: 26501, cliente_nome: 'Ana', descricao: 'Pagamento — Pedido #26501', valor: 800, data_vencimento: '2099-12-01', data_pagamento: null, status: 'Pendente' },
     { id: 604, pedido_id: 99999, cliente_nome: 'Fulano', descricao: 'Órfã aberta', valor: 70, data_vencimento: '2026-10-01', data_pagamento: null, status: 'Pendente' },
     { id: 605, pedido_id: 99999, cliente_nome: 'Fulano', descricao: 'Órfã paga', valor: 30, data_vencimento: '2026-09-01', data_pagamento: '2026-09-01', status: 'Pago' },
 ];

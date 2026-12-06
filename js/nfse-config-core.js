@@ -262,7 +262,22 @@
         return limparProibidos(f);
     }
 
-    const api = { padrao, normalizar, regras, validar, aplicarMunicipio, paraNumero, COD_UF, ALIQ_MAX, ALIQ_MIN_SN_RETIDO, ASSINATURAS, CAMINHOS_TESTES };
+    // % de imposto estimado para o Resultado do mes, a partir da configuracao fiscal (tributos aproximados):
+    // ME-EPP (op_simples 3) -> p_sn; nao optante (1) -> fed + est + mun (os tres); MEI (2) -> 0; sem configuracao/valor -> null.
+    function aliquotaEstimada(fiscal) {
+        if (!fiscal || typeof fiscal !== 'object') return null;
+        const f = normalizar(fiscal);
+        if (f.op_simples === '2') return 0;
+        const tt = f.tot_trib;
+        if (f.op_simples === '3') return tt.p_sn == null ? null : tt.p_sn;
+        if (f.op_simples === '1') {
+            if (tt.fed == null || tt.est == null || tt.mun == null) return null;
+            return Math.round((tt.fed + tt.est + tt.mun) * 100) / 100;
+        }
+        return null;
+    }
+
+    const api = { padrao, normalizar, regras, aliquotaEstimada, validar, aplicarMunicipio, paraNumero, COD_UF, ALIQ_MAX, ALIQ_MIN_SN_RETIDO, ASSINATURAS, CAMINHOS_TESTES };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     if (raiz) raiz.NfseConfigCore = api;
 

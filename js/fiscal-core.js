@@ -214,6 +214,7 @@
                     valor: num(primeiro(txt(abr, 'ValoresNfse', 'ValorLiquidoNfse'), txt(abr, 'Servico', 'Valores', 'ValorServicos'))),
                     emitente_doc: soDigitos(prest ? primeiro(txt(prest, 'Cnpj'), txt(prest, 'Cpf')) : ''),
                     tomador_doc: soDigitos(toma ? primeiro(txt(toma, 'Cnpj'), txt(toma, 'Cpf')) : ''),
+                    emitente_nome: txt(prest, 'RazaoSocial'),
                     tomador_nome: txt(toma, 'RazaoSocial'),
                     cancelada: !!achar(raizNo, 'NfseCancelamento')
                 })

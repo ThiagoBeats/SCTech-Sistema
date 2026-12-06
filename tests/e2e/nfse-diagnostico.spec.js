@@ -112,7 +112,7 @@ test('Rejeicao: "Copiar detalhes para o suporte" copia a configuracao, a tentati
     if (process.env.DIAG_AMOSTRA) fs.writeFileSync(process.env.DIAG_AMOSTRA, t);   // so para gerar o exemplo do relatorio
     // cabecalho
     expect(t).toContain('Gerado em: 01/12/2026 10:00:');
-    expect(t).toMatch(/Versão do sistema \(\?v=\): 20261222a/);
+    expect(t).toMatch(/Versão do sistema \(\?v=\): 20261223a/);
     expect(t).toContain('Navegador: ');
     expect(t).toContain('Endereço da página: ' + BASE + '/pedidos.html');
     // configuracao fiscal resumida + validacao

@@ -61,7 +61,7 @@ test.skip('imposto estimado com aviso e lancado quando ha guia de referencia', a
     await abrir(page, { sc_cr: CR_M, sc_cp: CP_M, sc_empresa: { aliquota_estimada: 6 } });
     await expect(linha(page, 'imposto')).toContainText('(estimado)');
     await expect(linha(page, 'imposto')).toContainText('R$ 588,00');
-    await expect(page.locator('#res-imposto-aviso')).toHaveText('guia ainda não lançada — estimativa R$ 588,00');
+    await expect(page.locator('#res-imposto-aviso')).toContainText('guia ainda não lançada — estimativa R$ 588,00');
 
     const guia = { id: 9, descricao: 'DAS', valor: 700, categoria: 'imposto', tipo: 'variavel', mes_referencia: M, data_vencimento: dia(mesMais(0), 20), data_pagamento: null, status: 'Pendente' };
     await abrir(page, { sc_cr: CR_M, sc_cp: [...CP_M, guia], sc_empresa: { aliquota_estimada: 6 } });
@@ -71,7 +71,7 @@ test.skip('imposto estimado com aviso e lancado quando ha guia de referencia', a
     await expect(page.locator('#res-saidas')).toHaveText('R$ 6.400,00');
 
     await abrir(page, { sc_cr: CR_M, sc_cp: CP_M, sc_empresa: {} });
-    await expect(page.locator('#res-imposto-aviso')).toHaveText('Informe a alíquota em Empresa para estimar o imposto');
+    await expect(page.locator('#res-imposto-aviso')).toHaveText('Informe o % de tributos em Fiscal e NFS-e para estimar o imposto');
 });
 
 // Desativado: ver FIN_RECURSOS_ANTIGOS
