@@ -6672,7 +6672,7 @@ function _persDuplicada(nome, modelo, cor, ignorarId) {
 async function salvarPersiana() {
     const form = _persLerFormulario();
     const editando = editandoPersianaId !== null ? (db.persianas || []).find(x => x.id == editandoPersianaId) : null;
-    form.preco_custo = lerCampoMoeda('pers-custo') || (editando ? editando.preco_custo : 0) || 0;
+    form.preco_custo = lerCampoMoeda('pers-custo') || 0;
     const v = PersianasCore.validarPersiana(form);
     if (!v.ok) { await showAlert(v.erros[0], '⚠️'); return; }
     const forn_id  = parseInt(document.getElementById('pers-fornecedor')?.value) || null;
@@ -6753,6 +6753,8 @@ function editarPersiana(id) {
     val('pers-alt-max', p.altura_max || '');
     val('pers-min', p.min_estoque || 0);
     val('pers-qtd', '');
+    // Na edicao o preco valido e o campo de edicao e a entrada de estoque e ignorada: some o que enganaria.
+    for (const g of ['pers-venda-group', 'pers-qtd-group']) { const el = document.getElementById(g); if (el) el.style.display = 'none'; }
     definirCampoMoeda('pers-custo', p.preco_custo || 0);
     const fornSel = document.getElementById('pers-fornecedor');
     if (fornSel) fornSel.value = p.fornecedor_id || '';

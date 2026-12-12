@@ -258,6 +258,9 @@ test('editar: carrega tudo, altera e mantem o saldo e o custo', async ({ page })
     await expect(page.locator('#pers-alt-max')).toHaveValue('3');
     await expect(page.locator('#pers-preco-group')).toBeVisible();
     await expect(page.locator('#pers-btn-salvar')).toHaveText('Atualizar Persiana');
+    // sem cartao de preco calculado nem entrada de estoque (nada que nao seria salvo)
+    await expect(page.locator('#pers-venda-group')).toBeHidden();
+    await expect(page.locator('#pers-qtd-group')).toBeHidden();
     // na edicao so aparecem os cartoes de estoque
     expect(await page.locator('#pers-cfg .imp-cfg-titulo').allInnerTexts()).toEqual(['Estoque infinito', 'Ajustar estoque']);
     await page.fill('#pers-nome', 'ROLO BLACKOUT PREMIUM');
@@ -269,6 +272,23 @@ test('editar: carrega tudo, altera e mantem o saldo e o custo', async ({ page })
     const [p] = await persistidas(page);
     expect(p).toMatchObject({ id: 51, preco: 75, preco_custo: 40, area_minima: null, largura_max: 2.8, estoque_atual: 12.5, min_estoque: 5, unidade: 'm²' });
     expect(await persistidas(page)).toHaveLength(1);
+});
+
+test('editar: custo apagado pede o custo e nao salva', async ({ page }) => {
+    await abrir(page, { sc_pers: [PERS] });
+    await page.evaluate(() => editarPersiana(51));
+    await page.fill('#pers-custo', '');
+    await page.click('#pers-btn-salvar');
+    expect(await aviso(page)).toContain('Informe o custo por m².');
+    await fecharAviso(page);
+    const [p] = await persistidas(page);
+    expect(p).toMatchObject({ id: 51, preco_custo: 40 });
+});
+
+test('tabela de persianas usa layout fixo e corta nome longo com reticencias', async ({ page }) => {
+    await abrir(page, { sc_pers: [{ ...PERS, nome: 'Persiana Rolo Blackout Linho Natural Colecao Premium 2026 Edicao Especial Extra Longa', modelo: 'Modelo Extremamente Longo Para Teste' }] });
+    expect(await page.locator('#tabela-persianas').evaluate(t => getComputedStyle(t).tableLayout)).toBe('fixed');
+    expect(await page.locator('#tb-persianas td.col-nome').first().evaluate(t => getComputedStyle(t).textOverflow)).toBe('ellipsis');
 });
 
 test('editar com o proprio codigo nao acusa duplicidade', async ({ page }) => {
