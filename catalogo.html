@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Cadastro - Catálogo e Preços - SCTech</title>
     <link rel="icon" href="images/logo.png">
-    <link rel="stylesheet" href="css/style.css?v=20261223a">
+    <link rel="stylesheet" href="css/style.css?v=20261224a">
     <script>document.documentElement.setAttribute('data-theme',localStorage.getItem('sc_tema')||'light');document.documentElement.setAttribute('data-sidebar',localStorage.getItem('sc_sidebar')||'expanded')</script>
 </head>
 <body>
@@ -21,6 +21,7 @@
             <button class="tab-btn active" data-tab="cat-tecidos"   onclick="mostrarTabCatalogo('tecidos')">📚 Tecidos</button>
             <button class="tab-btn"        data-tab="cat-materiais" onclick="mostrarTabCatalogo('materiais')">🔩 Materiais e Acessórios</button>
             <button class="tab-btn"        data-tab="cat-kits"      onclick="mostrarTabCatalogo('kits')">📦 Kits</button>
+            <button class="tab-btn"        data-tab="cat-persianas" onclick="mostrarTabCatalogo('persianas')">🪟 Persianas</button>
         </div>
 
         <!-- ══════════════ ABA: TECIDOS ══════════════ -->
@@ -296,39 +297,159 @@
                 </table>
             </div>
         </div>
+
+        <!-- ══════════════ ABA: PERSIANAS ══════════════ -->
+        <div id="tab-cat-persianas" class="tab-panel">
+            <div id="alertas-pers-min" class="alertas-ponto-pedido"></div>
+
+            <div class="card">
+                <h3 id="pers-form-titulo" style="margin-bottom:16px">Cadastrar Persiana</h3>
+                <div class="grid">
+                    <div class="form-group">
+                        <label>Código <span class="info-tag">código único</span></label>
+                        <input type="text" id="pers-ref" placeholder="Ex: ROL-001">
+                    </div>
+                    <div class="form-group">
+                        <label>Modelo</label>
+                        <input type="text" id="pers-modelo" list="pers-modelos-lista" placeholder="Ex: Rolô, Romana, Horizontal…" autocomplete="off">
+                        <datalist id="pers-modelos-lista"></datalist>
+                    </div>
+                    <div class="form-group" style="grid-column:span 2">
+                        <label>Nome do Produto</label>
+                        <input type="text" id="pers-nome" placeholder="Ex: Rolô Blackout Liso">
+                    </div>
+                    <div class="form-group">
+                        <label>Coleção / Linha <span class="info-tag">opcional</span></label>
+                        <input type="text" id="pers-colecao" placeholder="Ex: Linha Premium">
+                    </div>
+                    <div class="form-group">
+                        <label>Cor ou Código da Cor <span class="info-tag">opcional</span></label>
+                        <input type="text" id="pers-cor" placeholder="Ex: Branco">
+                    </div>
+                    <div class="form-group">
+                        <label>Unidade de Cobrança</label>
+                        <input type="text" id="pers-unidade" value="m²" readonly title="Persiana é sempre cobrada por m²">
+                    </div>
+                    <div class="form-group">
+                        <label>Custo por m² (R$/m²)</label>
+                        <input type="text" inputmode="decimal" data-moeda id="pers-custo" placeholder="R$ 0,00" oninput="atualizarVendaPersiana()">
+                    </div>
+                    <div class="form-group">
+                        <label>Preço de venda</label>
+                        <div id="pers-venda" class="kp-venda">—</div>
+                    </div>
+                    <div class="form-group">
+                        <label>Área mínima de cobrança (m²) <span class="info-tag">opcional</span></label>
+                        <input type="number" id="pers-area-min" placeholder="Ex: 1" step="0.01" min="0">
+                    </div>
+                    <div class="form-group">
+                        <label>Largura máxima (m) <span class="info-tag">opcional</span></label>
+                        <input type="number" id="pers-larg-max" placeholder="Ex: 2.80" step="0.01" min="0">
+                    </div>
+                    <div class="form-group">
+                        <label>Altura máxima (m) <span class="info-tag">opcional</span></label>
+                        <input type="number" id="pers-alt-max" placeholder="Ex: 3" step="0.01" min="0">
+                    </div>
+                    <div class="form-group">
+                        <label>Estoque Mínimo (m²) <span class="info-tag">0 = sem alerta</span></label>
+                        <input type="number" id="pers-min" placeholder="0" value="0" step="0.5" min="0">
+                    </div>
+                    <div class="form-group">
+                        <label>Quantidade de entrada (m²) <span class="info-tag">opcional</span></label>
+                        <input type="number" id="pers-qtd" placeholder="Ex: 20" step="0.01" min="0">
+                    </div>
+                    <div class="form-group">
+                        <label>Fornecedor</label>
+                        <select id="pers-fornecedor"><option value="">— Sem fornecedor —</option></select>
+                    </div>
+                    <!-- Preço oculto no cadastro, visível apenas na edição -->
+                    <div class="form-group" id="pers-preco-group" style="display:none">
+                        <label>Preço de Venda (R$/m²) <span class="info-tag">edição</span></label>
+                        <input type="text" inputmode="decimal" data-moeda id="pers-preco" placeholder="R$ 0,00">
+                    </div>
+                </div>
+                <div class="form-group" style="margin-top:8px">
+                    <label>Foto da Persiana <span class="info-tag">opcional</span></label>
+                    <input type="file" id="pers-foto" accept="image/*" onchange="previewFotoCatalogo(this,'pers-foto-preview')" style="font-size:13px">
+                    <div id="pers-foto-preview"></div>
+                </div>
+                <div class="imp-cfg-secao">
+                    <h4 class="imp-cfg-secao-titulo">Configurações da persiana</h4>
+                    <p class="imp-cfg-secao-ajuda">Escolha como aplicar a margem de lucro e o controle de estoque para esta persiana.</p>
+                    <div id="pers-cfg" class="imp-cfg-grade"></div>
+                </div>
+                <p style="font-size:12px;color:#888;margin:12px 0">💡 A persiana é cobrada por m². A área mínima e os limites de largura e altura só valem quando preenchidos.</p>
+                <button class="btn btn-success" id="pers-btn-salvar" onclick="salvarPersiana()">Cadastrar Persiana</button>
+            </div>
+
+            <div class="card">
+                <div class="cat-filtros">
+                    <input type="text" id="f-pers-busca" class="cat-f-busca" placeholder="🔍 Nome, modelo ou código" oninput="renderPersianas()">
+                    <select id="f-pers-forn" onchange="renderPersianas()"><option value="">Todos os fornecedores</option></select>
+                    <span class="cat-f-faixa">R$
+                        <input type="text" inputmode="decimal" data-moeda id="f-pers-pmin" placeholder="de" oninput="renderPersianas()">
+                        <span>a</span>
+                        <input type="text" inputmode="decimal" data-moeda id="f-pers-pmax" placeholder="até" oninput="renderPersianas()">
+                    </span>
+                    <button class="btn btn-outline btn-sm" onclick="limparFiltrosPersianas()">Limpar</button>
+                    <span class="cat-f-contagem" id="f-pers-contagem"></span>
+                </div>
+                <div class="cat-selecao" id="sel-pers-barra" style="display:none">
+                    <strong id="sel-pers-qtd"></strong>
+                    <button class="btn btn-sm btn-danger" onclick="excluirSelecionados('persiana')">🗑️ Excluir marcados</button>
+                    <button class="btn btn-outline btn-sm" onclick="limparSelecao('persiana')">Limpar seleção</button>
+                </div>
+                <table id="tabela-persianas">
+                    <thead><tr>
+                        <th class="cat-col-check"><input type="checkbox" id="chk-pers-todos" onchange="marcarTodosVisiveis('persiana',this.checked)" title="Marcar os visíveis"></th>
+                        <th class="th-sort-mat col-codigo" data-col="referencia" onclick="sortPersianas('referencia')">Código <span class="sort-icon">⇅</span></th>
+                        <th class="th-sort-mat col-forn"   data-col="modelo"     onclick="sortPersianas('modelo')">Modelo <span class="sort-icon">⇅</span></th>
+                        <th class="th-sort-mat col-nome"   data-col="nome"       onclick="sortPersianas('nome')">Persiana <span class="sort-icon">⇅</span></th>
+                        <th class="th-sort-mat col-un"     data-col="unidade"    onclick="sortPersianas('unidade')">Unidade <span class="sort-icon">⇅</span></th>
+                        <th class="th-sort-mat col-num"    data-col="area_minima" onclick="sortPersianas('area_minima')">Área mín. <span class="sort-icon">⇅</span></th>
+                        <th class="th-sort-mat col-num"    data-col="preco"      onclick="sortPersianas('preco')">Preço (R$/m²) <span class="sort-icon">⇅</span></th>
+                        <th class="th-sort-mat col-forn"   data-col="fornecedor" onclick="sortPersianas('fornecedor')">Fornecedor <span class="sort-icon">⇅</span></th>
+                        <th class="th-sort-mat col-num"    data-col="estoque"    onclick="sortPersianas('estoque')">Estoque <span class="sort-icon">⇅</span></th>
+                        <th class="col-acoes">Ações</th>
+                    </tr></thead>
+                    <tbody id="tb-persianas"></tbody>
+                </table>
+            </div>
+        </div>
     </main>
-    <script src="js/etiquetas-core.js?v=20261223a"></script>
-    <script src="js/etiquetas-render.js?v=20261223a"></script>
-    <script src="js/cortina-desenho.js?v=20261223a"></script>
-    <script src="js/docs-layout-core.js?v=20261223a"></script>
-    <script src="js/financeiro-core.js?v=20261223a"></script>
-    <script src="js/caixa-core.js?v=20261223a"></script>
-    <script src="js/carrinho-core.js?v=20261223a"></script>
-    <script src="js/resultado-core.js?v=20261223a"></script>
-    <script src="js/fechamento-core.js?v=20261223a"></script>
-    <script src="js/simulador-core.js?v=20261223a"></script>
-    <script src="js/rotas-core.js?v=20261223a"></script>
-    <script src="js/endereco-core.js?v=20261223a"></script>
-    <script src="js/agenda-core.js?v=20261223a"></script>
-    <script src="js/notificacoes.js?v=20261223a"></script>
-    <script src="js/feriados-core.js?v=20261223a"></script>
-    <script src="js/fin-cat-core.js?v=20261223a"></script>
-    <script src="js/dre-core.js?v=20261223a"></script>
-    <script src="js/fluxo-core.js?v=20261223a"></script>
-    <script src="js/conciliacao-core.js?v=20261223a"></script>
-    <script src="js/fiscal-core.js?v=20261223a"></script>
-    <script src="js/fiscal.js?v=20261223a"></script>
-    <script src="js/mascaras-core.js?v=20261223a"></script>
-    <script src="js/mascaras.js?v=20261223a"></script>
-    <script src="js/bancos-base.js?v=20261223a"></script>
-    <script src="js/bancos-core.js?v=20261223a"></script>
-    <script src="js/boleto-core.js?v=20261223a"></script>
-    <script src="js/cliente-sync-core.js?v=20261223a"></script>
-    <script src="js/app.js?v=20261223a"></script>
-    <script src="js/agenda.js?v=20261223a"></script>
-    <script src="js/rotas.js?v=20261223a"></script>
-    <script src="js/compartilhar-doc.js?v=20261223a"></script>
-    <script src="js/importador-core.js?v=20261223a"></script>
-    <script src="js/importador-ui.js?v=20261223a"></script>
+    <script src="js/etiquetas-core.js?v=20261224a"></script>
+    <script src="js/etiquetas-render.js?v=20261224a"></script>
+    <script src="js/cortina-desenho.js?v=20261224a"></script>
+    <script src="js/docs-layout-core.js?v=20261224a"></script>
+    <script src="js/financeiro-core.js?v=20261224a"></script>
+    <script src="js/caixa-core.js?v=20261224a"></script>
+    <script src="js/carrinho-core.js?v=20261224a"></script>
+    <script src="js/resultado-core.js?v=20261224a"></script>
+    <script src="js/fechamento-core.js?v=20261224a"></script>
+    <script src="js/simulador-core.js?v=20261224a"></script>
+    <script src="js/rotas-core.js?v=20261224a"></script>
+    <script src="js/endereco-core.js?v=20261224a"></script>
+    <script src="js/agenda-core.js?v=20261224a"></script>
+    <script src="js/notificacoes.js?v=20261224a"></script>
+    <script src="js/feriados-core.js?v=20261224a"></script>
+    <script src="js/fin-cat-core.js?v=20261224a"></script>
+    <script src="js/dre-core.js?v=20261224a"></script>
+    <script src="js/fluxo-core.js?v=20261224a"></script>
+    <script src="js/conciliacao-core.js?v=20261224a"></script>
+    <script src="js/fiscal-core.js?v=20261224a"></script>
+    <script src="js/fiscal.js?v=20261224a"></script>
+    <script src="js/mascaras-core.js?v=20261224a"></script>
+    <script src="js/mascaras.js?v=20261224a"></script>
+    <script src="js/bancos-base.js?v=20261224a"></script>
+    <script src="js/bancos-core.js?v=20261224a"></script>
+    <script src="js/boleto-core.js?v=20261224a"></script>
+    <script src="js/cliente-sync-core.js?v=20261224a"></script>
+    <script src="js/persianas-core.js?v=20261224a"></script>
+    <script src="js/app.js?v=20261224a"></script>
+    <script src="js/agenda.js?v=20261224a"></script>
+    <script src="js/rotas.js?v=20261224a"></script>
+    <script src="js/compartilhar-doc.js?v=20261224a"></script>
+    <script src="js/importador-core.js?v=20261224a"></script>
+    <script src="js/importador-ui.js?v=20261224a"></script>
 </body>
 </html>
