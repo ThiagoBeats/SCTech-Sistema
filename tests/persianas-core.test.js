@@ -101,3 +101,62 @@ test('textoAreaMinima: traco quando nao configurada, senao em m2 com virgula', (
     assert.strictEqual(P.textoAreaMinima({ area_minima: 0.5 }), '0,50 m²');
     assert.strictEqual(P.textoAreaMinima({ area_minima: 1.25 }), '1,25 m²');
 });
+
+// ---- busca da entrada de estoque ----
+const LISTA = [
+    { id: 1, referencia: 'ROL-01', nome: 'Rolô Blackout', modelo: 'Rolô', cor: 'Branco' },
+    { id: 2, referencia: 'ROL-02', nome: 'Rolô Blackout', modelo: 'Rolô', cor: 'Grafite' },
+    { id: 3, referencia: 'ROM-10', nome: 'Romana Linho', modelo: 'Romana', cor: '' },
+    { id: 4, referencia: 'HOR 25', nome: 'Horizontal Alumínio 25mm', modelo: 'Horizontal', cor: '' },
+    { id: 5, referencia: 'HOR-50', nome: 'Horizontal Alumínio 50mm', modelo: 'Horizontal', cor: '' }
+];
+
+test('acharPorCodigo ignora caixa e espacos e so aceita o codigo inteiro', () => {
+    assert.strictEqual(P.acharPorCodigo(LISTA, 'rol-01').id, 1);
+    assert.strictEqual(P.acharPorCodigo(LISTA, ' hor25 ').id, 4);
+    assert.strictEqual(P.acharPorCodigo(LISTA, 'ROL'), null);
+    assert.strictEqual(P.acharPorCodigo(LISTA, ''), null);
+    assert.strictEqual(P.acharPorCodigo(null, 'ROL-01'), null);
+});
+
+test('sugerirPorCodigo lista os codigos que contem o texto, em ordem', () => {
+    assert.deepStrictEqual(P.sugerirPorCodigo(LISTA, 'ro').map(p => p.id), [1, 2, 3]);
+    assert.deepStrictEqual(P.sugerirPorCodigo(LISTA, 'zzz'), []);
+    assert.deepStrictEqual(P.sugerirPorCodigo(LISTA, ''), []);
+    assert.strictEqual(P.sugerirPorCodigo(LISTA, 'ro', 2).length, 2);
+});
+
+test('buscarPorNome: sem acento, sem caixa, parcial', () => {
+    const r = P.buscarPorNome(LISTA, 'ROMANA LINHO');
+    assert.strictEqual(r.situacao, 'unico');
+    assert.strictEqual(r.item.id, 3);
+    const p = P.buscarPorNome(LISTA, 'linho');
+    assert.strictEqual(p.situacao, 'unico');
+    assert.strictEqual(p.item.id, 3);
+    assert.strictEqual(P.buscarPorNome(LISTA, 'aluminio 25').item.id, 4);
+});
+
+test('buscarPorNome: nomes parecidos viram lista; nome igual em duas cores tambem', () => {
+    const v = P.buscarPorNome(LISTA, 'horizontal');
+    assert.strictEqual(v.situacao, 'varios');
+    assert.deepStrictEqual(v.itens.map(p => p.id), [4, 5]);
+    const d = P.buscarPorNome(LISTA, 'Rolo Blackout');
+    assert.strictEqual(d.situacao, 'varios');
+    assert.deepStrictEqual(d.itens.map(p => p.id), [1, 2]);
+});
+
+test('buscarPorNome: nome igual vence os parecidos; nao achou e vazio sao situacoes proprias', () => {
+    const lista = LISTA.concat([{ id: 9, referencia: 'ROM-99', nome: 'Romana Linho Premium', modelo: 'Romana' }]);
+    const r = P.buscarPorNome(lista, 'romana linho');
+    assert.strictEqual(r.situacao, 'unico');
+    assert.strictEqual(r.item.id, 3);
+    assert.strictEqual(P.buscarPorNome(LISTA, 'cortina').situacao, 'nenhum');
+    assert.strictEqual(P.buscarPorNome(LISTA, '  ').situacao, 'vazio');
+    assert.strictEqual(P.buscarPorNome(null, 'x').situacao, 'nenhum');
+});
+
+test('rotuloPersiana distingue por modelo e cor', () => {
+    assert.strictEqual(P.rotuloPersiana(LISTA[0]), 'Rolô Blackout — Rolô — Branco');
+    assert.strictEqual(P.rotuloPersiana(LISTA[2]), 'Romana Linho — Romana');
+    assert.strictEqual(P.rotuloPersiana(null), '');
+});

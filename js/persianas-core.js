@@ -91,7 +91,63 @@
         return n === null ? '—' : n.toFixed(2).replace('.', ',') + ' ' + UNIDADE;
     }
 
-    const api = { UNIDADE, MODELOS_PADRAO, normalizarPersiana, validarPersiana, textoAreaMinima };
+    // ---- Busca da entrada de estoque (codigo e nome apontam para o mesmo registro) ----
+
+    // Sem acento, sem caixa e com espacos colapsados: "ROLO" acha "Rolô".
+    function normalizaBusca(t) {
+        return texto(t).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ');
+    }
+
+    // Codigo comparado como o cadastro grava: sem espacos, maiusculo.
+    function normalizaCodigo(t) { return texto(t).replace(/\s+/g, '').toUpperCase(); }
+
+    // Persiana cujo codigo e exatamente este (ignora caixa e espacos). Nao achou = null.
+    function acharPorCodigo(lista, codigo) {
+        const c = normalizaCodigo(codigo);
+        if (!c) return null;
+        return (lista || []).find(p => normalizaCodigo(p.referencia) === c) || null;
+    }
+
+    // Persianas cujo codigo contem o que foi digitado (para a lista de sugestoes),
+    // em ordem de codigo, no maximo `max`.
+    function sugerirPorCodigo(lista, termo, max) {
+        const c = normalizaCodigo(termo);
+        if (!c) return [];
+        return (lista || []).filter(p => normalizaCodigo(p.referencia).includes(c))
+            .sort((a, b) => normalizaCodigo(a.referencia).localeCompare(normalizaCodigo(b.referencia), 'pt-BR', { numeric: true }))
+            .slice(0, max || 12);
+    }
+
+    // Procura pelo nome. situacao:
+    //   'vazio'  - nada digitado;
+    //   'nenhum' - nenhuma persiana parecida (o formulario avisa, nunca cria produto);
+    //   'unico'  - uma so (item preenchido): nome igual ao digitado, ou unico nome parecido;
+    //   'varios' - nomes parecidos (itens): o usuario escolhe na lista.
+    // Nome igual ao digitado vence os parecidos, mas se mais de um registro tem
+    // exatamente esse nome (outro modelo ou cor) ainda e 'varios'.
+    function buscarPorNome(lista, nome, max) {
+        const t = normalizaBusca(nome);
+        if (!t) return { situacao: 'vazio', item: null, itens: [] };
+        const todas = lista || [];
+        const exatas = todas.filter(p => normalizaBusca(p.nome) === t);
+        if (exatas.length === 1) return { situacao: 'unico', item: exatas[0], itens: exatas };
+        const itens = (exatas.length ? exatas : todas.filter(p => normalizaBusca(p.nome).includes(t)))
+            .sort((a, b) => normalizaBusca(a.nome).localeCompare(normalizaBusca(b.nome), 'pt-BR')
+                || normalizaCodigo(a.referencia).localeCompare(normalizaCodigo(b.referencia), 'pt-BR', { numeric: true }))
+            .slice(0, max || 12);
+        if (!itens.length) return { situacao: 'nenhum', item: null, itens: [] };
+        if (itens.length === 1) return { situacao: 'unico', item: itens[0], itens };
+        return { situacao: 'varios', item: null, itens };
+    }
+
+    // Texto da opcao na lista de escolha: nomes parecidos se distinguem por modelo e cor.
+    function rotuloPersiana(p) {
+        if (!p) return '';
+        return [texto(p.nome), texto(p.modelo), texto(p.cor)].filter(Boolean).join(' — ');
+    }
+
+    const api = { UNIDADE, MODELOS_PADRAO, normalizarPersiana, validarPersiana, textoAreaMinima,
+        normalizaBusca, normalizaCodigo, acharPorCodigo, sugerirPorCodigo, buscarPorNome, rotuloPersiana };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else raiz.PersianasCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);

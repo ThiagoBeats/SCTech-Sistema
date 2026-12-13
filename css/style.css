@@ -1305,6 +1305,7 @@ html[data-theme="dark"] .fin-periodo-btn.active { background: var(--secondary); 
 .consulta-tag.tec { background: var(--primary); color: var(--white); }
 .consulta-tag.mat { background: var(--kpi-purple); color: var(--white); }
 .consulta-tag.kit { background: var(--kpi-orange); color: var(--white); }
+.consulta-tag.pers { background: var(--kpi-blue); color: var(--white); }
 
 .consulta-detalhe { padding: 0 14px 14px; background: var(--light); border-top: 1px dashed var(--border); }
 .consulta-detalhe-grid {
@@ -1606,7 +1607,8 @@ html[data-theme="dark"] .imp-acende-col { background: rgba(201, 247, 117, .14) !
 #tabela-tecidos td, #tabela-tecidos th,
 #tabela-materiais td, #tabela-materiais th,
 #tabela-persianas td, #tabela-persianas th,
-#tabela-est-materiais td, #tabela-est-materiais th { padding: 6px 8px; }
+#tabela-est-materiais td, #tabela-est-materiais th,
+#tabela-est-persianas td, #tabela-est-persianas th { padding: 6px 8px; }
 
 /* Nome e fornecedor em UMA linha: texto longo vira reticências e o valor
    completo fica no title, que o navegador mostra ao passar o cursor. */
@@ -1635,10 +1637,10 @@ td.col-codigo { color: var(--dark); }
 .col-un    { width: 92px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .col-acoes { width: 118px; white-space: nowrap; }
 /* Materiais tem um botao a mais (ajustar estoque) */
-#tabela-materiais .col-acoes, #tabela-persianas .col-acoes, #tabela-est-materiais .col-acoes { width: 150px; }
+#tabela-materiais .col-acoes, #tabela-persianas .col-acoes, #tabela-est-materiais .col-acoes, #tabela-est-persianas .col-acoes { width: 150px; }
 .col-acoes .btn { margin-right: 2px; padding: 4px 7px; }
 
-#tabela-tecidos, #tabela-materiais, #tabela-persianas, #tabela-est-materiais { table-layout: fixed; width: 100%; }
+#tabela-tecidos, #tabela-materiais, #tabela-persianas, #tabela-est-materiais, #tabela-est-persianas { table-layout: fixed; width: 100%; }
 #tabela-kits { table-layout: fixed; width: 100%; }
 #tabela-kits td, #tabela-kits th { padding: 6px 8px; }
 /* Kits tem duas colunas de texto (nome e composicao): dividem a sobra */
