@@ -149,7 +149,58 @@
         return linhas;
     }
 
-    const api = { MODELOS, CHAVE_STORAGE, normalizarConfig, lerTodas, validarConfig, modeloDaPrega, chaveDoAmbiente, acessoriosDaCamada, numero, semAcento };
+    // ── Materiais de Instalacao (kits de fixacao) ──────────────────────────────
+    // `instalacao: { [kitId]: { produto_id } }` mora no mesmo texto gravado, ao lado dos modelos.
+    function normalizarInstalacao(x) {
+        const r = {};
+        if (!x || typeof x !== 'object' || Array.isArray(x)) return r;
+        Object.keys(x).forEach(k => {
+            const v = x[k];
+            const id = v && typeof v === 'object' ? idOuNulo(v.produto_id) : null;
+            if (id !== null) r[k] = { produto_id: id };
+        });
+        return r;
+    }
+
+    function lerInstalacao(texto) {
+        let obj = texto;
+        if (typeof texto === 'string') { try { obj = JSON.parse(texto); } catch (e) { obj = null; } }
+        if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return {};
+        return normalizarInstalacao(obj.instalacao);
+    }
+
+    // Produto padrao de cada Material de Instalacao x largura do ambiente (m): 1 x largura, somado por produto
+    // entre os ambientes de cortina calculados. Devolve linhas { materialId, quantidade (m, 2 casas), aviso? }.
+    // `cfg` = { [kitId]: { produto_id } }; produto excluido ou kit sem configuracao: nenhuma linha.
+    function linhasInstalacao(entrada) {
+        const e = entrada || {};
+        const cfg = normalizarInstalacao(e.cfg);
+        const kits = e.kits || [];
+        const materiais = e.materiais || [];
+        const somas = new Map();
+        (e.ambientes || []).forEach(a => {
+            if (!a || a.produto_tipo === 'persiana' || !a.calculado) return;
+            const largura = numero(a.largura);
+            if (largura === null || largura <= 0) return;
+            let kit = null;
+            if (a.fixacao_kit_id !== null && a.fixacao_kit_id !== undefined) kit = kits.find(k => k && String(k.id) === String(a.fixacao_kit_id)) || null;
+            if (!kit && a.fixacao) { const alvo = semAcento(a.fixacao); kit = kits.find(k => k && semAcento(k.nome) === alvo) || null; }
+            if (!kit || !cfg[kit.id]) return;
+            const mat = materiais.find(m => m && String(m.id) === String(cfg[kit.id].produto_id));
+            if (!mat) return;
+            const s = somas.get(mat.id) || { materialId: mat.id, quantidade: 0 };
+            s.quantidade += largura;
+            somas.set(mat.id, s);
+        });
+        return Array.from(somas.values()).map(s => {
+            const mat = materiais.find(m => m && String(m.id) === String(s.materialId));
+            const l = { materialId: s.materialId, quantidade: arred(s.quantidade, 2) };
+            if (semAcento(mat.unidade) !== 'm') l.aviso = 'unidade do produto não é metro — confira';
+            return l;
+        });
+    }
+
+    const api = { MODELOS, CHAVE_STORAGE, normalizarConfig, lerTodas, normalizarInstalacao, lerInstalacao, linhasInstalacao, validarConfig, modeloDaPrega, chaveDoAmbiente, acessoriosDaCamada, numero, semAcento };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else raiz.ModelosCortinaCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);

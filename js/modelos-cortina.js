@@ -17,6 +17,8 @@
 
     let rascunho = null;   // { [chave]: config } editada na janela; so vai para o storage em "Salvar"
     let atual = null;      // chave do modelo selecionado
+    let rascunhoInst = null; // { [kitId]: { produto_id } } da aba Materiais de Instalacao
+    let aba = 'modelos';   // 'modelos' | 'instalacao'
 
     function esc(s) { return typeof escapeHtml === 'function' ? escapeHtml(s) : String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
     function lerStorage() { try { return localStorage.getItem(Core.CHAVE_STORAGE); } catch (e) { return null; } }
@@ -178,6 +180,38 @@
     let cfgErroPendente = null;
     function mostrarErro(msg) { const e = document.getElementById('mc-erro'); if (e) { e.textContent = msg; e.hidden = false; } }
 
+    // ── Aba Materiais de Instalacao: um produto padrao do estoque por kit de fixacao ──
+    function kitsInstalacao() {
+        const kits = (typeof db !== 'undefined' && db.kits) || [];
+        return kits.filter(k => typeof ehKitFixacao === 'function' ? ehKitFixacao(k) : false)
+            .slice().sort((x, y) => String(x.nome).localeCompare(String(y.nome), 'pt-BR'));
+    }
+    function desenharInstalacao() {
+        const alvo = document.getElementById('mc-instalacao');
+        const kits = kitsInstalacao();
+        const opcoes = opcoesMateriais();
+        alvo.innerHTML = '<h4 class="mc-titulo-config">Materiais de Instalação</h4>'
+            + '<p class="mc-dica mc-dica-inst">Produto padrão do estoque para cada Material de Instalação. No pedido, a quantidade é a largura da cortina (m) e o preço é o preço por metro do estoque.</p>'
+            + (kits.length ? kits.map(k => `<div class="mc-linha mc-linha-inst"><label>${esc(k.nome)}`
+                + `${(k.itens || []).length ? '<span class="mc-aviso-kit">este kit já tem itens na composição</span>' : ''}</label>`
+                + `<div class="mc-sel-host" data-kit="${esc(k.id)}"></div></div>`).join('')
+                : '<p class="mc-dica">Nenhum Material de Instalação cadastrado em Kits.</p>');
+        alvo.querySelectorAll('.mc-sel-host').forEach(host => {
+            const kitId = host.dataset.kit;
+            const montar = () => seletorPesquisavel(host, { campo: 'inst-' + kitId, valor: rascunhoInst[kitId] ? rascunhoInst[kitId].produto_id : null, opcoes,
+                aoMudar: id => { if (id === null) delete rascunhoInst[kitId]; else rascunhoInst[kitId] = { produto_id: id }; montar(); } });
+            montar();
+        });
+    }
+    function mostrarAba(nome) {
+        fecharPainel();
+        aba = nome;
+        document.querySelectorAll('#modelos-overlay .tab-btn').forEach(b => b.classList.toggle('active', b.dataset.aba === nome));
+        document.getElementById('mc-painel-modelos').hidden = nome !== 'modelos';
+        document.getElementById('mc-instalacao').hidden = nome !== 'instalacao';
+        if (nome === 'instalacao') desenharInstalacao();
+    }
+
     function selecionar(chave) {
         fecharPainel();
         atual = chave;
@@ -190,6 +224,7 @@
         if (ov) ov.remove();
         document.removeEventListener('keydown', teclaGeral, true);
         rascunho = null;
+        rascunhoInst = null;
     }
     function teclaGeral(ev) { if (ev.key === 'Escape' && !painelAberto) fechar(); }
 
@@ -209,6 +244,7 @@
         }
         const saida = {};
         Core.MODELOS.forEach(m => { saida[m.chave] = Core.normalizarConfig(rascunho[m.chave]); });
+        saida.instalacao = Core.normalizarInstalacao(rascunhoInst);
         try { localStorage.setItem(Core.CHAVE_STORAGE, JSON.stringify(saida)); }
         catch (e) { mostrarErro('Não foi possível salvar a configuração neste navegador.'); return; }
         fechar();
@@ -219,6 +255,8 @@
         const velho = document.getElementById('modelos-overlay');
         if (velho) velho.remove();
         rascunho = Core.lerTodas(lerStorage());
+        rascunhoInst = Core.lerInstalacao(lerStorage());
+        aba = 'modelos';
         atual = Core.MODELOS[0].chave;
         const ov = document.createElement('div');
         ov.id = 'modelos-overlay';
@@ -232,8 +270,15 @@
                 <button type="button" class="modal-close" id="mc-fechar" aria-label="Fechar">×</button>
             </div>
             <div class="modal-body">
-                <div class="mc-cartoes" id="mc-cartoes"></div>
-                <div id="mc-config"></div>
+                <div class="tab-nav" role="tablist">
+                    <button type="button" class="tab-btn active" data-aba="modelos" role="tab">Modelos de Cortinas</button>
+                    <button type="button" class="tab-btn" data-aba="instalacao" role="tab">Materiais de Instalação</button>
+                </div>
+                <div id="mc-painel-modelos">
+                    <div class="mc-cartoes" id="mc-cartoes"></div>
+                    <div id="mc-config"></div>
+                </div>
+                <div id="mc-instalacao" hidden></div>
             </div>
             <div class="mc-rodape">
                 <button type="button" class="btn btn-outline" id="mc-cancelar">Cancelar</button>
@@ -242,6 +287,7 @@
         </div>`;
         document.body.appendChild(ov);
         document.getElementById('mc-cartoes').addEventListener('click', ev => { const b = ev.target.closest('.mc-modelo'); if (b) selecionar(b.dataset.modelo); });
+        ov.querySelector('.tab-nav').addEventListener('click', ev => { const b = ev.target.closest('.tab-btn'); if (b) mostrarAba(b.dataset.aba); });
         document.getElementById('mc-fechar').addEventListener('click', fechar);
         document.getElementById('mc-cancelar').addEventListener('click', fechar);
         document.getElementById('mc-salvar').addEventListener('click', salvar);
