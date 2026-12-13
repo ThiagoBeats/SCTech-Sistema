@@ -937,7 +937,7 @@ Cliente sincronizado no sistema todo (o cadastro é a fonte única):
  6. CADASTRO / CATÁLOGO (catalogo.html)
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
-2 abas: Tecidos | Materiais e Acessórios
+4 abas: Tecidos | Materiais e Acessórios | Kits | Persianas
 
 ── 6.1 ABA: TECIDOS ────────────────────────────────────────────────────────────
 
@@ -997,6 +997,48 @@ Menu de ações (⋮) e carrinho no Catálogo:
     carrinhos dos seus fornecedores. Abre uma janela com a lista e a quantidade
     de cada item (itens sem fornecedor pedem o fornecedor ali mesmo); ao
     confirmar mostra "N itens adicionados em M carrinhos".
+
+── 6.3 ABA: PERSIANAS (vendidas por m²) ────────────────────────────────────────
+
+Quarta aba do Catálogo, depois de Kits. Lista própria (db.persianas, chave
+sc_pers), separada de Tecidos, Materiais e Kits, no mesmo molde dos Materiais
+com foto como no tecido.
+
+Formulário de cadastro/edição:
+  - Código (obrigatório, único no sistema: não pode repetir código de
+    persiana, tecido, material nem kit) e Modelo (obrigatório; campo de texto
+    com sugestões Rolô, Romana, Horizontal, Vertical, Double Vision, Painel,
+    Celular, Outro — pode digitar outro) e Nome do Produto (obrigatório)
+  - Coleção/Linha e Cor ou Código da Cor (opcionais). Mesmo nome + modelo + cor
+    não se repete.
+  - Unidade de cobrança: m², fixa, só leitura (não há outra unidade)
+  - Custo por m² (obrigatório) e Preço de venda calculado pelos mesmos
+    cartões de margem dos outros cadastros ("Definir margem total" ou
+    "Definir margem depois"); na edição o preço de venda é digitado direto
+  - Área mínima de cobrança, Largura máxima e Altura máxima (opcionais; só
+    valem quando preenchidos, e preenchidos precisam ser maiores que zero)
+  - Estoque mínimo (m², some no estoque infinito), Quantidade de entrada
+    (m², opcional; grava saldo e movimento "Cadastro manual")
+  - Fornecedor (select) e Foto (opcional, redimensionada como a do tecido)
+  - Cartões de estoque: Estoque infinito | Ajustar estoque (controlado). Na
+    edição, trocar infinito por controlado pede confirmação e zera o saldo;
+    trocar controlado por infinito zera saldo e mínimo. Ambos registram
+    movimento no histórico (que chama o item de "Persiana").
+
+Tabela: Código | Modelo | Persiana (foto em miniatura + nome) | Unidade (m²) |
+  Área mín. ("—" quando não configurada) | Preço (R$/m²) | Fornecedor |
+  Estoque (saldo em m² ou ∞, ⚠ abaixo do mínimo). NÃO mostra custo (o custo
+  fica guardado para cálculos internos). Busca por nome, modelo ou código,
+  filtro de fornecedor e de faixa de preço, ordenação clicável (lembrada),
+  seleção com "Excluir marcados". Ações (⋮): Editar | Excluir (confirma).
+
+Permissões: catalogo.persianas e estoque.persianas (herdam o nível do módulo
+quando não definidas). O backup leva e restaura as persianas; backup antigo
+(sem a lista) restaura vazio.
+Núcleo puro: js/persianas-core.js (PersianasCore: normalizarPersiana,
+validarPersiana, textoAreaMinima, MODELOS_PADRAO).
+Em entregas seguintes: importação de tabela, aba no Estoque, pedido sob
+medida, baixa automática, proposta/OS/NFS-e.
 
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━

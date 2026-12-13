@@ -15,6 +15,7 @@ const MODULOS_PERMISSAO = [
     { key: 'estoque',       label: 'Estoque',            subs: [
         { key: 'tecidos',   label: 'Tecidos' },
         { key: 'materiais', label: 'Materiais' },
+        { key: 'persianas', label: 'Persianas' },
         { key: 'kits',      label: 'Kits' },
         { key: 'historico', label: 'Histórico' },
         { key: 'consulta',  label: 'Consulta de Estoque' },
@@ -26,6 +27,7 @@ const MODULOS_PERMISSAO = [
     { key: 'catalogo',      label: 'Cadastro/Catálogo',  subs: [
         { key: 'tecidos',   label: 'Tecidos' },
         { key: 'materiais', label: 'Materiais e Acessórios' },
+        { key: 'persianas', label: 'Persianas' },
     ]},
     { key: 'vendedores',    label: 'Vendedores/Arquitetos', subs: [
         { key: 'lista',     label: 'Cadastro' },
@@ -301,6 +303,7 @@ let db = {
     estoque:     JSON.parse(localStorage.getItem('sc_est'))  || [],
     materiais:   JSON.parse(localStorage.getItem('sc_mat'))  || [],
     kits:        JSON.parse(localStorage.getItem('sc_kits')) || [],
+    persianas:   JSON.parse(localStorage.getItem('sc_pers')) || [],
     movimentos:  JSON.parse(localStorage.getItem('sc_mov'))  || [],
     vendedores:  JSON.parse(localStorage.getItem('sc_vend')) || [],
     fornecedores:    JSON.parse(localStorage.getItem('sc_forn')) || [],
@@ -331,7 +334,7 @@ let db = {
 
 // Chave do localStorage -> array de db (as que sao relidas quando outra aba grava).
 const _DB_CHAVE_CAMPO = {
-    sc_cli: 'clientes', sc_cat: 'catalogo', sc_ped: 'pedidos', sc_est: 'estoque', sc_mat: 'materiais',
+    sc_cli: 'clientes', sc_cat: 'catalogo', sc_ped: 'pedidos', sc_est: 'estoque', sc_mat: 'materiais', sc_pers: 'persianas',
     sc_mov: 'movimentos', sc_cr: 'contas_receber', sc_cp: 'contas_pagar', sc_mov_fin: 'movimentos_fin', sc_med: 'medicoes', sc_agd_ev: 'agenda_eventos', sc_usr: 'usuarios', sc_pap: 'papeis',
     sc_fin_cat: 'fin_categorias', sc_fin_excluidos: 'fin_excluidos', sc_fin_extrato: 'fin_extrato', sc_fin_extrato_imp: 'fin_extrato_imp', sc_nf: 'notas_fiscais',
 };
@@ -453,6 +456,7 @@ function _dbPares() {
         ['sc_est', db.estoque],
         ['sc_mat', db.materiais],
         ['sc_kits', db.kits],
+        ['sc_pers', db.persianas || []],
         ['sc_mov', db.movimentos],
         ['sc_vend', db.vendedores],
         ['sc_forn', db.fornecedores],
@@ -1602,6 +1606,7 @@ let editandoIdVendedor = null;
 let editandoIdFornecedor = null;
 let editandoCatalogoId = null;
 let editandoMaterialId = null;
+let editandoPersianaId = null;
 let pcDraftItens = [];
 // Qual pedido de compra esta sendo editado. null = formulario de pedido novo.
 let editandoPCId = null;
@@ -1626,6 +1631,7 @@ function _gravarOrdenacao(tipo, estado) {
 }
 
 const matSortState = _lerOrdenacao('material', { col: 'nome', dir: 1 });
+const persSortState = _lerOrdenacao('persiana', { col: 'nome', dir: 1 });
 const cliSortState = { col: 'nome', dir: 1 };
 
 let _prevTabEstoque = null, _curTabEstoque = 'tecidos';
@@ -3253,9 +3259,9 @@ function _resizeImageBase64(file, maxDim) {
         reader.readAsDataURL(file);
     });
 }
-function previewFotoCatalogo(input) {
+function previewFotoCatalogo(input, idPreview) {
     const file = input.files[0];
-    const preview = document.getElementById('cat-foto-preview');
+    const preview = document.getElementById(idPreview || 'cat-foto-preview');
     if (!file || !preview) return;
     _resizeImageBase64(file).then(function(base64) {
         preview.innerHTML = `<img src="${base64}" style="max-width:120px;max-height:80px;border-radius:6px;border:1px solid var(--border);margin-top:6px">`;
@@ -3489,15 +3495,16 @@ const catSortState = _lerOrdenacao('tecido', { col: 'nome', dir: 1 });
 // Ids marcados em cada aba. Como a marcacao e por id e nao por linha, ela
 // sobrevive a ordenar e a filtrar. Some ao recarregar a pagina, de proposito:
 // selecao e coisa do momento, nao estado salvo.
-const catSelecao = { tecido: new Set(), material: new Set() };
+const catSelecao = { tecido: new Set(), material: new Set(), persiana: new Set() };
 
 // Ids que a ultima renderizacao deixou na tela. "Marcar todos" age sobre
 // estes, isto e, sobre o que o filtro atual mostra.
-const catVisiveis = { tecido: [], material: [] };
+const catVisiveis = { tecido: [], material: [], persiana: [] };
 
 const _CAT_ROTULO = {
     tecido:   { um: 'tecido',   varios: 'tecidos'   },
-    material: { um: 'material', varios: 'materiais' }
+    material: { um: 'material', varios: 'materiais' },
+    persiana: { um: 'persiana', varios: 'persianas' }
 };
 
 function valorOrdenacaoTecido(c, col) {
@@ -3718,16 +3725,16 @@ function marcarTodosVisiveis(tipo, marcado) {
         if (marcado) catSelecao[tipo].add(Number(id));
         else catSelecao[tipo].delete(Number(id));
     });
-    if (tipo === 'tecido') renderCatalogoTecidos(); else renderMateriais();
+    if (tipo === 'persiana') renderPersianas(); else if (tipo === 'tecido') renderCatalogoTecidos(); else renderMateriais();
 }
 
 function limparSelecao(tipo) {
     catSelecao[tipo].clear();
-    if (tipo === 'tecido') renderCatalogoTecidos(); else renderMateriais();
+    if (tipo === 'persiana') renderPersianas(); else if (tipo === 'tecido') renderCatalogoTecidos(); else renderMateriais();
 }
 
 function atualizarBarraSelecao(tipo) {
-    const pre = tipo === 'tecido' ? 'tec' : 'mat';
+    const pre = tipo === 'persiana' ? 'pers' : (tipo === 'tecido' ? 'tec' : 'mat');
     const n   = catSelecao[tipo].size;
 
     const barra = document.getElementById(`sel-${pre}-barra`);
@@ -3754,7 +3761,8 @@ function atualizarBarraSelecao(tipo) {
 async function excluirSelecionados(tipo) {
     const ids = [...catSelecao[tipo]];
     if (!ids.length) return;
-    if (tipo === 'tecido') await _excluirTecidosSelecionados(ids);
+    if (tipo === 'persiana') await _excluirPersianasSelecionadas(ids);
+    else if (tipo === 'tecido') await _excluirTecidosSelecionados(ids);
     else await _excluirMateriaisSelecionados(ids);
 }
 
@@ -6638,6 +6646,250 @@ function sortMateriais(col) {
     renderEstoqueMateriais();
 }
 
+// --- PERSIANAS (vendidas por m²) ---
+// Lista própria (db.persianas), mesmo molde dos materiais, mais foto como o
+// tecido. A unidade é sempre m²; o custo fica guardado e não aparece na tabela.
+function _persLerFormulario() {
+    const txt = id => document.getElementById(id)?.value || '';
+    return {
+        referencia: txt('pers-ref'),
+        modelo: txt('pers-modelo'),
+        nome: txt('pers-nome'),
+        colecao: txt('pers-colecao'),
+        cor: txt('pers-cor'),
+        area_minima: txt('pers-area-min'),
+        largura_max: txt('pers-larg-max'),
+        altura_max: txt('pers-alt-max')
+    };
+}
+
+// Persiana com a mesma identidade (nome + modelo + cor), fora a que está sendo editada.
+function _persDuplicada(nome, modelo, cor, ignorarId) {
+    const k = t => String(t || '').trim().toLowerCase();
+    return (db.persianas || []).find(x => x.id != ignorarId && k(x.nome) === k(nome) && k(x.modelo) === k(modelo) && k(x.cor) === k(cor)) || null;
+}
+
+async function salvarPersiana() {
+    const form = _persLerFormulario();
+    const editando = editandoPersianaId !== null ? (db.persianas || []).find(x => x.id == editandoPersianaId) : null;
+    form.preco_custo = lerCampoMoeda('pers-custo') || 0;
+    const v = PersianasCore.validarPersiana(form);
+    if (!v.ok) { await showAlert(v.erros[0], '⚠️'); return; }
+    const forn_id  = parseInt(document.getElementById('pers-fornecedor')?.value) || null;
+    const forn_obj = forn_id ? db.fornecedores.find(f => f.id === forn_id) : null;
+    const dados = { ...form, fornecedor_id: forn_id, fornecedor_nome: forn_obj ? forn_obj.nome : '' };
+    const imagemNova = document.getElementById('pers-foto-preview')?.dataset.base64 || '';
+    const min_estoque = parseFloat(document.getElementById('pers-min')?.value) || 0;
+    const dono = donoDoCodigo(form.referencia, undefined, editando ? editando.id : undefined);
+    if (dono) { await showAlert(`O código ${form.referencia} já é de ${dono}. Use outro código.`, '🚫'); return; }
+    const dup = _persDuplicada(form.nome, form.modelo, form.cor, editando ? editando.id : undefined);
+    if (dup) { await showAlert(`Já existe a persiana "${dup.nome}" com este modelo e esta cor.`, '⚠️'); return; }
+
+    if (editando) {
+        const preco = lerCampoMoeda('pers-preco') || editando.preco || 0;
+        const eraInfinito = temEstoqueInfinito(editando);
+        const ficaInfinito = _persEstado.estoqueModo === 'infinito';
+        if (eraInfinito && !ficaInfinito) {
+            const ok = await showConfirm(
+                `"${editando.nome}" passa a ter estoque controlado.\n\nO saldo infinito será apagado e a persiana fica zerada até você dar entrada nela.`,
+                '📦', 'Zerar e controlar', 'Cancelar');
+            if (!ok) return;
+            editando.estoque_atual = 0;
+            registrarMovimento('Saída', editando.nome, 'persiana', 0, 'm²', 'Passou a ter estoque controlado');
+        }
+        if (!eraInfinito && ficaInfinito) {
+            registrarMovimento('Entrada', editando.nome, 'persiana', 0, 'm²', 'Passou a ter estoque infinito');
+        }
+        const n = PersianasCore.normalizarPersiana({
+            ...editando, ...dados, preco,
+            imagem: imagemNova || editando.imagem || '',
+            min_estoque: ficaInfinito ? 0 : min_estoque,
+            estoque_infinito: ficaInfinito,
+            estoque_atual: editando.estoque_atual
+        });
+        n.id = editando.id;
+        Object.assign(editando, n);
+        editandoPersianaId = null;
+        const precoGroup = document.getElementById('pers-preco-group');
+        if (precoGroup) precoGroup.style.display = 'none';
+        salvarERecarregar('Persiana atualizada!');
+        return;
+    }
+
+    if (_persEstado.margemModo === 'total' && _persEstado.markup === null) {
+        await showAlert('Informe a margem total (%) ou escolha “Definir margem depois”.', '⚠️');
+        return;
+    }
+    const custo = form.preco_custo;
+    const qtd = parseFloat(document.getElementById('pers-qtd')?.value) || 0;
+    const infinito = _persEstado.estoqueModo === 'infinito';
+    const nova = PersianasCore.normalizarPersiana({
+        ...dados,
+        id: Date.now(),
+        preco_custo: custo,
+        preco: _cfgVenda(_persEstado, custo) || 0,
+        imagem: imagemNova,
+        min_estoque: _cfgMinimo(_persEstado, min_estoque),
+        estoque_atual: qtd,
+        estoque_infinito: infinito
+    });
+    db.persianas.push(nova);
+    if (qtd > 0 && !infinito) registrarMovimento('Entrada', nova.nome, 'persiana', qtd, 'm²', 'Cadastro manual');
+    salvarERecarregar('Persiana cadastrada!');
+}
+
+function editarPersiana(id) {
+    const p = (db.persianas || []).find(x => x.id == id);
+    if (!p) return;
+    editandoPersianaId = id;
+    const val = (campo, v) => { const el = document.getElementById(campo); if (el) el.value = v; };
+    val('pers-ref', p.referencia || '');
+    val('pers-modelo', p.modelo || '');
+    val('pers-nome', p.nome || '');
+    val('pers-colecao', p.colecao || '');
+    val('pers-cor', p.cor || '');
+    val('pers-area-min', p.area_minima || '');
+    val('pers-larg-max', p.largura_max || '');
+    val('pers-alt-max', p.altura_max || '');
+    val('pers-min', p.min_estoque || 0);
+    val('pers-qtd', '');
+    // Na edicao o preco valido e o campo de edicao e a entrada de estoque e ignorada: some o que enganaria.
+    for (const g of ['pers-venda-group', 'pers-qtd-group']) { const el = document.getElementById(g); if (el) el.style.display = 'none'; }
+    definirCampoMoeda('pers-custo', p.preco_custo || 0);
+    const fornSel = document.getElementById('pers-fornecedor');
+    if (fornSel) fornSel.value = p.fornecedor_id || '';
+    const precoGroup = document.getElementById('pers-preco-group');
+    if (precoGroup) {
+        precoGroup.style.display = '';
+        definirCampoMoeda('pers-preco', p.preco || 0);
+    }
+    const preview = document.getElementById('pers-foto-preview');
+    if (preview) {
+        if (p.imagem) {
+            preview.innerHTML = `<img src="${p.imagem}" style="max-width:120px;max-height:80px;border-radius:6px;border:1px solid var(--border);margin-top:6px">`;
+            preview.dataset.base64 = p.imagem;
+        } else {
+            preview.innerHTML = '';
+            delete preview.dataset.base64;
+        }
+        const fileInput = document.getElementById('pers-foto');
+        if (fileInput) fileInput.value = '';
+    }
+    carregarCfgDoRegistro('pers', p);
+    const titulo = document.getElementById('pers-form-titulo'); if (titulo) titulo.textContent = 'Editar Persiana';
+    const btn = document.getElementById('pers-btn-salvar');
+    if (btn) btn.textContent = 'Atualizar Persiana';
+    document.getElementById('pers-ref')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+async function excluirPersiana(id) {
+    if (!await showConfirm('Remover esta persiana do catálogo?', '🗑️', 'Remover', 'Cancelar')) return;
+    db.persianas = db.persianas.filter(p => p.id != id);
+    catSelecao.persiana.delete(Number(id));
+    salvarERecarregar('Persiana removida.');
+}
+
+async function _excluirPersianasSelecionadas(ids) {
+    const nomes = ids.map(id => db.persianas.find(p => p.id == id)).filter(Boolean).map(p => `• ${p.nome}`);
+    if (!nomes.length) return;
+    if (!await showConfirm(`Remover ${nomes.length} persiana(s) do catálogo?\n\n${nomes.join('\n')}`, '🗑️', 'Remover')) return;
+    const fora = new Set(ids.map(String));
+    db.persianas = db.persianas.filter(p => !fora.has(String(p.id)));
+    catSelecao.persiana.clear();
+    salvarERecarregar(`${nomes.length} persiana(s) removida(s).`);
+}
+
+function valorOrdenacaoPersiana(p, col) {
+    switch (col) {
+        case 'preco':       return p.preco || 0;
+        case 'estoque':     return temEstoqueInfinito(p) ? Infinity : (p.estoque_atual || 0);
+        case 'area_minima': return p.area_minima || 0;
+        case 'referencia':  return (p.referencia || '').toLowerCase();
+        case 'modelo':      return (p.modelo || '').toLowerCase();
+        case 'unidade':     return 'm²';
+        case 'fornecedor':  return (p.fornecedor_nome || '').toLowerCase();
+        default:            return (p.nome || '').toLowerCase();
+    }
+}
+
+function filtrarPersianas(lista) {
+    const termo = _catTxt('f-pers-busca');
+    const forn  = document.getElementById('f-pers-forn')?.value || '';
+    const pmin  = _catNum('f-pers-pmin'), pmax = _catNum('f-pers-pmax');
+    return lista.filter(p =>
+        (!termo || _catCasaBusca(p, termo) || (p.modelo || '').toLowerCase().includes(termo)) &&
+        _catCasaFornecedor(p, forn) &&
+        _catCasaPreco(p.preco || 0, pmin, pmax)
+    );
+}
+
+function limparFiltrosPersianas() {
+    ['f-pers-busca', 'f-pers-pmin', 'f-pers-pmax'].forEach(id => { const e = document.getElementById(id); if (e) e.value = ''; });
+    const f = document.getElementById('f-pers-forn'); if (f) f.value = '';
+    renderPersianas();
+}
+
+function sortPersianas(col) {
+    if (persSortState.col === col) persSortState.dir *= -1;
+    else { persSortState.col = col; persSortState.dir = 1; }
+    _gravarOrdenacao('persiana', persSortState);
+    renderPersianas();
+}
+
+function renderPersianas() {
+    const tb = document.getElementById('tb-persianas');
+    if (!tb) return;
+
+    const alertBox = document.getElementById('alertas-pers-min');
+    if (alertBox) {
+        const criticas = db.persianas.filter(p => !temEstoqueInfinito(p) && p.min_estoque > 0 && (p.estoque_atual || 0) < p.min_estoque);
+        if (criticas.length) {
+            alertBox.innerHTML = criticas.map(p =>
+                `<div class="alerta-item">⚠ <strong>${escapeHtml(p.nome)}</strong>: ${(p.estoque_atual||0).toFixed(2)} m² — mínimo: ${p.min_estoque} m²</div>`
+            ).join('');
+            alertBox.style.display = 'block';
+        }
+    }
+
+    _catPreencherSelect('f-pers-forn', _catOpcoesFornecedor(db.persianas));
+
+    const lista = ordenarLista(filtrarPersianas(db.persianas), persSortState, valorOrdenacaoPersiana);
+    catVisiveis.persiana = lista.map(p => p.id);
+    pintarCabecalhoOrdenacao('#tabela-persianas', persSortState);
+
+    const cont = document.getElementById('f-pers-contagem');
+    if (cont) cont.textContent = lista.length === db.persianas.length
+        ? `${db.persianas.length} persiana(s)`
+        : `${lista.length} de ${db.persianas.length} persiana(s)`;
+
+    tb.innerHTML = lista.map(p => {
+        const abaixoMin = !temEstoqueInfinito(p) && p.min_estoque > 0 && (p.estoque_atual || 0) < p.min_estoque;
+        const corEstoque = abaixoMin ? '#F43927' : 'var(--primary-text)';
+        const thumb = p.imagem ? `<img src="${p.imagem}" style="width:32px;height:32px;object-fit:cover;border-radius:4px;margin-right:7px;vertical-align:middle;border:1px solid var(--border)">` : '';
+        const marcado = catSelecao.persiana.has(p.id);
+        return `
+        <tr class="${marcado ? 'cat-linha-marcada' : ''}">
+            <td class="cat-col-check"><input type="checkbox"${marcado ? ' checked' : ''} onchange="alternarSelecao('persiana',${p.id},this)"></td>
+            <td class="col-codigo" title="${escapeHtml(p.referencia || '')}">${escapeHtml(p.referencia || '—')}</td>
+            <td class="col-forn" title="${escapeHtml(p.modelo || '')}">${escapeHtml(p.modelo || '—')}</td>
+            <td class="col-nome" title="${escapeHtml(p.nome)}">${thumb}<strong>${escapeHtml(p.nome)}</strong>${abaixoMin ? `<span class="badge-alerta" style="margin-left:6px">⚠</span>` : ''}</td>
+            <td class="col-un">m²</td>
+            <td class="col-num">${escapeHtml(PersianasCore.textoAreaMinima(p))}</td>
+            <td class="col-num">R$ ${(p.preco || 0).toFixed(2)}</td>
+            <td class="col-forn" title="${escapeHtml(p.fornecedor_nome || '')}">${escapeHtml(p.fornecedor_nome || '—')}</td>
+            <td class="col-num" style="color:${corEstoque}" title="${temEstoqueInfinito(p) || !(p.min_estoque > 0) ? '' : 'Mínimo: ' + p.min_estoque + ' m²'}">${temEstoqueInfinito(p)
+                ? '<strong title="Estoque infinito">∞</strong>'
+                : `<strong>${(p.estoque_atual || 0).toFixed(2)}</strong> m²`}</td>
+            <td class="col-acoes">${menuAcoesHtml([
+                { icone: '✏️', rotulo: 'Editar', onclick: `editarPersiana(${p.id})` },
+                { icone: '🗑️', rotulo: 'Excluir persiana', onclick: `excluirPersiana(${p.id})`, perigo: true }
+            ])}</td>
+        </tr>`;
+    }).join('') || `<tr><td colspan="10" style="text-align:center;color:#999;padding:24px;">${db.persianas.length ? 'Nenhuma persiana com esses filtros.' : 'Nenhuma persiana cadastrada.'}</td></tr>`;
+
+    atualizarBarraSelecao('persiana');
+}
+
 function sortKits(col) {
     if (kitSortState.col === col) kitSortState.dir *= -1;
     else { kitSortState.col = col; kitSortState.dir = 1; }
@@ -6736,9 +6988,9 @@ function normalizarCodigoDoSistema(bruto) {
     return window.ImportadorCore.normalizarCodigo(bruto).codigo;
 }
 
-// Código já em uso por um tecido, material ou kit. Devolve a descrição do dono
-// ou null. Um código vale para o sistema inteiro, não só dentro do seu tipo.
-function donoDoCodigo(codigo, ignorarKitId) {
+// Código já em uso por um tecido, material, kit ou persiana. Devolve a descrição
+// do dono ou null. Um código vale para o sistema inteiro, não só dentro do seu tipo.
+function donoDoCodigo(codigo, ignorarKitId, ignorarPersianaId) {
     const alvo = normalizarCodigoDoSistema(codigo);
     if (!alvo) return null;
     const bate = r => {
@@ -6751,6 +7003,8 @@ function donoDoCodigo(codigo, ignorarKitId) {
     if (mat) return `o material "${mat.nome}"`;
     const kit = (db.kits || []).find(k => k.id !== ignorarKitId && bate(k));
     if (kit) return `o kit "${kit.nome}"`;
+    const pers = (db.persianas || []).find(p => p.id !== ignorarPersianaId && bate(p));
+    if (pers) return `a persiana "${pers.nome}"`;
     return null;
 }
 
@@ -6793,6 +7047,7 @@ async function salvarKit() {
 const _kpEstado  = { margemModo: 'total', estoqueModo: 'ajustar', markup: null };
 const _catEstado = { margemModo: 'total', estoqueModo: 'ajustar', markup: null };
 const _matEstado = { margemModo: 'total', estoqueModo: 'ajustar', markup: null };
+const _persEstado = { margemModo: 'total', estoqueModo: 'ajustar', markup: null };
 
 // ─── Cartões de margem e estoque, compartilhados pelas três abas ─────────
 //
@@ -6806,7 +7061,8 @@ const _matEstado = { margemModo: 'total', estoqueModo: 'ajustar', markup: null }
 const _CFG_ABAS = {
     kp:  { estado: _kpEstado,  item: 'O kit',      aoMudar: () => atualizarVendaKitPronto() },
     cat: { estado: _catEstado, item: 'O tecido',   aoMudar: () => atualizarVendaTecido() },
-    mat: { estado: _matEstado, item: 'O material', aoMudar: () => atualizarVendaMaterial() }
+    mat: { estado: _matEstado, item: 'O material', aoMudar: () => atualizarVendaMaterial() },
+    pers: { estado: _persEstado, item: 'A persiana', aoMudar: () => atualizarVendaPersiana() }
 };
 
 // `soEstoque` e' o modo edicao: ali o preco de venda e' digitado direto no
@@ -6864,7 +7120,7 @@ function renderCartoesConfig(prefixo, soEstoque) {
 // nunca sera comparado so faz o usuario preencher a toa. O campo some, e o
 // valor digitado antes nao e' apagado — se ele voltar para estoque
 // controlado, o minimo que ele tinha definido reaparece.
-const _CFG_CAMPO_MINIMO = { kp: 'kp-min', cat: 'cat-min', mat: 'mat-min' };
+const _CFG_CAMPO_MINIMO = { kp: 'kp-min', cat: 'cat-min', mat: 'mat-min', pers: 'pers-min' };
 function _cfgCampoMinimo(prefixo, infinito) {
     const campo = document.getElementById(_CFG_CAMPO_MINIMO[prefixo]);
     const grupo = campo?.closest('.form-group');
@@ -6940,6 +7196,10 @@ function atualizarVendaKitPronto() {
 
 function atualizarVendaTecido() {
     _cfgMostrarVenda('cat-venda', _catEstado, lerCampoMoeda('cat-custo'), '/m');
+}
+
+function atualizarVendaPersiana() {
+    _cfgMostrarVenda('pers-venda', _persEstado, lerCampoMoeda('pers-custo'), '/m²');
 }
 
 function atualizarVendaMaterial() {
@@ -7099,7 +7359,7 @@ function _renderHistPage() {
         return `<tr>
             <td style="font-size:12px;color:#8F8F8F;white-space:nowrap">${data}</td>
             <td><span class="mov-badge ${cls}">${tipoLabel}</span></td>
-            <td>${escapeHtml(m.item_nome)} <span style="font-size:11px;color:#8F8F8F">(${m.item_tipo==='tecido'?'Tecido':'Material'})</span></td>
+            <td>${escapeHtml(m.item_nome)} <span style="font-size:11px;color:#8F8F8F">(${m.item_tipo==='tecido'?'Tecido':(m.item_tipo==='persiana'?'Persiana':'Material')})</span></td>
             <td><strong>${m.quantidade.toFixed(2)}</strong> ${m.unidade}</td>
             <td style="font-size:12px;color:#8F8F8F">${escapeHtml(m.referencia||'—')}</td>
         </tr>`;
@@ -9018,7 +9278,7 @@ function _dadosExportacao(marcaFase0) {
     const dados = {
         versao: '1.0', exportado_em: new Date().toISOString(),
         clientes: db.clientes, catalogo: db.catalogo, pedidos: db.pedidos,
-        estoque: db.estoque, materiais: db.materiais, kits: db.kits,
+        estoque: db.estoque, materiais: db.materiais, kits: db.kits, persianas: db.persianas || [],
         movimentos: db.movimentos, vendedores: db.vendedores,
         fornecedores: db.fornecedores, pedidos_compra: db.pedidos_compra, carrinhos: db.carrinhos,
         contas_receber: db.contas_receber, contas_pagar: db.contas_pagar, despesas_fixas: db.despesas_fixas,
@@ -9099,6 +9359,7 @@ function importarDados(event) {
             db.estoque    = dados.estoque    || [];
             db.materiais  = dados.materiais  || [];
             db.kits       = dados.kits       || [];
+            db.persianas  = Array.isArray(dados.persianas) ? dados.persianas : [];
             db.movimentos = dados.movimentos || [];
             db.vendedores    = dados.vendedores    || [];
             db.fornecedores  = dados.fornecedores  || [];
@@ -14334,7 +14595,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (catFornSel) catFornSel.innerHTML = '<option value="">— Sem fornecedor —</option>' +
             db.fornecedores.map(f => `<option value="${f.id}">${f.nome}</option>`).join('');
         renderCatalogoTecidos();
-        lembrarAbaAoRecarregar('catalogo', () => _curTabCatalogo, mostrarTabCatalogo, t => ['tecidos', 'materiais', 'kits'].includes(t));
+        lembrarAbaAoRecarregar('catalogo', () => _curTabCatalogo, mostrarTabCatalogo, t => ['tecidos', 'materiais', 'kits', 'persianas'].includes(t));
     }
 
     if (document.getElementById('tb-clientes')) {
@@ -14435,6 +14696,16 @@ document.addEventListener('DOMContentLoaded', () => {
         renderMateriais();
     }
 
+    // Catálogo (aba de persianas)
+    if (document.getElementById('tb-persianas')) {
+        const persFornSel = document.getElementById('pers-fornecedor');
+        if (persFornSel) persFornSel.innerHTML = '<option value="">— Sem fornecedor —</option>' +
+            db.fornecedores.map(f => `<option value="${f.id}">${escapeHtml(f.nome)}</option>`).join('');
+        const persModelos = document.getElementById('pers-modelos-lista');
+        if (persModelos) persModelos.innerHTML = PersianasCore.MODELOS_PADRAO.map(m => `<option value="${escapeHtml(m)}"></option>`).join('');
+        renderPersianas();
+    }
+
     // Aba de kits — existe no Estoque (montagem) e no Catálogo (kit pronto)
     if (document.getElementById('tb-kits')) {
         const matSel = document.getElementById('kit-item-mat');
@@ -14448,6 +14719,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // Cartões de margem e estoque do cadastro de tecido e de material
     if (document.getElementById('cat-cfg')) renderCartoesConfig('cat');
     if (document.getElementById('mat-cfg')) renderCartoesConfig('mat');
+    if (document.getElementById('pers-cfg')) renderCartoesConfig('pers');
 
     if (document.getElementById('tb-historico')) renderHistorico();
 
@@ -14656,6 +14928,7 @@ function mostrarTabCatalogo(tab) {
     document.querySelector(`.tab-btn[data-tab="cat-${tab}"]`)?.classList.add('active');
     if (tab === 'materiais') renderMateriais();
     if (tab === 'kits') renderKits();
+    if (tab === 'persianas') renderPersianas();
     _tabBackBtn('.tab-nav', _prevTabCatalogo, () => mostrarTabCatalogo(_prevTabCatalogo));
 }
 
