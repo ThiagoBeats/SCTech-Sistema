@@ -146,7 +146,42 @@
         return [texto(p.nome), texto(p.modelo), texto(p.cor)].filter(Boolean).join(' — ');
     }
 
-    const api = { UNIDADE, MODELOS_PADRAO, normalizarPersiana, validarPersiana, textoAreaMinima,
+    // ---- Calculo da persiana no pedido (por m2) ----
+
+    function arred(v, casas) { const f = Math.pow(10, casas); return Math.round((v + Number.EPSILON) * f) / f; }
+    function metrosTxt(n) { return n.toFixed(2).replace('.', ','); }
+
+    // Area real = largura x altura; faturavel = a maior entre a real e a area minima
+    // (so quando o produto tem area minima configurada); unitario = faturavel x preco/m2;
+    // total = unitario x quantidade. Sem folga, acrescimo ou fator que nao esteja
+    // configurado. Limites de fabricacao so valem quando configurados. Dinheiro em centavos.
+    function calcularItemPersiana(entrada) {
+        const e = entrada || {};
+        const produto = e.produto || null;
+        const erros = [];
+        const largura = numero(e.largura), altura = numero(e.altura), quantidade = numero(e.quantidade);
+        if (!produto) erros.push('Selecione o produto (persiana).');
+        if (largura === null || largura <= 0) erros.push('Informe a largura (maior que zero).');
+        if (altura === null || altura <= 0) erros.push('Informe a altura (maior que zero).');
+        if (quantidade === null || quantidade <= 0 || Math.floor(quantidade) !== quantidade) erros.push('Informe a quantidade (1 ou mais).');
+        if (produto) {
+            const lMax = limite(produto.largura_max), aMax = limite(produto.altura_max);
+            if (lMax !== null && largura !== null && largura > lMax) erros.push('Medida acima do limite de fabricação (máx. ' + metrosTxt(lMax) + ' m) na largura.');
+            if (aMax !== null && altura !== null && altura > aMax) erros.push('Medida acima do limite de fabricação (máx. ' + metrosTxt(aMax) + ' m) na altura.');
+            const preco = numero(produto.preco);
+            if (preco === null || preco <= 0) erros.push('O produto não tem preço de venda por m² cadastrado.');
+        }
+        const medidasOk = largura !== null && largura > 0 && altura !== null && altura > 0;
+        const area_real = medidasOk ? arred(largura * altura, 4) : 0;
+        if (erros.length) return { ok: false, area_real, area_faturavel: 0, valor_unit: 0, total: 0, erros };
+        const minima = limite(produto.area_minima);
+        const area_faturavel = minima !== null && minima > area_real ? minima : area_real;
+        const valor_unit = arred(area_faturavel * Number(produto.preco), 2);
+        const total = arred(valor_unit * quantidade, 2);
+        return { ok: true, area_real, area_faturavel, valor_unit, total, erros: [] };
+    }
+
+    const api = { UNIDADE, MODELOS_PADRAO, normalizarPersiana, validarPersiana, textoAreaMinima, calcularItemPersiana,
         normalizaBusca, normalizaCodigo, acharPorCodigo, sugerirPorCodigo, buscarPorNome, rotuloPersiana };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else raiz.PersianasCore = api;
