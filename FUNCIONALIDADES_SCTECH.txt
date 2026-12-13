@@ -685,6 +685,36 @@ Balanço de Estoque (botão no topo da tela):
     do item; o código do rolo aparece em letra menor embaixo do nome.
   - Itens com estoque infinito não entram no balanço (não há o que contar).
 
+Configurar Modelos (botão ao lado do Balanço de Estoque; só para quem pode editar o Estoque):
+  - Janela "Configurar Modelos de Cortinas": cartões dos modelos Wave, Wave Plus,
+    Franzido, Prega Americana, Prega Macho, Painel e Trilho Motorizado (o
+    selecionado fica destacado). Ao escolher um, abaixo aparece "Configuração do
+    Modelo X" com duas colunas.
+  - Acessórios Padrão: Suporte (Teto), Suporte (Parede), Deslizante/Rodízio,
+    Terminal e Corda de Espaçamento/Rosário. Cada campo é um seletor entre os
+    materiais já cadastrados (não cria cadastro), com campo de pesquisa por nome
+    ou código (sem acento/caixa) que filtra enquanto digita; setas, Enter, Esc,
+    clicar fora fecha; "— nenhum —" deixa a peça de fora. Material excluído
+    depois de configurado aparece como "produto não encontrado".
+  - Regras de Cálculo: espaçamento entre rodízios (cm), espaçamento entre
+    suportes (cm) e "Utiliza corda de espaçamento / Rosário" (marcado: a corda é
+    calculada com o espaçamento dos rodízios). Aceita vírgula; preenchido precisa
+    ser maior que zero; vazio = regra desligada.
+  - Trocar de modelo sem salvar mantém o que foi digitado até Cancelar (descarta
+    tudo). "Salvar Configuração" grava a configuração de todos os modelos por
+    empresa (chave sc_modelos_cortina, que entra no backup e volta ao restaurar).
+  - Quantidades por camada (largura do ambiente, em m): rodízios = ⌈largura ÷
+    espaçamento dos rodízios⌉ + 1; suportes (teto ou parede conforme o Local de
+    Instalação) = ⌈largura ÷ espaçamento dos suportes⌉ + 1; terminais = 2; corda =
+    (rodízios − 1) × espaçamento dos rodízios (em metros; se o material da corda
+    for em cm, em cm; outra unidade: metros com aviso). Exemplo: 3,00 m, rodízios
+    a cada 8 cm, suportes a cada 60 cm = 39 rodízios, 6 suportes, 2 terminais e
+    3,04 m de corda.
+  - Cada tecido do ambiente usa o modelo da sua prega (Americana = Prega
+    Americana; Wave Botão = Wave; Wave Plus = Wave Plus; Franzido; Macho-Fêmea =
+    Prega Macho; Painel). Se o Material de Instalação do ambiente for o kit
+    "Trilho Motorizador", vale a configuração de Trilho Motorizado para o ambiente.
+
 ── 4.1 ABA: TECIDOS ────────────────────────────────────────────────────────────
 
 Painel de alertas de ponto de pedido (topo):
@@ -2645,6 +2675,22 @@ Cada ambiente é um painel colapsável com:
     linhas "fixação" dos itens do pedido (somadas entre ambientes); itens
     lançados à mão não mudam. Pedido antigo mostra o nome que tinha e não
     ganha itens sozinho
+  - Acessórios do modelo (Estoque > Configurar Modelos): a cada "Calcular Consumo"
+    (e ao trocar o Material de Instalação, a largura, o Local de Instalação ou a
+    prega de um ambiente já calculado) as linhas com o selo "modelo" são refeitas:
+    para cada tecido do ambiente, os acessórios do modelo da sua prega (suporte de
+    teto ou de parede conforme o Local de Instalação, rodízios, terminais e corda),
+    somados por material entre tecidos e ambientes de cortina calculados, ao preço
+    de venda do material. Se o Material de Instalação for o kit "Trilho
+    Motorizador", vale a configuração de Trilho Motorizado. O kit de fixação
+    continua trazendo trilho/varão. Modelo sem configuração não lança nada;
+    persiana não usa modelos. Nenhuma baixa de estoque ao calcular (a baixa por
+    pedido continua igual e já leva estes itens).
+  - Ajuste no pedido: editar a quantidade de uma linha "modelo" ou excluí-la fica
+    guardado no pedido (modelo_ajustes) e o recálculo respeita; o botão "Refazer
+    acessórios do modelo" (na seção Materiais e Acessórios) limpa os ajustes. A
+    configuração do modelo nunca muda pelo pedido. Itens lançados à mão (mesmo
+    do mesmo material) ficam em linha própria.
   - Tipo de Abertura (select): A/B/C/D/E/F/G/H com descrições
     (Centro/Esq./Dir. + combinações)
   - Desenho da cortina ao lado do formulário: a cortina de tecido instalada

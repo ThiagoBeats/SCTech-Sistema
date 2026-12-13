@@ -3384,3 +3384,47 @@ html[data-theme="dark"] .banco-combo-op.ativo, html[data-theme="dark"] .banco-co
 .ne-ok { background: var(--info-bg); color: var(--dark); border-radius: 6px; padding: 8px 12px; font-size: 13px; }
 .ne-xml { max-height: 260px; overflow: auto; background: var(--light); border: 1px solid var(--border); border-radius: 6px; padding: 10px; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--dark); margin-top: 12px; }
 html[data-theme="dark"] .ne-ok { color: #F5F6F8; }
+
+/* ── Configurar Modelos de cortina (janela em Gestão de Estoque) ─────── */
+.mc-box { max-width: 760px; }
+.mc-sub { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
+.mc-cartoes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 22px; }
+.mc-modelo { display: flex; align-items: center; gap: 10px; padding: 12px 14px; background: var(--white); border: 1px solid var(--border); border-radius: 10px; color: var(--dark); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; text-align: left; transition: border-color .15s ease, background-color .15s ease, box-shadow .15s ease; }
+.mc-modelo:hover { border-color: var(--primary); }
+.mc-modelo.selecionado { border-color: var(--primary); background: rgba(0, 93, 59, .08); box-shadow: 0 0 0 1px var(--primary); }
+.mc-modelo-icone { display: inline-flex; color: var(--primary-text); flex: none; }
+.mc-modelo-nome { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.mc-modelo-seta { color: var(--muted); font-size: 18px; line-height: 1; }
+.mc-titulo-config { margin: 0 0 14px; padding-top: 16px; border-top: 1px solid var(--border); font-size: 14px; font-weight: 700; color: var(--dark); }
+.mc-colunas { display: grid; grid-template-columns: 1.4fr 1fr; gap: 28px; }
+.mc-coluna h5 { margin: 0 0 12px; font-size: 13px; font-weight: 700; color: var(--dark); }
+.mc-linha { display: grid; grid-template-columns: 150px 1fr; gap: 10px; align-items: center; margin-bottom: 10px; }
+.mc-linha label { font-size: 12px; color: var(--text-soft); }
+.mc-coluna + .mc-coluna .mc-linha { grid-template-columns: 1fr 96px; }
+.mc-campo-un { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.mc-campo-un input { width: 100%; min-width: 0; padding: 7px 10px; border: 1px solid var(--border); border-radius: 6px; font-size: 13px; background: var(--white); color: var(--dark); text-align: right; }
+.mc-check { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 13px; color: var(--dark); cursor: pointer; }
+.mc-dica { margin: 4px 0 0 24px; font-size: 11px; color: var(--muted); }
+.mc-erro { margin-top: 14px; padding: 8px 12px; border-radius: 6px; background: rgba(244, 57, 39, .10); border: 1px solid #F43927; color: #F43927; font-size: 13px; }
+.mc-rodape { display: flex; justify-content: flex-end; gap: 10px; padding: 16px 26px; border-top: 1px solid var(--border); }
+.mc-sel { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; padding: 7px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--white); color: var(--dark); font: inherit; font-size: 13px; cursor: pointer; text-align: left; }
+.mc-sel:hover, .mc-sel[aria-expanded="true"] { border-color: var(--primary); }
+.mc-sel-txt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mc-sel-txt.vazio { color: var(--muted); }
+.mc-sel-seta { color: var(--muted); font-size: 11px; }
+.mc-sel-erro { border-color: #F43927; }
+.mc-sel-erro .mc-sel-txt { color: #F43927; }
+.mc-painel { position: fixed; z-index: 10001; width: 320px; max-width: calc(100vw - 16px); background: var(--white); border: 1px solid var(--border-strong); border-radius: 8px; box-shadow: 0 12px 32px rgba(0, 0, 0, .22); padding: 8px; }
+.mc-busca { width: 100%; padding: 7px 10px; border: 1px solid var(--border); border-radius: 6px; font-size: 13px; background: var(--white); color: var(--dark); outline: none; }
+.mc-busca:focus { border-color: var(--primary); }
+.mc-lista { list-style: none; margin: 8px 0 0; padding: 0; max-height: 240px; overflow-y: auto; }
+.mc-opcao { display: flex; align-items: baseline; gap: 8px; padding: 7px 8px; border-radius: 6px; font-size: 13px; color: var(--dark); cursor: pointer; }
+.mc-opcao.ativo { background: var(--surface-3); }
+.mc-opcao.atual { font-weight: 700; }
+.mc-opcao-nenhum { color: var(--muted); }
+.mc-opcao-cod { flex: none; min-width: 56px; font-size: 11px; color: var(--muted); }
+.mc-opcao-nome { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.mc-opcao-un { flex: none; font-size: 11px; color: var(--muted); }
+.mc-vazio { padding: 8px; font-size: 12px; color: var(--muted); }
+html[data-theme="dark"] .mc-modelo.selecionado { background: rgba(0, 93, 59, .25); }
+@media (max-width: 700px) { .mc-cartoes { grid-template-columns: repeat(2, 1fr); } .mc-colunas { grid-template-columns: 1fr; } }
