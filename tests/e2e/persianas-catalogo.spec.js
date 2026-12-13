@@ -166,10 +166,10 @@ test('busca por modelo, ordenacao e contagem', async ({ page }) => {
     await expect(page.locator('#tabela-persianas th[data-col="preco"] .sort-icon')).toHaveText('▼');
 });
 
-test('menu da linha: Editar e Excluir', async ({ page }) => {
+test('menu da linha: Editar, Adicionar ao carrinho e Excluir', async ({ page }) => {
     await abrir(page, { sc_pers: [PERS] });
     await page.locator('#tb-persianas tr', { hasText: 'ROLO BLACKOUT' }).locator('button[aria-label="Ações"]').click();
-    await expect(page.locator(MENU + ' .menu-acoes-item')).toHaveText([/Editar$/, /Excluir persiana$/]);
+    await expect(page.locator(MENU + ' .menu-acoes-item')).toHaveText([/Editar$/, /Adicionar ao carrinho$/, /Excluir persiana$/]);
 });
 
 test('selecao: marcar todos e excluir marcados', async ({ page }) => {

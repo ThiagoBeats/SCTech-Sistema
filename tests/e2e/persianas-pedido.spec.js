@@ -660,12 +660,16 @@ test('baixa automatica: salvar o pedido direto em Na Costura baixa a persiana um
     expect(pr).toBe(true);
 });
 
-test('pedido de compra a partir do pedido de venda ignora a persiana', async ({ page }) => {
+test('pedido de compra a partir do pedido de venda: o tecido segue igual e a persiana entra em m² (area real x quantidade)', async ({ page }) => {
     await fixarRelogio(page);
     await entrar(page, BASE, Object.assign({}, SEED, { sc_ped: [PED_MISTO()] }));
     await page.goto(BASE + '/pcp.html');
     const itens = await page.evaluate(() => itensCompraDoPedidoVenda(db.pedidos[0]));
-    expect(itens.map(i => i.tipo)).toEqual(['tecido']);
+    expect(itens.map(i => i.tipo)).toEqual(['tecido', 'persiana']);
+    const pers = itens.find(i => i.tipo === 'persiana');
+    expect(pers).toMatchObject({ item_id: 51, unidade: 'm²' });
+    const a = await page.evaluate(() => db.pedidos[0].ambientes.find(x => x.produto_tipo === 'persiana').persiana);
+    expect(pers.quantidade).toBeCloseTo(a.area_real * a.quantidade, 2);
 });
 
 test('galeria do pedido so com persianas nao diz "Adicione um ambiente"', async ({ page }) => {
