@@ -4314,12 +4314,34 @@ function mostrarModalPagamento(ped, callback) {
 // pela Agenda de Instalacoes. Pago ou nao, o pedido vai para Aguardando
 // Financeiro: quem fecha e' o financeiro (confirmarPagamentoPedido). Com saldo
 // pendente o card ganha a marca "Pendente".
+// O pedido do cliente chegou numa etapa em que o material ja voltou do
+// fornecedor (CarrinhoCore.ETAPAS_RECEBIMENTO_AUTO): as compras geradas a
+// partir dele viram Recebido. So o status: a conta a pagar fica pendente
+// ("Gerar conta" na lista) e a entrada no estoque nao e lancada, porque o
+// tecido ja precisou estar no estoque para o pedido chegar na costura.
+// Nao grava (quem chama ja chama syncDB). Devolve o aviso, ou '' se nada mudou.
+function receberComprasDoPedido(ped) {
+    if (!ped) return '';
+    const compras = CarrinhoCore.comprasARecebir(db.pedidos_compra, ped.id, normalizarStatus(ped.status));
+    if (!compras.length) return '';
+    const em = Date.now();
+    compras.forEach(pc => {
+        pc.status = 'Recebido';
+        pc.recebido_auto = { pedido_venda_id: ped.id, em };
+    });
+    const nums = compras.map(pc => '#' + formatPedidoId(pc.id)).join(', ');
+    return compras.length === 1
+        ? `Pedido de fornecedor ${nums} marcado como Recebido`
+        : `Pedidos de fornecedor ${nums} marcados como Recebido`;
+}
+
 function aplicarConfirmacaoEntrega(ped, resultado) {
     if (!ped.timeline) ped.timeline = [];
     if (!ped.inst_confirmada_em) ped.inst_confirmada_em = Date.now();   // instalacao feita -> Realizados
     ped.pagamento_pendente = resultado !== 'pago';
     ped.status = 'Aguardando Financeiro';
     ped.timeline.push({ status: 'Aguardando Financeiro', data: Date.now(), label: ped.pagamento_pendente ? 'Aguardando Financeiro (pagamento pendente)' : 'Aguardando Financeiro' });
+    return receberComprasDoPedido(ped);
 }
 
 // Quem fecha o pedido em Aguardando Financeiro: Administrador e Financeiro,
@@ -4372,13 +4394,15 @@ async function confirmarPagamentoPedido(id) {
     gerarComissoesPedido(ped);
     if (!ped.timeline) ped.timeline = [];
     ped.timeline.push({ status: 'Instalado', data: Date.now(), label: 'Pagamento confirmado → Instalado' });
+    const avisoCompras = receberComprasDoPedido(ped);
     syncDB();
     if (document.getElementById('kanban-board')) {
         renderKanban();
         if (typeof renderAgenda === 'function' && document.getElementById('pcp-view-agenda')) renderAgenda();
         toast('Pagamento confirmado. Pedido instalado!', 'success');
+        if (avisoCompras) toast(avisoCompras, 'info', 4500);
     } else {
-        toastReload('Pagamento confirmado. Pedido instalado!');
+        toastReload('Pagamento confirmado. Pedido instalado!' + (avisoCompras ? ' ' + avisoCompras + '.' : ''));
         window.location.reload();
     }
 }
@@ -4503,8 +4527,8 @@ async function moverStatus(id, direcao) {
     if (STATUS_PIPELINE[idx] === 'Pronto p/ Instalação' && direcao === 1) {
         mostrarModalPagamento(ped, resultado => {
             if (!resultado) return;
-            aplicarConfirmacaoEntrega(ped, resultado);
-            toastReload('Status atualizado!');
+            const avisoCompras = aplicarConfirmacaoEntrega(ped, resultado);
+            toastReload('Status atualizado!' + (avisoCompras ? ' ' + avisoCompras + '.' : ''));
             syncDB();
             window.location.reload();
         });
@@ -4514,6 +4538,7 @@ async function moverStatus(id, direcao) {
     ped.status = STATUS_PIPELINE[novoIdx];
     if (!ped.timeline) ped.timeline = [];
     ped.timeline.push({ status: STATUS_PIPELINE[novoIdx], data: Date.now() });
+    const avisoCompras = receberComprasDoPedido(ped);
     let pagoAMais = null;
     if (idx === 0) { pagoAMais = gerarFinanceiroPedido(ped); registrarCustoPedido(ped); }
     if (novoIdx === 1 && !ped.data_producao)  ped.data_producao  = Date.now();
@@ -4521,7 +4546,7 @@ async function moverStatus(id, direcao) {
     gerarComissoesPedido(ped);   // pendente no Instalado; ao voltar dele, volta a registrada
     syncDB();
     await avisarPagoAMais(pagoAMais);
-    toastReload('Status atualizado!');
+    toastReload('Status atualizado!' + (avisoCompras ? ' ' + avisoCompras + '.' : ''));
     window.location.reload();
 }
 
@@ -15015,9 +15040,10 @@ function confirmarInstalacao(id, aoTerminar) {
     fecharModalAgenda();
     mostrarModalPagamento(p, resultado => {
         if (!resultado) { if (aoTerminar) aoTerminar(false); else abrirDetalheInstalacao(id); return; }
-        aplicarConfirmacaoEntrega(p, resultado);
+        const avisoCompras = aplicarConfirmacaoEntrega(p, resultado);
         _instAtualizar();
         toast(resultado === 'pago' ? 'Instalação confirmada. Pedido em Aguardando Financeiro.' : 'Instalação confirmada. Pedido em Aguardando Financeiro, com pagamento pendente.', 'info');
+        if (avisoCompras) toast(avisoCompras, 'info', 4500);
         if (aoTerminar) aoTerminar(true);
     });
 }
