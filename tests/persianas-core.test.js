@@ -160,3 +160,70 @@ test('rotuloPersiana distingue por modelo e cor', () => {
     assert.strictEqual(P.rotuloPersiana(LISTA[2]), 'Romana Linho — Romana');
     assert.strictEqual(P.rotuloPersiana(null), '');
 });
+
+// --- calcularItemPersiana (pedido, entrega 4a) ---
+const PROD = { id: 1, preco: 60, area_minima: null, largura_max: null, altura_max: null };
+
+test('calcularItemPersiana: area real, unitario e total sem area minima nem limites', () => {
+    const r = P.calcularItemPersiana({ largura: 1.2, altura: 1.5, quantidade: 2, produto: PROD });
+    assert.strictEqual(r.ok, true);
+    assert.deepStrictEqual(r.erros, []);
+    assert.strictEqual(r.area_real, 1.8);
+    assert.strictEqual(r.area_faturavel, 1.8);
+    assert.strictEqual(r.valor_unit, 108);
+    assert.strictEqual(r.total, 216);
+});
+
+test('calcularItemPersiana: area minima so entra quando configurada e maior que a real', () => {
+    const minima = { ...PROD, area_minima: 1 };
+    const pequena = P.calcularItemPersiana({ largura: 0.5, altura: 1, quantidade: 1, produto: minima });
+    assert.strictEqual(pequena.area_real, 0.5);
+    assert.strictEqual(pequena.area_faturavel, 1);
+    assert.strictEqual(pequena.valor_unit, 60);
+    const grande = P.calcularItemPersiana({ largura: 2, altura: 1, quantidade: 1, produto: minima });
+    assert.strictEqual(grande.area_faturavel, 2);
+    // sem area minima configurada (null, 0 ou vazio) nada e acrescentado
+    [null, 0, ''].forEach(v => {
+        const r = P.calcularItemPersiana({ largura: 0.5, altura: 1, quantidade: 1, produto: { ...PROD, area_minima: v } });
+        assert.strictEqual(r.area_faturavel, 0.5);
+        assert.strictEqual(r.valor_unit, 30);
+    });
+});
+
+test('calcularItemPersiana: limites de fabricacao so valem quando configurados (no limite pode)', () => {
+    const lim = { ...PROD, largura_max: 2.5, altura_max: 3 };
+    assert.strictEqual(P.calcularItemPersiana({ largura: 2.5, altura: 3, quantidade: 1, produto: lim }).ok, true);
+    const l = P.calcularItemPersiana({ largura: 2.6, altura: 1, quantidade: 1, produto: lim });
+    assert.strictEqual(l.ok, false);
+    assert.strictEqual(l.total, 0);
+    assert.ok(l.erros[0].includes('Medida acima do limite de fabricação (máx. 2,50 m)'));
+    const a = P.calcularItemPersiana({ largura: 1, altura: 3.01, quantidade: 1, produto: lim });
+    assert.ok(a.erros[0].includes('(máx. 3,00 m)'));
+    const dois = P.calcularItemPersiana({ largura: 9, altura: 9, quantidade: 1, produto: lim });
+    assert.strictEqual(dois.erros.length, 2);
+    assert.strictEqual(P.calcularItemPersiana({ largura: 9, altura: 9, quantidade: 1, produto: PROD }).ok, true);
+});
+
+test('calcularItemPersiana: medidas e quantidade precisam ser maiores que zero', () => {
+    [[0, 1, 1], [1, 0, 1], [-1, 1, 1], [1, -2, 1], ['', 1, 1], [1, 'abc', 1], [1, 1, 0], [1, 1, -1], [1, 1, 1.5], [1, 1, '']].forEach(([largura, altura, quantidade]) => {
+        const r = P.calcularItemPersiana({ largura, altura, quantidade, produto: PROD });
+        assert.strictEqual(r.ok, false, JSON.stringify([largura, altura, quantidade]));
+        assert.strictEqual(r.total, 0);
+        assert.ok(r.erros.length >= 1);
+    });
+});
+
+test('calcularItemPersiana: sem produto ou sem preco nao calcula', () => {
+    assert.strictEqual(P.calcularItemPersiana({ largura: 1, altura: 1, quantidade: 1, produto: null }).ok, false);
+    assert.strictEqual(P.calcularItemPersiana({ largura: 1, altura: 1, quantidade: 1 }).ok, false);
+    assert.strictEqual(P.calcularItemPersiana({ largura: 1, altura: 1, quantidade: 1, produto: { ...PROD, preco: 0 } }).ok, false);
+    assert.strictEqual(P.calcularItemPersiana().ok, false);
+});
+
+test('calcularItemPersiana: dinheiro arredondado em centavos; total soma o unitario ja arredondado; virgula decimal', () => {
+    const r = P.calcularItemPersiana({ largura: '1,15', altura: '1,15', quantidade: 3, produto: { ...PROD, preco: 33.33 } });
+    assert.strictEqual(r.area_real, 1.3225);
+    assert.strictEqual(r.valor_unit, 44.08);          // 1.3225 x 33.33 = 44.0789...
+    assert.strictEqual(r.total, 132.24);               // 44.08 x 3
+    assert.strictEqual(P.calcularItemPersiana({ largura: 0.1, altura: 0.2, quantidade: 1, produto: PROD }).area_real, 0.02);
+});

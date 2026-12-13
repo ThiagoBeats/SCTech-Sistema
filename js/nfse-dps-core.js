@@ -78,8 +78,15 @@
         const f = fiscal || {};
         const total = totalPedido(p);
         const ambs = ambientesDoPedido(p).filter(Boolean);
-        const linhasAmb = ambs.map(a => ({ nome: t(a.amb), larg: metros(a.largura), alt: metros(a.altura), c: cent(valorDoAmbiente(a)) }));
-        const textoAmb = l => 'Cortina' + (l.nome ? ' ' + l.nome : '') + (l.larg ? ' — ' + l.larg + ' m' + (l.alt ? ' × ' + l.alt + ' m' : '') : '') + ' — ' + dinheiro(l.c);
+        const linhasAmb = ambs.map(a => {
+            const pers = a.produto_tipo === 'persiana';
+            const pe = (pers && a.persiana) || {};
+            return { nome: t(a.amb), larg: metros(pers && pe.largura != null ? pe.largura : a.largura), alt: metros(pers && pe.altura != null ? pe.altura : a.altura), c: cent(valorDoAmbiente(a)),
+                pers, modelo: t(pe.modelo), qtd: Number(pe.quantidade) || 1 };
+        });
+        // Persiana: "Persiana {modelo} {ambiente} — {L} m × {A} m — {qtd} un — R$ {total}".
+        const textoPersiana = l => 'Persiana' + (l.modelo ? ' ' + l.modelo : '') + (l.nome ? ' ' + l.nome : '') + (l.larg ? ' — ' + l.larg + ' m' + (l.alt ? ' × ' + l.alt + ' m' : '') : '') + ' — ' + l.qtd + ' un — ' + dinheiro(l.c);
+        const textoAmb = l => l.pers ? textoPersiana(l) : 'Cortina' + (l.nome ? ' ' + l.nome : '') + (l.larg ? ' — ' + l.larg + ' m' + (l.alt ? ' × ' + l.alt + ' m' : '') : '') + ' — ' + dinheiro(l.c);
         const dif = [];
         let somaAmb = linhasAmb.reduce((s, l) => s + l.c, 0);
         if (linhasAmb.length) {
@@ -100,7 +107,8 @@
         const monta = linhas => [cab].concat(linhas, dif, [rod]).filter(Boolean).join('\n');
         let texto = monta(linhasAmb.map(textoAmb));
         if (texto.length > LIMITE_DESC && linhasAmb.length) {
-            texto = monta(['Cortinas — ' + linhasAmb.length + (linhasAmb.length === 1 ? ' ambiente' : ' ambientes') + ' — ' + dinheiro(somaAmb)]);
+            const rotuloResumo = linhasAmb.every(l => l.pers) ? 'Persianas' : linhasAmb.some(l => l.pers) ? 'Ambientes' : 'Cortinas';
+            texto = monta([rotuloResumo + ' — ' + linhasAmb.length + (linhasAmb.length === 1 ? ' ambiente' : ' ambientes') + ' — ' + dinheiro(somaAmb)]);
         }
         return texto;
     }

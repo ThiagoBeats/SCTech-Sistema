@@ -237,6 +237,14 @@
         const valorTotal = arred(p.valor);
         const linhas = [];
         (p.ambientes || []).forEach(a => {
+            if (a && a.produto_tipo === 'persiana') {
+                // Persiana: uma linha com modelo, ambiente, medidas e quantidade (o rateio segue por linha, como a cortina).
+                const pe = a.persiana || {};
+                const m = v => { const n = Number(String(v == null ? '' : v).replace(',', '.')); return Number.isFinite(n) && n > 0 ? n.toFixed(2).replace('.', ',') : ''; };
+                const l = m(pe.largura != null ? pe.largura : a.largura), al = m(pe.altura != null ? pe.altura : a.altura);
+                linhas.push({ descricao: 'Persiana' + (pe.modelo ? ' ' + pe.modelo : '') + (a.amb ? ' — ' + a.amb : '') + (l ? ' — ' + l + ' m' + (al ? ' × ' + al + ' m' : '') : '') + ' — ' + (Number(pe.quantidade) || 1) + ' un', quantidade: 1 });
+                return;
+            }
             const nomes = (a.tecidos || []).map(t => t.tecidoNome).filter(Boolean);
             if (!nomes.length && a.tecidoNome) nomes.push(a.tecidoNome);
             linhas.push({ descricao: 'Cortina' + (a.amb ? ' — ' + a.amb : '') + (nomes.length ? ' (' + nomes.join(' + ') + ')' : ''), quantidade: 1 });

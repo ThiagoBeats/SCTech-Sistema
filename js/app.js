@@ -3945,6 +3945,8 @@ function normalizarAmbientes(ped) {
     // valores do ambiente (que já existiam) como fallback, sem sobrescrever valores próprios.
     if (ped.ambientes && ped.ambientes.length) {
         return ped.ambientes.map(a => {
+            // Persiana (vendida por m²) não tem tecido: o ambiente fica como foi gravado.
+            if (a.produto_tipo === 'persiana') return { ...a, tecidos: a.tecidos || [] };
             if (a.tecidos && a.tecidos.length) {
                 return {
                     ...a,
@@ -4203,9 +4205,54 @@ function realizarBaixaMateriais(ped) {
     ped.baixa_mat_realizada = true;
 }
 
+// Persianas: baixa só da própria persiana (nunca de componentes), pela área REAL × quantidade
+// (a área mínima é só cobrança). Estoque infinito não baixa. Uma linha por ambiente de persiana.
+function _linhasBaixaPersianas(ped) {
+    const linhas = [];
+    for (const a of normalizarAmbientes(ped)) {
+        if (!ehPersiana(a) || !a.persiana || !a.persiana.persianaId) continue;
+        const prod = (db.persianas || []).find(x => x.id == a.persiana.persianaId);
+        if (!prod || temEstoqueInfinito(prod)) continue;
+        const m2 = Math.round((Number(a.persiana.area_real) || 0) * (Number(a.persiana.quantidade) || 0) * 10000) / 10000;
+        if (m2 > 0) linhas.push({ prod, amb: a.amb || '', m2 });
+    }
+    return linhas;
+}
+
+// Confere o saldo antes de avançar (como a conferência de materiais): devolve as linhas e o
+// que falta, somando o que o mesmo produto pede em mais de um ambiente.
+function conferirBaixaPersianas(ped) {
+    const linhas = _linhasBaixaPersianas(ped);
+    const pedido = {};
+    linhas.forEach(l => { pedido[l.prod.id] = (pedido[l.prod.id] || 0) + l.m2; });
+    const insuficientes = [];
+    Object.keys(pedido).forEach(id => {
+        const prod = db.persianas.find(x => x.id == id);
+        const saldo = Number(prod.estoque_atual) || 0;
+        if (saldo + 1e-9 < pedido[id])
+            insuficientes.push(`• ${_persNomeMov(prod)}: necessário ${pedido[id].toFixed(2)} m², disponível ${saldo.toFixed(2)} m²`);
+    });
+    return { linhas, insuficientes };
+}
+
+function realizarBaixaPersianas(ped) {
+    if (ped.baixa_pers_realizada) return;   // já baixou: voltar e avançar o status não baixa de novo
+    const pedRef = ped.id ? `Pedido #${formatPedidoId(ped.id)}` : 'Pedido';
+    const linhas = _linhasBaixaPersianas(ped);
+    for (const l of linhas) {
+        const saldo = Number(l.prod.estoque_atual) || 0;
+        const baixar = Math.min(saldo, l.m2);   // como a baixa de material: nunca deixa o saldo negativo
+        if (!(baixar > 0)) continue;
+        l.prod.estoque_atual = Math.round((saldo - baixar) * 1000) / 1000;
+        registrarMovimento('Baixa Pedido', _persNomeMov(l.prod), 'persiana', baixar, 'm²', pedRef);
+    }
+    if (linhas.length) ped.baixa_pers_realizada = true;   // pedido sem persiana controlada não ganha a marca
+}
+
 function realizarBaixaEstoque(ped) {
     realizarBaixaTecidos(ped);
     realizarBaixaMateriais(ped);
+    realizarBaixaPersianas(ped);
     ped.baixa_realizada = true;
 }
 
@@ -4343,6 +4390,20 @@ async function moverStatus(id, direcao) {
         return;
     }
 
+    // ── Aguardando Tecido → Na Costura: persianas (área real × quantidade) saem do estoque no
+    // mesmo momento dos tecidos. Saldo insuficiente barra o avanço, como nos materiais.
+    const baixaPersPendente = STATUS_PIPELINE[novoIdx] === 'Na Costura' && !ped.baixa_pers_realizada && !ped.baixa_realizada;
+    let linhasPers = [];
+    if (baixaPersPendente) {
+        const conf = conferirBaixaPersianas(ped);
+        if (conf.insuficientes.length) {
+            await showAlert(`Não é possível avançar para "Na Costura".\n\nPersianas insuficientes em estoque:\n\n${conf.insuficientes.join('\n')}`, '🚫');
+            return;
+        }
+        linhasPers = conf.linhas.map(l => `• ${_persNomeMov(l.prod)}${l.amb ? ' (' + l.amb + ')' : ''}: ${l.m2.toFixed(2)} m²`);
+    }
+    let confirmouBaixa = false;
+
     // ── Aguardando Tecido → Na Costura: verificar e baixar tecidos
     if (STATUS_PIPELINE[novoIdx] === 'Na Costura' && !ped.baixa_tecido_realizada && !ped.baixa_realizada) {
         const ambientes = normalizarAmbientes(ped);
@@ -4369,11 +4430,21 @@ async function moverStatus(id, direcao) {
                     const tec = db.catalogo.find(c => c.id == t.tecidoId);
                     linhasTec.push(`• ${tec?.nome || 'Tecido'}${a.amb ? ' (' + a.amb + ')' : ''}: ${t.consumo_linear.toFixed(2)} m`);
                 }
-        const msgTec = linhasTec.length
+        let msgTec = linhasTec.length
             ? `Dar baixa nos tecidos e avançar para "Na Costura"?\n\n${linhasTec.join('\n')}`
             : `Avançar pedido #${formatPedidoId(id)} para "Na Costura"?`;
+        if (linhasPers.length) {
+            msgTec = linhasTec.length
+                ? `${msgTec}\n\nPersianas:\n${linhasPers.join('\n')}`
+                : `Dar baixa nas persianas e avançar para "Na Costura"?\n\n${linhasPers.join('\n')}`;
+        }
         if (!await showConfirm(msgTec, '🧵', 'Confirmar Baixa', 'Cancelar')) return;
+        confirmouBaixa = true;
         realizarBaixaTecidos(ped);
+    }
+    if (baixaPersPendente && linhasPers.length) {
+        if (!confirmouBaixa && !await showConfirm(`Dar baixa nas persianas e avançar para "Na Costura"?\n\n${linhasPers.join('\n')}`, '🧵', 'Confirmar Baixa', 'Cancelar')) return;
+        realizarBaixaPersianas(ped);
     }
 
     // ── Na Costura → Pronto p/ Instalação: verificar e baixar materiais/acessórios
@@ -6785,7 +6856,21 @@ function editarPersiana(id) {
     document.getElementById('pers-ref')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
+// Pedido de venda ainda aberto (não Instalado) com ambiente de persiana deste produto, ou null:
+// a persiana em uso não sai do catálogo (mesma regra do tecido).
+function pedidoQueUsaPersiana(id) {
+    return db.pedidos.find(p => {
+        if (normalizarStatus(p.status) === 'Instalado') return false;
+        return normalizarAmbientes(p).some(a => ehPersiana(a) && a.persiana && a.persiana.persianaId == id);
+    }) || null;
+}
+
 async function excluirPersiana(id) {
+    const emUso = pedidoQueUsaPersiana(id);
+    if (emUso) {
+        const cli = db.clientes.find(c => c.id == emUso.clienteId);
+        await showAlert(`Não é possível remover: esta persiana está em uso no pedido #${formatPedidoId(emUso.id)} (${cli?.nome || 'cliente'}).`, '🚫'); return;
+    }
     if (!await showConfirm('Remover esta persiana do catálogo?', '🗑️', 'Remover', 'Cancelar')) return;
     db.persianas = db.persianas.filter(p => p.id != id);
     catSelecao.persiana.delete(Number(id));
@@ -6793,10 +6878,25 @@ async function excluirPersiana(id) {
 }
 
 async function _excluirPersianasSelecionadas(ids) {
-    const nomes = ids.map(id => db.persianas.find(p => p.id == id)).filter(Boolean).map(p => `• ${p.nome}`);
-    if (!nomes.length) return;
-    if (!await showConfirm(`Remover ${nomes.length} persiana(s) do catálogo?\n\n${nomes.join('\n')}`, '🗑️', 'Remover')) return;
-    const fora = new Set(ids.map(String));
+    const podem = [], bloqueados = [];
+    ids.forEach(id => {
+        const p = db.persianas.find(x => x.id == id);
+        if (!p) return;
+        const uso = pedidoQueUsaPersiana(id);
+        if (uso) bloqueados.push(_motivoTecidoEmUso(p, uso));
+        else podem.push(p);
+    });
+    if (!podem.length && !bloqueados.length) return;
+    if (!podem.length) {
+        await showAlert(`Nenhuma das ${bloqueados.length} persianas marcadas pode ser removida — todas estão em pedidos:\n\n${bloqueados.join('\n')}`, '🚫');
+        return;
+    }
+    const nomes = podem.map(p => `• ${p.nome}`);
+    const aviso = bloqueados.length
+        ? `\n\n${bloqueados.length} será(ão) mantida(s) por estar(em) em pedidos:\n${bloqueados.join('\n')}`
+        : '';
+    if (!await showConfirm(`Remover ${nomes.length} persiana(s) do catálogo?\n\n${nomes.join('\n')}${aviso}`, '🗑️', 'Remover')) return;
+    const fora = new Set(podem.map(p => String(p.id)));
     db.persianas = db.persianas.filter(p => !fora.has(String(p.id)));
     catSelecao.persiana.clear();
     salvarERecarregar(`${nomes.length} persiana(s) removida(s).`);
@@ -7539,6 +7639,7 @@ function onPregaTecido(ambId, tidx) {
 }
 
 function renderAmbienteBreakdown(a) {
+    if (ehPersiana(a)) return renderBreakdownPersiana(a);
     if (!a.calculado) return '';
     const tecidos = a.tecidos || [];
     if (!tecidos.length) return '';
@@ -7577,6 +7678,7 @@ function syncAmbientesFromDOM() {
         const local = v(`a-local-${a.id}`); if (local) a.local_instalacao = local;
         const larg = parseFloat(v(`a-larg-${a.id}`)); if (!isNaN(larg)) a.largura = larg;
         const alt = parseFloat(v(`a-alt-${a.id}`)); if (!isNaN(alt)) a.altura = alt;
+        if (ehPersiana(a)) { _lerPersianaDOM(a); return; }
         _lerAcionamentoDOM(a);
         (a.tecidos || []).forEach((t, tidx) => {
             const sel = document.getElementById(`a-tecido-${a.id}-${tidx}`);
@@ -7627,6 +7729,266 @@ function _lerAcionamentoDOM(a) {
     } else a.altura_acionamento = null;
 }
 
+// ─── Ambiente de persiana (vendida por m²) ──────────────────────────────
+// produto_tipo: 'cortina' (padrão; todo ambiente sem o campo é cortina) ou 'persiana'.
+// A persiana guarda a.persiana = { persianaId, nome, modelo, abertura, local_instalacao,
+// largura, altura, quantidade, observacoes, area_real, area_faturavel, preco_m2, valor_unit,
+// total ... }, a.tecidos = [] e a.total_material = total: os totais que somam o ambiente
+// continuam certos. Abertura, local, largura e altura também ficam no próprio ambiente,
+// que é onde o resto do sistema (OS, NFS-e) já os procura. O cálculo é o de PersianasCore.
+const PASTA_ABERTURAS_PERSIANA = 'images/Aberturas/';   // imagem fixa de cada abertura (sem animação)
+
+function ehPersiana(a) { return !!a && a.produto_tipo === 'persiana'; }
+
+// O produto gravado no ambiente não está mais no catálogo (excluído) ou mudou de modelo.
+// Os valores gravados (nome, modelo, preço/m², áreas, total) e o vínculo ficam como estão.
+function _persianaForaDoCatalogo(p) {
+    if (!p || !p.persianaId) return false;
+    return !(db.persianas || []).some(x => x.id == p.persianaId && (!p.modelo || x.modelo === p.modelo));
+}
+
+// O ambiente já tem algo digitado ou calculado (trocar o tipo apagaria isso da tela).
+function _ambienteTemDados(a) {
+    if (a.calculado) return true;
+    if (ehPersiana(a)) {
+        const p = a.persiana || {};
+        return !!(p.persianaId || p.modelo || p.largura || p.altura || p.observacoes || (p.quantidade && p.quantidade !== 1));
+    }
+    return !!(a.largura > 0 || a.altura > 0 || a.fixacao_kit_id != null || (a.tecidos || []).some(t => t.tecidoId));
+}
+
+// Valor do ambiente no pedido: soma dos tecidos (cortina) ou o total da persiana.
+function totalMaterialAmbiente(a) {
+    if (ehPersiana(a)) return Number(a.total_material) || 0;
+    return (a.tecidos || []).reduce((s, t) => s + (t.total_material || 0), 0);
+}
+
+function urlAberturaPersiana(letra) { return `${PASTA_ABERTURAS_PERSIANA}Abertura${letra || 'A'}.svg`; }
+
+function _persianaVazia(base) {
+    return { persianaId: null, referencia: '', nome: '', cor: '', modelo: '',
+        abertura: (base && base.abertura) || 'A', local_instalacao: (base && base.local_instalacao) || 'Parede',
+        largura: null, altura: null, quantidade: 1, observacoes: '', area_minima: null,
+        area_real: 0, area_faturavel: 0, preco_m2: 0, valor_unit: 0, total: 0 };
+}
+
+function htmlTipoProduto(a) {
+    const p = ehPersiana(a);
+    return `<label class="amb-tipo-produto" style="display:flex;align-items:center;gap:6px;margin:0 auto 0 16px;font-size:12px;font-weight:600">Tipo de produto
+        <select id="a-tipo-${a.id}" onchange="onTipoProdutoChange(${a.id})" style="width:auto;padding:4px 8px"><option value="cortina"${p ? '' : ' selected'}>Cortina</option><option value="persiana"${p ? ' selected' : ''}>Persiana</option></select></label>`;
+}
+
+// Lê da tela o que é da persiana (os ids de nome, abertura, local, largura e altura são os mesmos da cortina).
+function _lerPersianaDOM(a) {
+    const p = a.persiana || (a.persiana = _persianaVazia(a));
+    const el = id => document.getElementById(id);
+    if (el(`a-larg-${a.id}`)) {
+        const num = id => { const n = parseFloat(el(id)?.value); return isNaN(n) ? null : n; };
+        p.largura = num(`a-larg-${a.id}`); p.altura = num(`a-alt-${a.id}`); p.quantidade = num(`a-pers-qtd-${a.id}`);
+        a.largura = p.largura; a.altura = p.altura;
+        p.modelo = el(`a-pers-modelo-${a.id}`)?.value || '';
+        const prod = el(`a-pers-prod-${a.id}`)?.value;
+        p.persianaId = prod ? (parseInt(prod) || null) : null;
+        p.observacoes = el(`a-pers-obs-${a.id}`)?.value.trim() || '';
+    }
+    if (el(`a-abertura-${a.id}`)) p.abertura = a.abertura = el(`a-abertura-${a.id}`).value || 'A';
+    if (el(`a-local-${a.id}`)) p.local_instalacao = a.local_instalacao = el(`a-local-${a.id}`).value || 'Parede';
+}
+
+// Mexeu em algo que muda o valor: o cálculo anterior deixa de valer.
+function _invalidarPersiana(a) {
+    const p = a.persiana;
+    a.calculado = false; a.total_material = 0; delete a._erros_persiana;
+    if (p) Object.assign(p, { area_real: 0, area_faturavel: 0, valor_unit: 0, total: 0 });
+    const bd = document.getElementById(`pers-bd-${a.id}`);
+    if (bd) bd.innerHTML = '';
+}
+
+// Trocar o tipo com dados ou cálculo no ambiente pede confirmação (cancelar não muda nada).
+// O que foi digitado de cada tipo fica guardado no próprio ambiente (a._guardado, que não
+// vai para o pedido salvo) enquanto o pedido estiver aberto, nos dois sentidos.
+async function onTipoProdutoChange(id) {
+    syncAmbientesFromDOM();
+    const a = pedidoDraft.ambientes.find(x => x.id === id);
+    if (!a) return;
+    const novo = document.getElementById(`a-tipo-${id}`)?.value === 'persiana' ? 'persiana' : 'cortina';
+    if (novo === (ehPersiana(a) ? 'persiana' : 'cortina')) return;
+    if (_ambienteTemDados(a)
+        && !await showConfirm('Trocar o tipo apaga o cálculo deste ambiente e o kit de instalação dele. Continuar?', '⚠️', 'Continuar', 'Cancelar')) {
+        renderAmbientes();   // volta o seletor para o tipo atual
+        return;
+    }
+    const tinhaKit = a.fixacao_kit_id != null;
+    const g = a._guardado || (a._guardado = {});
+    if (novo === 'persiana') {
+        g.cortina = { tecidos: a.tecidos, fixacao: a.fixacao, fixacao_kit_id: a.fixacao_kit_id,
+            acionamento: a.acionamento, altura_acionamento: a.altura_acionamento, largura: a.largura, altura: a.altura };
+        a.produto_tipo = 'persiana';
+        a.persiana = g.persiana || _persianaVazia(a);
+        Object.assign(a.persiana, { area_real: 0, area_faturavel: 0, valor_unit: 0, total: 0 });
+        delete g.persiana;
+        a.tecidos = []; a.fixacao = ''; a.fixacao_kit_id = null;
+        delete a.acionamento; delete a.altura_acionamento;
+        a.largura = a.persiana.largura ?? null; a.altura = a.persiana.altura ?? null;
+    } else {
+        if (a.persiana) g.persiana = a.persiana;
+        const c = g.cortina || {};
+        a.produto_tipo = 'cortina';
+        delete a.persiana;
+        a.tecidos = c.tecidos && c.tecidos.length ? c.tecidos
+            : [{ tecidoId: null, tecidoNome: '', largura_rolo: 2.80, prega: 'Americana', fator: 2.5, bainha_cm: 15, cabecote_cm: 0, num_panos: 0, alt_corte: 0, consumo_linear: 0, total_material: 0 }];
+        a.fixacao = c.fixacao || ''; a.fixacao_kit_id = c.fixacao_kit_id ?? null;
+        if (c.acionamento !== undefined) a.acionamento = c.acionamento;
+        if (c.altura_acionamento !== undefined) a.altura_acionamento = c.altura_acionamento;
+        a.largura = c.largura ?? null; a.altura = c.altura ?? null;
+        delete g.cortina;
+    }
+    a.calculado = false; a.total_material = 0; delete a._erros_persiana;
+    if (tinhaKit || a.fixacao_kit_id != null) recalcularItensFixacao();
+    renderAmbientes(); renderItensPedido(); atualizarTotalPedido();
+}
+
+// Trocar o modelo refaz a lista de produtos; o produto escolhido sai se não for desse modelo.
+function onPersianaModeloChange(id) {
+    syncAmbientesFromDOM();
+    const a = pedidoDraft.ambientes.find(x => x.id === id);
+    if (!a || !ehPersiana(a)) return;
+    const prod = (db.persianas || []).find(x => x.id == a.persiana.persianaId);
+    // Produto que não é do modelo escolhido (ou que saiu do catálogo) deixa de estar selecionado.
+    if (a.persiana.persianaId && !(prod && (!a.persiana.modelo || prod.modelo === a.persiana.modelo))) a.persiana.persianaId = null;
+    _invalidarPersiana(a);
+    renderAmbientes(); atualizarTotalPedido();
+}
+
+// Escolher o produto preenche o modelo dele.
+function onPersianaProdutoChange(id) {
+    syncAmbientesFromDOM();
+    const a = pedidoDraft.ambientes.find(x => x.id === id);
+    if (!a || !ehPersiana(a)) return;
+    const prod = (db.persianas || []).find(x => x.id == a.persiana.persianaId);
+    if (prod) a.persiana.modelo = prod.modelo || '';
+    _invalidarPersiana(a);
+    renderAmbientes(); atualizarTotalPedido();
+}
+
+function onPersianaCampoChange(id) {
+    syncAmbientesFromDOM();
+    const a = pedidoDraft.ambientes.find(x => x.id === id);
+    if (!a || !ehPersiana(a)) return;
+    _invalidarPersiana(a);
+    atualizarTotalPedido();
+}
+
+// A abertura escolhida mostra a imagem fixa dela (a cortina animada é só da cortina).
+function onPersianaAberturaChange(id) {
+    const letra = document.getElementById(`a-abertura-${id}`)?.value || 'A';
+    const img = document.getElementById(`img-abertura-${id}`);
+    if (img) { img.src = urlAberturaPersiana(letra); img.alt = rotuloAbertura(letra); }
+    const lbl = document.getElementById(`lbl-abertura-${id}`);
+    if (lbl) lbl.textContent = rotuloAbertura(letra);
+}
+
+function _fmtAreaPersiana(n) { return (Number(n) || 0).toFixed(4).replace(/0{1,2}$/, ''); }
+
+function renderBreakdownPersiana(a) {
+    const p = a.persiana || {};
+    let corpo = '';
+    if (a._erros_persiana && a._erros_persiana.length) {
+        corpo = `<div class="breakdown-box breakdown-erro">${a._erros_persiana.map(e =>
+            `<div class="breakdown-row" style="color:#F43927;font-weight:600"><span>⚠ ${escapeHtml(e)}</span></div>`).join('')}</div>`;
+    } else if (a.calculado) {
+        corpo = `<div class="breakdown-box">
+            ${_persianaForaDoCatalogo(p) ? '<div class="breakdown-row pers-aviso-catalogo" style="color:#B45309;font-weight:600"><span>⚠ Produto não está mais no catálogo (ou mudou) — os valores gravados foram mantidos</span></div>' : ''}
+            <div class="breakdown-row"><span class="label">Produto</span><span><strong>${escapeHtml(p.nome || '—')}</strong>${p.cor ? ' — ' + escapeHtml(p.cor) : ''}</span></div>
+            <div class="breakdown-row"><span class="label">Modelo</span><span><strong>${escapeHtml(p.modelo || '—')}</strong></span></div>
+            <div class="breakdown-row"><span class="label" title="Largura × altura">Área real</span><span><strong>${_fmtAreaPersiana(p.area_real)}</strong> m²</span></div>
+            ${p.area_minima > 0 ? `<div class="breakdown-row"><span class="label">Área mínima de cobrança</span><span><strong>${_fmtAreaPersiana(p.area_minima)}</strong> m²</span></div>` : ''}
+            <div class="breakdown-row"><span class="label">Área faturável</span><span><strong>${_fmtAreaPersiana(p.area_faturavel)}</strong> m²</span></div>
+            <div class="breakdown-row"><span class="label">Preço por m²</span><span>R$ <strong>${(p.preco_m2 || 0).toFixed(2)}</strong></span></div>
+            <div class="breakdown-row"><span class="label">Valor unitário</span><span>R$ <strong>${(p.valor_unit || 0).toFixed(2)}</strong></span></div>
+            <div class="breakdown-row"><span class="label">Quantidade</span><span><strong>${p.quantidade || 0}</strong> un</span></div>
+            <div class="breakdown-row destaque"><span>Valor da persiana</span><span>R$ <strong>${(p.total || 0).toFixed(2)}</strong></span></div>
+        </div>`;
+    }
+    return `<div id="pers-bd-${a.id}">${corpo ? `<div class="breakdown-wrap">${corpo}</div>` : ''}</div>`;
+}
+
+function htmlAmbientePersiana(a, n) {
+    const p = a.persiana || (a.persiana = _persianaVazia(a));
+    const lista = db.persianas || [];
+    const modelos = [...new Set(lista.map(x => x.modelo).filter(Boolean))];
+    if (p.modelo && !modelos.includes(p.modelo)) modelos.push(p.modelo);
+    modelos.sort((x, y) => String(x).localeCompare(String(y), 'pt-BR'));
+    const modeloOpts = '<option value="">Todos os modelos</option>' + modelos.map(m => `<option value="${escapeHtml(m)}"${p.modelo === m ? ' selected' : ''}>${escapeHtml(m)}</option>`).join('');
+    const produtos = lista.filter(x => !p.modelo || x.modelo === p.modelo)
+        .sort((x, y) => String(x.nome).localeCompare(String(y.nome), 'pt-BR'));
+    // Produto gravado que saiu do catálogo (ou mudou de modelo): continua selecionado, com o nome gravado.
+    const optGravada = _persianaForaDoCatalogo(p)
+        ? `<option value="${escapeHtml(String(p.persianaId))}" selected>${escapeHtml((p.nome || 'Persiana') + (p.cor ? ' — ' + p.cor : '') + ' (gravado no pedido)')}</option>` : '';
+    const prodOpts = '<option value="">— Selecione a Persiana —</option>' + optGravada + produtos.map(x =>
+        `<option value="${x.id}"${p.persianaId == x.id ? ' selected' : ''}>${escapeHtml((x.referencia ? x.referencia + ' · ' : '') + x.nome + (x.cor ? ' — ' + x.cor : '') + ' — R$ ' + Number(x.preco || 0).toFixed(2) + '/m²')}</option>`).join('');
+    const letra = p.abertura || a.abertura || 'A';
+    const aberturaOpts = ABERTURAS_OPTS.map(o => `<option value="${o.v}"${letra === o.v ? ' selected' : ''}>${o.l}</option>`).join('');
+    const localAtual = p.local_instalacao || a.local_instalacao || 'Parede';
+    const localOpts = ['Parede', 'Teto'].map(o => `<option value="${o}"${localAtual === o ? ' selected' : ''}>${o}</option>`).join('');
+    const removeAmb = pedidoDraft.ambientes.length > 1
+        ? `<button class="btn btn-outline btn-sm btn-danger" onclick="removerAmbiente(${a.id})" title="Remover ambiente">Remover</button>` : '';
+    const campo = v => (v === null || v === undefined ? '' : v);
+    return `
+<div class="card ambiente-card ambiente-persiana" id="amb-card-${a.id}">
+    <div class="ambiente-card-header">
+        <h4 style="margin:0;color:var(--primary)">Ambiente ${n}</h4>${htmlTipoProduto(a)}${removeAmb}
+    </div>
+    <div style="display:flex;gap:20px;align-items:flex-start;margin-top:15px;flex-wrap:wrap">
+        <div style="flex:1;min-width:280px">
+            <div class="grid" style="margin-bottom:0">
+                <div class="form-group" style="max-width:280px"><label>Nome do Ambiente</label>
+                    <input type="text" id="a-amb-${a.id}" value="${escapeHtml(a.amb || '')}" placeholder="Ex: Quarto Casal"></div>
+            </div>
+            <div class="grid">
+                <div class="form-group"><label>Modelo da Persiana</label><select id="a-pers-modelo-${a.id}" onchange="onPersianaModeloChange(${a.id})">${modeloOpts}</select></div>
+                <div class="form-group"><label>Persiana (Produto)</label><select id="a-pers-prod-${a.id}" onchange="onPersianaProdutoChange(${a.id})">${prodOpts}</select></div>
+                <div class="form-group"><label>Tipo de Abertura</label><select id="a-abertura-${a.id}" onchange="onPersianaAberturaChange(${a.id})">${aberturaOpts}</select></div>
+                <div class="form-group"><label>Local de Instalação</label><select id="a-local-${a.id}">${localOpts}</select></div>
+                <div class="form-group"><label>Largura (m)</label><input type="number" id="a-larg-${a.id}" value="${campo(p.largura)}" placeholder="Ex: 1.20" step="0.01" min="0" onchange="onPersianaCampoChange(${a.id})"></div>
+                <div class="form-group"><label>Altura (m)</label><input type="number" id="a-alt-${a.id}" value="${campo(p.altura)}" placeholder="Ex: 1.50" step="0.01" min="0" onchange="onPersianaCampoChange(${a.id})"></div>
+                <div class="form-group"><label>Quantidade</label><input type="number" id="a-pers-qtd-${a.id}" value="${campo(p.quantidade)}" placeholder="1" step="1" min="1" onchange="onPersianaCampoChange(${a.id})"></div>
+                <div class="form-group"><label>Observações (opcional)</label><input type="text" id="a-pers-obs-${a.id}" value="${escapeHtml(p.observacoes || '')}" placeholder="Ex: acabamento, cor da corrente"></div>
+            </div>
+            <div style="text-align:right;margin-top:5px">
+                <button class="btn" onclick="calcularAmbiente(${a.id})">Calcular Valor &rarr;</button>
+            </div>
+        </div>
+        <div style="flex:0 1 560px;min-width:220px;max-width:560px;margin:0 auto;text-align:center">
+            <img id="img-abertura-${a.id}" src="${urlAberturaPersiana(letra)}" alt="${escapeHtml(rotuloAbertura(letra))}" style="width:100%;height:auto;border:1px solid var(--border);border-radius:6px;display:block">
+            <div id="lbl-abertura-${a.id}" style="font-size:11px;color:var(--text-soft);margin-top:4px;font-weight:600">${escapeHtml(rotuloAbertura(letra))}</div>
+        </div>
+    </div>
+    ${renderBreakdownPersiana(a)}
+</div>`;
+}
+
+// Cálculo da persiana: PersianasCore (área, área mínima, limites). Com erro, o ambiente
+// fica sem cálculo e os erros aparecem no resumo; sem erro, guarda o resultado no ambiente.
+async function calcularAmbientePersiana(a) {
+    const p = a.persiana || (a.persiana = _persianaVazia(a));
+    const prod = (db.persianas || []).find(x => x.id == p.persianaId) || null;
+    const r = PersianasCore.calcularItemPersiana({ largura: p.largura, altura: p.altura, quantidade: p.quantidade, produto: prod });
+    a.tecidos = [];
+    if (!r.ok) {
+        _invalidarPersiana(a);
+        a._erros_persiana = r.erros;
+    } else {
+        delete a._erros_persiana;
+        Object.assign(p, { persianaId: prod.id, referencia: prod.referencia || '', nome: prod.nome, cor: prod.cor || '',
+            modelo: prod.modelo || '', area_minima: prod.area_minima > 0 ? prod.area_minima : null, preco_m2: Number(prod.preco) || 0,
+            area_real: r.area_real, area_faturavel: r.area_faturavel, valor_unit: r.valor_unit, total: r.total });
+        a.total_material = r.total;
+        a.calculado = true;
+    }
+    renderAmbientes(); atualizarTotalPedido();
+}
+
 function renderAmbientes() {
     const container = document.getElementById('ambientes-container');
     if (!container) return;
@@ -7641,6 +8003,7 @@ function renderAmbientes() {
     ];
     container.innerHTML = pedidoDraft.ambientes.map((a, idx) => {
         const n = idx + 1;
+        if (ehPersiana(a)) return htmlAmbientePersiana(a, n);
         const fixacaoOpts = opcoesFixacaoAmbiente(a);
         const localOpts = ['Parede','Teto'].map(o=>`<option value="${o}"${(a.local_instalacao||'Parede')===o?' selected':''}>${o}</option>`).join('');
         const aberturaOpts = ABERTURAS_OPTS.map(o=>`<option value="${o.v}"${(a.abertura||'A')===o.v?' selected':''}>${o.l}</option>`).join('');
@@ -7692,7 +8055,7 @@ function renderAmbientes() {
         return `
 <div class="card ambiente-card" id="amb-card-${a.id}">
     <div class="ambiente-card-header">
-        <h4 style="margin:0;color:var(--primary)">Ambiente ${n}</h4>${removeAmb}
+        <h4 style="margin:0;color:var(--primary)">Ambiente ${n}</h4>${htmlTipoProduto(a)}${removeAmb}
     </div>
     <div style="display:flex;gap:20px;align-items:flex-start;margin-top:15px;flex-wrap:wrap">
         <div style="flex:1;min-width:280px">
@@ -7833,7 +8196,7 @@ function qtdItemFixacao(item, largura) {
 function recalcularItensFixacao() {
     const somas = new Map();
     pedidoDraft.ambientes.forEach(a => {
-        if (a.fixacao_kit_id == null) return;
+        if (a.fixacao_kit_id == null || ehPersiana(a)) return;
         const kit = db.kits.find(k => k.id == a.fixacao_kit_id);
         if (!ehKitFixacao(kit)) return;
         (kit.itens || []).forEach(it => {
@@ -7860,6 +8223,7 @@ async function calcularAmbiente(id) {
     syncAmbientesFromDOM();
     const a = pedidoDraft.ambientes.find(x => x.id === id);
     if (!a) return;
+    if (ehPersiana(a)) return calcularAmbientePersiana(a);
     const larg = parseFloat(document.getElementById(`a-larg-${id}`)?.value);
     const alt  = parseFloat(document.getElementById(`a-alt-${id}`)?.value);
     if (!larg || larg <= 0) { await showAlert('Informe a largura da parede.', '⚠️'); return; }
@@ -8098,7 +8462,7 @@ function atualizarTotalPedido() {
     const mao     = lerCampoMoeda('ped-mao') || 0;
     const descPct = parseFloat(document.getElementById('ped-desconto')?.value) || 0;
 
-    const totalMat   = pedidoDraft.ambientes.filter(a => a.calculado).reduce((s, a) => s + (a.tecidos || []).reduce((ts, t) => ts + (t.total_material || 0), 0), 0);
+    const totalMat   = pedidoDraft.ambientes.filter(a => a.calculado).reduce((s, a) => s + totalMaterialAmbiente(a), 0);
     const totalItens = pedidoDraft.itens.reduce((s, i) => s + (i.subtotal || 0), 0);
     const bruto      = totalMat + totalItens + mao;
 
@@ -8156,11 +8520,12 @@ Volte o pedido para Orçamento para editar.`, '🔒');
     pedidoDraft.ambientes.forEach(a => {
         const el = document.getElementById(`a-amb-${a.id}`);
         if (el) a.amb = el.value.trim() || a.amb;
+        if (ehPersiana(a)) _lerPersianaDOM(a);   // abertura, local e observações não invalidam o cálculo
     });
     const cliente          = db.clientes.find(c => c.id == clienteId);
     const maoObra          = lerCampoMoeda('ped-mao') || 0;
     const desconto_pct     = parseFloat(document.getElementById('ped-desconto')?.value) || 0;
-    const total_material   = pedidoDraft.ambientes.reduce((s,a)=>s+(a.tecidos||[]).reduce((ts,t)=>ts+(t.total_material||0),0),0);
+    const total_material   = pedidoDraft.ambientes.reduce((s,a)=>s+totalMaterialAmbiente(a),0);
     const total_acessorios = pedidoDraft.itens.reduce((s,i)=>s+(i.subtotal||0),0);
     const bruto            = total_material + total_acessorios + maoObra;
     const desconto_valor   = Math.round(bruto * desconto_pct / 100 * 100) / 100;
@@ -8175,7 +8540,7 @@ Volte o pedido para Orçamento para editar.`, '🔒');
     const { pct: arq_comissao_pct, valor: arq_comissao_valor } = comissaoDoCadastro(arq_id_sel, valor);
     const dadosPedido = {
         clienteId, clienteNome: cliente ? cliente.nome : 'Cliente Não Vinculado',
-        amb: ambNomes, ambientes: pedidoDraft.ambientes.map(a=>({...a})),
+        amb: ambNomes, ambientes: pedidoDraft.ambientes.map(a => { const c = { ...a }; delete c._guardado; return c; }),
         itens: pedidoDraft.itens.map(i=>({...i})),
         maoObra, total_material, total_acessorios, desconto_pct, desconto_valor, valor,
         // Fica gravado para o DRE distinguir destes os pedidos antigos, que
@@ -8214,6 +8579,7 @@ Volte o pedido para Orçamento para editar.`, '🔒');
             // voltou para Orcamento nao repete baixa nem perde o historico).
             dadosPedido.baixa_tecido_realizada = db.pedidos[index].baixa_tecido_realizada;
             dadosPedido.baixa_mat_realizada    = db.pedidos[index].baixa_mat_realizada;
+            dadosPedido.baixa_pers_realizada   = db.pedidos[index].baixa_pers_realizada;
             if (db.pedidos[index].timeline) dadosPedido.timeline = db.pedidos[index].timeline;
             // Etiquetas: volumes e conferencia sobrevivem a edicao (so se ja existiam).
             if (db.pedidos[index].volumes !== undefined) dadosPedido.volumes = db.pedidos[index].volumes;
@@ -8397,10 +8763,18 @@ function carregarPedidoParaEdicao(id) {
     _ambienteCounter = ambientes.length;
     pedidoDraft.ambientes = ambientes.map((a, i) => ({
         ...a, id: i + 1,
-        tecidos: (a.tecidos || []).map(t => ({...t}))
+        tecidos: (a.tecidos || []).map(t => ({...t})),
+        ...(a.persiana ? { persiana: { ...a.persiana } } : {})
     }));
     pedidoDraft.itens = (ped.itens || []).map(i => ({ ...i }));
     renderAmbientes(); renderItensPedido(); atualizarTotalPedido();
+}
+
+// Etiqueta do PCP/Kanban para pedido com persiana ("Persiana" ou "2 persianas"); '' sem persiana.
+function _tagPersianaPedido(p) {
+    const n = normalizarAmbientes(p).filter(ehPersiana).length;
+    if (!n) return '';
+    return `<span class="tag-persiana" style="display:inline-block;margin-left:4px;padding:1px 6px;border-radius:4px;background:var(--surface-4);font-size:11px;font-weight:600">${n > 1 ? n + ' persianas' : 'Persiana'}</span>`;
 }
 
 // --- KANBAN PCP ---
@@ -8527,7 +8901,10 @@ function renderKanban() {
                     }
                     if (badgeEst.includes('Sem estoque')) break;
                 }
-                const badgeBaixa   = (p.baixa_realizada ? `<span class="badge-baixa">✔ Baixa OK</span>` : '') + _badgeConferencia(p);
+                // Persiana com saldo menor que a área a baixar (ainda sem baixa): mesmo aviso do tecido.
+                if (!badgeEst.includes('Sem estoque') && !p.baixa_pers_realizada && !p.baixa_realizada && conferirBaixaPersianas(p).insuficientes.length)
+                    badgeEst = `<span class="badge-sem-estoque">⚠ Sem estoque</span>`;
+                const badgeBaixa   = (p.baixa_realizada ? `<span class="badge-baixa">✔ Baixa OK</span>` : '') + _tagPersianaPedido(p) + _badgeConferencia(p);
                 const entregaInf   = statusEntrega(p);
                 const entregaBadge = entregaInf ? `<span class="${entregaInf.cls}">${entregaInf.label}</span>` : '';
                 // Pronto p/ Instalacao: sem agendamento, a seta leva para a
@@ -8742,7 +9119,7 @@ function _pcpLinhaHTML(p, col, idx) {
     return `<div class="pcp-linha">
         <button type="button" class="pcp-linha-num" onclick="editarPedido(${p.id})" title="Abrir pedido">#${formatPedidoId(p.id)}</button>
         <div class="pcp-linha-cli">
-            <span class="pcp-linha-nome">${escapeHtml(p.clienteNome || '')}${obs}${p.baixa_realizada ? '<span class="badge-baixa">✔ Baixa OK</span>' : ''}${_badgeConferencia(p)}</span>
+            <span class="pcp-linha-nome">${escapeHtml(p.clienteNome || '')}${obs}${p.baixa_realizada ? '<span class="badge-baixa">✔ Baixa OK</span>' : ''}${_tagPersianaPedido(p)}${_badgeConferencia(p)}</span>
             ${p.amb ? `<span class="pcp-linha-amb">${escapeHtml(p.amb)}</span>` : ''}
             ${agFin ? _kanbanFinanceiroHTML(p) : _badgeSaldoEmAberto(p)}
         </div>
@@ -8995,6 +9372,33 @@ function _htmlOS(ped, cliente, layout) {
     const tit = id => textoDoc(blocoDoLayout(layout, id).titulo, valores);
     const osSpec = (label, val) => `<span class="os-spec"><span class="os-spec-lbl">${label}</span>${val}</span>`;
     const ambientesHTML = ambientes.map((a, idx) => {
+        // Persiana: bloco próprio (sem tecidos nem desenho de cortina).
+        if (ehPersiana(a)) {
+            const p = a.persiana || {};
+            const letra = p.abertura || a.abertura || 'A';
+            return `
+        <div class="os-amb-card os-amb-persiana">
+            <div class="os-amb-head">
+                <span class="os-amb-name">Ambiente ${idx+1}${a.amb ? ': '+escapeHtml(a.amb) : ''} · Persiana</span>
+                <span class="os-amb-meta">${escapeHtml(p.local_instalacao || a.local_instalacao || 'Parede')} · Abertura ${escapeHtml(letra)} · ${p.largura||'—'}m × ${p.altura||'—'}m</span>
+            </div>
+            <div class="os-tec-block" style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px">
+                <div>
+                    <div class="os-tec-name">${escapeHtml(p.nome||'—')}${p.cor ? ' — ' + escapeHtml(p.cor) : ''}</div>
+                    <div class="os-tec-specs">
+                        ${osSpec('Modelo', escapeHtml(p.modelo||'—'))}
+                        ${osSpec('Abertura', escapeHtml(rotuloAbertura(letra)))}
+                        ${osSpec('Local', escapeHtml(p.local_instalacao || a.local_instalacao || 'Parede'))}
+                        ${osSpec('Medidas', (p.largura||'—')+' m × '+(p.altura||'—')+' m')}
+                        ${osSpec('Quantidade', (p.quantidade||0)+' un')}
+                        <span class="os-spec os-spec-consumo"><span class="os-spec-lbl">Área faturável</span><strong>${_fmtAreaPersiana(p.area_faturavel)} m²</strong></span>
+                    </div>
+                    ${p.observacoes ? `<div style="font-size:12px;margin-top:4px">Obs.: ${escapeHtml(p.observacoes)}</div>` : ''}
+                </div>
+                <img src="${urlAberturaPersiana(letra)}" alt="${escapeHtml(rotuloAbertura(letra))}" style="height:54px;width:auto;border:1px solid #E0E0E0;border-radius:4px;padding:2px;background:#fff">
+            </div>
+        </div>`;
+        }
         const tecidos = a.tecidos || [];
         const totalConsumo = tecidos.reduce((s,t)=>s+(t.consumo_linear||0),0);
         const tecBlocks = tecidos.map((t, tidx) => {
@@ -9178,6 +9582,25 @@ function _htmlProposta(ped, cliente, diasValidade, layout) {
     });
     const tit = id => textoDoc(blocoDoLayout(layout, id).titulo, valores);
     const ambRows = ambientes.map(a => {
+        // Persiana: bloco próprio no lugar do desenho e dos tecidos da cortina.
+        if (ehPersiana(a)) {
+            const p = a.persiana || {};
+            const letra = p.abertura || a.abertura || 'A';
+            return `<tr>
+            <td><strong>${escapeHtml(a.amb||'—')}</strong></td>
+            <td>
+                <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px">
+                    <div>
+                        <strong>Persiana</strong> ${escapeHtml(p.modelo||'')} — ${escapeHtml(p.nome||'')}${p.cor ? ' ('+escapeHtml(p.cor)+')' : ''} | ${escapeHtml(rotuloAbertura(letra))} | ${escapeHtml(p.local_instalacao || a.local_instalacao || 'Parede')}
+                        <br><small>${p.largura||'—'}m × ${p.altura||'—'}m | ${p.quantidade||0} un | Área faturável: ${_fmtAreaPersiana(p.area_faturavel)} m² | Valor: R$ ${(Number(p.total)||0).toFixed(2)}</small>
+                    </div>
+                    <img src="${urlAberturaPersiana(letra)}" alt="${escapeHtml(rotuloAbertura(letra))}"
+                        style="height:54px;width:auto;vertical-align:middle;margin-left:10px;border:1px solid #E0E0E0;border-radius:4px;padding:2px;background:#fff"
+                        title="Tipo de abertura: ${escapeHtml(letra)}">
+                </div>
+            </td>
+        </tr>`;
+        }
         const tecidos = a.tecidos || [];
         const primTec = tecidos[0] || {};
         const descTecidos = tecidos.map(t => {
@@ -11705,6 +12128,7 @@ function itensCompraDoPedidoVenda(ped) {
         return nova;
     };
     for (const a of normalizarAmbientes(ped)) {
+        if (ehPersiana(a)) continue;   // persiana não vai para o pedido de compra nesta etapa
         for (const t of (a.tecidos || [])) {
             if (!t.tecidoId) continue;
             const c = db.catalogo.find(x => x.id == t.tecidoId);
@@ -16109,7 +16533,7 @@ function marcarRevisaoFinanceiroFeita() {
 // normalizarAmbientes so para o calculo; o pedido guardado nao muda.
 function registrarCustoPedido(ped) {
     ped.custo_snapshot = {
-        ...FinanceiroCore.custoSnapshotPedido({ ...ped, ambientes: normalizarAmbientes(ped) }, { catalogo: db.catalogo, materiais: db.materiais, kits: db.kits }),
+        ...FinanceiroCore.custoSnapshotPedido({ ...ped, ambientes: normalizarAmbientes(ped) }, { catalogo: db.catalogo, materiais: db.materiais, kits: db.kits, persianas: db.persianas || [] }),
         data: hojeLocal()
     };
 }
@@ -18287,7 +18711,7 @@ function _resUltimoDia(mes) {
 // Pedidos aprovados nos ultimos 90 dias, no formato da margem por pedido (so usado sem historico).
 function _resPedidosFallback() {
     const corte = Date.now() - 90 * 86400000;
-    const cad = { catalogo: db.catalogo, materiais: db.materiais, kits: db.kits };
+    const cad = { catalogo: db.catalogo, materiais: db.materiais, kits: db.kits, persianas: db.persianas || [] };
     const out = [];
     (db.pedidos || []).forEach(p => {
         if (normalizarStatus(p.status) === 'Orçamento') return;
@@ -19953,7 +20377,7 @@ function renderDRE() {
     if (!pedidos.length) { tb.innerHTML='<tr><td colspan="8" style="text-align:center;color:#999;padding:24px">Nenhum pedido aprovado encontrado.</td></tr>'; return; }
     const brl = v => 'R$ ' + (v||0).toLocaleString('pt-BR',{minimumFractionDigits:2});
     const corDe = m => m>=30?'var(--primary-text)':m>=15?'#F2C924':'#F43927';
-    const cad = { catalogo: db.catalogo, materiais: db.materiais, kits: db.kits };
+    const cad = { catalogo: db.catalogo, materiais: db.materiais, kits: db.kits, persianas: db.persianas || [] };
     let totRec=0, totMat=0, totServ=0, totCom=0, totLucro=0;
     const rows = pedidos.map(p=>{
         const r = FinanceiroCore.resultadoPedido({ ...p, ambientes: normalizarAmbientes(p) }, db.contas_pagar, cad);
