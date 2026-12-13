@@ -238,6 +238,7 @@
             });
             if (erros.length) {
                 cfgErroPendente = { chave: m.chave, msg: (m.chave === atual ? '' : 'Modelo ' + m.rotulo + ' — ') + erros.join(' ') };
+                mostrarAba('modelos');   // o erro fica na aba dos modelos: mostra ela antes
                 selecionar(m.chave);
                 return;
             }

@@ -195,7 +195,7 @@
         return Array.from(somas.values()).map(s => {
             const mat = materiais.find(m => m && String(m.id) === String(s.materialId));
             const l = { materialId: s.materialId, quantidade: arred(s.quantidade, 2) };
-            if (semAcento(mat.unidade) !== 'm') l.aviso = 'unidade do produto não é metro — confira';
+            if (!/^(m|mt|mts|ml|metro|metros|metro linear|metros lineares)$/.test(semAcento(mat.unidade).trim())) l.aviso = 'unidade do produto não é metro — confira';
             return l;
         });
     }
