@@ -8874,11 +8874,13 @@ Volte o pedido para Orçamento para editar.`, '🔒');
         registrarCustoPedido(dadosPedido);
     }
     gerarComissoesPedido(dadosPedido);
+    // Status trocado pelo campo do pedido: mesma regra do Kanban para as compras vinculadas.
+    const avisoCompras = normalizarStatus(statusAnterior) !== normalizarStatus(dadosPedido.status) ? receberComprasDoPedido(dadosPedido) : '';
     syncDB();
     await avisarPagoAMais(pagoAMais);
     if (avisosComissaoPaga.length) await showAlert(avisosComissaoPaga.join(String.fromCharCode(10)), 'ℹ️');
     localStorage.removeItem('sc_editando_id');
-    toastReload('Pedido salvo!');
+    toastReload('Pedido salvo!' + (avisoCompras ? ' ' + avisoCompras + '.' : ''));
     window.location.href = 'index.html';
 }
 

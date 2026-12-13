@@ -98,3 +98,29 @@ test('confirmar o pagamento (-> Instalado) marca a compra vinculada', async ({ p
     expect(JSON.parse(await page.evaluate(() => localStorage.getItem('sc_pc')))[0].status, 'gravado').toBe('Recebido');
     await expect(page.locator('.sc-toast', { hasText: 'Pedido de fornecedor' })).toBeVisible();
 });
+
+test('campo Status do Pedido: salvar o orcamento em Na Costura marca a compra vinculada', async ({ page }) => {
+    await entrar(page, BASE, {
+        sc_forn: FORN, sc_cli: [{ id: 9, nome: 'Cli Teste' }], sc_vend: [{ id: 1, nome: 'Ana', comissao_pct: 5 }],
+        sc_mat: [{ id: 1, referencia: 'X', nome: 'X', unidade: 'un', preco: 1000, estoque_atual: 0, estoque_infinito: true }],
+        sc_ped: [ped(26005, 'Orçamento', { clienteId: 9, clienteNome: 'Cli Teste', vendedor_id: 1, vendedor_nome: 'Ana', data_entrega: '2099-12-01', ambientes: [{ id: 1, amb: 'Sala', calculado: true, tecidos: [] }] })],
+        sc_pc: [pc(1, 'Enviado', { pedido_venda_id: 26005 }), pc(2, 'Enviado')], sc_est: [], sc_cr: [], sc_cp: [],
+    });
+    await page.evaluate(() => localStorage.setItem('sc_editando_id', '26005'));
+    await page.goto(BASE + '/pedido.html');
+    await page.waitForFunction(() => typeof pedidoDraft !== 'undefined' && document.getElementById('ped-status'));
+    await page.selectOption('#ped-vendedor', '1');
+    await page.selectOption('#ped-status', 'Na Costura');
+    await page.evaluate(() => {
+        pedidoDraft.ambientes.forEach(a => { a.calculado = true; });
+        pedidoDraft.itens = [{ materialId: 1, nome: 'X', unidade: 'un', quantidade: 1, preco_unit: 1000, subtotal: 1000 }];
+        document.getElementById('ped-desconto').value = 0;
+        salvarPedido();
+    });
+    await page.waitForURL(/index\.html/);
+    const pcs = await lerPC(page);
+    expect(JSON.parse(await page.evaluate(() => localStorage.getItem('sc_ped')))[0].status).toBe('Na Costura');
+    expect(porId(pcs, 1).status).toBe('Recebido');
+    expect(porId(pcs, 1).recebido_auto.pedido_venda_id).toBe(26005);
+    expect(porId(pcs, 2).status, 'compra manual continua manual').toBe('Enviado');
+});
