@@ -245,3 +245,30 @@ test('PIS/COFINS em centavos inteiros: meio-centavo arredonda para cima', () => 
     const r = montar({ pedido: { id: 1, valor: 3450, ambientes: [amb('Sala', 3, 2, 3450)] } }, f);
     assert.ok(r.xml.includes('<vPis>22.43</vPis><vCofins>103.50</vCofins>'), r.xml);   // 22,425 -> 22,43
 });
+
+// ---- persiana no pedido ----
+const persAmb = (nome, modelo, l, a, qtd, total) => ({ produto_tipo: 'persiana', amb: nome, largura: l, altura: a, tecidos: [], total_material: total,
+    persiana: { persianaId: 5, nome: 'Rolô Blackout', modelo, largura: l, altura: a, quantidade: qtd, total } });
+
+test('discriminacao: ambiente de persiana usa a linha propria e nao diz Cortina', () => {
+    const p = { id: 9, valor: 480, ambientes: [persAmb('Quarto', 'Rolô', 1.2, 1.5, 2, 480)] };
+    const t = D.discriminacao(p, N.padrao());
+    assert.strictEqual(t, ['Persiana Rolô Quarto — 1,20 m × 1,50 m — 2 un — R$ 480,00', 'Pedido #9'].join('\n'));
+    assert.ok(!/Cortina/.test(t));
+});
+
+test('discriminacao: cortina + persiana misturadas somam o total do pedido (vServ)', () => {
+    const p = { id: 10, valor: 1980, ambientes: [amb('Sala', 3, 2.5, 1500), persAmb('Quarto', 'Romana', 1, 1, 1, 480)] };
+    const t = D.discriminacao(p, N.padrao());
+    assert.strictEqual(t, ['Cortina Sala — 3,00 m × 2,50 m — R$ 1.500,00', 'Persiana Romana Quarto — 1,00 m × 1,00 m — 1 un — R$ 480,00', 'Pedido #10'].join('\n'));
+    const dps = montar({ pedido: p });
+    assert.strictEqual(dps.ok, true);
+    assert.ok(/<vServ>1980\.00<\/vServ>/.test(dps.xml));
+});
+
+test('discriminacao: texto muito longo resume como Ambientes quando mistura cortina e persiana', () => {
+    const muitos = [];
+    for (let i = 0; i < 80; i++) muitos.push(i % 2 ? persAmb('Ambiente numero ' + i, 'Horizontal', 1, 1, 1, 100) : amb('Ambiente numero ' + i, 1, 1, 100));
+    const t = D.discriminacao({ id: 11, valor: 8000, ambientes: muitos }, N.padrao());
+    assert.ok(t.includes('Ambientes — 80 ambientes — R$ 8.000,00'));
+});

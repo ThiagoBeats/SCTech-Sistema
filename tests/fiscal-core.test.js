@@ -215,3 +215,13 @@ test('conferirNfePC: fornecedor sem CNPJ avisa; XML de cancelamento tem mensagem
     const canc = F.lerXmlNota('<?xml version="1.0"?><procEventoNFe><evento><infEvento><tpEvento>110111</tpEvento><chNFe>' + nota.chave + '</chNFe></infEvento></evento></procEventoNFe>').nota;
     assert.strictEqual(F.conferirNfePC(canc, { pc, pcs: [pc], fornecedorDoc: '', total: 0 }).recusa, 'Este XML é de cancelamento de NF-e, não da nota.');
 });
+
+test('dadosNotaDoPedido: ambiente de persiana vira linha propria (modelo, ambiente, medidas, quantidade)', () => {
+    const ped = { id: 5, valor: 600, ambientes: [
+        { amb: 'Sala', tecidos: [{ tecidoNome: 'Linho' }] },
+        { produto_tipo: 'persiana', amb: 'Quarto', largura: 1.2, altura: 1.5, tecidos: [], persiana: { modelo: 'Rolô', largura: 1.2, altura: 1.5, quantidade: 2 } }
+    ], itens: [] };
+    const d = F.dadosNotaDoPedido({ pedido: ped, cliente: { nome: 'Ana' }, empresa: {}, tipo: 'nfe' });
+    assert.deepStrictEqual(d.itens.map(i => i.descricao), ['Cortina — Sala (Linho)', 'Persiana Rolô — Quarto — 1,20 m × 1,50 m — 2 un']);
+    assert.strictEqual(d.itens.reduce((s, i) => s + i.valor_total, 0), 600);
+});

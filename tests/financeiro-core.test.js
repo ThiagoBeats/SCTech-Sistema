@@ -293,3 +293,24 @@ test('ligarNfesAContas: 1 nota liga todas as contas; 2+ notas so por valor, sem 
     assert.strictEqual(F.contaUnicaPorValor([cp(1, 100), cp(2, 200, { chave_acesso: 'x' })], 200), null);
     assert.strictEqual(F.contaUnicaPorValor([cp(1, 100), cp(2, 200)], 200).id, 2);
 });
+
+test('custoSnapshotPedido: persiana custa preco_custo/m2 x area faturavel x quantidade (area minima entra)', () => {
+    const ped = { ambientes: [
+        { tecidos: [{ tecidoId: 1, consumo_linear: 10 }] },
+        { produto_tipo: 'persiana', tecidos: [], persiana: { persianaId: 7, nome: 'Rolô', area_real: 0.8, area_faturavel: 1, quantidade: 3 } }
+    ], itens: [] };
+    const cad = { catalogo: [{ id: 1, nome: 'Linho', preco_custo: 20 }], persianas: [{ id: 7, nome: 'Rolô', preco_custo: 45 }] };
+    const s = F.custoSnapshotPedido(ped, cad);
+    const p = s.itens.find(i => i.origem === 'persiana');
+    assert.deepStrictEqual([p.quantidade, p.custo_unit, p.custo_total], [3, 45, 135]);
+    assert.strictEqual(s.total, 335);   // 200 do tecido + 135 da persiana
+    assert.strictEqual(s.faltando, 0);
+});
+
+test('custoSnapshotPedido: persiana sem custo no cadastro conta como item sem custo; sem persiana nada muda', () => {
+    const ped = { ambientes: [{ produto_tipo: 'persiana', tecidos: [], persiana: { persianaId: 9, nome: 'X', area_faturavel: 2, quantidade: 1 } }] };
+    const s = F.custoSnapshotPedido(ped, { persianas: [] });
+    assert.deepStrictEqual([s.total, s.faltando], [0, 1]);
+    const velho = { ambientes: [{ tecidos: [{ tecidoId: 1, consumo_linear: 2 }] }] };
+    assert.deepStrictEqual(F.custoSnapshotPedido(velho, { catalogo: [{ id: 1, nome: 'L', preco_custo: 10 }] }).itens.map(i => i.origem), ['tecido']);
+});

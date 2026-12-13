@@ -87,7 +87,17 @@
         return out;
     }
 
-    function custoSnapshotPedido(ped, { catalogo, materiais, kits } = {}) {
+    // Persianas do pedido (ambiente produto_tipo 'persiana'): custo = preco_custo/m2 do cadastro
+    // x area faturavel x quantidade (a area minima e cobrada, entao entra no custo).
+    function persianasDoPedido(ped) {
+        const out = [];
+        ((ped && ped.ambientes) || []).forEach(a => {
+            if (a && a.produto_tipo === 'persiana' && a.persiana) out.push(a.persiana);
+        });
+        return out;
+    }
+
+    function custoSnapshotPedido(ped, { catalogo, materiais, kits, persianas } = {}) {
         const itens = [];
         let total = 0, faltando = 0;
         const achar = (lista, id) => (lista || []).find(x => x.id == id);
@@ -101,6 +111,11 @@
         tecidosDoPedido(ped).forEach(t => {
             const c = achar(catalogo, t.tecidoId);
             add('tecido', t.tecidoId, c ? c.nome : (t.nome || t.tecidoNome || ''), t.consumo_linear, c && c.preco_custo);
+        });
+        persianasDoPedido(ped).forEach(p => {
+            const c = achar(persianas, p.persianaId);
+            const m2 = Math.round((Number(p.area_faturavel) || 0) * (Number(p.quantidade) || 0) * 10000) / 10000;
+            add('persiana', p.persianaId, c ? c.nome : (p.nome || ''), m2, c && c.preco_custo);
         });
         (ped.itens || []).forEach(i => {
             if (i.kitId != null) {

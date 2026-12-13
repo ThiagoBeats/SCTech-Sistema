@@ -1095,7 +1095,51 @@ importam exatamente como antes; código de kit ou de tecido/material não pode
 repetir o de uma persiana.
 Estoque (aba Persianas, entre Materiais e Kits): ver 4.3b. O alerta de estoque
 mínimo da página inicial e o sino também contam persianas abaixo do mínimo.
-Em entregas seguintes: pedido sob medida, baixa automática, proposta/OS/NFS-e.
+Persiana no pedido (formulário do pedido, cada ambiente):
+  - Seletor "Tipo de produto: Cortina | Persiana" no cabeçalho do ambiente;
+    padrão Cortina (todo pedido e ambiente antigo é cortina e abre igual). Trocar o
+    tipo num ambiente que já tem dados ou cálculo pede confirmação ("Trocar o tipo
+    apaga o cálculo deste ambiente e o kit de instalação dele. Continuar?");
+    cancelar não muda nada. O que foi digitado de cada tipo fica guardado no
+    ambiente enquanto o pedido está aberto, nos dois sentidos.
+  - Persiana: Nome do ambiente, Modelo (filtra a lista), Produto (persianas
+    cadastradas), Tipo de abertura (A a H, com a imagem fixa de images/Aberturas/;
+    o desenho animado é só da cortina), Local (Parede/Teto), Largura, Altura,
+    Quantidade e Observações. Botão "Calcular Valor".
+  - Cálculo (PersianasCore.calcularItemPersiana): área real = L x A; área
+    faturável = a maior entre a real e a área mínima (só se configurada); unitário
+    = faturável x preço/m²; total = unitário x quantidade. Largura/altura > 0;
+    acima do limite de fabricação (se configurado) dá erro no resumo e o ambiente
+    não calcula. Nenhuma folga, acréscimo ou fator.
+  - Pedido: o valor do ambiente de persiana entra no total do pedido junto com as
+    cortinas (o desconto, a mão de obra e os acessórios seguem como sempre).
+    Componentes e acessórios continuam como hoje (nenhuma baixa de componente).
+  - Reabrir pedido cuja persiana saiu do catálogo ou mudou de modelo: o vínculo e
+    os valores gravados são mantidos, com o aviso "Produto não está mais no
+    catálogo (ou mudou) — os valores gravados foram mantidos"; só recalcula se
+    escolher um produto válido.
+  - Proposta e OS: bloco da persiana (ambiente, modelo, produto, abertura com a
+    imagem fixa, local, L x A, quantidade, área faturável e valor) no lugar do
+    desenho e dos tecidos da cortina; ambiente de cortina sai igual a antes.
+  - PCP/Kanban: etiqueta "Persiana" (ou "N persianas") no card e na lista; aviso
+    "Sem estoque" quando o saldo não cobre a área a baixar.
+  - NFS-e: linha "Persiana {modelo} {ambiente} — L m × A m — N un — R$ total"
+    (a nota fecha com o total do pedido, com cortinas e persianas misturadas); a
+    nota manual (fiscal-core) também ganha a linha da persiana.
+  - Financeiro: o custo do pedido inclui a persiana = custo/m² do cadastro x área
+    faturável x quantidade (como o tecido, vale o custo do cadastro; persiana
+    excluída do cadastro conta como item sem custo).
+  - Baixa automática de estoque (só da própria persiana): no mesmo momento da
+    baixa de tecidos (ao avançar para "Na Costura", ou ao salvar o pedido já em
+    Na Costura) sai do saldo a área REAL x quantidade (a área mínima é só
+    cobrança), um movimento "Baixa Pedido" por persiana (item "Persiana",
+    unidade m²). Estoque infinito não baixa. Saldo insuficiente barra o avanço com
+    aviso (como nos materiais) e nada é baixado. A marca baixa_pers_realizada
+    impede baixar de novo ao voltar e avançar o status; voltar o status não
+    devolve o estoque (igual a tecidos e materiais).
+  - Persiana em uso num pedido que ainda não está Instalado não sai do Catálogo
+    (exclusão individual e em massa; mesma regra e mensagem do tecido em uso).
+  - Fora desta etapa: pedido de compra/carrinho de persiana, estoque futuro.
 
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━

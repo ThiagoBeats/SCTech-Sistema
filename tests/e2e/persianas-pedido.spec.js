@@ -282,13 +282,16 @@ test('mexer nas medidas depois de calcular invalida o valor e tira o total do pe
     expect(await dinheiro(page, '#ped-total-mat')).toBe(200);
 });
 
-test('trocar Cortina/Persiana zera o calculo do ambiente e o cortina guardada volta', async ({ page }) => {
+test('trocar Cortina/Persiana pede confirmacao, zera o calculo do ambiente e a cortina guardada volta', async ({ page }) => {
     await abrir(page);
     await calcularCortina(page, 1);
     expect(await dinheiro(page, '#ped-total-mat')).toBe(550);
-    await virarPersiana(page, 1);
+    await page.selectOption('#a-tipo-1', 'persiana');
+    await expect(page.locator('.sc-modal-msg')).toContainText('Trocar o tipo apaga o cálculo deste ambiente e o kit de instalação dele. Continuar?');
+    await page.locator('#sc-modal-ok').click();
+    await expect(page.locator('#a-pers-prod-1')).toBeVisible();
     expect(await dinheiro(page, '#ped-total-mat')).toBe(0);
-    await page.selectOption('#a-tipo-1', 'cortina');
+    await page.selectOption('#a-tipo-1', 'cortina');   // a persiana ainda esta vazia: sem pergunta
     await expect(page.locator('#a-tecido-1-0')).toHaveValue('1');
     await expect(page.locator('#a-larg-1')).toHaveValue('2');
     expect(await dinheiro(page, '#ped-total-mat')).toBe(0);     // precisa calcular de novo
@@ -364,7 +367,7 @@ test('galeria do pedido ignora o ambiente de persiana (so oferece tecidos)', asy
     expect(erros).toEqual([]);
 });
 
-test('proposta, OS, kanban e NFS-e nao quebram com ambiente de persiana (a 4b os completa)', async ({ page }) => {
+test('proposta, OS, kanban e custo nao quebram com ambiente de persiana', async ({ page }) => {
     const erros = [];
     page.on('pageerror', e => erros.push(e.message));
     const ped = { ...PED_ANTIGO, id: 778, status: 'Aguardando Tecido',
@@ -384,6 +387,292 @@ test('proposta, OS, kanban e NFS-e nao quebram com ambiente de persiana (a 4b os
     expect(r.os).toBeGreaterThan(100);
     expect(r.proposta).toBeGreaterThan(100);
     expect(r.ambientes).toBe(2);
-    expect(r.custo).toBeCloseTo(330, 2);   // so o tecido (5.5 m x 60); a persiana entra na 4b
+    expect(r.custo).toBeCloseTo(330, 2);   // sem o cadastro de persianas so o tecido (5.5 m x 60) tem custo
     expect(erros).toEqual([]);
+});
+
+// --- Correcoes da revisao da 4a ---------------------------------------------
+
+const AMB_PERS = (extra) => Object.assign({ id: 2, produto_tipo: 'persiana', calculado: true, amb: 'Quarto', abertura: 'B', local_instalacao: 'Parede', largura: 1.2, altura: 0.9, tecidos: [], total_material: 129.6,
+    persiana: { persianaId: 51, referencia: 'ROL-01', nome: 'ROLO BLACKOUT', cor: 'Branco', modelo: 'Rolô', abertura: 'B', local_instalacao: 'Parede', largura: 1.2, altura: 0.9, quantidade: 2, observacoes: '', area_minima: 1,
+        area_real: 1.08, area_faturavel: 1.08, preco_m2: 60, valor_unit: 64.8, total: 129.6 } }, extra || {});
+const PED_PERS = (extra) => Object.assign({ ...PED_ANTIGO, id: 778, status: 'Orçamento', ambientes: [AMB_PERS({ id: 1 })], total_material: 129.6, valor: 129.6 }, extra || {});
+
+test('reabrir pedido cuja persiana saiu do catalogo mantem vinculo e valores gravados, com aviso', async ({ page }) => {
+    await abrirEdicao(page, 778, { sc_ped: [PED_PERS()], sc_pers: [PERS_B] });   // a 51 nao existe mais
+    await expect(page.locator('#a-pers-prod-1')).toHaveValue('51');
+    await expect(page.locator('#pers-bd-1')).toContainText('Produto não está mais no catálogo (ou mudou) — os valores gravados foram mantidos');
+    await expect(page.locator('#pers-bd-1')).toContainText('129.60');
+    expect(await dinheiro(page, '#ped-total-mat')).toBeCloseTo(129.6, 2);
+    await page.fill('#ped-mao', '10');   // mexe so na mao de obra
+    await page.click('button:has-text("Salvar Pedido")');
+    await page.waitForURL(/index\.html/);
+    const [ped] = await pedidos(page);
+    expect(ped.ambientes[0].calculado).toBe(true);
+    expect(ped.ambientes[0].persiana).toMatchObject({ persianaId: 51, nome: 'ROLO BLACKOUT', modelo: 'Rolô', preco_m2: 60, area_faturavel: 1.08, quantidade: 2 });
+    expect(ped.ambientes[0].persiana.total).toBeCloseTo(129.6, 2);
+    expect(ped.ambientes[0].total_material).toBeCloseTo(129.6, 2);
+});
+
+test('persiana que mudou de modelo no catalogo tambem mantem o vinculo; escolher produto valido recalcula', async ({ page }) => {
+    await abrirEdicao(page, 778, { sc_ped: [PED_PERS()], sc_pers: [{ ...PERS_A, modelo: 'Horizontal' }, PERS_B] });
+    await expect(page.locator('#a-pers-prod-1')).toHaveValue('51');
+    await expect(page.locator('#pers-bd-1')).toContainText('os valores gravados foram mantidos');
+    await page.click('button:has-text("Salvar Pedido")');
+    await page.waitForURL(/index\.html/);
+    const [ped] = await pedidos(page);
+    expect(ped.ambientes[0].persiana.persianaId).toBe(51);
+    expect(ped.ambientes[0].persiana.modelo).toBe('Rolô');
+    // escolher outro produto valido: invalida e depois recalcula com o produto novo
+    await page.evaluate(i => localStorage.setItem('sc_editando_id', i), ped.id);
+    await page.goto(BASE + '/pedido.html');
+    await page.waitForFunction(() => pedidoDraft.ambientes.length === 1);
+    await page.selectOption('#a-pers-modelo-1', '');
+    await page.selectOption('#a-pers-prod-1', '52');
+    expect(await dinheiro(page, '#ped-total-mat')).toBe(0);
+    await calcularPersiana(page, 1);
+    await expect(page.locator('#pers-bd-1')).toContainText('216.00');   // 1.08 x 100 x 2
+    await expect(page.locator('#pers-bd-1')).not.toContainText('Produto não está mais no catálogo');
+});
+
+test('trocar o tipo com dados pede confirmacao; cancelar nao muda nada; os dados de cada tipo ficam guardados', async ({ page }) => {
+    await abrir(page);
+    await calcularCortina(page, 1);
+    // cancelar
+    await page.selectOption('#a-tipo-1', 'persiana');
+    await expect(page.locator('.sc-modal-msg')).toContainText('Trocar o tipo apaga o cálculo');
+    await page.locator('#sc-modal-cancel').click();
+    await expect(page.locator('#a-tipo-1')).toHaveValue('cortina');
+    await expect(page.locator('#a-tecido-1-0')).toHaveValue('1');
+    expect(await dinheiro(page, '#ped-total-mat')).toBe(550);
+    // confirmar, digitar a persiana e voltar (pergunta de novo: tem dados)
+    await page.selectOption('#a-tipo-1', 'persiana');
+    await page.locator('#sc-modal-ok').click();
+    await preencherPersiana(page, 1, { produto: 51, larg: '1.2', alt: '0.9', qtd: '3', obs: 'x' });
+    await calcularPersiana(page, 1);
+    await page.selectOption('#a-tipo-1', 'cortina');
+    await page.locator('#sc-modal-ok').click();
+    await expect(page.locator('#a-tecido-1-0')).toHaveValue('1');
+    await expect(page.locator('#a-larg-1')).toHaveValue('2');
+    // e a persiana digitada continua la
+    await page.selectOption('#a-tipo-1', 'persiana');
+    await page.locator('#sc-modal-ok').click();
+    await expect(page.locator('#a-pers-prod-1')).toHaveValue('51');
+    await expect(page.locator('#a-larg-1')).toHaveValue('1.2');
+    await expect(page.locator('#a-pers-qtd-1')).toHaveValue('3');
+    // o guardado nao vai para o pedido salvo
+    await preencherCabecalho(page);
+    await calcularPersiana(page, 1);
+    await salvar(page);
+    const [ped] = await pedidos(page);
+    expect(Object.keys(ped.ambientes[0]).filter(k => k.startsWith('_guardado'))).toEqual([]);
+});
+
+// --- Proposta e OS ------------------------------------------------------------
+
+const PED_MISTO = () => ({ ...PED_ANTIGO, id: 779, status: 'Aguardando Tecido',
+    ambientes: [PED_ANTIGO.ambientes[0], AMB_PERS()], total_material: 679.6, valor: 679.6 });
+
+test('proposta e OS mostram o bloco da persiana e a cortina continua igual', async ({ page }) => {
+    const erros = [];
+    page.on('pageerror', e => erros.push(e.message));
+    await fixarRelogio(page);
+    await entrar(page, BASE, Object.assign({}, SEED, { sc_ped: [PED_MISTO(), { ...PED_ANTIGO }] }));
+    await page.goto(BASE + '/pcp.html');
+    await expect(page.locator('#kanban-board')).toContainText('Cli Teste');
+    const r = await page.evaluate(() => {
+        const c = db.clientes[0], misto = db.pedidos.find(p => p.id === 779), antigo = db.pedidos.find(p => p.id === 777);
+        const doc = h => new DOMParser().parseFromString(h, 'text/html');
+        const prop = doc(_htmlProposta(misto, c, 15)), propAntigo = doc(_htmlProposta(antigo, c, 15));
+        const os = doc(_htmlOS(misto, c)), osAntigo = doc(_htmlOS(antigo, c));
+        const linhas = prop.querySelectorAll('.proposta-tabela tbody tr');
+        const cards = os.querySelectorAll('.os-amb-card');
+        return {
+            propLinhaCortina: linhas[0].outerHTML, propAntigoLinha: propAntigo.querySelector('.proposta-tabela tbody tr').outerHTML,
+            propPersiana: linhas[1].innerText || linhas[1].textContent, propPersianaImg: linhas[1].querySelector('img').getAttribute('src'),
+            propPersianaTemCortina: /Cortina/.test(linhas[1].textContent),
+            osCardCortina: cards[0].outerHTML, osAntigoCard: osAntigo.querySelector('.os-amb-card').outerHTML,
+            osPersiana: cards[1].textContent.replace(/\s+/g, ' '), osPersianaImg: cards[1].querySelector('img').getAttribute('src'),
+            osPersianaTemTecido: !!cards[1].querySelector('.os-tec-name') && /Prega|Fator|Consumo/.test(cards[1].textContent)
+        };
+    });
+    expect(r.propLinhaCortina).toBe(r.propAntigoLinha);
+    expect(r.osCardCortina).toBe(r.osAntigoCard.replace('Ambiente 1', 'Ambiente 1'));
+    expect(r.propPersiana).toContain('Persiana');
+    expect(r.propPersiana).toContain('Rolô');
+    expect(r.propPersiana).toContain('ROLO BLACKOUT');
+    expect(r.propPersiana).toContain('Abertura B');
+    expect(r.propPersiana).toContain('Parede');
+    expect(r.propPersiana).toContain('1.2m × 0.9m');
+    expect(r.propPersiana).toContain('2 un');
+    expect(r.propPersiana).toContain('1.08 m²');
+    expect(r.propPersiana).toContain('R$ 129.60');
+    expect(r.propPersiana).not.toContain('Tecido selecionado');
+    expect(r.propPersianaTemCortina).toBe(false);
+    expect(r.propPersianaImg).toBe('images/Aberturas/AberturaB.svg');
+    expect(r.osPersiana).toContain('Quarto');
+    expect(r.osPersiana).toContain('Persiana');
+    expect(r.osPersiana).toContain('Rolô');
+    expect(r.osPersiana).toContain('ROLO BLACKOUT');
+    expect(r.osPersiana).toContain('Área faturável');
+    expect(r.osPersiana).toContain('1.08 m²');
+    expect(r.osPersiana).toContain('2 un');
+    expect(r.osPersianaImg).toBe('images/Aberturas/AberturaB.svg');
+    expect(r.osPersianaTemTecido).toBe(false);
+    expect(erros).toEqual([]);
+});
+
+test('kanban marca o pedido com persiana; sem persiana o card fica como era', async ({ page }) => {
+    await fixarRelogio(page);
+    await entrar(page, BASE, Object.assign({}, SEED, { sc_ped: [PED_MISTO(), { ...PED_ANTIGO, status: 'Aguardando Tecido' }] }));
+    await page.goto(BASE + '/pcp.html');
+    await expect(page.locator('#kanban-board .tag-persiana')).toHaveCount(1);
+    await expect(page.locator('#kanban-board .tag-persiana')).toHaveText('Persiana');
+});
+
+// --- Custo (Financeiro) --------------------------------------------------------
+
+test('custo do pedido soma a persiana: custo/m2 x area faturavel x quantidade', async ({ page }) => {
+    await fixarRelogio(page);
+    await entrar(page, BASE, Object.assign({}, SEED, { sc_ped: [PED_MISTO()] }));
+    await page.goto(BASE + '/pcp.html');
+    const s = await page.evaluate(() => registrarCustoPedido && FinanceiroCore.custoSnapshotPedido({ ...db.pedidos[0], ambientes: normalizarAmbientes(db.pedidos[0]) }, { catalogo: db.catalogo, materiais: db.materiais, kits: db.kits, persianas: db.persianas }));
+    expect(s.total).toBeCloseTo(330 + 86.4, 2);   // tecido 5.5 x 60 + persiana 40 x 1.08 x 2
+    expect(s.itens.find(i => i.origem === 'persiana')).toMatchObject({ nome: 'ROLO BLACKOUT', quantidade: 2.16, custo_unit: 40 });
+});
+
+// --- Excluir do catalogo com persiana em uso ---------------------------------
+
+test('persiana em uso num pedido aberto nao sai do catalogo (individual e em massa); em pedido instalado pode', async ({ page }) => {
+    await fixarRelogio(page);
+    await entrar(page, BASE, Object.assign({}, SEED, { sc_ped: [PED_PERS()] }));
+    await page.goto(BASE + '/catalogo.html');
+    await page.waitForFunction(() => typeof excluirPersiana === 'function');
+    page.evaluate(() => excluirPersiana(51));
+    await expect(page.locator('.sc-modal-msg')).toContainText('Não é possível remover: esta persiana está em uso no pedido #');
+    await expect(page.locator('.sc-modal-msg')).toContainText('(Cli Teste)');
+    await page.locator('#sc-modal-ok').click();
+    expect((await persDb(page)).length).toBe(2);
+    // em massa: a em uso fica, a livre sai
+    page.evaluate(() => _excluirPersianasSelecionadas([51, 52]));
+    await expect(page.locator('.sc-modal-msg')).toContainText('1 será(ão) mantida(s) por estar(em) em pedidos');
+    await page.locator('#sc-modal-cancel').click();
+    // pedido instalado nao segura a persiana
+    await page.evaluate(() => { db.pedidos[0].status = 'Instalado'; syncDB(); });
+    page.evaluate(() => excluirPersiana(51));
+    await expect(page.locator('.sc-modal-msg')).toContainText('Remover esta persiana do catálogo?');
+    await page.locator('#sc-modal-cancel').click();
+});
+
+// --- Baixa automatica ----------------------------------------------------------
+
+const movs = page => page.evaluate(() => JSON.parse(localStorage.getItem('sc_mov') || '[]'));
+const persDb = page => page.evaluate(() => JSON.parse(localStorage.getItem('sc_pers')));
+const pedDb = page => page.evaluate(() => JSON.parse(localStorage.getItem('sc_ped')));
+async function mover(page, id, dir, ok) {
+    await page.evaluate(([i, d]) => { moverStatus(i, d); }, [id, dir]);
+    await expect(page.locator('#sc-modal-ok')).toBeVisible();
+    await Promise.all([page.waitForNavigation(), page.locator(ok ? '#sc-modal-ok' : '#sc-modal-cancel').click()]);
+}
+
+test('baixa automatica: ao ir para Na Costura sai a area real x quantidade da persiana controlada, uma vez so', async ({ page }) => {
+    await fixarRelogio(page);
+    const ped = { ...PED_ANTIGO, id: 780, status: 'Aguardando Tecido', ambientes: [AMB_PERS({ id: 1 })], total_material: 129.6, valor: 129.6 };
+    await entrar(page, BASE, Object.assign({}, SEED, { sc_ped: [ped], sc_mov: [] }));
+    await page.goto(BASE + '/pcp.html');
+    await page.evaluate(() => { moverStatus(780, 1); });
+    await expect(page.locator('.sc-modal-msg')).toContainText('Dar baixa nas persianas e avançar para "Na Costura"?');
+    await expect(page.locator('.sc-modal-msg')).toContainText('ROLO BLACKOUT — Branco (Quarto): 2.16 m²');
+    await Promise.all([page.waitForNavigation(), page.locator('#sc-modal-ok').click()]);
+    let [pa] = (await persDb(page)).filter(p => p.id === 51);
+    expect(pa.estoque_atual).toBeCloseTo(12.5 - 2.16, 3);   // area REAL 1.08 x 2, nao a minima
+    let [p] = await pedDb(page);
+    expect(p.status).toBe('Na Costura');
+    expect(p.baixa_pers_realizada).toBe(true);
+    let m = (await movs(page)).filter(x => x.tipo === 'Baixa Pedido');
+    expect(m.length).toBe(1);
+    expect(m[0]).toMatchObject({ item_nome: 'ROLO BLACKOUT — Branco', item_tipo: 'persiana', unidade: 'm²' });
+    expect(m[0].quantidade).toBeCloseTo(2.16, 3);
+    expect(m[0].referencia).toContain('Pedido #');
+    // voltar e avancar de novo: nao baixa de novo
+    await page.evaluate(() => { moverStatus(780, -1); });
+    await page.waitForNavigation();
+    await page.evaluate(() => { moverStatus(780, 1); });
+    await page.waitForNavigation();
+    [pa] = (await persDb(page)).filter(x => x.id === 51);
+    expect(pa.estoque_atual).toBeCloseTo(12.5 - 2.16, 3);
+    expect((await movs(page)).filter(x => x.tipo === 'Baixa Pedido').length).toBe(1);
+    [p] = await pedDb(page);
+    expect(p.status).toBe('Na Costura');
+});
+
+test('baixa automatica: persiana de estoque infinito nao baixa nem gera movimento; cortina junto segue como antes', async ({ page }) => {
+    await fixarRelogio(page);
+    const inf = { ...PERS_A, estoque_infinito: true, estoque_atual: 0 };
+    const ped = { ...PED_ANTIGO, id: 781, status: 'Aguardando Tecido', ambientes: [PED_ANTIGO.ambientes[0], AMB_PERS()], total_material: 679.6, valor: 679.6 };
+    await entrar(page, BASE, Object.assign({}, SEED, { sc_ped: [ped], sc_mov: [], sc_pers: [inf, PERS_B] }));
+    await page.goto(BASE + '/pcp.html');
+    await page.evaluate(() => { moverStatus(781, 1); });
+    // o tecido do pedido e de estoque infinito e a persiana tambem: nada a baixar, a pergunta e a simples de sempre
+    await expect(page.locator('.sc-modal-msg')).toContainText('Avançar pedido #781 para "Na Costura"?');
+    await expect(page.locator('.sc-modal-msg')).not.toContainText('Persiana');
+    await Promise.all([page.waitForNavigation(), page.locator('#sc-modal-ok').click()]);
+    expect((await persDb(page)).find(x => x.id === 51).estoque_atual).toBe(0);
+    expect((await movs(page)).filter(x => x.item_tipo === 'persiana')).toEqual([]);
+    const [p] = await pedDb(page);
+    expect(p.baixa_pers_realizada).toBeUndefined();
+    expect(p.baixa_tecido_realizada).toBe(true);
+});
+
+test('baixa automatica: saldo insuficiente barra o avanco (como nos materiais) e nada e baixado', async ({ page }) => {
+    await fixarRelogio(page);
+    const pouca = { ...PERS_A, estoque_atual: 1 };
+    const ped = { ...PED_ANTIGO, id: 782, status: 'Aguardando Tecido', ambientes: [AMB_PERS({ id: 1 })], total_material: 129.6, valor: 129.6 };
+    await entrar(page, BASE, Object.assign({}, SEED, { sc_ped: [ped], sc_mov: [], sc_pers: [pouca, PERS_B] }));
+    await page.goto(BASE + '/pcp.html');
+    await expect(page.locator('#kanban-board .badge-sem-estoque')).toHaveCount(1);
+    await page.evaluate(() => { moverStatus(782, 1); });
+    await expect(page.locator('.sc-modal-msg')).toContainText('Persianas insuficientes em estoque');
+    await expect(page.locator('.sc-modal-msg')).toContainText('necessário 2.16 m², disponível 1.00 m²');
+    await page.locator('#sc-modal-ok').click();
+    const [p] = await pedDb(page);
+    expect(p.status).toBe('Aguardando Tecido');
+    expect(p.baixa_pers_realizada).toBeUndefined();
+    expect((await persDb(page)).find(x => x.id === 51).estoque_atual).toBe(1);
+    expect(await movs(page)).toEqual([]);
+});
+
+test('baixa automatica: salvar o pedido direto em Na Costura baixa a persiana uma vez e a edicao guarda a marca', async ({ page }) => {
+    await fixarRelogio(page);
+    await abrir(page, { sc_mov: [] });
+    await virarPersiana(page, 1);
+    await preencherPersiana(page, 1, { nome: 'Sala', produto: 51, larg: '1.2', alt: '0.9', qtd: '2' });
+    await calcularPersiana(page, 1);
+    await preencherCabecalho(page);
+    await page.selectOption('#ped-status', 'Na Costura');
+    await salvar(page);
+    let [ped] = await pedDb(page);
+    expect(ped.baixa_pers_realizada).toBe(true);
+    expect((await persDb(page)).find(x => x.id === 51).estoque_atual).toBeCloseTo(12.5 - 2.16, 3);
+    expect((await movs(page)).filter(x => x.item_tipo === 'persiana').length).toBe(1);
+    // baixa_pers_realizada sobrevive a edicao do pedido
+    const pr = await page.evaluate(() => { const p = JSON.parse(localStorage.getItem('sc_ped'))[0]; return p.baixa_pers_realizada; });
+    expect(pr).toBe(true);
+});
+
+test('pedido de compra a partir do pedido de venda ignora a persiana', async ({ page }) => {
+    await fixarRelogio(page);
+    await entrar(page, BASE, Object.assign({}, SEED, { sc_ped: [PED_MISTO()] }));
+    await page.goto(BASE + '/pcp.html');
+    const itens = await page.evaluate(() => itensCompraDoPedidoVenda(db.pedidos[0]));
+    expect(itens.map(i => i.tipo)).toEqual(['tecido']);
+});
+
+test('galeria do pedido so com persianas nao diz "Adicione um ambiente"', async ({ page }) => {
+    await abrir(page);
+    await page.selectOption('#a-tipo-1', 'persiana');
+    await page.evaluate(() => abrirGaleriaPedido(1, 0));
+    await expect(page.locator('#galped')).toBeVisible();
+    await expect(page.locator('.galped-aviso')).toContainText('são de persiana');
+    await expect(page.locator('.galped-aviso')).not.toContainText('Adicione um ambiente ao pedido para aplicar o modelo.');
 });

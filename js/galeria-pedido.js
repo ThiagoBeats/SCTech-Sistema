@@ -109,7 +109,9 @@ function _galPedRender() {
                     </label>
                     <span class="galped-escolha" id="galped-escolha">${nomeEscolha ? `Modelo: <b>${escapeHtml(nomeEscolha)}</b>` : 'Escolha um modelo de prega'}</span>
                     <button type="button" class="btn btn-success" id="galped-aplicar"${nomeEscolha ? '' : ' disabled'}>✔ Usar no pedido</button>`
-                    : '<span class="galped-aviso">Adicione um ambiente ao pedido para aplicar o modelo.</span>'}
+                    : (pedidoDraft.ambientes || []).some(a => a.produto_tipo === 'persiana')
+                        ? '<span class="galped-aviso">Os ambientes deste pedido são de persiana: o modelo de prega só vale para cortinas. Adicione um ambiente de cortina para aplicar o modelo.</span>'
+                        : '<span class="galped-aviso">Adicione um ambiente ao pedido para aplicar o modelo.</span>'}
             </div>
         </div>`;
     o.querySelectorAll('.galped-aba').forEach(b => b.onclick = () => {
