@@ -8196,6 +8196,8 @@ function adicionarTecidoAoAmbiente(ambId) {
     a.tecidos.push({ tecidoId: null, tecidoNome: '', largura_rolo: 2.80, prega: 'Americana', fator: 2.5, bainha_cm: 15, cabecote_cm: 0, num_panos: 0, alt_corte: 0, consumo_linear: 0, total_material: 0 });
     a.calculado = false;
     renderAmbientes();
+    // ambiente voltou a nao calculado: as linhas do modelo dele saem ja (nao no proximo recalculo de outro ambiente)
+    if (recalcularItensModelo()) { renderItensPedido(); atualizarTotalPedido(); }
 }
 
 function removerTecidoDoAmbiente(ambId, tidx) {
@@ -8204,7 +8206,9 @@ function removerTecidoDoAmbiente(ambId, tidx) {
     if (!a || !a.tecidos || a.tecidos.length <= 1) return;
     a.tecidos.splice(tidx, 1);
     a.calculado = false;
-    renderAmbientes(); atualizarTotalPedido();
+    renderAmbientes();
+    if (recalcularItensModelo()) renderItensPedido();
+    atualizarTotalPedido();
 }
 
 function removerAmbiente(id) {
