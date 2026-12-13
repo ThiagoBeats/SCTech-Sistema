@@ -3427,4 +3427,7 @@ html[data-theme="dark"] .ne-ok { color: #F5F6F8; }
 .mc-opcao-un { flex: none; font-size: 11px; color: var(--muted); }
 .mc-vazio { padding: 8px; font-size: 12px; color: var(--muted); }
 html[data-theme="dark"] .mc-modelo.selecionado { background: rgba(0, 93, 59, .25); }
+#mc-instalacao .mc-linha { grid-template-columns: 1fr 1fr; }
+.mc-aviso-kit { display: block; font-size: 11px; color: var(--muted); }
+.mc-dica-inst { margin: 0 0 14px; }
 @media (max-width: 700px) { .mc-cartoes { grid-template-columns: repeat(2, 1fr); } .mc-colunas { grid-template-columns: 1fr; } }

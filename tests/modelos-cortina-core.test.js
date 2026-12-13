@@ -123,3 +123,48 @@ test('validarConfig: espacamento preenchido precisa ser maior que zero', () => {
     assert.strictEqual(M.validarConfig({ esp_rodizio_cm: '0' }).length, 1);
     assert.strictEqual(M.validarConfig({ esp_rodizio_cm: 'abc', esp_suporte_cm: '-1' }).length, 2);
 });
+
+// ── Materiais de Instalacao (aba) ──
+const KITS_I = [{ id: 10, nome: 'Trilho Suíço Simples' }, { id: 11, nome: 'Varão Alumínio Comum' }, { id: 12, nome: 'Trilho Suíço Duplo' }];
+const MATS_I = [{ id: 100, nome: 'TRILHO', unidade: 'm', preco: 20 }, { id: 101, nome: 'VARAO', unidade: 'm' }, { id: 102, nome: 'TRILHO BARRA', unidade: 'un' }];
+const CFG_I = { 10: { produto_id: 100 }, 11: { produto_id: 101 }, 12: { produto_id: 102 } };
+const amb = (extra) => Object.assign({ produto_tipo: 'cortina', calculado: true, largura: 3, fixacao_kit_id: 10 }, extra);
+const inst = (ambientes, cfg, materiais) => M.linhasInstalacao({ ambientes, cfg: cfg === undefined ? CFG_I : cfg, kits: KITS_I, materiais: materiais || MATS_I });
+
+test('instalacao: normaliza e le a parte instalacao do texto gravado', () => {
+    assert.deepStrictEqual(M.lerInstalacao(JSON.stringify({ wave: CFG, instalacao: { 10: { produto_id: 100 }, 11: { produto_id: null }, 12: 'x' } })), { 10: { produto_id: 100 } });
+    assert.deepStrictEqual(M.lerInstalacao('lixo'), {});
+    assert.deepStrictEqual(M.lerInstalacao(null), {});
+    assert.deepStrictEqual(M.lerInstalacao({ instalacao: [1] }), {});
+    // a parte nova nao atrapalha a leitura dos modelos
+    assert.deepStrictEqual(Object.keys(M.lerTodas(JSON.stringify({ instalacao: { 10: { produto_id: 1 } } }))), M.MODELOS.map(m => m.chave));
+});
+
+test('instalacao: quantidade = largura do ambiente (m)', () => {
+    assert.deepStrictEqual(inst([amb()]), [{ materialId: 100, quantidade: 3 }]);
+    assert.deepStrictEqual(inst([amb({ largura: 2.456 })]), [{ materialId: 100, quantidade: 2.46 }]);
+});
+
+test('instalacao: soma entre ambientes com o mesmo produto e separa produtos diferentes', () => {
+    const r = inst([amb(), amb({ largura: 1.5 }), amb({ fixacao_kit_id: 11, largura: 2 })]);
+    assert.deepStrictEqual(r, [{ materialId: 100, quantidade: 4.5 }, { materialId: 101, quantidade: 2 }]);
+});
+
+test('instalacao: persiana, ambiente nao calculado e largura vazia nao entram', () => {
+    assert.deepStrictEqual(inst([amb({ produto_tipo: 'persiana' }), amb({ calculado: false }), amb({ largura: 0 }), amb({ largura: null })]), []);
+});
+
+test('instalacao: produto excluido, kit sem configuracao ou sem kit nao geram linha', () => {
+    assert.deepStrictEqual(inst([amb()], { 10: { produto_id: 999 } }), []);
+    assert.deepStrictEqual(inst([amb({ fixacao_kit_id: 11 })], { 10: { produto_id: 100 } }), []);
+    assert.deepStrictEqual(inst([amb({ fixacao_kit_id: null, fixacao: '' })]), []);
+    assert.deepStrictEqual(inst([amb()], {}), []);
+});
+
+test('instalacao: pedido antigo so com o nome do kit acha o kit pelo nome', () => {
+    assert.deepStrictEqual(inst([amb({ fixacao_kit_id: null, fixacao: 'trilho suico simples' })]), [{ materialId: 100, quantidade: 3 }]);
+});
+
+test('instalacao: unidade diferente de metro leva aviso', () => {
+    assert.deepStrictEqual(inst([amb({ fixacao_kit_id: 12 })]), [{ materialId: 102, quantidade: 3, aviso: 'unidade do produto não é metro — confira' }]);
+});

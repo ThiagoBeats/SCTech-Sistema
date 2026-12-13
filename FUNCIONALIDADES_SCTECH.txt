@@ -686,6 +686,8 @@ Balanço de Estoque (botão no topo da tela):
   - Itens com estoque infinito não entram no balanço (não há o que contar).
 
 Configurar Modelos (botão ao lado do Balanço de Estoque; só para quem pode editar o Estoque):
+  - A janela tem duas abas (padrão .tab-btn do sistema): "Modelos de Cortinas" e
+    "Materiais de Instalação" (descrita abaixo).
   - Janela "Configurar Modelos de Cortinas": cartões dos modelos Wave, Wave Plus,
     Franzido, Prega Americana, Prega Macho, Painel e Trilho Motorizado (o
     selecionado fica destacado). Ao escolher um, abaixo aparece "Configuração do
@@ -700,6 +702,13 @@ Configurar Modelos (botão ao lado do Balanço de Estoque; só para quem pode ed
     suportes (cm) e "Utiliza corda de espaçamento / Rosário" (marcado: a corda é
     calculada com o espaçamento dos rodízios). Aceita vírgula; preenchido precisa
     ser maior que zero; vazio = regra desligada.
+  - Aba "Materiais de Instalação": uma linha por kit de fixação (os 7 padrão e os
+    criados pela empresa, em ordem alfabética), cada uma com o mesmo seletor
+    pesquisável (nome ou código) para escolher o produto padrão do estoque; o
+    aviso "este kit já tem itens na composição" aparece quando o kit já lança
+    peças. Produto excluído aparece como "produto não encontrado". Salva junto
+    com os modelos em sc_modelos_cortina (instalacao: { kitId: { produto_id } }),
+    por empresa, no mesmo backup.
   - Trocar de modelo sem salvar mantém o que foi digitado até Cancelar (descarta
     tudo). "Salvar Configuração" grava a configuração de todos os modelos por
     empresa (chave sc_modelos_cortina, que entra no backup e volta ao restaurar).
@@ -2686,9 +2695,20 @@ Cada ambiente é um painel colapsável com:
     continua trazendo trilho/varão. Modelo sem configuração não lança nada;
     persiana não usa modelos. Nenhuma baixa de estoque ao calcular (a baixa por
     pedido continua igual e já leva estes itens).
+  - Materiais de Instalação no pedido: ao calcular (e ao trocar o Material de
+    Instalação, a largura ou remover o ambiente) entra em Materiais e Acessórios o
+    produto padrão do kit escolhido, com o selo "instalação": quantidade = largura
+    do ambiente em metros (2 casas, somada por produto entre ambientes de
+    cortina calculados), preço = preço de venda por metro do estoque no momento
+    do cálculo (preço alterado vale para os próximos pedidos; o salvo mantém o
+    seu). Convive com a composição do kit (linhas "fixação"). Produto de unidade
+    diferente de m leva o aviso "unidade do produto não é metro — confira";
+    persiana não usa; nenhuma baixa ao calcular. Quantidade editada e linha
+    excluída ficam guardadas como nas linhas "modelo"; para trocar o material à
+    mão, exclua a linha automática e lance o outro.
   - Ajuste no pedido: editar a quantidade de uma linha "modelo" ou excluí-la fica
     guardado no pedido (modelo_ajustes) e o recálculo respeita; o botão "Refazer
-    acessórios do modelo" (na seção Materiais e Acessórios) limpa os ajustes. A
+    acessórios automáticos" (na seção Materiais e Acessórios) limpa os ajustes. A
     configuração do modelo nunca muda pelo pedido. Itens lançados à mão (mesmo
     do mesmo material) ficam em linha própria.
   - Tipo de Abertura (select): A/B/C/D/E/F/G/H com descrições
