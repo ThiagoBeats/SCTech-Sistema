@@ -253,9 +253,10 @@
         const nome = normalizarNome(nomeAba).toUpperCase();
         if (nome === 'CAPA' || nome === '') return 'ignorar';
         const cols = (colunas || []).map(c => normalizarNome(c));
-        // Persiana: o nome da aba diz, ou há coluna de área mínima de cobrança
-        // (coisa que tecido e material nunca têm).
-        if (/PERSIANA/i.test(nome) || cols.some(c => /^[AÁ]REA\s*M[ÍI]N|M[ÍI]N.*COBRAN|COBRAN.*M[ÍI]N/i.test(c))) return 'persiana';
+        // Persiana: só o nome da aba diz (sem "acessório", "material", "componente"
+        // ou "kit"); nunca pelas colunas, para não mudar a sugestão de tecido/material.
+        const semAcento = nome.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+        if (/PERSIANA/.test(semAcento) && !/ACESSOR|MATERIAL|MATERIAIS|COMPONENTE|KIT/.test(semAcento)) return 'persiana';
         if (cols.some(c => /LARGURA/i.test(c))) return 'tecido';
         return 'material';
     }
@@ -1303,7 +1304,7 @@
 
     const UNIDADE_PERSIANA = 'm²';
 
-    const CAMPOS_DA_PERSIANA = ['referencia', 'modelo', 'nome', 'unidade', 'preco_custo', 'preco',
+    const CAMPOS_DA_PERSIANA = ['referencia', 'modelo', 'cor', 'nome', 'unidade', 'preco_custo', 'preco',
         'area_minima', 'largura_max', 'altura_max', 'estoque_infinito', 'fornecedor_id', 'fornecedor_nome'];
 
     // Rótulos reconhecidos por papel. A ordem em que os papéis são varridos
@@ -1312,14 +1313,15 @@
     const _ROTULOS_PERS = {
         codigo:      [/^c[oó]d/i, /^ref/i, /^sku$/i, /^item$/i],
         modelo:      [/^modelo/i, /^tipo/i, /^linha/i],
+        cor:         [/^cor(es)?\b/i, /^colora[cç]/i],
         unidade:     [/^unid/i, /^un\.?$/i],
         area_minima: [/^[aá]rea\s*m[ií]n/i, /m[ií]n.*cobran/i, /cobran.*m[ií]n/i, /^m[ií]n/i],
-        largura_max: [/^larg.*m[aá]x/i, /^m[aá]x.*larg/i, /^larg/i],
-        altura_max:  [/^alt.*m[aá]x/i, /^m[aá]x.*alt/i, /^alt/i],
+        largura_max: [/larg.*(m[aá]x|limit|fabric)|(m[aá]x|limit|fabric).*larg/i],
+        altura_max:  [/alt.*(m[aá]x|limit|fabric)|(m[aá]x|limit|fabric).*alt/i],
         nome:        [/^nome/i, /^descri[cç][aã]o$/i, /^produto/i, /^persiana$/i, /^artigo/i],
         preco:       [/^custo/i, /^pre[cç]o/i, /^valor/i, /^r\$/i, /^tabela/i]
     };
-    const _PAPEIS_PERS = ['codigo', 'modelo', 'unidade', 'area_minima', 'largura_max', 'altura_max', 'nome', 'preco'];
+    const _PAPEIS_PERS = ['codigo', 'modelo', 'cor', 'unidade', 'area_minima', 'largura_max', 'altura_max', 'nome', 'preco'];
 
     function sugerirMapeamentoPersiana(colunas) {
         const rotulos = _rotulosDaLinha(colunas);
@@ -1351,20 +1353,30 @@
 
     // Limite opcional (área mínima, largura/altura máximas): vazio ou zero =
     // não configurado; texto ilegível ou negativo é problema, não é apagado.
-    function _lerLimitePersiana(bruto, rotulo) {
+    // Largura/altura máximas (`dimensao`): se o cabeçalho diz "cm" divide por 100,
+    // "mm" por 1000; sem unidade, acima de 20 m é suspeito (provavelmente cm).
+    function _lerLimitePersiana(bruto, rotulo, cabecalho, dimensao) {
         if (bruto === null || bruto === undefined) return { valor: null, erro: null };
         let n;
+        let divisor = 1;
+        let comUnidade = false;
+        if (dimensao) {
+            const un = /(^|[^a-zà-ú])(mm|cm)([^a-zà-ú]|$)/i.exec(String(bruto)) || /(^|[^a-zà-ú])(mm|cm)([^a-zà-ú]|$)/i.exec(String(cabecalho || ''));
+            if (un) { divisor = un[2].toLowerCase() === 'mm' ? 1000 : 100; comUnidade = true; }
+        }
         if (typeof bruto === 'number') n = bruto;
         else {
             const texto = String(bruto).trim();
             if (!texto) return { valor: null, erro: null };
-            const limpo = texto.replace(/m\s*[²2]|metros?|mts?|m\b/gi, '').replace(/\s/g, '')
+            const limpo = texto.replace(/\b(mm|cm)\b/gi, '').replace(/m\s*[²2]|metros?|mts?|m\b/gi, '').replace(/\s/g, '')
                 .replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.');
             n = limpo === '' ? NaN : Number(limpo);
             if (!isFinite(n)) return { valor: null, erro: rotulo + ' "' + texto + '" não é um número' };
         }
         if (!isFinite(n) || n < 0) return { valor: null, erro: rotulo + ' não pode ser negativa' };
         if (n === 0) return { valor: null, erro: null };
+        n = n / divisor;
+        if (dimensao && !comUnidade && n > 20) return { valor: null, erro: 'Limite de fabricação acima de 20 m — confira se está em cm' };
         return { valor: Math.round(n * 1000) / 1000, erro: null };
     }
 
@@ -1376,6 +1388,9 @@
         const inicio = Number(opcoes.inicio) || 0;
         const itens = [];
         const celula = (linha, indice) => (indice >= 0 ? linha[indice] : undefined);
+        // Cabeçalho da coluna (para ler "cm"/"mm" dos limites): a linha antes do início.
+        const cabecalho = opcoes.colunas || (inicio > 0 ? linhas[inicio - 1] : null) || [];
+        const rotuloDe = indice => (indice >= 0 ? normalizarNome(cabecalho[indice]) : '');
 
         for (let i = inicio; i < linhas.length; i++) {
             const linha = linhas[i];
@@ -1384,6 +1399,7 @@
 
             const { codigo } = normalizarCodigo(celula(linha, mapa.codigo));
             const modelo = normalizarNome(celula(linha, mapa.modelo));
+            const cor = normalizarNome(celula(linha, mapa.cor));
             const nome = normalizarNome(celula(linha, mapa.nome));
             const p = normalizarPreco(celula(linha, mapa.preco));
             const custoOk = p.ok && p.valor > 0;
@@ -1405,8 +1421,8 @@
             if (!un.ok) fixos.push('Persiana é cobrada por m² (unidade "' + un.texto + '" não aceita)');
 
             const amin = _lerLimitePersiana(celula(linha, mapa.area_minima), 'Área mínima');
-            const lmax = _lerLimitePersiana(celula(linha, mapa.largura_max), 'Largura máxima');
-            const hmax = _lerLimitePersiana(celula(linha, mapa.altura_max), 'Altura máxima');
+            const lmax = _lerLimitePersiana(celula(linha, mapa.largura_max), 'Largura máxima', rotuloDe(mapa.largura_max), true);
+            const hmax = _lerLimitePersiana(celula(linha, mapa.altura_max), 'Altura máxima', rotuloDe(mapa.altura_max), true);
             [amin, lmax, hmax].forEach(l => { if (l.erro) fixos.push(l.erro); });
             const problemas = (faltas.length ? ['Falta ' + faltas.join(', ')] : []).concat(fixos);
 
@@ -1414,6 +1430,7 @@
                 linha: i,
                 codigo,
                 modelo,
+                cor,
                 nome,
                 unidade: UNIDADE_PERSIANA,
                 preco_custo: custoOk ? p.valor : null,
@@ -1427,8 +1444,8 @@
         return itens;
     }
 
-    function _chaveNomeModelo(nome, modelo) {
-        return normalizarNome(nome).toLowerCase() + '|' + normalizarNome(modelo).toLowerCase();
+    function _chaveNomeModelo(nome, modelo, cor) {
+        return normalizarNome(nome).toLowerCase() + '|' + normalizarNome(modelo).toLowerCase() + '|' + normalizarNome(cor).toLowerCase();
     }
 
     // Separa o que será criado, atualizado e o que não pode entrar. Código é
@@ -1447,8 +1464,8 @@
         const nomesDoLote = new Set();
 
         const outraComMesmoNome = (item, idProprio) => persianas.find(x =>
-            x.id !== idProprio && !normalizarNome(x.cor)
-            && _chaveNomeModelo(x.nome, x.modelo) === _chaveNomeModelo(item.nome, item.modelo));
+            x.id !== idProprio
+            && _chaveNomeModelo(x.nome, x.modelo, x.cor) === _chaveNomeModelo(item.nome, item.modelo, item.cor));
 
         itens.forEach(item => {
             if (item.problema) { r.problemas.push({ item, existente: null, motivo: item.problema }); return; }
@@ -1459,7 +1476,7 @@
             }
             codigosDoLote.add(item.codigo);
 
-            const chaveNome = _chaveNomeModelo(item.nome, item.modelo);
+            const chaveNome = _chaveNomeModelo(item.nome, item.modelo, item.cor);
             if (nomesDoLote.has(chaveNome)) {
                 r.conflitos.push({ item, existente: null, motivo: 'O nome "' + item.nome + '" do modelo ' + item.modelo + ' aparece mais de uma vez nesta tabela' });
                 return;
@@ -1538,6 +1555,7 @@
                 mudancas.atualizados.push({ id: alvo.id, antes: _fotografarPersiana(alvo) });
                 alvo.referencia = codigo;
                 alvo.modelo = item.modelo;
+                if (normalizarNome(item.cor)) alvo.cor = normalizarNome(item.cor);
                 alvo.nome = item.nome;
                 alvo.unidade = UNIDADE_PERSIANA;
                 alvo.preco_custo = precoCusto;
@@ -1558,7 +1576,7 @@
                 modelo: item.modelo,
                 nome: item.nome,
                 colecao: '',
-                cor: '',
+                cor: normalizarNome(item.cor),
                 unidade: UNIDADE_PERSIANA,
                 preco_custo: precoCusto,
                 preco,

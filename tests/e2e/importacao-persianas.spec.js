@@ -77,7 +77,7 @@ test('o passo 2 oferece Persiana e o passo 3 usa os papeis de persiana', async (
     await page.click('#imp-corpo button:has-text("Continuar")');
 
     const papeis = await page.locator('.imp-mapa-tabela thead select').first().locator('option').allInnerTexts();
-    expect(papeis).toEqual(['Ignorar', 'Código', 'Modelo', 'Nome', 'Unidade', 'Custo por m²', 'Área mínima', 'Largura máx.', 'Altura máx.']);
+    expect(papeis).toEqual(['Ignorar', 'Código', 'Modelo', 'Nome', 'Cor', 'Unidade', 'Custo por m²', 'Área mínima', 'Largura máx.', 'Altura máx.']);
     expect(await page.locator('#imp-corpo').getByText('Esta aba tem preço por cor').count()).toBe(0);
     await expect(page.locator('#imp-corpo')).toContainText('Persianas');
     expect(erros, erros.join('\n')).toEqual([]);
@@ -94,7 +94,7 @@ test('o mapeamento sai sugerido pelos nomes das colunas e a pre-visualizacao con
     await page.click('#imp-corpo button:has-text("Continuar")');
 
     expect(await page.evaluate(() => _impMapaDoLayout(_impLayoutsDistintos()[0])))
-        .toEqual({ codigo: 0, nome: 1, modelo: 2, unidade: 3, preco: 4, area_minima: 5, largura_max: 6, altura_max: 7 });
+        .toEqual({ codigo: 0, nome: 1, modelo: 2, cor: -1, unidade: 3, preco: 4, area_minima: 5, largura_max: 6, altura_max: 7 });
     await expect(page.locator('#imp-corpo')).toContainText('Dá 3 item(ns)');
     await expect(page.locator('#imp-corpo .imp-mapa-tabela tbody input.imp-celula[value="Blackout Cinza"]')).toHaveCount(1);
 });
@@ -361,4 +361,20 @@ test('tecido marcado com codigo de persiana existente nao grava', async ({ page 
     await page.click('#imp-corpo button:has-text("Gravar")');
     await expect(page.locator('#sc-modal-msg')).toContainText('já pertencem a persianas');
     expect(await page.evaluate(() => db.catalogo.length)).toBe(0);
+});
+
+test('coluna Cor: as cores do mesmo produto entram juntas e a cor e gravada', async ({ page }) => {
+    const texto = [
+        'Cód.\tDescrição\tModelo\tCor\tValor m²',
+        'RL-10\tBlackout\tRolô\tBranco\t120,00',
+        'RL-11\tBlackout\tRolô\tCinza\t120,00',
+        'RL-12\tBlackout\tRolô\tCinza\t120,00'
+    ].join('\n');
+    await abrirCatalogo(page, {});
+    await ateAConferencia(page, { texto });
+    await page.click('#imp-corpo button:has-text("Gravar")');
+    await page.click('#sc-modal-ok');
+    await page.waitForFunction(() => typeof db !== 'undefined' && db.persianas.length === 2);
+    const lista = await page.evaluate(() => db.persianas.map(p => ({ ref: p.referencia, cor: p.cor })));
+    expect(lista).toEqual([{ ref: 'RL-10', cor: 'Branco' }, { ref: 'RL-11', cor: 'Cinza' }]);
 });

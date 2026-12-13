@@ -623,6 +623,7 @@ const _IMP_PAPEIS_PERS = [
     { valor: 'codigo',      rotulo: 'Código' },
     { valor: 'modelo',      rotulo: 'Modelo' },
     { valor: 'nome',        rotulo: 'Nome' },
+    { valor: 'cor',         rotulo: 'Cor' },
     { valor: 'unidade',     rotulo: 'Unidade' },
     { valor: 'preco',       rotulo: 'Custo por m²' },
     { valor: 'area_minima', rotulo: 'Área mínima' },
@@ -2037,7 +2038,7 @@ async function _impGravar() {
     const colisoes = decisoes.filter(d => d.item && d.acao !== 'ignorar' && persExistentes.has(C.normalizarCodigo(d.item.codigo).codigo));
     if (colisoes.length) {
         await showAlert('Estes códigos já pertencem a persianas cadastradas:\n\n'
-            + colisoes.map(d => '• ' + d.item.codigo).join('\n') + '\n\nEdite o código ou deixe a linha desmarcada.', '⚠️');
+            + colisoes.map(d => '• ' + d.item.codigo + (d.item.aba ? ' (aba ' + d.item.aba + ')' : '') + (d.item.nome ? ' — ' + d.item.nome : '')).join('\n') + '\n\nEdite o código ou deixe a linha desmarcada.', '⚠️');
         return;
     }
 
