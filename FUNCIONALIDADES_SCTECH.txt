@@ -1074,6 +1074,25 @@ quando não definidas). O backup leva e restaura as persianas; backup antigo
 Núcleo puro: js/persianas-core.js (PersianasCore: normalizarPersiana,
 validarPersiana, textoAreaMinima, MODELOS_PADRAO).
 
+Persianas na COMPRA (carrinho e pedido de compra):
+  - "🛒 Adicionar ao carrinho" no ⋮ da linha de persiana (Catálogo > Persianas e
+    Estoque > Persianas) e na seleção em lote do Catálogo. Unidade sempre m²,
+    quantidade em m², preço = custo por m² do cadastro, agrupado por fornecedor
+    como os outros itens (sem fornecedor: a janela pergunta e grava no cadastro).
+    Precisa de acesso completo a Estoque. Persiana de estoque infinito também
+    pode ser comprada.
+  - Pedido de compra: o formulário manual ganhou o Tipo "Persiana" (item por
+    código ou nome, unidade m², custo/m²); o rótulo do tipo é "Persiana".
+  - Marcar o pedido como Recebido abre a entrada no estoque com a linha da
+    persiana (quantidade em m² e custo por m², sem margem). Confirmar soma o saldo
+    (só estoque controlado), grava o movimento "Entrada" (item "Persiana") e só o
+    custo cadastrado muda — o preço de venda nunca. Persiana infinita ou sem
+    cadastro não entra.
+  - "Importar de pedido" (Fornecedores > Pedidos de Compra): as persianas do
+    pedido de venda entram como linhas (Tipo "Persiana", m² = área real × quantidade
+    de cada ambiente, somada por produto, com fornecedor e estoque em m² ou ∞).
+    Tecidos, materiais e kits seguem iguais.
+
 Importação de tabela de fornecedor ("Importar tabela", no Catálogo): no passo 2
 cada aba pode ser marcada como "Persiana" (a aba que se chama Persianas, ou que
 tem coluna de área mínima/cobrança mínima, já vem sugerida assim). Passo 3:

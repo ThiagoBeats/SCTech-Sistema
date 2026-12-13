@@ -6986,6 +6986,7 @@ function renderPersianas() {
                 : `<strong>${(p.estoque_atual || 0).toFixed(2)}</strong> m²`}</td>
             <td class="col-acoes">${menuAcoesHtml([
                 { icone: '✏️', rotulo: 'Editar', onclick: `editarPersiana(${p.id})` },
+                { icone: '🛒', rotulo: 'Adicionar ao carrinho', onclick: `abrirAdicionarAoCarrinho('persiana',${p.id})`, oculto: !podeAdicionarAoCarrinho() },
                 { icone: '🗑️', rotulo: 'Excluir persiana', onclick: `excluirPersiana(${p.id})`, perigo: true }
             ])}</td>
         </tr>`;
@@ -11017,6 +11018,10 @@ async function adicionarItemPC() {
         const k = _pcKitsCompraveis().find(x => x.id === itemId);
         if (!k) return;
         item_nome = k.nome; unidade = 'un'; preco_unit = k.preco_custo || 0; referencia = k.referencia || '';
+    } else if (tipo === 'persiana') {
+        const p = (db.persianas || []).find(x => x.id === itemId);
+        if (!p) return;
+        item_nome = p.nome; unidade = 'm²'; preco_unit = p.preco_custo || 0; referencia = p.referencia || '';
     } else {
         const c = db.catalogo.find(x => x.id === itemId);
         if (!c) return;
@@ -11058,7 +11063,7 @@ function preencherCNPJFornecedorPC() {
     cnpjEl.value = forn ? (forn.cnpj || '') : '';
 }
 
-const _PC_ROTULO_TIPO = { tecido: 'Tecido', kit: 'Kit', material: 'Material' };
+const _PC_ROTULO_TIPO = { tecido: 'Tecido', kit: 'Kit', material: 'Material', persiana: 'Persiana' };
 function _pcRotuloTipo(tipo) { return _PC_ROTULO_TIPO[tipo] || 'Material'; }
 
 function removerItemPC(idx) {
@@ -11119,6 +11124,13 @@ function atualizarSelectItemPC() {
         sel.innerHTML = '<option value="">— Selecione o material —</option>' +
             db.materiais.map(m => `<option value="${m.id}">${escapeHtml(m.nome)} (${m.unidade})</option>`).join('');
         if (unidadeGroup) unidadeGroup.style.display = 'none';
+    } else if (tipo === 'persiana') {
+        const pers = db.persianas || [];
+        sel.innerHTML = pers.length
+            ? '<option value="">— Selecione a persiana —</option>' +
+              pers.map(p => `<option value="${p.id}">${escapeHtml(p.nome)}${p.modelo ? ' — ' + escapeHtml(p.modelo) : ''} (m²)</option>`).join('')
+            : '<option value="">— Nenhuma persiana cadastrada —</option>';
+        if (unidadeGroup) unidadeGroup.style.display = 'none';
     } else if (tipo === 'kit') {
         const kits = _pcKitsCompraveis();
         sel.innerHTML = kits.length
@@ -11142,6 +11154,7 @@ function atualizarSelectItemPC() {
 function _pcListaDoTipo(tipo) {
     if (tipo === 'material') return db.materiais;
     if (tipo === 'kit') return _pcKitsCompraveis();
+    if (tipo === 'persiana') return db.persianas || [];
     return db.catalogo;
 }
 
@@ -11438,6 +11451,12 @@ function _linhasEntradaPC(pc) {
             if (temEstoqueInfinito(kit)) return { idx, nome: kit.nome, infinito: true };
             return { idx, tipo: 'kit', id: kit.id, nome: kit.nome, qtd, unidade: 'un' };
         }
+        if (it.tipo === 'persiana') {
+            const pers = (db.persianas || []).find(p => p.id == it.item_id);
+            if (!pers) return { idx, nome: it.item_nome, semCadastro: true };
+            if (temEstoqueInfinito(pers)) return { idx, nome: pers.nome, infinito: true };
+            return { idx, tipo: 'persiana', id: pers.id, nome: pers.nome, qtd, unidade: 'm²', custo };
+        }
         const mat = (db.materiais || []).find(m => m.id == it.item_id);
         if (!mat) return { idx, nome: it.item_nome, semCadastro: true };
         if (temEstoqueInfinito(mat)) return { idx, nome: mat.nome, infinito: true };
@@ -11502,10 +11521,14 @@ async function abrirEntradaEstoquePC(pc, { perguntarSeJaLancou = false } = {}) {
                 campos = campo(`Quantidade (${escapeHtml(l.unidade)})`, num('pcent-qtd', l.qtd, '0.001'))
                     + campo('Custo (R$)', moeda('pcent-custo', l.custo))
                     + campo('Margem (%)', num('pcent-margem', l.margem, '1'));
+            } else if (l.tipo === 'persiana') {
+                // Persiana: sem margem (a entrada nao mexe no preco de venda).
+                campos = campo('Quantidade (m²)', num('pcent-qtd', l.qtd, '0.001'))
+                    + campo('Custo (R$/m²)', moeda('pcent-custo', l.custo));
             } else {
                 campos = campo('Quantidade (un)', num('pcent-qtd', l.qtd, '1'));
             }
-            const rotuloTipo = l.tipo === 'tecido' ? 'Tecido' : l.tipo === 'kit' ? 'Kit pronto' : 'Material';
+            const rotuloTipo = l.tipo === 'tecido' ? 'Tecido' : l.tipo === 'kit' ? 'Kit pronto' : l.tipo === 'persiana' ? 'Persiana' : 'Material';
             return `<div class="pcent-linha" data-idx="${l.idx}" data-tipo="${l.tipo}" data-id="${l.id}" style="padding:8px 0;border-top:1px solid var(--border-strong)">
                 <label style="display:flex;gap:8px;align-items:center;font-size:13px;margin-bottom:6px"><input type="checkbox" class="pcent-marca" checked><strong>${escapeHtml(l.nome)}</strong><span style="color:#8F8F8F">(${rotuloTipo})</span></label>
                 <div style="display:flex;gap:8px;flex-wrap:wrap">${campos}</div></div>`;
@@ -11556,6 +11579,7 @@ async function abrirEntradaEstoquePC(pc, { perguntarSeJaLancou = false } = {}) {
             entradas.forEach(e => {
                 if (e.tipo === 'tecido') _aplicarEntradaTecido({ tecidoId: e.id, lote: e.lote, metros: e.metros, data, custo: e.custo, markup: e.markup });
                 else if (e.tipo === 'material') _aplicarEntradaMaterial({ mat: db.materiais.find(m => m.id === e.id), qtd: e.qtd, data, custo: e.custo, markup: e.markup });
+                else if (e.tipo === 'persiana') _aplicarEntradaPersiana({ pers: (db.persianas || []).find(p => p.id === e.id), qtd: e.qtd, data, custo: e.custo });
                 else _aplicarEntradaKit({ kit: db.kits.find(k => k.id === e.id), qtd: e.qtd, data });
             });
             pc.entrada_estoque_data = data;
@@ -11933,9 +11957,13 @@ function botaoAdicionarAoCarrinho(tipo, id) {
 }
 
 function _cadastroDoCarrinho(tipo, id) {
+    if (tipo === 'persiana') return (db.persianas || []).find(x => x.id == id) || null;
     return (tipo === 'tecido' ? db.catalogo : db.materiais).find(x => x.id == id) || null;
 }
-function _unidadeNoCarrinho(tipo, cad) { return tipo === 'tecido' ? 'm' : (cad.unidade || 'un'); }
+function _unidadeNoCarrinho(tipo, cad) {
+    if (tipo === 'persiana') return 'm²';   // persiana e' sempre comprada por m²
+    return tipo === 'tecido' ? 'm' : (cad.unidade || 'un');
+}
 
 // "1,5", "2" e "1.000" (milhar) valem — a mesma leitura dos valores digitados
 // na baixa. Vazio, zero, negativo ou texto: NaN.
@@ -12060,7 +12088,10 @@ function _confirmarModalCarrinho() {
 }
 
 function _rerenderTabelasDoCarrinho(tipo) {
-    if (tipo === 'tecido') {
+    if (tipo === 'persiana') {
+        renderPersianas();
+        if (document.getElementById('tb-estoque-pers')) renderEstoquePersianas();
+    } else if (tipo === 'tecido') {
         renderCatalogoTecidos();
         renderEstoque();
     } else {
@@ -12128,7 +12159,18 @@ function itensCompraDoPedidoVenda(ped) {
         return nova;
     };
     for (const a of normalizarAmbientes(ped)) {
-        if (ehPersiana(a)) continue;   // persiana não vai para o pedido de compra nesta etapa
+        if (ehPersiana(a)) {
+            // Persiana: m² = area real x quantidade de cada ambiente, somados por produto.
+            const pp = a.persiana;
+            if (!pp || !pp.persianaId) continue;
+            const pers = (db.persianas || []).find(x => x.id == pp.persianaId);
+            somar(`persiana|${pp.persianaId}`, {
+                tipo: 'persiana', item_id: pers ? pers.id : pp.persianaId, item_nome: pers?.nome || pp.nome || 'Persiana',
+                referencia: pers?.referencia || pp.referencia || '', unidade: 'm²', preco_unit: Number(pers?.preco_custo) || 0,
+                ..._pcFornecedorDoCadastro(pers),
+            }, (Number(pp.area_real) || 0) * (Number(pp.quantidade) || 0));
+            continue;
+        }
         for (const t of (a.tecidos || [])) {
             if (!t.tecidoId) continue;
             const c = db.catalogo.find(x => x.id == t.tecidoId);
@@ -12175,6 +12217,12 @@ function _pcComprasDoItem(pedId, item) {
 }
 
 function _pcEstoqueTexto(item) {
+    if (item.tipo === 'persiana') {
+        const pers = (db.persianas || []).find(p => p.id == item.item_id);
+        if (!pers) return '—';
+        if (temEstoqueInfinito(pers)) return '∞';
+        return `${(pers.estoque_atual || 0).toFixed(2)} m²`;
+    }
     if (item.tipo === 'tecido') {
         if (tecidoTemEstoqueInfinito(item.item_id)) return '∞';
         return `${estoqueDisponivel(item.item_id).toFixed(2)} m`;
@@ -12345,7 +12393,7 @@ function selecionarPedidoVendaImport(id) {
     });
     _pcImport = { pedId: ped.id, itens };
     if (!itens.length) {
-        box.innerHTML = `<p class="pc-import-vazio">Este pedido não tem itens para comprar (tecido com consumo calculado, materiais ou kits).</p>`;
+        box.innerHTML = `<p class="pc-import-vazio">Este pedido não tem itens para comprar (tecido com consumo calculado, persianas, materiais ou kits).</p>`;
         _pcImportResumo();
         return;
     }
@@ -15617,7 +15665,8 @@ function renderEstoquePersianas() {
             <td class="col-num" style="color:var(--primary-text);font-weight:600">${p.preco > 0 ? 'R$ '+p.preco.toFixed(2) : '—'}</td>
             <td class="col-forn" title="${escapeHtml(p.fornecedor_nome||'')}">${escapeHtml(p.fornecedor_nome||'—')}</td>
             <td class="col-acoes">${menuAcoesHtml([
-                { icone: '↓', rotulo: 'Registrar saída', onclick: `mostrarSaidaPersiana(${p.id})`, oculto: inf }
+                { icone: '↓', rotulo: 'Registrar saída', onclick: `mostrarSaidaPersiana(${p.id})`, oculto: inf },
+                { icone: '🛒', rotulo: 'Adicionar ao carrinho', onclick: `abrirAdicionarAoCarrinho('persiana',${p.id})`, oculto: !podeAdicionarAoCarrinho() }
             ])}</td>
         </tr>
         <tr id="saida-pers-${p.id}" class="ajuste-form" style="display:none">

@@ -276,8 +276,9 @@ test('estoque infinito: entrada registrada no historico, sem saldo, e sem saida'
     expect((await movimentos(page))[0]).toMatchObject({ tipo: 'Entrada', item_tipo: 'persiana', quantidade: 10 });
     const linha = page.locator('#tb-estoque-pers tr', { hasText: 'INF-01' }).first();
     await expect(linha.locator('.col-num').first()).toContainText('∞');
-    // sem "Registrar saida" para quem nao tem saldo
-    await expect(linha.locator('.btn-kebab')).toHaveCount(0);
+    // sem "Registrar saida" para quem nao tem saldo: o menu so oferece o carrinho
+    await linha.locator('.btn-kebab').click();
+    await expect(page.locator(MENU + ' .menu-acoes-item')).toHaveText([/Adicionar ao carrinho$/]);
 });
 
 // --- Saida -------------------------------------------------------------------

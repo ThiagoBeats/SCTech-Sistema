@@ -129,7 +129,7 @@ test('o codigo continua achando o item', async ({ page }) => {
 test('Kit e um tipo de item, e so o kit pronto aparece', async ({ page }) => {
     await semear(page);
     expect(await page.$$eval('#pc-item-tipo option', o => o.map(x => x.value)))
-        .toEqual(['material', 'tecido', 'kit']);
+        .toEqual(['material', 'tecido', 'kit', 'persiana']);
 
     await page.selectOption('#pc-item-tipo', 'kit');
     const opcoes = await page.$$eval('#pc-item-id option', o => o.map(x => x.textContent.trim()));
