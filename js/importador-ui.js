@@ -92,6 +92,7 @@ const _impEstado = {
     cores: {},           // { [assinatura]: [indices de coluna que sao cor] }
     grupos: null,        // saida de ImportadorCore.classificar
     gruposKit: null,     // saida de ImportadorCore.classificarKits, quando ha aba Kit
+    gruposPers: null,    // saida de ImportadorCore.classificarPersianas, quando ha aba Persiana
     busca: '',           // filtro por codigo/nome no passo 4 — so visual
     excluidas: {},       // { [nomeAba]: [indices de linha tirados no passo 3] }
     mostrarProblemas: false, // painel de layouts com problema, ligado ao tentar Continuar
@@ -115,6 +116,7 @@ function _impResetar() {
     _impEstado.cores = {};
     _impEstado.grupos = null;
     _impEstado.gruposKit = null;
+    _impEstado.gruposPers = null;
     _impEstado.busca = '';
     _impEstado.excluidas = {};
     _impEstado.mostrarProblemas = false;
@@ -418,6 +420,9 @@ function _impContarItensDaAba(nome, tipo) {
     const dados = _impEstado.planilha.abas[nome];
     const { indice, colunas } = C.detectarCabecalho(dados);
     if (indice === -1) return 0;
+    if (tipo === 'persiana') {
+        return C.montarItensPersiana({ linhas: dados, mapa: C.sugerirMapeamentoPersiana(colunas), inicio: indice + 1 }).length;
+    }
     const mapa = C.sugerirMapeamento(colunas);
     return C.montarItens({
         linhas: dados, cabecalhoIndice: indice, mapa,
@@ -556,6 +561,7 @@ function _impPasso2HTML() {
                     <option value="tecido" ${sel('tecido')}>Tecido</option>
                     <option value="material" ${sel('material')}>Material</option>
                     <option value="kit" ${sel('kit')}>Kit</option>
+                    <option value="persiana" ${sel('persiana')}>Persiana</option>
                     <option value="ignorar" ${sel('ignorar')}>Ignorar</option>
                 </select>
             </td>
@@ -608,6 +614,20 @@ const _IMP_PAPEIS_KIT = [
     { valor: 'preco',     rotulo: 'Preço' },
     { valor: 'medida',    rotulo: 'Medida' },
     { valor: 'descricao', rotulo: 'Descrição' }
+];
+
+// Papeis de uma aba marcada como Persiana. Codigo, Modelo, Nome e Custo sao
+// obrigatorios; a unidade, quando vem, so aceita m². O fornecedor e o da importacao.
+const _IMP_PAPEIS_PERS = [
+    { valor: 'ignorar',     rotulo: 'Ignorar' },
+    { valor: 'codigo',      rotulo: 'Código' },
+    { valor: 'modelo',      rotulo: 'Modelo' },
+    { valor: 'nome',        rotulo: 'Nome' },
+    { valor: 'unidade',     rotulo: 'Unidade' },
+    { valor: 'preco',       rotulo: 'Custo por m²' },
+    { valor: 'area_minima', rotulo: 'Área mínima' },
+    { valor: 'largura_max', rotulo: 'Largura máx.' },
+    { valor: 'altura_max',  rotulo: 'Altura máx.' }
 ];
 
 // ── Linhas tiradas no passo 3 ───────────────────────────────────────────────
@@ -727,7 +747,7 @@ function _impAdicionarColuna(li) {
     const papel = document.getElementById('imp-nova-papel')?.value || '';
     const valor = document.getElementById('imp-nova-valor')?.value ?? '';
     const digitado = (document.getElementById('imp-nova-rotulo')?.value || '').trim();
-    const lista = layout.tipo === 'kit' ? _IMP_PAPEIS_KIT : _IMP_PAPEIS;
+    const lista = layout.tipo === 'kit' ? _IMP_PAPEIS_KIT : (layout.tipo === 'persiana' ? _IMP_PAPEIS_PERS : _IMP_PAPEIS);
     const rotulo = digitado || (lista.find(p => p.valor === papel) || {}).rotulo || 'Nova coluna';
 
     const assinaturaAntiga = layout.assinatura;
@@ -776,6 +796,7 @@ function _impAdicionarColuna(li) {
 function _impMapaDoLayout(layout) {
     const C = window.ImportadorCore;
     if (_impEstado.layouts[layout.assinatura]) return _impEstado.layouts[layout.assinatura].mapa;
+    if (layout.tipo === 'persiana') return C.sugerirMapeamentoPersiana(layout.colunas);
     return layout.tipo === 'kit'
         ? C.sugerirMapeamentoKit(layout.colunas)
         : C.sugerirMapeamento(layout.colunas);
@@ -794,10 +815,12 @@ function _impPasso3HTML() {
         const amostra = dados.slice(inicio);
 
         const ehKit = layout.tipo === 'kit';
-        const modoCor = !ehKit && !!_impEstado.cores[layout.assinatura];
+        const ehPers = layout.tipo === 'persiana';
+        const modoCor = !ehKit && !ehPers && !!_impEstado.cores[layout.assinatura];
         const coresColunas = _impEstado.cores[layout.assinatura] || [];
         // Kit tem campos proprios: nada de largura, unidade ou preco por peca.
         const papeis = ehKit ? _IMP_PAPEIS_KIT
+            : ehPers ? _IMP_PAPEIS_PERS
             : (modoCor ? _IMP_PAPEIS.concat([{ valor: 'cor', rotulo: 'Cor' }]) : _IMP_PAPEIS);
 
         const papelDaColuna = ci => {
@@ -814,9 +837,9 @@ function _impPasso3HTML() {
             `<option value="${li2}" ${li2 === layout.cabecalhoIndice ? 'selected' : ''}>Linha ${li2 + 1}</option>`).join('');
         const controles = `
             <div style="display:flex;gap:16px;align-items:center;margin-bottom:10px;flex-wrap:wrap">
-                <label style="display:flex;align-items:center;gap:7px;font-size:13px;cursor:pointer">
+                ${ehPers ? '' : `<label style="display:flex;align-items:center;gap:7px;font-size:13px;cursor:pointer">
                     <input type="checkbox" ${modoCor ? 'checked' : ''} onchange="_impAlternarModoCor(${li})"> Esta aba tem preço por cor
-                </label>
+                </label>`}
                 <label style="display:flex;align-items:center;gap:7px;font-size:13px">
                     Cabeçalho: <select onchange="_impTrocarCabecalho(${li}, this.value)">${opcoesLinha}</select>
                 </label>
@@ -862,14 +885,16 @@ function _impPasso3HTML() {
                 + '</tr>';
         }).join('');
 
-        const itensDaPreview = modoCor
+        const itensDaPreview = ehPers
+            ? C.montarItensPersiana({ linhas: dados, mapa, inicio }).map(it => Object.assign(it, { aba: abaPreview }))
+            : modoCor
             ? C.expandirPorCor({ linhas: dados, cabecalhoIndice: layout.cabecalhoIndice, mapa, colunasCor: coresColunas, colunas: layout.colunas, tipo: layout.tipo, aba: abaPreview })
             : C.montarItens({ linhas: dados, cabecalhoIndice: layout.cabecalhoIndice, mapa, tipo: layout.tipo, aba: abaPreview });
         const qtd = _impSemExcluidas(itensDaPreview).length;
         const tirados = itensDaPreview.length - qtd;
 
         return `<div class="card" style="margin-bottom:14px" id="imp-layout-${li}">
-            <h4 style="margin:0 0 4px;color:var(--dark)">${layout.tipo === 'tecido' ? 'Tecidos' : 'Materiais'} — ${layout.abas.length} aba(s)</h4>
+            <h4 style="margin:0 0 4px;color:var(--dark)">${layout.tipo === 'tecido' ? 'Tecidos' : (ehPers ? 'Persianas' : 'Materiais')} — ${layout.abas.length} aba(s)</h4>
             <p style="font-size:12px;color:var(--muted);margin:0 0 10px">${escapeHtml(layout.abas.join(', '))}</p>
             ${controles}
             <div class="imp-mapa-scroll"><table class="imp-mapa-tabela"><thead><tr>${cabecalhos}</tr></thead><tbody>${corpo}</tbody></table></div>
@@ -913,7 +938,8 @@ function _impTrocarCabecalho(indiceLayout, valor) {
     // automatica ja faz quando nao acha cabecalho nenhum.
     const colunas = indice === -1 ? _impRotulosPosicionais(dados) : (dados[indice] || []).map(c => C.normalizarNome(c));
     _impEstado.layouts[layout.assinatura] = {
-        mapa: layout.tipo === 'kit' ? C.sugerirMapeamentoKit(colunas) : C.sugerirMapeamento(colunas),
+        mapa: layout.tipo === 'persiana' ? C.sugerirMapeamentoPersiana(colunas)
+            : (layout.tipo === 'kit' ? C.sugerirMapeamentoKit(colunas) : C.sugerirMapeamento(colunas)),
         cabecalhoIndice: indice
     };
     _impRenderPreservandoRolagem(3);
@@ -1019,6 +1045,12 @@ function _impFaltasDoLayout(layout) {
     const faltas = [];
     if (mapa.codigo < 0) faltas.push('Código');
     if (mapa.nome < 0) faltas.push('Nome');
+    if (layout.tipo === 'persiana') {
+        // Persiana: modelo e custo por m² tambem sao obrigatorios; sem modo cor nem preco por peca.
+        if (mapa.modelo < 0) faltas.push('Modelo');
+        if (!(mapa.preco >= 0)) faltas.push('Custo por m²');
+        return faltas;
+    }
     if (layout.tipo === 'kit') {
         // Kit nao tem preco por peca nem modo cor: o preco e obrigatorio e ponto.
         if (!(mapa.preco >= 0)) faltas.push('Preço');
@@ -1130,6 +1162,16 @@ function _impColetarItens() {
             itens.push(...kits);
             return;
         }
+        if (tipo === 'persiana') {
+            // Persiana vai para db.persianas: campos proprios (modelo, limites, m²).
+            const pers = C.montarItensPersiana({
+                linhas: dados, mapa: layout.mapa,
+                inicio: layout.cabecalhoIndice >= 0 ? layout.cabecalhoIndice + 1 : 0
+            });
+            pers.forEach(p => { p.aba = aba; p.tipo = 'persiana'; });
+            itens.push(...pers);
+            return;
+        }
         const cores = _impEstado.cores[assinatura];
         if (cores && cores.length) {
             itens.push(...C.expandirPorCor({ linhas: dados, cabecalhoIndice: layout.cabecalhoIndice, mapa: layout.mapa, colunasCor: cores, colunas, tipo, aba }));
@@ -1148,13 +1190,15 @@ function _impPrepararConferencia() {
     // Kits seguem por outra classificacao: o codigo deles disputa com kits,
     // materiais e tecidos, e o destino e db.kits.
     const itensKit = todos.filter(i => i.tipo === 'kit');
+    const itensPers = todos.filter(i => i.tipo === 'persiana');
     const grupos = C.classificar({
-        itens: todos.filter(i => i.tipo !== 'kit'),
+        itens: todos.filter(i => i.tipo !== 'kit' && i.tipo !== 'persiana'),
         catalogo: db.catalogo,
         materiais: db.materiais,
         fornecedorId: _impEstado.fornecedor.id
     });
     _impPrepararKits(itensKit);
+    _impPrepararPersianas(itensPers);
     // marcado/markup por entrada, decididos aqui e editaveis na tela
     const preparar = (lista, marcadoPadrao, markupFn) => lista.forEach(e => {
         e.marcado = marcadoPadrao;
@@ -1194,7 +1238,7 @@ function _impPrepararKits(itens) {
     const C = window.ImportadorCore;
     if (!itens.length) { _impEstado.gruposKit = null; return; }
     const grupos = C.classificarKits({
-        itens, kits: db.kits, catalogo: db.catalogo, materiais: db.materiais
+        itens, kits: db.kits, catalogo: db.catalogo, materiais: db.materiais, persianas: db.persianas
     });
     const margemInicial = () => (_impEstado.margemModo === 'item' ? null : _impEstado.markupPadrao);
     const preparar = (lista, marcado) => lista.forEach(e => {
@@ -1301,7 +1345,7 @@ function _impReclassificarKits() {
         if (it.preco_custo === null) faltas.push('preço');
         it.problema = faltas.length ? 'Falta ' + faltas.join(', ') : null;
     });
-    const grupos = C.classificarKits({ itens, kits: db.kits, catalogo: db.catalogo, materiais: db.materiais });
+    const grupos = C.classificarKits({ itens, kits: db.kits, catalogo: db.catalogo, materiais: db.materiais, persianas: db.persianas });
     _IMP_GRUPOS_KIT.forEach(d => (grupos[d.chave] || []).forEach(e => {
         const guardado = antes.get(e.item);
         e.markup = guardado ? guardado.markup : null;
@@ -1319,6 +1363,169 @@ function _impDecisoesDeKit() {
         if (!e.marcado) return;
         if (def.chave === 'conflitos' || def.chave === 'problemas') {
             barradas.push('• ' + (e.item.codigo || '(sem código)') + ': ' + (e.motivo || e.item.problema || 'pendência'));
+            return;
+        }
+        decisoes.push({ item: e.item, existente: e.existente || null, markup: e.markup,
+                        acao: e.existente ? 'atualizar' : 'criar' });
+    }));
+    return { decisoes, barradas };
+}
+
+// ── Persianas dentro do fluxo normal ────────────────────────────────────────
+// Mesmo molde dos kits: lista e classificação próprias (db.persianas), sem
+// passar pelo caminho de tecido/material.
+
+const _IMP_GRUPOS_PERS = [
+    { chave: 'novos',       titulo: 'Persianas novas',            ajuda: 'Serão criadas na categoria Persianas, cobradas por m².' },
+    { chave: 'atualizados', titulo: 'Persianas atualizadas',      ajuda: 'Persiana que já existe com este código: custo, preço e dados são atualizados. O saldo em estoque é preservado.' },
+    { chave: 'conflitos',   titulo: 'Persianas com conflito',     ajuda: 'O código já pertence a outro item do sistema (ou a outro fornecedor), ou o nome e modelo já existem. Edite ou deixe desmarcado.' },
+    { chave: 'problemas',   titulo: 'Persianas com problema',     ajuda: 'Falta código, modelo, nome ou custo, ou a unidade não é m². Corrija o que falta ou deixe desmarcado.' }
+];
+
+function _impPrepararPersianas(itens) {
+    const C = window.ImportadorCore;
+    if (!itens.length) { _impEstado.gruposPers = null; return; }
+    const grupos = C.classificarPersianas({
+        itens, persianas: db.persianas, kits: db.kits, catalogo: db.catalogo, materiais: db.materiais,
+        fornecedorId: _impEstado.fornecedor.id
+    });
+    const margemInicial = () => (_impEstado.margemModo === 'item' ? null : _impEstado.markupPadrao);
+    const preparar = (lista, marcado, herdaMargem) => lista.forEach(e => {
+        e.marcado = marcado;
+        // Persiana que já existe mantém a margem dela; sem margem registrada, vale a escolhida na importação.
+        const doExistente = herdaMargem && e.existente ? C.markupDeExistente(e.existente) : null;
+        e.markup = doExistente !== null ? doExistente : margemInicial();
+    });
+    preparar(grupos.novos, true, false);
+    preparar(grupos.atualizados, true, true);
+    preparar(grupos.conflitos, false, false);
+    preparar(grupos.problemas, false, false);
+    _impEstado.gruposPers = grupos;
+}
+
+function _impTemPersianas() {
+    const g = _impEstado.gruposPers;
+    return !!g && _IMP_GRUPOS_PERS.some(d => (g[d.chave] || []).length);
+}
+
+function _impMarcadosPers() {
+    const g = _impEstado.gruposPers;
+    if (!g) return 0;
+    return _IMP_GRUPOS_PERS.reduce((n, d) => n + (g[d.chave] || []).filter(e => e.marcado).length, 0);
+}
+
+function _impBlocosDePersianaHTML() {
+    const C = window.ImportadorCore;
+    if (!_impTemPersianas()) return '';
+    return _IMP_GRUPOS_PERS.map(def => {
+        const lista = _impEstado.gruposPers[def.chave] || [];
+        if (!lista.length) return '';
+        const linhas = lista.map((e, i) => {
+            const it = e.item;
+            const venda = C.aplicarMarkup(it.preco_custo, e.markup);
+            const motivo = e.motivo || it.problema;
+            const alerta = motivo ? `<div style="font-size:11px;color:var(--muted)">⚠ ${escapeHtml(motivo)}</div>` : '';
+            const antes = e.existente && def.chave === 'atualizados'
+                ? `<div style="font-size:11px;color:var(--muted)">antes: custo ${_impMoeda(e.existente.preco_custo || 0)} · venda ${_impMoeda(e.existente.preco || 0)}</div>`
+                : '';
+            const limites = [it.area_minima ? 'mín. ' + it.area_minima + ' m²' : '', it.largura_max ? 'larg. máx. ' + it.largura_max + ' m' : '', it.altura_max ? 'alt. máx. ' + it.altura_max + ' m' : '']
+                .filter(Boolean).join(' · ');
+            return `<tr>
+                <td><input type="checkbox" ${e.marcado ? 'checked' : ''} onchange="_impAlternarMarcadoPers('${def.chave}', ${i})"></td>
+                <td style="font-size:12px;color:var(--muted)">${escapeHtml(it.aba || '')}</td>
+                <td><input value="${escapeHtml(it.codigo)}" style="width:100px;font-size:12px" onchange="_impEditarCampoPers('${def.chave}', ${i}, 'codigo', this.value)"></td>
+                <td><input value="${escapeHtml(it.modelo || '')}" style="width:100px;font-size:12px" onchange="_impEditarCampoPers('${def.chave}', ${i}, 'modelo', this.value)"></td>
+                <td><input value="${escapeHtml(it.nome)}" style="width:130px;font-size:12px" onchange="_impEditarCampoPers('${def.chave}', ${i}, 'nome', this.value)">${alerta}<div style="font-size:11px;color:var(--muted)">${escapeHtml(limites)}</div></td>
+                <td><input type="text" inputmode="decimal" data-moeda placeholder="R$ 0,00" value="${it.preco_custo === null ? '' : MascarasCore.formatarMoeda(it.preco_custo)}" style="width:85px;font-size:12px" onchange="_impEditarCampoPers('${def.chave}', ${i}, 'preco_custo', this.value)"></td>
+                <td><input type="number" step="1" value="${e.markup === null ? '' : e.markup}" style="width:65px;font-size:12px" onchange="_impEditarCampoPers('${def.chave}', ${i}, 'markup', this.value)"></td>
+                <td>${_impMoeda(venda)}${antes}</td>
+            </tr>`;
+        }).join('');
+        return `<div class="card" style="margin-bottom:14px">
+            <h4 style="margin:0 0 2px;color:var(--dark)">${def.titulo} <span style="color:var(--muted);font-weight:400">(${lista.length})</span></h4>
+            <p style="font-size:12px;color:var(--muted);margin:0 0 10px">${def.ajuda}</p>
+            <div data-painel="pers-${def.chave}" style="max-height:260px;overflow:auto"><table>
+                <thead><tr><th style="width:30px"></th><th>Aba</th><th>Código</th><th>Modelo</th><th>Nome</th><th>Custo por m²</th><th>Margem %</th><th>Venda por m²</th></tr></thead>
+                <tbody>${linhas}</tbody>
+            </table></div>
+        </div>`;
+    }).join('');
+}
+
+function _impAlternarMarcadoPers(chave, i) {
+    _impRenderPasso4Preservando(() => {
+        const e = _impEstado.gruposPers[chave][i];
+        e.marcado = !e.marcado;
+    });
+}
+
+function _impEditarCampoPers(chave, i, campo, valor) {
+    const C = window.ImportadorCore;
+    _impRenderPasso4Preservando(() => {
+        const e = _impEstado.gruposPers[chave][i];
+        if (campo === 'markup') {
+            const v = parseFloat(valor);
+            e.markup = isFinite(v) ? v : null;
+        } else if (campo === 'preco_custo') {
+            const p = C.normalizarPreco(valor);
+            e.item.preco_custo = p.ok && p.valor > 0 ? p.valor : null;
+        } else if (campo === 'codigo') {
+            e.item.codigo = C.normalizarCodigo(valor).codigo;
+        } else {
+            e.item[campo] = C.normalizarNome(valor);
+        }
+        if (campo === 'codigo' || campo === 'modelo' || campo === 'nome' || campo === 'preco_custo') _impReclassificarPersianas();
+    });
+}
+
+// Código, modelo, nome e custo mudam a classificação: reclassifica preservando
+// margem e marcação, casadas pelo próprio objeto `item`.
+function _impReclassificarPersianas() {
+    const C = window.ImportadorCore;
+    const antes = new Map();
+    _IMP_GRUPOS_PERS.forEach(d => (_impEstado.gruposPers[d.chave] || []).forEach(e => {
+        antes.set(e.item, { markup: e.markup, marcado: e.marcado });
+    }));
+    const itens = [...antes.keys()];
+    itens.forEach(it => {
+        const faltas = [];
+        if (!it.codigo) faltas.push('código');
+        if (!it.modelo) faltas.push('modelo');
+        if (!it.nome) faltas.push('nome');
+        if (it.preco_custo === null) faltas.push('custo por m²');
+        const todos = (faltas.length ? ['Falta ' + faltas.join(', ')] : []).concat(it.fixos || []);
+        it.problema = todos.length ? todos.join('; ') : null;
+    });
+    const grupos = C.classificarPersianas({
+        itens, persianas: db.persianas, kits: db.kits, catalogo: db.catalogo, materiais: db.materiais,
+        fornecedorId: _impEstado.fornecedor.id
+    });
+    _IMP_GRUPOS_PERS.forEach(d => (grupos[d.chave] || []).forEach(e => {
+        const guardado = antes.get(e.item);
+        e.markup = guardado ? guardado.markup : null;
+        e.marcado = guardado ? guardado.marcado : false;
+    }));
+    _impEstado.gruposPers = grupos;
+}
+
+// Decisões de persiana a gravar, e as pendências que impedem a gravação.
+// `outras` são as decisões de tecido/material/kit: um código não pode valer
+// para duas categorias na mesma importação.
+function _impDecisoesDePersianas(outras) {
+    const decisoes = [];
+    const barradas = [];
+    if (!_impEstado.gruposPers) return { decisoes, barradas };
+    const C = window.ImportadorCore;
+    const usados = new Set((outras || []).filter(d => d.item && d.acao !== 'ignorar')
+        .map(d => C.normalizarCodigo(d.item.codigo).codigo));
+    _IMP_GRUPOS_PERS.forEach(def => (_impEstado.gruposPers[def.chave] || []).forEach(e => {
+        if (!e.marcado) return;
+        if (def.chave === 'conflitos' || def.chave === 'problemas') {
+            barradas.push('• ' + (e.item.codigo || '(sem código)') + ': ' + (e.motivo || e.item.problema || 'pendência'));
+            return;
+        }
+        if (usados.has(e.item.codigo)) {
+            barradas.push('• ' + e.item.codigo + ': o código também está sendo gravado como tecido, material ou kit nesta importação');
             return;
         }
         decisoes.push({ item: e.item, existente: e.existente || null, markup: e.markup,
@@ -1705,14 +1912,14 @@ function _impPasso4HTML() {
         </div>` : '';
 
     const marcados = _IMP_GRUPOS.reduce((n, d) => n + g[d.chave].filter(e => e.marcado).length, 0)
-        + _impMarcadosKit();
+        + _impMarcadosKit() + _impMarcadosPers();
 
     return `
     <p style="font-size:13px;color:var(--muted);margin-bottom:12px">Confira e ajuste o que quiser. Só as linhas marcadas serão gravadas.</p>
     ${campoBuscaHTML}
     ${_impPainelDuplicadosHTML()}
     ${_impPainelPendenciasHTML()}
-    ${blocos}${sumiram}${_impBlocosDeKitHTML()}
+    ${blocos}${sumiram}${_impBlocosDeKitHTML()}${_impBlocosDePersianaHTML()}
     <label style="display:flex;align-items:center;gap:8px;font-size:13px;margin:6px 0 14px;cursor:pointer">
         <input type="checkbox" id="imp-salvar-perfil" checked> Salvar este mapeamento como perfil deste fornecedor
     </label>
@@ -1786,7 +1993,7 @@ function _impMontarRolosInfinitos(catalogo) {
     return novos;
 }
 
-function _impSalvarSnapshot(resumo, mudancas, rKit, rolosCriados) {
+function _impSalvarSnapshot(resumo, mudancas, rKit, rolosCriados, rPers) {
     localStorage.setItem(CHAVE_SNAPSHOT, JSON.stringify({
         quando: new Date().toISOString(),
         versao: 4,
@@ -1798,7 +2005,10 @@ function _impSalvarSnapshot(resumo, mudancas, rKit, rolosCriados) {
         // Uma importação pode trazer produtos e kits na mesma passada; o
         // desfazer tem de reverter as duas coisas de uma vez.
         resumoKit: rKit ? rKit.resumo : null,
-        mudancasKit: rKit ? rKit.mudancas : null
+        mudancasKit: rKit ? rKit.mudancas : null,
+        // Persianas importadas na mesma passada (lista propria, db.persianas).
+        resumoPers: rPers ? rPers.resumo : null,
+        mudancasPers: rPers ? rPers.mudancas : null
     }));
 }
 
@@ -1807,11 +2017,27 @@ async function _impGravar() {
     const decisoes = _impMontarDecisoes();
 
     const { decisoes: decisoesKit, barradas } = _impDecisoesDeKit();
-    const vaiGravar = decisoes.filter(d => d.acao !== 'ignorar').length + decisoesKit.length;
+    const { decisoes: decisoesPers, barradas: barradasPers } = _impDecisoesDePersianas(decisoes.concat(decisoesKit));
+    const vaiGravar = decisoes.filter(d => d.acao !== 'ignorar').length + decisoesKit.length + decisoesPers.length;
     if (!vaiGravar) { await showAlert('Nenhuma linha marcada para gravar.', '⚠️'); return; }
 
     if (barradas.length) {
         await showAlert('Resolva estas pendências nos kits antes de gravar:\n\n' + barradas.join('\n'), '⚠️');
+        return;
+    }
+
+    if (barradasPers.length) {
+        await showAlert('Resolva estas pendências nas persianas antes de gravar:\n\n' + barradasPers.join('\n'), '⚠️');
+        return;
+    }
+
+    // Persiana tem codigo unico no sistema: tecido/material marcado nao pode
+    // reaproveitar o codigo de uma persiana que ja existe.
+    const persExistentes = new Set((db.persianas || []).map(p => C.normalizarCodigo(p.referencia).codigo).filter(Boolean));
+    const colisoes = decisoes.filter(d => d.item && d.acao !== 'ignorar' && persExistentes.has(C.normalizarCodigo(d.item.codigo).codigo));
+    if (colisoes.length) {
+        await showAlert('Estes códigos já pertencem a persianas cadastradas:\n\n'
+            + colisoes.map(d => '• ' + d.item.codigo).join('\n') + '\n\nEdite o código ou deixe a linha desmarcada.', '⚠️');
         return;
     }
 
@@ -1834,6 +2060,14 @@ async function _impGravar() {
         agora: Date.now()
     }) : null;
 
+    const rPers = decisoesPers.length ? C.aplicarImportacaoPersianas({
+        decisoes: decisoesPers,
+        persianas: db.persianas,
+        fornecedor: _impEstado.fornecedor,
+        estoqueInfinito: _impEstado.estoqueModo === 'infinito',
+        agora: Date.now()
+    }) : null;
+
     const r = C.aplicarImportacao({
         decisoes,
         catalogo: db.catalogo,
@@ -1851,7 +2085,7 @@ async function _impGravar() {
     // Snapshot antes de tocar no db: se ele nao couber no armazenamento, nada e
     // gravado — melhor não importar do que importar sem poder desfazer.
     try {
-        _impSalvarSnapshot(r.resumo, r.mudancas, rKit, rolosInfinitos.map(x => x.id));
+        _impSalvarSnapshot(r.resumo, r.mudancas, rKit, rolosInfinitos.map(x => x.id), rPers);
     } catch (e) {
         await showAlert('Não foi possível preparar o "desfazer" desta importação'
             + (e && e.message ? ' (' + e.message + ')' : '')
@@ -1864,11 +2098,13 @@ async function _impGravar() {
     const catalogoAntes = db.catalogo;
     const materiaisAntes = db.materiais;
     const kitsAntes = db.kits;
+    const persianasAntes = db.persianas;
     const estoqueAntesDaGravacao = db.estoque.slice();
     try {
         db.catalogo = r.catalogo;
         db.materiais = r.materiais;
         if (rKit) db.kits = rKit.kits;
+        if (rPers) db.persianas = rPers.persianas;
         rolosInfinitos.forEach(({ nomeTecido, ...rolo }) => {
             db.estoque.push(rolo);
             registrarMovimento('Entrada', nomeTecido, 'tecido', METRAGEM_INFINITA, 'm', 'Importação — estoque infinito');
@@ -1877,18 +2113,23 @@ async function _impGravar() {
         // O resumo tem de fechar com o numero de decisoes: linhas que nao puderam
         // ser aplicadas aparecem como ignoradas, nunca somem da conta.
         const naoAplicadas = (r.naoAplicadas || []).length;
-        const criados = r.resumo.criados + (rKit ? rKit.resumo.criados : 0);
-        const atualizados = r.resumo.atualizados + (rKit ? rKit.resumo.atualizados : 0);
+        const criados = r.resumo.criados + (rKit ? rKit.resumo.criados : 0) + (rPers ? rPers.resumo.criados : 0);
+        const atualizados = r.resumo.atualizados + (rKit ? rKit.resumo.atualizados : 0) + (rPers ? rPers.resumo.atualizados : 0);
+        const sobrePersianas = rPers
+            ? ` ${rPers.resumo.criados + rPers.resumo.atualizados} persiana(s) — veja em Cadastro › Persianas.`
+            : '';
         const sobreKits = rKit
             ? ` ${rKit.resumo.criados + rKit.resumo.atualizados} kit(s) — veja em Cadastro › Kits.`
             : '';
         salvarERecarregar(`Importação concluída: ${criados} criado(s), ${atualizados} atualizado(s).`
             + sobreKits
+            + sobrePersianas
             + (naoAplicadas ? ` ${naoAplicadas} linha(s) não puderam ser gravadas.` : ''), { relancarErro: true });
     } catch (e) {
         db.catalogo = catalogoAntes;
         db.materiais = materiaisAntes;
         db.kits = kitsAntes;
+        db.persianas = persianasAntes;
         db.estoque = estoqueAntesDaGravacao;
         // Tenta devolver o armazenamento ao estado anterior: syncDB grava sc_cat
         // antes de sc_mat, entao uma falha no meio pode ter persistido so metade.
@@ -1944,13 +2185,15 @@ async function desfazerUltimaImportacao() {
 
     // Uma importação pode ter trazido produtos e kits na mesma passada.
     const temKits = !!(snap.mudancasKit && snap.resumoKit);
-    const criados = snap.resumo.criados + (temKits ? snap.resumoKit.criados : 0);
-    const atualizados = snap.resumo.atualizados + (temKits ? snap.resumoKit.atualizados : 0);
+    const temPers = !!(snap.mudancasPers && snap.resumoPers);
+    const criados = snap.resumo.criados + (temKits ? snap.resumoKit.criados : 0) + (temPers ? snap.resumoPers.criados : 0);
+    const atualizados = snap.resumo.atualizados + (temKits ? snap.resumoKit.atualizados : 0) + (temPers ? snap.resumoPers.atualizados : 0);
     const quando = new Date(snap.quando).toLocaleString('pt-BR');
     const msg = `Desfazer a importação de ${quando}?\n\n`
         + `${criados} item(ns) criado(s) serão apagados e `
         + `${atualizados} item(ns) atualizado(s) voltarão ao preço, nome e unidade anteriores.\n\n`
         + (temKits ? 'Kit que já recebeu saldo em estoque é mantido.\n\n' : '')
+        + (temPers ? 'Persiana que já recebeu saldo em estoque é mantida.\n\n' : '')
         + `Atenção: qualquer alteração feita nesses produtos depois da importação será perdida. `
         + `O estoque e as movimentações não são tocados.`;
     if (!await showConfirm(msg, '↩️', 'Desfazer', 'Cancelar')) return;
@@ -1960,20 +2203,23 @@ async function desfazerUltimaImportacao() {
     // verdade, so existem para o tecido aparecer na lista.
     const rolosFora = new Set((snap.rolosCriados || []).map(String));
     const rKit = temKits ? C.desfazerImportacaoKits({ kits: db.kits, mudancas: snap.mudancasKit }) : null;
+    const rPers = temPers ? C.desfazerImportacaoPersianas({ persianas: db.persianas, mudancas: snap.mudancasPers }) : null;
 
     const catalogoAntes = db.catalogo;
     const materiaisAntes = db.materiais;
     const kitsAntes = db.kits;
+    const persianasAntes = db.persianas;
     const estoqueAntes = db.estoque;
     const snapshotBruto = localStorage.getItem(CHAVE_SNAPSHOT);
     try {
         db.catalogo = r.catalogo;
         db.materiais = r.materiais;
         if (rKit) db.kits = rKit.kits;
+        if (rPers) db.persianas = rPers.persianas;
         if (rolosFora.size) db.estoque = db.estoque.filter(x => !rolosFora.has(String(x.id)));
         localStorage.removeItem(CHAVE_SNAPSHOT);
-        const mantidos = r.resumo.mantidos + (rKit ? rKit.resumo.mantidos : 0);
-        const sumidos = r.resumo.sumidos + (rKit ? rKit.resumo.sumidos : 0);
+        const mantidos = r.resumo.mantidos + (rKit ? rKit.resumo.mantidos : 0) + (rPers ? rPers.resumo.mantidos : 0);
+        const sumidos = r.resumo.sumidos + (rKit ? rKit.resumo.sumidos : 0) + (rPers ? rPers.resumo.sumidos : 0);
         const extras = [];
         if (mantidos) extras.push(`${mantidos} item(ns) foram mantidos por já terem estoque`);
         if (sumidos) extras.push(`${sumidos} item(ns) já não existiam`);
@@ -1982,6 +2228,7 @@ async function desfazerUltimaImportacao() {
         db.catalogo = catalogoAntes;
         db.materiais = materiaisAntes;
         db.kits = kitsAntes;
+        db.persianas = persianasAntes;
         db.estoque = estoqueAntes;
         try { syncDB({ silencioso: true }); } catch (e2) { /* nada mais a fazer aqui */ }
         // o desfazer continua disponivel: nada foi revertido

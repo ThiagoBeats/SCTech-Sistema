@@ -66,7 +66,7 @@ test('o passo 2 oferece Kit ao lado de Tecido e Material', async ({ page }) => {
     await page.click('#imp-corpo button:has-text("Continuar")');
 
     const opcoes = await page.locator('#imp-corpo tbody select').first().locator('option').allInnerTexts();
-    expect(opcoes).toEqual(['Tecido', 'Material', 'Kit', 'Ignorar']);
+    expect(opcoes).toEqual(['Tecido', 'Material', 'Kit', 'Persiana', 'Ignorar']);
 
     // o atalho separado deixou de existir
     expect(await page.locator('button:has-text("Importar kits prontos")').count()).toBe(0);

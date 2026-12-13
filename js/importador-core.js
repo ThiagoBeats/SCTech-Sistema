@@ -253,6 +253,9 @@
         const nome = normalizarNome(nomeAba).toUpperCase();
         if (nome === 'CAPA' || nome === '') return 'ignorar';
         const cols = (colunas || []).map(c => normalizarNome(c));
+        // Persiana: o nome da aba diz, ou há coluna de área mínima de cobrança
+        // (coisa que tecido e material nunca têm).
+        if (/PERSIANA/i.test(nome) || cols.some(c => /^[AÁ]REA\s*M[ÍI]N|M[ÍI]N.*COBRAN|COBRAN.*M[ÍI]N/i.test(c))) return 'persiana';
         if (cols.some(c => /LARGURA/i.test(c))) return 'tecido';
         return 'material';
     }
@@ -1141,9 +1144,9 @@
         return itens;
     }
 
-    // Índice dos códigos já ocupados no sistema inteiro: kits, materiais e
-    // tecidos. Código é único em todo o sistema, não só dentro dos kits.
-    function indexarCodigosOcupados(kits, catalogo, materiais) {
+    // Índice dos códigos já ocupados no sistema inteiro: kits, materiais,
+    // tecidos e (quando informadas) persianas. Código é único em todo o sistema, não só dentro dos kits.
+    function indexarCodigosOcupados(kits, catalogo, materiais, persianas) {
         const porCodigo = new Map();
         const registrar = (lista, tipo) => (lista || []).forEach(r => {
             const cod = normalizarCodigo(r.referencia).codigo;
@@ -1152,6 +1155,7 @@
         registrar(kits, 'kit');
         registrar(catalogo, 'tecido');
         registrar(materiais, 'material');
+        registrar(persianas, 'persiana');
         return porCodigo;
     }
 
@@ -1161,7 +1165,7 @@
     function classificarKits(opcoes) {
         const itens = opcoes.itens || [];
         const kits = opcoes.kits || [];
-        const porCodigo = indexarCodigosOcupados(kits, opcoes.catalogo, opcoes.materiais);
+        const porCodigo = indexarCodigosOcupados(kits, opcoes.catalogo, opcoes.materiais, opcoes.persianas);
         const r = { novos: [], atualizados: [], conflitos: [], problemas: [] };
         const vistosNoLote = new Map();
 
@@ -1183,6 +1187,7 @@
             }
             const deQuem = dono.tipo === 'tecido' ? 'um tecido'
                 : dono.tipo === 'material' ? 'um material'
+                : dono.tipo === 'persiana' ? 'uma persiana'
                 : 'um kit de montagem';
             r.conflitos.push({ item, motivo: 'O código ' + item.codigo + ' já é de ' + deQuem + ' ("' + (dono.registro.nome || '') + '")' });
         });
@@ -1288,8 +1293,323 @@
         return { kits, resumo };
     }
 
+    // ═══════════════════════════════════════════════════════════════════
+    // PERSIANAS (vendidas por m²)
+    //
+    // Mesma ideia dos kits prontos: uma categoria à parte, com lista e campos
+    // próprios (db.persianas), que não passa pelo caminho de tecido/material.
+    // A unidade é sempre m²; a margem e o modo de estoque são os da importação.
+    // ═══════════════════════════════════════════════════════════════════
+
+    const UNIDADE_PERSIANA = 'm²';
+
+    const CAMPOS_DA_PERSIANA = ['referencia', 'modelo', 'nome', 'unidade', 'preco_custo', 'preco',
+        'area_minima', 'largura_max', 'altura_max', 'estoque_infinito', 'fornecedor_id', 'fornecedor_nome'];
+
+    // Rótulos reconhecidos por papel. A ordem em que os papéis são varridos
+    // (abaixo) importa: os mais específicos primeiro, para "Mín. cobrança" não
+    // ser tomado por preço e "Descrição" só virar nome se sobrar.
+    const _ROTULOS_PERS = {
+        codigo:      [/^c[oó]d/i, /^ref/i, /^sku$/i, /^item$/i],
+        modelo:      [/^modelo/i, /^tipo/i, /^linha/i],
+        unidade:     [/^unid/i, /^un\.?$/i],
+        area_minima: [/^[aá]rea\s*m[ií]n/i, /m[ií]n.*cobran/i, /cobran.*m[ií]n/i, /^m[ií]n/i],
+        largura_max: [/^larg.*m[aá]x/i, /^m[aá]x.*larg/i, /^larg/i],
+        altura_max:  [/^alt.*m[aá]x/i, /^m[aá]x.*alt/i, /^alt/i],
+        nome:        [/^nome/i, /^descri[cç][aã]o$/i, /^produto/i, /^persiana$/i, /^artigo/i],
+        preco:       [/^custo/i, /^pre[cç]o/i, /^valor/i, /^r\$/i, /^tabela/i]
+    };
+    const _PAPEIS_PERS = ['codigo', 'modelo', 'unidade', 'area_minima', 'largura_max', 'altura_max', 'nome', 'preco'];
+
+    function sugerirMapeamentoPersiana(colunas) {
+        const rotulos = _rotulosDaLinha(colunas);
+        const mapa = {};
+        _PAPEIS_PERS.forEach(p => { mapa[p] = -1; });
+        const tomadas = new Set();
+        _PAPEIS_PERS.forEach(papel => {
+            for (let i = 0; i < rotulos.length; i++) {
+                if (tomadas.has(i) || !rotulos[i]) continue;
+                if (_ROTULOS_PERS[papel].some(re => re.test(rotulos[i]))) {
+                    mapa[papel] = i;
+                    tomadas.add(i);
+                    break;
+                }
+            }
+        });
+        return mapa;
+    }
+
+    // Unidade da persiana: vazia vale m²; m²/m2/metro quadrado valem m²; o resto
+    // é recusado (persiana não é vendida por metro linear nem por peça).
+    function _lerUnidadePersiana(bruto) {
+        const texto = normalizarNome(bruto);
+        if (!texto) return { ok: true, texto: '' };
+        const u = texto.toLowerCase().replace(/\./g, '').replace(/\s+/g, ' ');
+        if (['m²', 'm2', 'm^2', 'm 2', 'metro quadrado', 'metros quadrados', 'metro²', 'metros²'].includes(u)) return { ok: true, texto };
+        return { ok: false, texto };
+    }
+
+    // Limite opcional (área mínima, largura/altura máximas): vazio ou zero =
+    // não configurado; texto ilegível ou negativo é problema, não é apagado.
+    function _lerLimitePersiana(bruto, rotulo) {
+        if (bruto === null || bruto === undefined) return { valor: null, erro: null };
+        let n;
+        if (typeof bruto === 'number') n = bruto;
+        else {
+            const texto = String(bruto).trim();
+            if (!texto) return { valor: null, erro: null };
+            const limpo = texto.replace(/m\s*[²2]|metros?|mts?|m\b/gi, '').replace(/\s/g, '')
+                .replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.');
+            n = limpo === '' ? NaN : Number(limpo);
+            if (!isFinite(n)) return { valor: null, erro: rotulo + ' "' + texto + '" não é um número' };
+        }
+        if (!isFinite(n) || n < 0) return { valor: null, erro: rotulo + ' não pode ser negativa' };
+        if (n === 0) return { valor: null, erro: null };
+        return { valor: Math.round(n * 1000) / 1000, erro: null };
+    }
+
+    // Lê as linhas segundo o mapeamento. Cada item sai com `problema` quando algo
+    // impede a gravação, para a conferência mostrar o motivo.
+    function montarItensPersiana(opcoes) {
+        const linhas = opcoes.linhas || [];
+        const mapa = opcoes.mapa || {};
+        const inicio = Number(opcoes.inicio) || 0;
+        const itens = [];
+        const celula = (linha, indice) => (indice >= 0 ? linha[indice] : undefined);
+
+        for (let i = inicio; i < linhas.length; i++) {
+            const linha = linhas[i];
+            if (!linha || !linha.length) continue;
+            if (linha.every(c => c === undefined || c === null || String(c).trim() === '')) continue;
+
+            const { codigo } = normalizarCodigo(celula(linha, mapa.codigo));
+            const modelo = normalizarNome(celula(linha, mapa.modelo));
+            const nome = normalizarNome(celula(linha, mapa.nome));
+            const p = normalizarPreco(celula(linha, mapa.preco));
+            const custoOk = p.ok && p.valor > 0;
+
+            const faltas = [];
+            if (!codigo) faltas.push('código');
+            if (!modelo) faltas.push('modelo');
+            if (!nome) faltas.push('nome');
+            if (!custoOk) faltas.push('custo por m²' + (p.ok ? ' (deve ser maior que zero)' : (p.motivo ? ' (' + p.motivo + ')' : '')));
+
+            // Linha sem NENHUM dos quatro é separador ou sobra da planilha.
+            if (faltas.length === 4 && !celula(linha, mapa.codigo) && !celula(linha, mapa.nome)) continue;
+
+            // `fixos`: problemas que não se corrigem na conferência (unidade e
+            // limites vêm da planilha); a tela os soma ao recalcular o que falta.
+            const fixos = [];
+
+            const un = _lerUnidadePersiana(celula(linha, mapa.unidade));
+            if (!un.ok) fixos.push('Persiana é cobrada por m² (unidade "' + un.texto + '" não aceita)');
+
+            const amin = _lerLimitePersiana(celula(linha, mapa.area_minima), 'Área mínima');
+            const lmax = _lerLimitePersiana(celula(linha, mapa.largura_max), 'Largura máxima');
+            const hmax = _lerLimitePersiana(celula(linha, mapa.altura_max), 'Altura máxima');
+            [amin, lmax, hmax].forEach(l => { if (l.erro) fixos.push(l.erro); });
+            const problemas = (faltas.length ? ['Falta ' + faltas.join(', ')] : []).concat(fixos);
+
+            itens.push({
+                linha: i,
+                codigo,
+                modelo,
+                nome,
+                unidade: UNIDADE_PERSIANA,
+                preco_custo: custoOk ? p.valor : null,
+                area_minima: amin.valor,
+                largura_max: lmax.valor,
+                altura_max: hmax.valor,
+                fixos,
+                problema: problemas.length ? problemas.join('; ') : null
+            });
+        }
+        return itens;
+    }
+
+    function _chaveNomeModelo(nome, modelo) {
+        return normalizarNome(nome).toLowerCase() + '|' + normalizarNome(modelo).toLowerCase();
+    }
+
+    // Separa o que será criado, atualizado e o que não pode entrar. Código é
+    // único no sistema inteiro (as quatro categorias); `atualizar` só vale para
+    // persiana do mesmo código (e do mesmo fornecedor, quando ela tem um).
+    // Nome + modelo iguais aos de outra persiana sem cor também é conflito: o
+    // cadastro manual recusa a mesma combinação.
+    function classificarPersianas(opcoes) {
+        const itens = opcoes.itens || [];
+        const persianas = opcoes.persianas || [];
+        const porCodigo = indexarCodigosOcupados(opcoes.kits, opcoes.catalogo, opcoes.materiais, persianas);
+        const fornecedorId = opcoes.fornecedorId;
+        const idTexto = v => (v === null || v === undefined ? '' : String(v));
+        const r = { novos: [], atualizados: [], conflitos: [], problemas: [] };
+        const codigosDoLote = new Set();
+        const nomesDoLote = new Set();
+
+        const outraComMesmoNome = (item, idProprio) => persianas.find(x =>
+            x.id !== idProprio && !normalizarNome(x.cor)
+            && _chaveNomeModelo(x.nome, x.modelo) === _chaveNomeModelo(item.nome, item.modelo));
+
+        itens.forEach(item => {
+            if (item.problema) { r.problemas.push({ item, existente: null, motivo: item.problema }); return; }
+
+            if (codigosDoLote.has(item.codigo)) {
+                r.conflitos.push({ item, existente: null, motivo: 'O código ' + item.codigo + ' aparece mais de uma vez nesta tabela' });
+                return;
+            }
+            codigosDoLote.add(item.codigo);
+
+            const chaveNome = _chaveNomeModelo(item.nome, item.modelo);
+            if (nomesDoLote.has(chaveNome)) {
+                r.conflitos.push({ item, existente: null, motivo: 'O nome "' + item.nome + '" do modelo ' + item.modelo + ' aparece mais de uma vez nesta tabela' });
+                return;
+            }
+            nomesDoLote.add(chaveNome);
+
+            const dono = porCodigo.get(item.codigo);
+            if (!dono) {
+                const igual = outraComMesmoNome(item, null);
+                if (igual) {
+                    r.conflitos.push({ item, existente: igual, motivo: 'O nome "' + item.nome + '" do modelo ' + item.modelo + ' já é usado pelo código ' + (igual.referencia || '(sem código)') });
+                    return;
+                }
+                r.novos.push({ item, existente: null, motivo: null });
+                return;
+            }
+
+            if (dono.tipo === 'persiana') {
+                const existente = dono.registro;
+                if (fornecedorId !== undefined && existente.fornecedor_id !== null && existente.fornecedor_id !== undefined
+                    && idTexto(existente.fornecedor_id) !== idTexto(fornecedorId)) {
+                    r.conflitos.push({ item, existente, motivo: 'O código ' + item.codigo + ' já pertence a "' + existente.nome + '" de outro fornecedor' });
+                    return;
+                }
+                const igual = outraComMesmoNome(item, existente.id);
+                if (igual) {
+                    r.conflitos.push({ item, existente: igual, motivo: 'O nome "' + item.nome + '" do modelo ' + item.modelo + ' já é usado pelo código ' + (igual.referencia || '(sem código)') });
+                    return;
+                }
+                r.atualizados.push({ item, existente, motivo: null });
+                return;
+            }
+            const deQuem = dono.tipo === 'tecido' ? 'um tecido'
+                : dono.tipo === 'material' ? 'um material'
+                : 'um kit';
+            r.conflitos.push({ item, existente: dono.registro, motivo: 'O código ' + item.codigo + ' já é de ' + deQuem + ' ("' + (dono.registro.nome || '') + '")' });
+        });
+
+        return r;
+    }
+
+    function _fotografarPersiana(registro) {
+        const antes = {};
+        CAMPOS_DA_PERSIANA.forEach(campo => {
+            if (Object.prototype.hasOwnProperty.call(registro, campo)) antes[campo] = registro[campo];
+        });
+        return antes;
+    }
+
+    // Grava as persianas decididas. Devolve uma cópia da lista — quem chama é
+    // que troca a lista viva. Saldo, mínimo, foto, cor e coleção nunca são tocados
+    // numa atualização.
+    function aplicarImportacaoPersianas(opcoes) {
+        const persianas = (opcoes.persianas || []).map(p => Object.assign({}, p));
+        const fornecedor = opcoes.fornecedor || null;
+        const estoqueInfinito = !!opcoes.estoqueInfinito;
+        const resumo = { criados: 0, atualizados: 0, ignorados: 0 };
+        const mudancas = { criados: [], atualizados: [] };
+
+        let maiorId = -1;
+        persianas.forEach(p => { if (p.id > maiorId) maiorId = p.id; });
+        let proximoId = Math.max(Number(opcoes.agora) || Date.now(), maiorId + 1);
+
+        (opcoes.decisoes || []).forEach(decisao => {
+            const item = decisao.item;
+            if (!item || decisao.acao === 'ignorar') { resumo.ignorados++; return; }
+            if (decisao.acao !== 'criar' && decisao.acao !== 'atualizar') { resumo.ignorados++; return; }
+
+            const precoCusto = Number(item.preco_custo) || 0;
+            const preco = aplicarMarkup(precoCusto, decisao.markup);
+            const codigo = normalizarCodigo(item.codigo).codigo;
+
+            if (decisao.acao === 'atualizar') {
+                const alvo = decisao.existente ? persianas.find(p => p.id === decisao.existente.id) : null;
+                if (!alvo) { resumo.ignorados++; return; }
+                mudancas.atualizados.push({ id: alvo.id, antes: _fotografarPersiana(alvo) });
+                alvo.referencia = codigo;
+                alvo.modelo = item.modelo;
+                alvo.nome = item.nome;
+                alvo.unidade = UNIDADE_PERSIANA;
+                alvo.preco_custo = precoCusto;
+                alvo.preco = preco;
+                // Limite em branco na tabela não apaga o que já estava configurado.
+                if (item.area_minima !== null && item.area_minima !== undefined) alvo.area_minima = item.area_minima;
+                if (item.largura_max !== null && item.largura_max !== undefined) alvo.largura_max = item.largura_max;
+                if (item.altura_max !== null && item.altura_max !== undefined) alvo.altura_max = item.altura_max;
+                alvo.estoque_infinito = estoqueInfinito;
+                if (fornecedor) { alvo.fornecedor_id = fornecedor.id; alvo.fornecedor_nome = fornecedor.nome; }
+                resumo.atualizados++;
+                return;
+            }
+
+            const novo = {
+                id: proximoId++,
+                referencia: codigo,
+                modelo: item.modelo,
+                nome: item.nome,
+                colecao: '',
+                cor: '',
+                unidade: UNIDADE_PERSIANA,
+                preco_custo: precoCusto,
+                preco,
+                area_minima: item.area_minima === undefined ? null : item.area_minima,
+                largura_max: item.largura_max === undefined ? null : item.largura_max,
+                altura_max: item.altura_max === undefined ? null : item.altura_max,
+                fornecedor_id: fornecedor ? fornecedor.id : null,
+                fornecedor_nome: fornecedor ? fornecedor.nome : '',
+                imagem: '',
+                estoque_atual: 0,
+                min_estoque: 0,
+                estoque_infinito: estoqueInfinito
+            };
+            persianas.push(novo);
+            mudancas.criados.push({ id: novo.id });
+            resumo.criados++;
+        });
+
+        return { persianas, resumo, mudancas };
+    }
+
+    function desfazerImportacaoPersianas(opcoes) {
+        const persianas = (opcoes.persianas || []).map(p => Object.assign({}, p));
+        const mudancas = opcoes.mudancas || { criados: [], atualizados: [] };
+        const resumo = { removidos: 0, revertidos: 0, sumidos: 0, mantidos: 0 };
+
+        (mudancas.criados || []).forEach(c => {
+            const i = persianas.findIndex(p => p.id === c.id);
+            if (i === -1) { resumo.sumidos++; return; }
+            // Persiana que já recebeu saldo fica: apagá-la deixaria saldo órfão.
+            if (Number(persianas[i].estoque_atual) > 0) { resumo.mantidos++; return; }
+            persianas.splice(i, 1);
+            resumo.removidos++;
+        });
+
+        (mudancas.atualizados || []).forEach(a => {
+            const alvo = persianas.find(p => p.id === a.id);
+            if (!alvo) { resumo.sumidos++; return; }
+            CAMPOS_DA_PERSIANA.forEach(campo => {
+                if (Object.prototype.hasOwnProperty.call(a.antes || {}, campo)) alvo[campo] = a.antes[campo];
+                else delete alvo[campo];
+            });
+            resumo.revertidos++;
+        });
+
+        return { persianas, resumo };
+    }
+
     const api = { normalizarNome, normalizarCodigo, normalizarPreco, normalizarLargura, motivoLarguraIlegivel, detectarCabecalho, ehLinhaDeProduto, sugerirMapeamento, sugerirTipoAba, montarItens, markupDeExistente, aplicarMarkup, indexarExistentes, classificar, aplicarImportacao, desfazerImportacao, resolverAcao, validarDecisoes, validarDecisoesDetalhado, assinaturaDoLayout, montarPerfil, perfilDoFornecedor, codigoLivre, nomeLivre, agruparLinhasPdf, expandirPorCor, lerColados, CAMPOS_DO_IMPORTADOR,
-        sugerirMapeamentoKit, montarItensKit, indexarCodigosOcupados, classificarKits, aplicarImportacaoKits, desfazerImportacaoKits, CAMPOS_DO_KIT };
+        sugerirMapeamentoKit, montarItensKit, indexarCodigosOcupados, classificarKits, aplicarImportacaoKits, desfazerImportacaoKits, CAMPOS_DO_KIT,
+        sugerirMapeamentoPersiana, montarItensPersiana, classificarPersianas, aplicarImportacaoPersianas, desfazerImportacaoPersianas, CAMPOS_DA_PERSIANA, UNIDADE_PERSIANA };
 
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     if (raiz) raiz.ImportadorCore = api;
