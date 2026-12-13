@@ -2130,3 +2130,250 @@ test('desfazer mantem o kit criado que ja tem saldo', () => {
     assert.strictEqual(des.kits.length, 1, 'apagar deixaria saldo orfao');
     assert.strictEqual(des.resumo.mantidos, 1);
 });
+
+// ─── Persianas ──────────────────────────────────────────────────────────
+
+const CAB_PERS = ['Cód.', 'Descrição', 'Modelo', 'Unid.', 'Valor m²', 'Mín. cobrança', 'Largura máx.', 'Altura máx.'];
+
+function itensPers(linhas, colunas) {
+    const mapa = C.sugerirMapeamentoPersiana(colunas || CAB_PERS);
+    return C.montarItensPersiana({ linhas, mapa, inicio: 0 });
+}
+
+test('persiana: sugestao de papeis com cabecalhos variados', () => {
+    const m = C.sugerirMapeamentoPersiana(CAB_PERS);
+    assert.deepStrictEqual(m, { codigo: 0, nome: 1, modelo: 2, cor: -1, unidade: 3, preco: 4, area_minima: 5, largura_max: 6, altura_max: 7 });
+    const m2 = C.sugerirMapeamentoPersiana(['SKU', 'Produto', 'Tipo', 'Custo', 'Área mínima']);
+    assert.strictEqual(m2.codigo, 0);
+    assert.strictEqual(m2.nome, 1);
+    assert.strictEqual(m2.modelo, 2);
+    assert.strictEqual(m2.preco, 3);
+    assert.strictEqual(m2.area_minima, 4);
+    assert.strictEqual(m2.unidade, -1);
+});
+
+test('persiana: sugerirTipoAba so olha o nome da aba; tecido e material seguem como antes', () => {
+    assert.strictEqual(C.sugerirTipoAba('Persianas 2026', ['COD', 'PRECO']), 'persiana');
+    assert.strictEqual(C.sugerirTipoAba('Persianas Rolô', ['COD', 'DESCRIÇÃO', 'PREÇO']), 'persiana');
+    assert.strictEqual(C.sugerirTipoAba('Acessorios Persiana', ['CÓD', 'DESCRIÇÃO', 'UN', 'PREÇO']), 'material');
+    assert.strictEqual(C.sugerirTipoAba('Kit Persiana', ['CÓD', 'DESCRIÇÃO', 'PREÇO']), 'material');
+    assert.strictEqual(C.sugerirTipoAba('Plan1', ['COD', 'DESCRIÇÃO', 'ÁREA MÍNIMA', 'VALOR']), 'material');
+    assert.strictEqual(C.sugerirTipoAba('Tecidos', ['COD', 'DESCRIÇÃO', 'Largura', 'Área mínima', 'CORTE']), 'tecido');
+    assert.strictEqual(C.sugerirTipoAba('Tecidos', ['COD', 'DESCRIÇÃO', 'LARGURA', 'Metragem mínima de cobrança']), 'tecido');
+    assert.strictEqual(C.sugerirTipoAba('Tecidos', ['COD', 'DESCRIÇÃO', 'UN', 'Metragem mínima de cobrança']), 'material');
+    assert.strictEqual(C.sugerirTipoAba('Book 10', ['CODIGO', 'DESCRIÇÃO', '', 'LARGURA', 'CORTE']), 'tecido');
+    assert.strictEqual(C.sugerirTipoAba('Trilhos', ['CÓD', 'DESCRIÇÃO', 'CORES', 'PREÇO']), 'material');
+});
+
+test('persiana: le a linha completa e usa m2 como unidade', () => {
+    const [a, b] = itensPers([
+        ['rl-01', 'Blackout Cinza', 'Rolô', 'm2', 'R$ 120,50', '0,50 m²', '2,80', '3'],
+        ['rm-02', 'Linho', 'Romana', '', '150', '', '', '']
+    ]);
+    assert.strictEqual(a.codigo, 'RL-01');
+    assert.strictEqual(a.modelo, 'Rolô');
+    assert.strictEqual(a.nome, 'Blackout Cinza');
+    assert.strictEqual(a.unidade, 'm²');
+    assert.strictEqual(a.preco_custo, 120.5);
+    assert.strictEqual(a.area_minima, 0.5);
+    assert.strictEqual(a.largura_max, 2.8);
+    assert.strictEqual(a.altura_max, 3);
+    assert.strictEqual(a.problema, null);
+    assert.strictEqual(b.unidade, 'm²', 'unidade vazia vale m²');
+    assert.strictEqual(b.area_minima, null, 'limite nao configurado fica null');
+    assert.strictEqual(b.problema, null);
+});
+
+test('persiana: unidade que nao e m2 vira problema', () => {
+    const [a, b, c] = itensPers([
+        ['A1', 'X', 'Rolô', 'un', '100', '', '', ''],
+        ['A2', 'Y', 'Rolô', 'm', '100', '', '', ''],
+        ['A3', 'Z', 'Rolô', 'Metro quadrado', '100', '', '', '']
+    ]);
+    assert.match(a.problema, /Persiana é cobrada por m²/);
+    assert.match(b.problema, /Persiana é cobrada por m²/);
+    assert.strictEqual(c.problema, null);
+});
+
+test('persiana: falta de codigo, modelo, nome ou custo e limite ilegivel viram problema', () => {
+    const [a, b, c] = itensPers([
+        ['', 'X', 'Rolô', '', '100', '', '', ''],
+        ['A2', 'Y', '', '', '0', '', '', ''],
+        ['A3', 'Z', 'Rolô', '', '100', 'abc', '', '']
+    ]);
+    assert.match(a.problema, /código/);
+    assert.match(b.problema, /modelo/);
+    assert.match(b.problema, /custo por m²/);
+    assert.match(c.problema, /Área mínima/);
+    assert.strictEqual(a.preco_custo, 100);
+    assert.strictEqual(b.preco_custo, null);
+});
+
+test('persiana: linha totalmente vazia e ignorada', () => {
+    const itens = itensPers([['', '', '', '', '', '', '', ''], ['A1', 'X', 'Rolô', '', '10', '', '', '']]);
+    assert.strictEqual(itens.length, 1);
+});
+
+test('persiana: codigos ocupados contam as quatro categorias', () => {
+    const idx = C.indexarCodigosOcupados([{ referencia: 'K1' }], [{ referencia: 'T1' }], [{ referencia: 'M1' }], [{ referencia: 'P1' }]);
+    assert.strictEqual(idx.get('K1').tipo, 'kit');
+    assert.strictEqual(idx.get('T1').tipo, 'tecido');
+    assert.strictEqual(idx.get('M1').tipo, 'material');
+    assert.strictEqual(idx.get('P1').tipo, 'persiana');
+    // sem o quarto argumento o resultado e o de sempre
+    assert.strictEqual(C.indexarCodigosOcupados([{ referencia: 'K1' }], [], []).size, 1);
+});
+
+test('persiana: classificacao em novos, atualizados, conflitos e problemas', () => {
+    const itens = itensPers([
+        ['P1', 'Blackout', 'Rolô', '', '100', '', '', ''],
+        ['P2', 'Linho', 'Romana', '', '100', '', '', ''],
+        ['T1', 'Outro', 'Rolô', '', '100', '', '', ''],
+        ['P3', 'Novo', 'Vertical', '', '100', '', '', ''],
+        ['P3', 'Repetido', 'Vertical', '', '100', '', '', ''],
+        ['P4', 'Sem', 'Rolô', 'un', '100', '', '', ''],
+        ['P5', 'Cortina Z', 'celular', '', '100', '', '', '']
+    ]);
+    const r = C.classificarPersianas({
+        itens,
+        persianas: [{ id: 1, referencia: 'P1', nome: 'Blackout', modelo: 'Rolô', cor: '', fornecedor_id: 7 }, { id: 2, referencia: 'P2', nome: 'Linho', modelo: 'Romana', fornecedor_id: 9 }, { id: 3, referencia: 'P6', nome: 'cortina z', modelo: 'Celular', cor: '' }],
+        catalogo: [{ id: 5, referencia: 'T1', nome: 'Tecido' }], materiais: [], kits: [],
+        fornecedorId: 7
+    });
+    assert.deepStrictEqual(r.atualizados.map(e => e.item.codigo), ['P1']);
+    assert.deepStrictEqual(r.novos.map(e => e.item.codigo), ['P3']);
+    assert.deepStrictEqual(r.problemas.map(e => e.item.codigo), ['P4']);
+    const motivos = r.conflitos.map(e => e.item.codigo + ': ' + e.motivo).join('\n');
+    assert.match(motivos, /P2: .*outro fornecedor/);
+    assert.match(motivos, /T1: .*tecido/);
+    assert.match(motivos, /P3: .*mais de uma vez/);
+    assert.match(motivos, /P5: .*já é usado pelo código P6/);
+});
+
+test('persiana: kit com codigo de persiana existente vira conflito, e sem persianas nada muda', () => {
+    const itens = C.montarItensKit({ linhas: [['P1', 'KIT X', '100']], mapa: { codigo: 0, nome: 1, preco: 2, medida: -1, descricao: -1 }, inicio: 0 });
+    const com = C.classificarKits({ itens, kits: [], catalogo: [], materiais: [], persianas: [{ referencia: 'P1', nome: 'Persiana' }] });
+    assert.strictEqual(com.conflitos.length, 1);
+    assert.match(com.conflitos[0].motivo, /uma persiana/);
+    const sem = C.classificarKits({ itens, kits: [], catalogo: [], materiais: [] });
+    assert.strictEqual(sem.novos.length, 1);
+});
+
+test('persiana: aplicar cria e atualiza sem mexer em saldo, foto e limites ausentes', () => {
+    const existente = { id: 1, referencia: 'P1', modelo: 'Rolô', nome: 'Antigo', cor: 'Branco', colecao: 'X', unidade: 'm²', preco_custo: 80, preco: 120,
+        area_minima: 1, largura_max: 2, altura_max: 3, fornecedor_id: 3, fornecedor_nome: 'Velho', imagem: 'data:foto', estoque_atual: 6, min_estoque: 2, estoque_infinito: false };
+    const itens = itensPers([
+        ['P1', 'Novo nome', 'Romana', '', '100', '', '', '2,5'],
+        ['P9', 'Criada', 'Vertical', 'm²', '200', '0,6', '', '']
+    ]);
+    const r = C.aplicarImportacaoPersianas({
+        decisoes: [
+            { item: itens[0], existente, markup: 50, acao: 'atualizar' },
+            { item: itens[1], existente: null, markup: 50, acao: 'criar' }
+        ],
+        persianas: [existente], fornecedor: { id: 7, nome: 'RC' }, estoqueInfinito: false, agora: 5000
+    });
+    assert.deepStrictEqual(r.resumo, { criados: 1, atualizados: 1, ignorados: 0 });
+    const a = r.persianas[0];
+    assert.strictEqual(a.nome, 'Novo nome');
+    assert.strictEqual(a.modelo, 'Romana');
+    assert.strictEqual(a.preco_custo, 100);
+    assert.strictEqual(a.preco, 150);
+    assert.strictEqual(a.estoque_atual, 6);
+    assert.strictEqual(a.imagem, 'data:foto');
+    assert.strictEqual(a.cor, 'Branco');
+    assert.strictEqual(a.area_minima, 1, 'limite em branco na tabela nao apaga');
+    assert.strictEqual(a.altura_max, 2.5);
+    assert.strictEqual(a.fornecedor_nome, 'RC');
+    const n = r.persianas[1];
+    assert.strictEqual(n.referencia, 'P9');
+    assert.strictEqual(n.unidade, 'm²');
+    assert.strictEqual(n.preco, 300);
+    assert.strictEqual(n.area_minima, 0.6);
+    assert.strictEqual(n.largura_max, null);
+    assert.strictEqual(n.estoque_atual, 0);
+    assert.strictEqual(n.estoque_infinito, false);
+    assert.strictEqual(n.fornecedor_id, 7);
+    assert.strictEqual(existente.nome, 'Antigo', 'a lista original nao e alterada');
+});
+
+test('persiana: estoque infinito escolhido na importacao vale para as persianas gravadas', () => {
+    const itens = itensPers([['P9', 'Criada', 'Vertical', '', '200', '', '', '']]);
+    const r = C.aplicarImportacaoPersianas({ decisoes: [{ item: itens[0], existente: null, markup: 0, acao: 'criar' }], persianas: [], estoqueInfinito: true, agora: 1 });
+    assert.strictEqual(r.persianas[0].estoque_infinito, true);
+    assert.strictEqual(r.persianas[0].estoque_atual, 0);
+});
+
+test('persiana: desfazer remove as criadas, reverte as atualizadas e mantem a que tem saldo', () => {
+    const existente = { id: 1, referencia: 'P1', modelo: 'Rolô', nome: 'Antigo', unidade: 'm²', preco_custo: 80, preco: 120, area_minima: 1, estoque_atual: 6 };
+    const itens = itensPers([
+        ['P1', 'Novo nome', 'Romana', '', '100', '0,7', '', ''],
+        ['P8', 'A', 'Rolô', '', '10', '', '', ''],
+        ['P9', 'B', 'Rolô', '', '10', '', '', '']
+    ]);
+    const ap2 = C.aplicarImportacaoPersianas({
+        decisoes: [
+            { item: itens[0], existente, markup: 50, acao: 'atualizar' },
+            { item: itens[1], existente: null, markup: 0, acao: 'criar' },
+            { item: itens[2], existente: null, markup: 0, acao: 'criar' }
+        ],
+        persianas: [existente], agora: 5000
+    });
+    ap2.persianas.find(p => p.referencia === 'P9').estoque_atual = 3;
+    const des = C.desfazerImportacaoPersianas({ persianas: ap2.persianas, mudancas: ap2.mudancas });
+    assert.deepStrictEqual(des.resumo, { removidos: 1, revertidos: 1, sumidos: 0, mantidos: 1 });
+    assert.deepStrictEqual(des.persianas.map(p => p.referencia).sort(), ['P1', 'P9']);
+    const p1 = des.persianas.find(p => p.referencia === 'P1');
+    assert.strictEqual(p1.nome, 'Antigo');
+    assert.strictEqual(p1.preco, 120);
+    assert.strictEqual(p1.area_minima, 1);
+    assert.strictEqual(p1.estoque_atual, 6);
+});
+
+test('persiana: Largura/Altura simples nao viram limite; so com max, limite ou fabricacao', () => {
+    const m = C.sugerirMapeamentoPersiana(['Cod', 'Produto', 'Tipo', 'Custo', 'Largura', 'Altura']);
+    assert.strictEqual(m.largura_max, -1);
+    assert.strictEqual(m.altura_max, -1);
+    const m2 = C.sugerirMapeamentoPersiana(['Cod', 'Produto', 'Tipo', 'Custo', 'Largura máxima (cm)', 'Altura limite', 'Cor']);
+    assert.strictEqual(m2.largura_max, 4);
+    assert.strictEqual(m2.altura_max, 5);
+    assert.strictEqual(m2.cor, 6);
+    const m3 = C.sugerirMapeamentoPersiana(['Cod', 'Produto', 'Tipo', 'Custo', 'Larg. de fabricação']);
+    assert.strictEqual(m3.largura_max, 4);
+});
+
+test('persiana: limites em cm e mm dividem pelo cabecalho; sem unidade acima de 20 m e problema', () => {
+    const base = { codigo: 0, nome: 1, modelo: 2, preco: 3, largura_max: 4, altura_max: 5 };
+    const ler = (cab, lin) => C.montarItensPersiana({ linhas: [cab, lin], mapa: base, inicio: 1 })[0];
+    const cm = ler(['Cod', 'Produto', 'Modelo', 'Custo', 'Largura máx. (cm)', 'Altura máx. (mm)'], ['A1', 'Blackout', 'Rolô', '100', '280', '3000']);
+    assert.strictEqual(cm.largura_max, 2.8);
+    assert.strictEqual(cm.altura_max, 3);
+    assert.strictEqual(cm.problema, null);
+    const m = ler(['Cod', 'Produto', 'Modelo', 'Custo', 'Largura máx.', 'Altura máx.'], ['A1', 'Blackout', 'Rolô', '100', '2,8', '3']);
+    assert.strictEqual(m.largura_max, 2.8);
+    assert.strictEqual(m.problema, null);
+    const alto = ler(['Cod', 'Produto', 'Modelo', 'Custo', 'Largura máx.', 'Altura máx.'], ['A1', 'Blackout', 'Rolô', '100', '250', '3']);
+    assert.match(alto.problema, /Limite de fabricação acima de 20 m — confira se está em cm/);
+    assert.strictEqual(alto.largura_max, null);
+    const r = C.classificarPersianas({ itens: [alto], persianas: [], kits: [], catalogo: [], materiais: [] });
+    assert.strictEqual(r.problemas.length, 1);
+    assert.strictEqual(r.novos.length, 0);
+});
+
+test('persiana: cor opcional entra na chave nome+modelo+cor e e gravada', () => {
+    const mapa = { codigo: 0, nome: 1, modelo: 2, cor: 3, preco: 4 };
+    const linhas = [['P1', 'Blackout', 'Rolô', 'Branco', '100'], ['P2', 'Blackout', 'Rolô', 'Cinza', '100'], ['P3', 'Blackout', 'Rolô', 'Cinza', '100'], ['P4', 'Linho', 'Rolô', '', '90']];
+    const itens = C.montarItensPersiana({ linhas, mapa, inicio: 0 });
+    assert.deepStrictEqual(itens.map(i => i.cor), ['Branco', 'Cinza', 'Cinza', '']);
+    const r = C.classificarPersianas({ itens, persianas: [], kits: [], catalogo: [], materiais: [] });
+    assert.deepStrictEqual(r.novos.map(e => e.item.codigo), ['P1', 'P2', 'P4']);
+    assert.strictEqual(r.conflitos.length, 1);
+    assert.strictEqual(r.conflitos[0].item.codigo, 'P3');
+    const ap = C.aplicarImportacaoPersianas({ decisoes: r.novos.map(e => ({ item: e.item, existente: null, markup: 0, acao: 'criar' })), persianas: [], agora: 1 });
+    assert.deepStrictEqual(ap.persianas.map(p => p.cor), ['Branco', 'Cinza', '']);
+    // existente com a mesma cor conflita; com cor diferente nao
+    const ex = [{ id: 1, referencia: 'X', nome: 'Blackout', modelo: 'Rolô', cor: 'Branco' }];
+    const r2 = C.classificarPersianas({ itens: C.montarItensPersiana({ linhas: [linhas[0], linhas[1]], mapa, inicio: 0 }), persianas: ex, kits: [], catalogo: [], materiais: [] });
+    assert.deepStrictEqual(r2.novos.map(e => e.item.codigo), ['P2']);
+    assert.deepStrictEqual(r2.conflitos.map(e => e.item.codigo), ['P1']);
+});

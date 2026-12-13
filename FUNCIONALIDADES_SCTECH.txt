@@ -1037,8 +1037,28 @@ quando não definidas). O backup leva e restaura as persianas; backup antigo
 (sem a lista) restaura vazio.
 Núcleo puro: js/persianas-core.js (PersianasCore: normalizarPersiana,
 validarPersiana, textoAreaMinima, MODELOS_PADRAO).
-Em entregas seguintes: importação de tabela, aba no Estoque, pedido sob
-medida, baixa automática, proposta/OS/NFS-e.
+
+Importação de tabela de fornecedor ("Importar tabela", no Catálogo): no passo 2
+cada aba pode ser marcada como "Persiana" (a aba que se chama Persianas, ou que
+tem coluna de área mínima/cobrança mínima, já vem sugerida assim). Passo 3:
+papéis Código, Modelo, Nome, Unidade, Custo por m², Área mínima, Largura máx. e
+Altura máx., com sugestão automática pelos nomes das colunas ("Cód.",
+"Descrição", "Valor m²", "Mín. cobrança"...); sem preço por peça nem preço por
+cor. Código, Modelo, Nome e Custo por m² são obrigatórios. Unidade vazia vale m²;
+m², m2 e "metro quadrado" valem m²; outra unidade vira problema ("Persiana é
+cobrada por m²"). Limite em branco ou zero = não configurado; limite ilegível ou
+negativo é problema. Passo 4 (conferência): Persianas novas, atualizadas, com
+conflito (código de tecido/material/kit/persiana de outro fornecedor, código
+repetido na tabela, mesmo nome + modelo de outra persiana) e com problema; a
+margem e o modo de estoque (ajustar/infinito) são os escolhidos na importação;
+o fornecedor é o da importação. Atualizar não mexe em saldo, mínimo, foto, cor
+nem coleção e não apaga limite que a tabela deixou em branco. "Desfazer última
+importação" e a reversão por falta de espaço do navegador incluem as persianas
+(persiana criada que já recebeu saldo é mantida). Tecido, material e kit
+importam exatamente como antes; código de kit ou de tecido/material não pode
+repetir o de uma persiana.
+Em entregas seguintes: aba no Estoque, pedido sob medida, baixa automática,
+proposta/OS/NFS-e.
 
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
