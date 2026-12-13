@@ -9778,7 +9778,7 @@ function _lerObjetoLS(chave) {
 // menu lateral, ordenacao, filtros, avisos ja vistos, cache de enderecos, passagem
 // de dados entre telas e a copia de desfazer do importador).
 const CHAVES_CONFIG_BACKUP = ['sc_doc_layouts', 'sc_cond_gerais', 'sc_etiqueta_cfg', 'sc_mostruario',
-    'sc_alertas_cfg', 'sc_dashcards_cfg', 'sc_agd_cfg', 'sc_kits_fixacao_padrao', 'sc_papel_gerente'];
+    'sc_alertas_cfg', 'sc_dashcards_cfg', 'sc_agd_cfg', 'sc_kits_fixacao_padrao', 'sc_papel_gerente', 'sc_modelos_cortina'];
 function _configsLS() {
     const o = {};
     CHAVES_CONFIG_BACKUP.forEach(k => { try { const v = localStorage.getItem(k); if (v !== null) o[k] = v; } catch (e) { /* sem storage */ } });
