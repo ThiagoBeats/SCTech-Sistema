@@ -3286,6 +3286,8 @@ async function salvarCatalogo() {
                 const dupRef = db.catalogo.find(x => x.id != editandoCatalogoId && x.referencia && x.referencia.toLowerCase() === referencia.toLowerCase());
                 if (dupRef) { await showAlert(`Código "${referencia}" já usado por "${dupRef.nome}".`, '⚠️'); return; }
             }
+            const persDoCodigo = _persianaDoCodigo(referencia);
+            if (persDoCodigo) { await showAlert(`Este código já é usado pela persiana ${persDoCodigo.nome}.`, '⚠️'); return; }
             const novaImg = document.getElementById('cat-foto-preview')?.dataset.base64 || '';
             // O controle de estoque tambem e' editavel: sem isto, um tecido
             // que entrou como infinito ficava infinito para sempre, embora a
@@ -3322,6 +3324,8 @@ async function salvarCatalogo() {
             const dupRef = db.catalogo.find(c => c.referencia && c.referencia.toLowerCase() === referencia.toLowerCase());
             if (dupRef) { await showAlert(`Código "${referencia}" já usado por "${dupRef.nome}".`, '⚠️'); return; }
         }
+        const persDoCodigo = _persianaDoCodigo(referencia);
+        if (persDoCodigo) { await showAlert(`Este código já é usado pela persiana ${persDoCodigo.nome}.`, '⚠️'); return; }
         if (_catEstado.margemModo === 'total' && _catEstado.markup === null) {
             await showAlert('Informe a margem total (%) ou escolha “Definir margem depois”.', '⚠️');
             return;
@@ -6536,6 +6540,8 @@ async function salvarMaterial() {
                 const dupRef = db.materiais.find(x => x.id != editandoMaterialId && x.referencia && x.referencia.toLowerCase() === referencia.toLowerCase());
                 if (dupRef) { await showAlert(`Código "${referencia}" já usado por "${dupRef.nome}".`, '⚠️'); return; }
             }
+            const persDoCodigo = _persianaDoCodigo(referencia);
+            if (persDoCodigo) { await showAlert(`Este código já é usado pela persiana ${persDoCodigo.nome}.`, '⚠️'); return; }
             const eraInfinito = temEstoqueInfinito(m);
             const ficaInfinito = _matEstado.estoqueModo === 'infinito';
             if (eraInfinito && !ficaInfinito) {
@@ -6562,6 +6568,8 @@ async function salvarMaterial() {
             const dupRef = db.materiais.find(m => m.referencia && m.referencia.toLowerCase() === referencia.toLowerCase());
             if (dupRef) { await showAlert(`Código "${referencia}" já usado por "${dupRef.nome}".`, '⚠️'); return; }
         }
+        const persDoCodigo = _persianaDoCodigo(referencia);
+        if (persDoCodigo) { await showAlert(`Este código já é usado pela persiana ${persDoCodigo.nome}.`, '⚠️'); return; }
         if (_matEstado.margemModo === 'total' && _matEstado.markup === null) {
             await showAlert('Informe a margem total (%) ou escolha “Definir margem depois”.', '⚠️');
             return;
@@ -7093,6 +7101,21 @@ function normalizarCodigoDoSistema(bruto) {
     return window.ImportadorCore.normalizarCodigo(bruto).codigo;
 }
 
+// Persiana que já usa este código (ou null). Tecido e material consultam isto ao salvar:
+// um código de persiana não pode ir para eles (a persiana é checada à parte porque o
+// tecido e o material já tinham a própria checagem de código repetido).
+function _persianaDoCodigo(codigo) {
+    if (!String(codigo || '').trim()) return null;
+    let alvo;
+    try { alvo = normalizarCodigoDoSistema(codigo); } catch (e) { alvo = String(codigo).trim().toUpperCase(); }
+    if (!alvo) return null;
+    return (db.persianas || []).find(p => {
+        let cod;
+        try { cod = normalizarCodigoDoSistema(p.referencia); } catch (e) { cod = String(p.referencia || '').trim().toUpperCase(); }
+        return cod && cod === alvo;
+    }) || null;
+}
+
 // Código já em uso por um tecido, material, kit ou persiana. Devolve a descrição
 // do dono ou null. Um código vale para o sistema inteiro, não só dentro do seu tipo.
 function donoDoCodigo(codigo, ignorarKitId, ignorarPersianaId) {
@@ -7531,9 +7554,14 @@ function renderEstoqueFuturo() {
             <td style="${infinito ? 'color:#159912' : saldoCss}">${infinito ? 'sem controle' : (saldo >= 0 ? '+' : '') + saldo.toFixed(2) + ' m'}</td>
         </tr>`;
     }).filter(Boolean).join('');
-    el.innerHTML = `<div class="card">
+    el.innerHTML = _htmlEstoqueFuturoTecidos(rows, pedComTecido.size) + _htmlEstoqueFuturoPersianas(pedAtivos);
+}
+
+// Card dos tecidos do Estoque Futuro (o de sempre).
+function _htmlEstoqueFuturoTecidos(rows, nPedidos) {
+    return `<div class="card">
         <h3 style="margin-bottom:4px">Consumo Previsto — Pedidos em Produção</h3>
-        <p style="font-size:13px;color:#8F8F8F;margin-bottom:16px">${pedComTecido.size} pedido(s) em produção com tecido a baixar. Saldo negativo indica necessidade de reposição.</p>
+        <p style="font-size:13px;color:#8F8F8F;margin-bottom:16px">${nPedidos} pedido(s) em produção com tecido a baixar. Saldo negativo indica necessidade de reposição.</p>
         <table>
             <thead><tr>
                 <th>Tecido</th>
@@ -7543,6 +7571,58 @@ function renderEstoqueFuturo() {
                 <th>Saldo</th>
             </tr></thead>
             <tbody>${rows || '<tr><td colspan="5" style="text-align:center;color:#999;padding:24px">Nenhum tecido consumido pelos pedidos em produção.</td></tr>'}</tbody>
+        </table>
+    </div>`;
+}
+
+// Persianas do Estoque Futuro: m² comprometidos pelos pedidos em produção que ainda não
+// deram baixa (área real × quantidade de cada ambiente de persiana), saldo atual e saldo
+// futuro. Sem persiana comprometida a seção nem aparece (a tela fica igual à de antes).
+function _htmlEstoqueFuturoPersianas(pedAtivos) {
+    const consumo = {};
+    const pedComPers = new Set();
+    for (const ped of pedAtivos) {
+        if (ped.baixa_pers_realizada || ped.baixa_realizada) continue;   // já saiu do estoque
+        for (const amb of normalizarAmbientes(ped)) {
+            if (!ehPersiana(amb) || !amb.persiana || !amb.persiana.persianaId) continue;
+            const m2 = (Number(amb.persiana.area_real) || 0) * (Number(amb.persiana.quantidade) || 0);
+            if (!(m2 > 0)) continue;
+            const key = String(amb.persiana.persianaId);
+            if (!consumo[key]) consumo[key] = { total: 0, pedidoIds: new Set() };
+            consumo[key].total += m2;
+            consumo[key].pedidoIds.add(ped.id);
+            pedComPers.add(ped.id);
+        }
+    }
+    const rows = (db.persianas || []).map(p => {
+        const info = consumo[String(p.id)];
+        if (!info) return null;
+        const infinito = temEstoqueInfinito(p);
+        const disponivel = Number(p.estoque_atual) || 0;
+        const reservado = Math.round(info.total * 100) / 100;
+        const saldo = Math.round((disponivel - reservado) * 100) / 100;
+        const saldoCss = saldo < 0 ? 'color:#F43927;font-weight:700' : saldo < 2 ? 'color:#F2C924;font-weight:600' : 'color:#159912';
+        return `<tr>
+            <td><span style="font-size:11px;color:#8F8F8F;display:block">${escapeHtml(p.referencia||'')}</span>${escapeHtml(p.nome)}</td>
+            <td style="text-align:center">${info.pedidoIds.size}</td>
+            <td>${reservado.toFixed(2)} m²</td>
+            <td>${infinito ? '∞' : disponivel.toFixed(2) + ' m²'}</td>
+            <td style="${infinito ? 'color:#159912' : saldoCss}">${infinito ? 'sem controle' : (saldo >= 0 ? '+' : '') + saldo.toFixed(2) + ' m²'}</td>
+        </tr>`;
+    }).filter(Boolean).join('');
+    if (!rows) return '';
+    return `<div class="card" id="futuro-persianas" style="margin-top:16px">
+        <h3 style="margin-bottom:4px">Persianas — Consumo Previsto</h3>
+        <p style="font-size:13px;color:#8F8F8F;margin-bottom:16px">${pedComPers.size} pedido(s) em produção com persiana a baixar (m² = área real × quantidade). Saldo negativo indica necessidade de reposição.</p>
+        <table>
+            <thead><tr>
+                <th>Persiana</th>
+                <th style="text-align:center">Pedidos</th>
+                <th>Reservado</th>
+                <th>Em Estoque</th>
+                <th>Saldo</th>
+            </tr></thead>
+            <tbody>${rows}</tbody>
         </table>
     </div>`;
 }

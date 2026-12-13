@@ -403,6 +403,18 @@ function _dashProducao() {
     const tecMap={};
     pedsBase.forEach(p=>(p.ambientes||[]).forEach(a=>(a.tecidos||[]).forEach(t=>{if(t.tecidoNome){tecMap[t.tecidoNome]=(tecMap[t.tecidoNome]||0)+1;}})));
     const topTec=Object.entries(tecMap).sort(([,a],[,b])=>b-a).slice(0,8);
+    // Persianas mais usadas (uma contagem por ambiente de persiana do produto) — so aparece
+    // quando ha persianas nos pedidos; o grafico de tecidos nao muda.
+    const persMap={};
+    pedsBase.forEach(p=>(p.ambientes||[]).forEach(a=>{if(a.produto_tipo==='persiana'&&a.persiana&&a.persiana.nome){persMap[a.persiana.nome]=(persMap[a.persiana.nome]||0)+1;}}));
+    const topPers=Object.entries(persMap).sort(([,a],[,b])=>b-a).slice(0,8);
+    if(topPers.length){
+        const gradeTec=document.getElementById('dc-pcp-tec')?.closest('.dgrid-2');
+        if(gradeTec){
+            gradeTec.insertAdjacentHTML('afterend',`<div class="dgrid-2" style="margin-bottom:16px"><div class="dchart-card"><h3>🪟 Persianas mais usadas (top 8)</h3><div class="dchart-wrap" style="height:180px"><canvas id="dc-pcp-pers"></canvas></div></div></div>`);
+            _mkChart('dc-pcp-pers',{type:'doughnut',data:{labels:topPers.map(([n])=>n.length>16?n.slice(0,16)+'…':n),datasets:[{data:topPers.map(([,v])=>v),backgroundColor:['#2D77C1cc','#9B31C8cc','#db2777cc','#005D3Bcc','#F2C924cc','#F43927cc','#17E8FFcc','#8F8F8Fcc'],borderWidth:2,hoverOffset:6}]},options:{responsive:true,maintainAspectRatio:false,cutout:'55%',plugins:{legend:{position:'bottom',labels:{font:{size:10},boxWidth:10}},tooltip:{callbacks:{label:ctx=>`${ctx.label}: ${ctx.raw} ambientes`}}}}});
+        }
+    }
     if(topTec.length) _mkChart('dc-pcp-tec',{type:'doughnut',data:{labels:topTec.map(([n])=>n.length>16?n.slice(0,16)+'…':n),datasets:[{data:topTec.map(([,v])=>v),backgroundColor:['#2D77C1cc','#9B31C8cc','#db2777cc','#005D3Bcc','#F2C924cc','#F43927cc','#17E8FFcc','#8F8F8Fcc'],borderWidth:2,hoverOffset:6}]},options:{responsive:true,maintainAspectRatio:false,cutout:'55%',plugins:{legend:{position:'bottom',labels:{font:{size:10},boxWidth:10}},tooltip:{callbacks:{label:ctx=>`${ctx.label}: ${ctx.raw} pedidos`}}}}});
 }
 
@@ -410,7 +422,7 @@ function _dashProducao() {
 function _filtersEstoque() {
     const forns = db.fornecedores.map(f=>`<option value="${f.id}">${escapeHtml(f.nome_fantasia||f.razao_social)}</option>`).join('');
     return `<div><label>Tipo</label><select id="df-est-tipo" onchange="renderDash(_dashActive)">
-        <option value="">Todos</option><option value="tecido">Tecidos</option><option value="material">Materiais</option>
+        <option value="">Todos</option><option value="tecido">Tecidos</option><option value="material">Materiais</option><option value="persiana">Persianas</option>
     </select></div>
     <div><label>Fornecedor</label><select id="df-est-forn" onchange="renderDash(_dashActive)">
         <option value="">Todos</option>${forns}
@@ -435,13 +447,22 @@ function _dashEstoque() {
         return true;
     });
 
+    // Persianas (m²): entram em "Todos" e no filtro proprio; os outros filtros ficam como eram.
+    let pers = (db.persianas||[]).filter(p=>{
+        if(fornF && String(p.fornecedor_id)!==fornF) return false;
+        return true;
+    });
+    if(tipo==='tecido'||tipo==='material') pers=[];
+
     if(tipo==='tecido') mats=[];
     if(tipo==='material') tecs=[];
+    if(tipo==='persiana'){ tecs=[]; mats=[]; }
 
     const tecCrit = tecs.filter(c=>c.min_estoque>0&&estoqueDisponivel(c.id)<c.min_estoque);
     const matCrit = mats.filter(m=>m.min_estoque>0&&(m.estoque_atual||0)<m.min_estoque);
-    const totalItens = (tipo!=='material'?db.estoque.length:0) + (tipo!=='tecido'?mats.length:0);
-    const totalCrit  = tecCrit.length + matCrit.length;
+    const persCrit = pers.filter(p=>!temEstoqueInfinito(p)&&p.min_estoque>0&&(p.estoque_atual||0)<p.min_estoque);
+    const totalItens = (tipo===''||tipo==='tecido'?db.estoque.length:0) + (tipo===''||tipo==='material'?mats.length:0) + pers.length;
+    const totalCrit  = tecCrit.length + matCrit.length + persCrit.length;
 
     // Entradas este mês
     const mesAtual = new Date().toISOString().slice(0,7);
@@ -450,7 +471,7 @@ function _dashEstoque() {
     const el = document.getElementById('dash-content');
     el.innerHTML = `
     <div class="dkpi-grid" style="grid-template-columns:repeat(3,1fr)">${
-        _kpi('Total em Estoque', _fmtN(totalItens), 'rolos + materiais', 'blue') +
+        _kpi('Total em Estoque', _fmtN(totalItens), pers.length?'rolos + materiais + persianas':'rolos + materiais', 'blue') +
         _kpi('Itens Críticos', _fmtN(totalCrit), 'abaixo do mínimo', 'red') +
         _kpi('Necessidade Recompra', _fmtN(totalCrit), 'itens', 'red') +
         _kpi('Entradas Este Mês', _fmtN(entMes), 'movimentos registrados', 'teal')
@@ -467,7 +488,8 @@ function _dashEstoque() {
             <tbody>${(()=>{
                 const rows=[
                     ...tecCrit.map(c=>{const disp=estoqueDisponivel(c.id).toFixed(2);const forn=db.fornecedores.find(f=>f.id==c.fornecedor_id);return `<tr><td><strong>${escapeHtml(c.nome)}</strong></td><td>${_badge('Tecido','blue')}</td><td>${disp} m</td><td>${c.min_estoque} m</td><td>${_badge((c.min_estoque-parseFloat(disp)).toFixed(2)+' m','red')}</td><td>${escapeHtml(forn?.nome_fantasia||forn?.razao_social||'—')}</td></tr>`;}),
-                    ...matCrit.map(m=>{const forn=db.fornecedores.find(f=>f.id==m.fornecedor_id);return `<tr><td><strong>${escapeHtml(m.nome)}</strong></td><td>${_badge('Material','orange')}</td><td>${(m.estoque_atual||0).toFixed(2)} ${m.unidade}</td><td>${m.min_estoque}</td><td>${_badge(((m.min_estoque-(m.estoque_atual||0)).toFixed(2))+' '+m.unidade,'red')}</td><td>${escapeHtml(forn?.nome_fantasia||forn?.razao_social||'—')}</td></tr>`;})
+                    ...matCrit.map(m=>{const forn=db.fornecedores.find(f=>f.id==m.fornecedor_id);return `<tr><td><strong>${escapeHtml(m.nome)}</strong></td><td>${_badge('Material','orange')}</td><td>${(m.estoque_atual||0).toFixed(2)} ${m.unidade}</td><td>${m.min_estoque}</td><td>${_badge(((m.min_estoque-(m.estoque_atual||0)).toFixed(2))+' '+m.unidade,'red')}</td><td>${escapeHtml(forn?.nome_fantasia||forn?.razao_social||'—')}</td></tr>`;}),
+                    ...persCrit.map(p=>{const forn=db.fornecedores.find(f=>f.id==p.fornecedor_id);return `<tr><td><strong>${escapeHtml(p.nome)}</strong></td><td>${_badge('Persiana','green')}</td><td>${(p.estoque_atual||0).toFixed(2)} m²</td><td>${p.min_estoque} m²</td><td>${_badge(((p.min_estoque-(p.estoque_atual||0)).toFixed(2))+' m²','red')}</td><td>${escapeHtml(forn?.nome_fantasia||forn?.razao_social||p.fornecedor_nome||'—')}</td></tr>`;})
                 ];
                 return rows.length ? rows.join('') : `<tr><td colspan="6" class="dash-empty">Nenhum item abaixo do mínimo 🎉</td></tr>`;
             })()}</tbody></table>
