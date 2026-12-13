@@ -7644,7 +7644,7 @@ function mostrarTabEstoque(tab) {
 let editandoIdPedido = null;
 // Agendamento de medicao que originou o pedido novo ("Criar Pedido" na agenda).
 let pedidoMedicaoId = null;
-let pedidoDraft = { ambientes: [], itens: [] };
+let pedidoDraft = { ambientes: [], itens: [], modelo_ajustes: {} };
 let _ambienteCounter = 0;
 
 // Imagens das aberturas: "images/Aberturas/" = desenho tecnico;
@@ -7717,6 +7717,7 @@ function onPregaTecido(ambId, tidx) {
     const fatorEl = document.getElementById(`t-fator-${ambId}-${tidx}`);
     if (fatorEl && prega) fatorEl.value = fatoresSugeridos[prega] || '2.5';
     atualizarDesenhoCortina(ambId);
+    _refazerModeloAmbiente(ambId);
 }
 
 function renderAmbienteBreakdown(a) {
@@ -7926,6 +7927,7 @@ async function onTipoProdutoChange(id) {
     }
     a.calculado = false; a.total_material = 0; delete a._erros_persiana;
     if (tinhaKit || a.fixacao_kit_id != null) recalcularItensFixacao();
+    recalcularItensModelo();
     renderAmbientes(); renderItensPedido(); atualizarTotalPedido();
 }
 
@@ -8147,7 +8149,7 @@ function renderAmbientes() {
             <div class="grid">
                 <div class="form-group"><label>Material de Instalação</label><select id="a-fixacao-${a.id}" onchange="onFixacaoChange(${a.id})">${fixacaoOpts}</select></div>
                 <div class="form-group"><label>Tipo de Abertura</label><select id="a-abertura-${a.id}" onchange="onAberturaChange(${a.id})">${aberturaOpts}</select></div>
-                <div class="form-group"><label>Local de Instalação</label><select id="a-local-${a.id}">${localOpts}</select></div>
+                <div class="form-group"><label>Local de Instalação</label><select id="a-local-${a.id}" onchange="onLocalAmbienteChange(${a.id})">${localOpts}</select></div>
                 <div class="form-group"><label>Largura da Parede (m)</label><input type="number" id="a-larg-${a.id}" value="${a.largura||''}" placeholder="Ex: 2.40" step="0.01" onchange="onLarguraAmbienteChange(${a.id})"></div>
                 <div class="form-group"><label>Altura da Parede (m)</label><input type="number" id="a-alt-${a.id}" value="${a.altura||''}" placeholder="Ex: 2.60" step="0.01"></div>
                 <div class="form-group amb-acion" id="a-acion-grupo-${a.id}">
@@ -8209,7 +8211,9 @@ function removerAmbiente(id) {
     syncAmbientesFromDOM();
     const removido = pedidoDraft.ambientes.find(a => a.id === id);
     pedidoDraft.ambientes = pedidoDraft.ambientes.filter(a => a.id !== id);
+    const mudouModelo = recalcularItensModelo();
     if (removido?.fixacao_kit_id) { recalcularItensFixacao(); renderItensPedido(); }
+    else if (mudouModelo) renderItensPedido();
     renderAmbientes(); atualizarTotalPedido();
 }
 
@@ -8250,6 +8254,7 @@ function onFixacaoChange(ambId) {
     a.fixacao_kit_id = kit ? kit.id : null;
     a.fixacao = kit ? kit.nome : '';
     recalcularItensFixacao();
+    recalcularItensModelo();
     renderAmbientes(); renderItensPedido(); atualizarTotalPedido();
 }
 
@@ -8258,8 +8263,9 @@ function onLarguraAmbienteChange(ambId) {
     if (!a) return;
     const larg = parseFloat(document.getElementById(`a-larg-${ambId}`)?.value);
     a.largura = larg > 0 ? larg : null;
-    if (!a.fixacao_kit_id) return;
-    recalcularItensFixacao();
+    const temModelo = recalcularItensModelo();
+    if (!a.fixacao_kit_id && !temModelo) return;
+    if (a.fixacao_kit_id) recalcularItensFixacao();
     renderItensPedido(); atualizarTotalPedido();
 }
 
@@ -8286,7 +8292,8 @@ function recalcularItensFixacao() {
             somas.set(it.materialId, (somas.get(it.materialId) || 0) + qtd);
         });
     });
-    const manuais = pedidoDraft.itens.filter(i => i.origem !== 'fixacao');
+    const manuais = pedidoDraft.itens.filter(i => i.origem !== 'fixacao' && i.origem !== 'modelo');
+    const modelo = pedidoDraft.itens.filter(i => i.origem === 'modelo');
     const fixacao = [];
     somas.forEach((qtd, materialId) => {
         const mat = db.materiais.find(m => m.id == materialId);
@@ -8295,7 +8302,78 @@ function recalcularItensFixacao() {
         fixacao.push({ materialId: mat.id, nome: mat.nome, unidade: mat.unidade, quantidade: qtd,
             preco_unit: preco, subtotal: qtd * preco, origem: 'fixacao' });
     });
-    pedidoDraft.itens = [...manuais, ...fixacao];
+    pedidoDraft.itens = [...manuais, ...fixacao, ...modelo];
+}
+
+// ─── Acessórios do modelo da cortina (Estoque > Configurar Modelos) ──────
+// Cada tecido do ambiente (camada) usa a configuração do modelo da sua prega; se o
+// Material de Instalação for o kit "Trilho Motorizador", vale a de Trilho Motorizado.
+// As linhas origem:'modelo' são refeitas por inteiro a cada recálculo (como as de
+// fixação), somando por material todas as camadas de todos os ambientes calculados;
+// linhas manuais e de fixação não são tocadas. Ajustes feitos no pedido (quantidade
+// editada, linha excluída) ficam em pedidoDraft.modelo_ajustes e sobrevivem ao recálculo.
+// Nada disto mexe no estoque: a baixa continua na produção, e já leva os itens[].
+function _configModelosCortina() {
+    if (typeof ModelosCortinaCore === 'undefined') return null;
+    let txt = null;
+    try { txt = localStorage.getItem(ModelosCortinaCore.CHAVE_STORAGE); } catch (e) { /* sem storage */ }
+    return ModelosCortinaCore.lerTodas(txt);
+}
+
+// Devolve true se havia ou passou a haver linha do modelo (quem chama refaz a tabela).
+function recalcularItensModelo() {
+    const tinha = pedidoDraft.itens.some(i => i.origem === 'modelo');
+    const Core = typeof ModelosCortinaCore === 'undefined' ? null : ModelosCortinaCore;
+    const cfgs = Core ? _configModelosCortina() : null;
+    const somas = new Map();
+    if (cfgs) pedidoDraft.ambientes.forEach(a => {
+        if (ehPersiana(a) || !a.calculado || !(a.largura > 0)) return;
+        const local = document.getElementById(`a-local-${a.id}`)?.value || a.local_instalacao || 'Parede';
+        const trilho = Core.chaveDoAmbiente(a, db.kits);
+        (a.tecidos || []).forEach((t, tidx) => {
+            const prega = document.getElementById(`t-prega-${a.id}-${tidx}`)?.value || t.prega;
+            const chave = trilho || Core.modeloDaPrega(prega);
+            if (!chave) return;
+            Core.acessoriosDaCamada({ largura: a.largura, local, cfg: cfgs[chave], materiais: db.materiais }).forEach(l => {
+                const s = somas.get(l.materialId) || { qtd: 0, aviso: '' };
+                s.qtd += l.quantidade;
+                if (l.aviso) s.aviso = l.aviso;
+                somas.set(l.materialId, s);
+            });
+        });
+    });
+    const ajustes = pedidoDraft.modelo_ajustes || {};
+    const modelo = [];
+    somas.forEach((s, materialId) => {
+        const mat = db.materiais.find(m => m.id == materialId);
+        if (!mat) return;
+        const aj = ajustes[mat.id];
+        if (aj && aj.removido) return;
+        const qtd = aj && aj.qtd > 0 ? aj.qtd : Math.round(s.qtd * 10000) / 10000;
+        if (!(qtd > 0)) return;
+        const preco = mat.preco || 0;
+        const linha = { materialId: mat.id, nome: mat.nome, unidade: mat.unidade, quantidade: qtd,
+            preco_unit: preco, subtotal: qtd * preco, origem: 'modelo' };
+        if (s.aviso) linha.aviso = s.aviso;
+        modelo.push(linha);
+    });
+    pedidoDraft.itens = [...pedidoDraft.itens.filter(i => i.origem !== 'modelo'), ...modelo];
+    return tinha || modelo.length > 0;
+}
+
+// Prega ou local de instalação trocados num ambiente já calculado: refaz as linhas do modelo.
+function _refazerModeloAmbiente(ambId) {
+    const a = pedidoDraft.ambientes.find(x => x.id == ambId);
+    if (!a || !a.calculado || ehPersiana(a)) return;
+    if (recalcularItensModelo()) { renderItensPedido(); atualizarTotalPedido(); }
+}
+function onLocalAmbienteChange(ambId) { _refazerModeloAmbiente(ambId); }
+
+// Botão "Refazer acessórios do modelo": descarta os ajustes e volta ao que a configuração manda.
+function refazerAcessoriosModelo() {
+    pedidoDraft.modelo_ajustes = {};
+    recalcularItensModelo();
+    renderItensPedido(); atualizarTotalPedido();
 }
 
 async function calcularAmbiente(id) {
@@ -8342,19 +8420,22 @@ async function calcularAmbiente(id) {
     }
     a.total_material = totalMat;
     a.calculado = true;
-    renderAmbientes(); atualizarTotalPedido();
+    recalcularItensModelo();
+    renderAmbientes(); renderItensPedido(); atualizarTotalPedido();
 }
 
 // --- PEDIDO: acessórios/itens ---
 function renderItensPedido() {
     const tb = document.getElementById('tb-itens-pedido');
     if (!tb) return;
+    const refazer = document.getElementById('ped-modelo-refazer');
+    if (refazer) refazer.style.display = pedidoDraft.itens.some(i => i.origem === 'modelo') || Object.keys(pedidoDraft.modelo_ajustes || {}).length ? '' : 'none';
     if (!pedidoDraft.itens.length) {
         tb.innerHTML = '<tr><td colspan="6" style="text-align:center;color:#999;padding:12px;font-size:13px">Nenhum item adicionado. Use um kit ou adicione itens avulsos.</td></tr>';
         return;
     }
-    tb.innerHTML = pedidoDraft.itens.map((item, idx) => `<tr${item.origem === 'fixacao' ? ' class="ped-item-fixacao"' : ''}>
-        <td>${escapeHtml(item.nome)}${item.origem === 'fixacao' ? ' <span class="kit-selo kit-selo-fixacao" title="Vem do Material de Instalação dos ambientes; é refeito ao trocar o kit ou a largura">fixação</span>' : ''}</td>
+    tb.innerHTML = pedidoDraft.itens.map((item, idx) => `<tr${item.origem === 'fixacao' ? ' class="ped-item-fixacao"' : item.origem === 'modelo' ? ' class="ped-item-modelo"' : ''}>
+        <td>${escapeHtml(item.nome)}${item.origem === 'fixacao' ? ' <span class="kit-selo kit-selo-fixacao" title="Vem do Material de Instalação dos ambientes; é refeito ao trocar o kit ou a largura">fixação</span>' : ''}${item.origem === 'modelo' ? ' <span class="kit-selo kit-selo-fixacao" title="Vem da configuração do modelo da cortina (Estoque > Configurar Modelos); é refeito ao calcular, mas a quantidade que você editar ou a linha que excluir é mantida">modelo</span>' : ''}${item.origem === 'modelo' && item.aviso ? `<div style="font-size:11px;color:#C77700">⚠ ${escapeHtml(item.aviso)}</div>` : ''}</td>
         <td><input type="number" value="${item.quantidade}" step="0.01" min="0.01" style="width:72px;padding:4px 6px;border:1px solid var(--border-strong);border-radius:4px;font-size:13px" onchange="atualizarQuantidadeItem(${idx},this.value)"></td>
         <td>${item.unidade}</td>
         <td>R$ ${item.preco_unit.toFixed(2)}</td>
@@ -8369,13 +8450,18 @@ async function adicionarItemPedido() {
     if (!matId) { await showAlert('Selecione um material.', '⚠️'); return; }
     const mat = db.materiais.find(m => m.id == matId);
     if (!mat) return;
-    const existing = pedidoDraft.itens.find(i => i.materialId === matId && i.origem !== 'fixacao');
+    const existing = pedidoDraft.itens.find(i => i.materialId === matId && i.origem !== 'fixacao' && i.origem !== 'modelo');
     if (existing) { existing.quantidade += qtd; existing.subtotal = existing.quantidade * existing.preco_unit; }
     else { pedidoDraft.itens.push({ materialId: mat.id, nome: mat.nome, unidade: mat.unidade, quantidade: qtd, preco_unit: mat.preco || 0, subtotal: qtd * (mat.preco || 0) }); }
     renderItensPedido(); atualizarTotalPedido();
 }
 
 function removerItemPedido(idx) {
+    const it = pedidoDraft.itens[idx];
+    if (it && it.origem === 'modelo') {
+        pedidoDraft.modelo_ajustes = pedidoDraft.modelo_ajustes || {};
+        pedidoDraft.modelo_ajustes[it.materialId] = { removido: true };
+    }
     pedidoDraft.itens.splice(idx, 1);
     renderItensPedido(); atualizarTotalPedido();
 }
@@ -8385,6 +8471,10 @@ function atualizarQuantidadeItem(idx, valor) {
     if (qtd <= 0) return;
     pedidoDraft.itens[idx].quantidade = qtd;
     pedidoDraft.itens[idx].subtotal   = qtd * pedidoDraft.itens[idx].preco_unit;
+    if (pedidoDraft.itens[idx].origem === 'modelo') {
+        pedidoDraft.modelo_ajustes = pedidoDraft.modelo_ajustes || {};
+        pedidoDraft.modelo_ajustes[pedidoDraft.itens[idx].materialId] = { qtd };
+    }
     renderItensPedido(); atualizarTotalPedido();
 }
 
@@ -8422,7 +8512,7 @@ async function aplicarKit() {
     for (const item of kit.itens) {
         const mat = db.materiais.find(m => m.id == item.materialId);
         if (!mat) continue;
-        const existing = pedidoDraft.itens.find(i => i.materialId === item.materialId && i.origem !== 'fixacao');
+        const existing = pedidoDraft.itens.find(i => i.materialId === item.materialId && i.origem !== 'fixacao' && i.origem !== 'modelo');
         if (existing) { existing.quantidade += item.quantidade; existing.subtotal = existing.quantidade * existing.preco_unit; }
         else { pedidoDraft.itens.push({ materialId: mat.id, nome: mat.nome, unidade: mat.unidade, quantidade: item.quantidade, preco_unit: mat.preco || 0, subtotal: item.quantidade * (mat.preco || 0) }); }
     }
@@ -8623,6 +8713,7 @@ Volte o pedido para Orçamento para editar.`, '🔒');
         clienteId, clienteNome: cliente ? cliente.nome : 'Cliente Não Vinculado',
         amb: ambNomes, ambientes: pedidoDraft.ambientes.map(a => { const c = { ...a }; delete c._guardado; return c; }),
         itens: pedidoDraft.itens.map(i=>({...i})),
+        ...(Object.keys(pedidoDraft.modelo_ajustes || {}).length ? { modelo_ajustes: JSON.parse(JSON.stringify(pedidoDraft.modelo_ajustes)) } : {}),
         maoObra, total_material, total_acessorios, desconto_pct, desconto_valor, valor,
         // Fica gravado para o DRE distinguir destes os pedidos antigos, que
         // foram fechados com margem global e guardam o proprio custo.
@@ -8848,6 +8939,7 @@ function carregarPedidoParaEdicao(id) {
         ...(a.persiana ? { persiana: { ...a.persiana } } : {})
     }));
     pedidoDraft.itens = (ped.itens || []).map(i => ({ ...i }));
+    pedidoDraft.modelo_ajustes = ped.modelo_ajustes ? JSON.parse(JSON.stringify(ped.modelo_ajustes)) : {};
     renderAmbientes(); renderItensPedido(); atualizarTotalPedido();
 }
 
