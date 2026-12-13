@@ -50,7 +50,7 @@ test('o filtro Tipo oferece Kits ao lado de Tecidos e Materiais', async ({ page 
     await abrir(page, 'estoque.html', SEMENTE);
     await page.click('button[data-tab="consulta"]');
     const opcoes = await page.locator('#consulta-tipo option').allInnerTexts();
-    expect(opcoes).toEqual(['Todos', 'Tecidos', 'Materiais', 'Kits']);
+    expect(opcoes).toEqual(['Todos', 'Tecidos', 'Materiais', 'Persianas', 'Kits']);   // Persianas entrou com a categoria nova
     expect(erros, erros.join('\n')).toEqual([]);
 });
 

@@ -670,7 +670,7 @@ campo e mandar para ele. Abre também por pcp.html?view=rotas.
  4. ESTOQUE (estoque.html)
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
-7 abas: Tecidos | Materiais | Kits | Histórico | Consulta | Estoque Futuro | Backup
+8 abas: Tecidos | Materiais | Persianas | Kits | Histórico | Consulta | Estoque Futuro | Backup
 
 Balanço de Estoque (botão no topo da tela):
   - Filtros na ordem Código e depois Nome, com sugestões. Digitar o código
@@ -769,11 +769,45 @@ Tabela de Kits Cadastrados:
     Estoque: no Catálogo não aparece) e "🗑️ Excluir kit" (em vermelho)
   - Kits são aplicáveis diretamente no formulário de pedido
 
+── 4.3b ABA: PERSIANAS (entre Materiais e Kits) ──────────────────────────────
+
+Alerta de estoque mínimo (persiana controlada abaixo do mínimo) no topo.
+
+Cartão "Registrar entrada de persianas" — campos nesta ordem:
+  1) Código (digitável, com lista de sugestões; ignora caixa e espaços)
+  2) Nome (digitável e pesquisável, sem diferenciar acento nem caixa)
+  3) Modelo (só leitura, preenchido pelo produto achado)
+  Quantidade (m²) | Custo por m² (já vem o cadastrado; pode editar) |
+  Fornecedor (só leitura, o do cadastro) | Data de entrada.
+  - Busca nos dois sentidos: o código certo preenche nome e modelo; o nome
+    (inteiro, igual a uma persiana) preenche código e modelo. Nome parcial ou
+    parecido mostra uma lista (código, nome, modelo e cor) para escolher; Enter
+    escolhe quando há uma só opção. A busca só enxerga Persianas.
+  - Código ou nome que não existe: aviso "Persiana não encontrada"; o formulário
+    nunca cria produto e não registra a entrada.
+  - Mexer no Código ou no Nome desfaz a escolha e limpa os campos ligados
+    (o outro campo, modelo, custo e fornecedor).
+  - Não tem campo de margem nem preço de venda. A entrada NÃO muda margem nem
+    preço de venda (diferente do material, que recalcula o preço com a margem
+    do formulário). Se o custo digitado for outro, ele vira o custo cadastrado
+    da persiana, só o custo.
+  - Quantidade precisa ser maior que zero; confirma antes de gravar. Controlado:
+    soma ao saldo e grava movimento "Entrada" (item "Persiana"). Infinito: grava
+    o movimento, mas não guarda saldo.
+
+Tabela: Código | Modelo | Nome | Unidade (m²) | Estoque atual (saldo ou ∞,
+  ⚠ abaixo do mínimo) | Preço | Fornecedor | Ações. SEM coluna de custo. Busca
+  por código, nome ou modelo; ordenação clicável (a mesma do Catálogo).
+  Ações (⋮): Registrar saída (não aparece para estoque infinito). A linha abre
+  com Saída (m²), Data e Motivo; recusa quantidade acima do saldo e grava
+  movimento "Baixa Manual" (item "Persiana") com data e motivo.
+
 ── 4.4 ABA: HISTÓRICO ──────────────────────────────────────────────────────────
 
 Filtros:
   - Tipo de movimento (select): Todos | Entrada | Baixa Pedido |
-    Baixa Manual | Ajuste ↑ | Ajuste ↓
+    Baixa Manual | Ajuste ↑ | Ajuste ↓ | Persianas (só as movimentações de
+    persiana)
   - Nome do item (text, tempo real)
   - Data inicial (date)
   - Data final (date)
@@ -788,7 +822,9 @@ Tabela de movimentações:
 Busca unificada de tecidos e materiais:
   - Campo de busca por nome (text, tempo real)
   - Campo de busca por código/referência (text, auto-uppercase, tempo real)
-  - Filtro por tipo: Todos | Tecidos | Materiais
+  - Filtro por tipo: Todos | Tecidos | Materiais | Persianas | Kits
+    (persiana com marcador PERS, saldo em m² ou ∞, detalhes: modelo, mínimo,
+    área mínima, fornecedor; sem custo)
   - Resultados exibidos em cards com: nome, referência, tipo, quantidade disponível,
     preço de venda, status (OK / Abaixo do mínimo / Esgotado)
 
@@ -1057,8 +1093,9 @@ importação" e a reversão por falta de espaço do navegador incluem as persian
 (persiana criada que já recebeu saldo é mantida). Tecido, material e kit
 importam exatamente como antes; código de kit ou de tecido/material não pode
 repetir o de uma persiana.
-Em entregas seguintes: aba no Estoque, pedido sob medida, baixa automática,
-proposta/OS/NFS-e.
+Estoque (aba Persianas, entre Materiais e Kits): ver 4.3b. O alerta de estoque
+mínimo da página inicial e o sino também contam persianas abaixo do mínimo.
+Em entregas seguintes: pedido sob medida, baixa automática, proposta/OS/NFS-e.
 
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
