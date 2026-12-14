@@ -102,7 +102,7 @@ function renderFinDreItem() {
             <button class="btn btn-outline btn-sm" id="dreitem-btn-imprimir" onclick="imprimirDreItem()">Imprimir</button>
         </div></div>
         <div class="lanc-barra dre-barra">
-            <div class="form-group"><label>Regime</label><div class="dre-seg" role="group" aria-label="Regime"><button type="button" class="dre-seg-btn active" id="dreitem-regime-competencia" aria-pressed="true">Competência</button></div></div>
+            <div class="form-group"><label>Regime</label><div class="dre-seg" role="group" aria-label="Regime" style="width:max-content"><button type="button" class="dre-seg-btn active" id="dreitem-regime-competencia" aria-pressed="true">Competência</button></div></div>
             <div class="form-group"><label for="dreitem-ano">Ano</label><select id="dreitem-ano" onchange="finDreItemMudarAno(this.value)">${anos.map(a => `<option value="${a}"${a === ano ? ' selected' : ''}>${a}</option>`).join('')}</select></div>
         </div>
         ${_dreItemTabelaHtml(tab)}
