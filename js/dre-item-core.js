@@ -92,7 +92,7 @@
                 } else {
                     (amb.tecidos || []).forEach(t => {
                         if (!t) return;
-                        add(produto('rec', 'tecido', cad.catalogo, t.tecidoId, t.nome || t.tecido_nome || 'Tecido'), t.total_material);
+                        add(produto('rec', 'tecido', cad.catalogo, t.tecidoId, t.tecidoNome || t.nome || t.tecido_nome || 'Tecido'), t.total_material);
                     });
                 }
             });

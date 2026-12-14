@@ -186,3 +186,16 @@ test('analiseVerticalItens', () => {
     assert.strictEqual(v['rec:material:1'][0], null);
     assert.strictEqual(v.custos[2], null);
 });
+
+test('tecido sem cadastro usa o nome gravado no pedido (tecidoNome)', () => {
+    const tab = C.tabelaItens(base({ pedidos: [ped(30, {
+        ambientes: [{ tecidos: [
+            { tecidoId: 99, tecidoNome: 'Linho Antigo', total_material: 200 },
+            { tecidoNome: 'Voil Velho', total_material: 100 }
+        ] }],
+        valor: 300
+    })] }));
+    const rot = tab.linhas.filter(l => l.pai === 'receitas').map(l => l.rotulo);
+    assert.ok(rot.includes('Linho Antigo (sem cadastro)'), rot.join(' | '));
+    assert.ok(rot.includes('Voil Velho (sem cadastro)'), rot.join(' | '));
+});

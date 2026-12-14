@@ -183,7 +183,13 @@ window.addEventListener('storage', e => {
     const alvo = document.getElementById('fin-dre-item-conteudo');
     const painel = document.getElementById('fin-dre');
     if (!alvo || alvo.style.display === 'none' || !painel || !painel.classList.contains('active')) return;
-    try { _dbRecarregarChave(e.key); } catch (err) { /* sem recarga: segue com o que ha */ }
+    // sc_pc e sc_kits nao estao na lista de releitura geral (_DB_CHAVE_CAMPO): relidos aqui.
+    const proprias = { sc_pc: 'pedidos_compra', sc_kits: 'kits' };
+    if (proprias[e.key]) {
+        try { const v = JSON.parse(localStorage.getItem(e.key)); if (Array.isArray(v)) db[proprias[e.key]] = v; } catch (err) { /* segue com o que ha */ }
+    } else {
+        try { _dbRecarregarChave(e.key); } catch (err) { /* sem recarga: segue com o que ha */ }
+    }
     renderFinDreItem();
 });
 
