@@ -3634,6 +3634,16 @@ PEDIDO DE FORNECEDOR "RECEBIDO" AUTOMÁTICO
   - Pedidos de fornecedor criados à mão (sem vínculo) continuam com o status manual. Vale daqui em diante (pedidos antigos
     não mudam ao abrir o sistema) e voltar o pedido do cliente de etapa não desfaz o Recebido.
 
+PAINEL DE ACOMPANHAMENTO / DRE POR ITEM
+  - No Financeiro, a aba que se chamava "DRE" agora se chama "Painel de Acompanhamento". Dentro dela ficam duas subabas: "DRE" (a de sempre) e "DRE por Item". O sistema lembra a subaba em que você estava.
+  - A DRE por Item mostra, mês a mês e no total do ano, quanto você vendeu e quanto comprou de cada produto (tecidos, materiais, kits, persianas e outros). Tem dois grupos: Receitas Operacionais (vendas) e Custos Operacionais (compras, mostradas entre parênteses). Clique no + para abrir o grupo e ver cada produto. Escolha o ano no seletor; o regime é sempre Competência.
+  - Quais pedidos entram: vendas contam todos os pedidos que já passaram de Orçamento, na data em que foram aprovados (se não houver, na data de produção ou de criação). Compras contam os pedidos ao fornecedor Enviados ou Recebidos, na data de envio (ou de criação).
+  - Linhas especiais: "Mão de obra / Confecção", "(−) Descontos" (aparece negativo nas receitas) e "Ajuste de pedidos antigos"; produto que não está mais no cadastro aparece como "<nome> (sem cadastro)".
+  - Clique no valor de um produto num mês (ou no total) para ver quais pedidos formam aquele número: pedido, cliente ou fornecedor, data e valor, com a soma no rodapé.
+  - Relatórios: abre a janela de Análise Vertical (quanto cada produto pesa dentro do seu grupo) e Análise Horizontal (variação de um período para o outro), com intervalo mensal, trimestral, semestral, anual ou personalizado.
+  - PDF, Excel e Imprimir: na tela e na janela de Relatórios. O Excel sai como DRE_por_item_<ano>.xlsx; o PDF e a impressão usam a janela de documentos do sistema (para PDF, escolha "Salvar como PDF" na impressora).
+  - Acesso: mesma permissão da DRE (financeiro.dre).
+
 SERVIDOR LOCAL (Node.js)
   - Iniciar-SCTech.bat (pasta do sistema): dois cliques confere se o Node.js está instalado (senão avisa e abre nodejs.org),
     liga o servidor e abre o navegador em http://localhost:3210/; se o servidor já estiver ligado, só abre o navegador.

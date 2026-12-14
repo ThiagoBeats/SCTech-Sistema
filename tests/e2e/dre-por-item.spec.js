@@ -100,3 +100,66 @@ test('troca de ano', async ({ page }) => {
     await expect(celulas(page, 'receitas').nth(12)).toHaveText('0');
     await expect(celulas(page, 'custos').nth(12)).toHaveText('0');
 });
+
+test('Excel da DRE por Item', async ({ page }) => {
+    await abrirItem(page);
+    const [dl] = await Promise.all([page.waitForEvent('download'), page.locator('#dreitem-btn-excel').click()]);
+    expect(dl.suggestedFilename()).toBe('DRE_por_item_2026.xlsx');
+});
+
+test('Imprimir a DRE por Item', async ({ page }) => {
+    await abrirItem(page);
+    await page.locator('#dreitem-btn-imprimir').click();
+    const ov = page.locator('#doc-modal-overlay');
+    await expect(ov).toBeVisible();
+    await expect(ov).toContainText('DRE por Item');
+    await expect(ov.locator('thead th').first()).toHaveText('ITEM');
+    await expect(ov).toContainText('Ponteira Wave');
+    await expect(ov).toContainText('Trilho Suíço');
+});
+
+async function abrirRel(page) {
+    await abrirItem(page);
+    await page.locator('#dreitem-btn-relatorios').click();
+    await expect(page.locator('#dreitem-rel-overlay')).toBeVisible();
+}
+
+test('Relatório vertical por item', async ({ page }) => {
+    await abrirRel(page);
+    await page.locator('#dreitem-rel-tipo-vertical').click();
+    await page.locator('#dreitem-rel-tabela tr[data-chave="receitas"] .dre-tg').click();
+    await page.locator('#dreitem-rel-tabela tr[data-chave="custos"] .dre-tg').click();
+    await expect(page.locator('#dreitem-rel-tabela tr[data-chave="rec:material:1"]')).toContainText('25,0%');
+    await expect(page.locator('#dreitem-rel-tabela tr[data-chave="cus:material:2"]')).toContainText('100,0%');
+    await expect(page.locator('#dreitem-rel-tabela thead th').first()).toHaveText('ITEM');
+});
+
+test('Relatório horizontal por item e Esc', async ({ page }) => {
+    await page.addInitScript(() => {});
+    await abrirItem(page);
+    await page.evaluate(() => {
+        db.pedidos.push({ id: 503, clienteNome: 'Cliente Bia', status: 'Medição', data_aprovacao: '2026-04-05', data_criacao: '2026-04-01', valor: 200, ambientes: [], itens: [{ materialId: 1, nome: 'Ponteira Wave', subtotal: 200 }] });
+    });
+    await page.locator('#dreitem-btn-relatorios').click();
+    await page.locator('#dreitem-rel-tipo-horizontal').click();
+    await page.selectOption('#dreitem-rel-intervalo', 'trimestral');
+    await page.locator('#dreitem-rel-tabela tr[data-chave="receitas"] .dre-tg').click();
+    const l = page.locator('#dreitem-rel-tabela tr[data-chave="rec:material:1"]');
+    await expect(l).toContainText('+100');
+    await expect(page.locator('#dreitem-rel-tabela thead')).toContainText('AH%');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#dreitem-rel-overlay')).toHaveCount(0);
+});
+
+test('Esc do detalhe não engole Esc de outra janela', async ({ page }) => {
+    await abrirItem(page);
+    await abrirGrupo(page, 'receitas');
+    await celulas(page, 'rec:material:1').nth(2).click();
+    await expect(page.locator('#dreitem-detalhe-overlay')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#dreitem-detalhe-overlay')).toHaveCount(0);
+    // com o detalhe fechado, Esc chega a quem precisa (Relatórios)
+    await page.locator('#dreitem-btn-relatorios').click();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#dreitem-rel-overlay')).toHaveCount(0);
+});

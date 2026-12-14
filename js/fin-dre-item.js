@@ -162,19 +162,16 @@ function abrirDetalheDreItem(chave, indice) {
             <tbody id="dreitem-det-corpo">${linhasHtml || '<tr><td colspan="4" class="lanc-sub">Nenhum pedido.</td></tr>'}</tbody></table></div>
             <div class="lanc-rodape"><span class="lanc-sub"></span><strong id="dreitem-det-total">Total: R$ ${brl(soma)}</strong></div>
             <div style="text-align:right;margin-top:10px"><button class="btn btn-outline btn-sm" id="dreitem-det-fechar" onclick="fecharDetalheDreItem()">Fechar</button></div></div></div>`;
+    o.tabIndex = -1;
     document.body.appendChild(o);
     o.addEventListener('click', e => { if (e.target === o) fecharDetalheDreItem(); });
-    document.addEventListener('keydown', _dreItemEsc, true);
-}
-
-function _dreItemEsc(e) {
-    if (e.key !== 'Escape') return;
-    e.stopPropagation();
-    fecharDetalheDreItem();
+    // Esc so vale para esta janela (o ouvinte e do proprio overlay, nao do documento).
+    o.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); fecharDetalheDreItem(); } });
+    const fx = o.querySelector('#dreitem-det-fechar');
+    (fx || o).focus();
 }
 
 function fecharDetalheDreItem() {
-    document.removeEventListener('keydown', _dreItemEsc, true);
     const o = document.getElementById('dreitem-detalhe-overlay');
     if (o) o.remove();
 }
@@ -189,8 +186,204 @@ window.addEventListener('storage', e => {
     renderFinDreItem();
 });
 
-// Relatorios e exportacao: implementados na proxima tarefa (por enquanto os botoes nao fazem nada).
-function abrirRelatoriosDreItem() { /* Task 3 */ }
-function exportarDreItemPdf() { /* Task 3 */ }
-function exportarDreItemExcel() { /* Task 3 */ }
-function imprimirDreItem() { /* Task 3 */ }
+// ===================== RELATORIOS (Analise Vertical / Horizontal) e EXPORTACAO =====================
+const finRelItem = { tipo: 'vertical', intervalo: 'mensal', de: '', ate: '', abertos: new Set() };
+
+// Celulas (texto, cor e numero para o Excel): igual a _dreCelulas, mas a analise vertical e % do proprio grupo.
+function _dreItemCelulas(modo, tab, rotuloTotal) {
+    const av = modo === 'vertical' ? DreItemCore.analiseVerticalItens(tab) : null;
+    const ah = modo === 'horizontal' ? DreCore.analiseHorizontal(tab) : null;
+    const cab = [];
+    tab.periodos.forEach((p, i) => {
+        cab.push({ grupo: p.rotulo, sub: modo === 'dre' ? '' : 'valor', plano: p.rotulo });
+        if (modo === 'vertical') cab.push({ grupo: p.rotulo, sub: 'AV%', plano: p.rotulo + ' AV%', pct: true });
+        else if (modo === 'horizontal' && i > 0) cab.push({ grupo: p.rotulo, sub: 'AH%', plano: p.rotulo + ' AH%', pct: true });
+    });
+    if (modo === 'dre') cab.push({ grupo: rotuloTotal, sub: '', plano: rotuloTotal, total: true });
+    const valor = (l, v, i, total) => {
+        const f = finDreFormatarValor(v, l.sinal);
+        return { txt: f.txt, neg: f.neg, num: _dreR2((l.sinal === 'saida' ? -1 : 1) * (Number(v) || 0)), i, clicavel: false, total };
+    };
+    const linhas = tab.linhas.map(l => {
+        const cel = [];
+        tab.periodos.forEach((p, i) => {
+            cel.push(valor(l, l.valores[i], i));
+            if (av) { const a = av[l.chave][i]; cel.push({ txt: a == null ? '—' : a.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + '%', num: a == null ? null : _dreR1(a), pct: true }); }
+            else if (ah && i > 0) {
+                const a = ah[l.chave][i];
+                const base = a.pct == null ? '—' : a.acima999 ? '> 999%' : (a.pct > 0 ? '+' : '') + _dreFmt(a.pct, 2) + '%';
+                const seta = a.pct == null ? '' : a.seta === 'up' ? '↑ ' : a.seta === 'down' ? '↓ ' : '';
+                cel.push({ txt: seta + base, num: a.pct == null ? null : _dreR1(a.pct), pct: true, fav: a.pct == null ? null : a.favoravel });
+            }
+        });
+        if (modo === 'dre') cel.push(valor(l, l.total, tab.periodos.length, true));
+        return { l, cel };
+    });
+    return { cab, linhas };
+}
+
+function _dreItemMatrizExcel(modo, tab, rotuloTotal) {
+    const { cab, linhas } = _dreItemCelulas(modo, tab, rotuloTotal);
+    const aoa = [['ITEM'].concat(cab.map(c => c.plano))];
+    aoa.pctCel = [];
+    linhas.forEach(({ l, cel }) => {
+        cel.forEach((c, j) => { if (c.pct && c.num != null) aoa.pctCel.push([aoa.length, j + 1]); });
+        aoa.push([' '.repeat(l.nivel * 2) + (l.tipo === 'grupo' ? String(l.rotulo).toLocaleUpperCase('pt-BR') : l.rotulo)].concat(cel.map(c => c.num == null ? '' : c.num)));
+    });
+    return aoa;
+}
+
+function _dreItemImprimir(titulo, periodoTxt, modo, tab, rotuloTotal, dicaPdf) {
+    const { cab, linhas } = _dreItemCelulas(modo, tab, rotuloTotal);
+    const dois = modo !== 'dre';
+    const th = (t, extra) => `<th style="text-align:right;${extra || ''}">${escapeHtml(t)}</th>`;
+    let h1 = '<th rowspan="' + (dois ? 2 : 1) + '" style="text-align:left">ITEM</th>', h2 = '';
+    if (dois) {
+        const por = []; cab.forEach(c => { if (!por.length || por[por.length - 1].g !== c.grupo) por.push({ g: c.grupo, n: 0 }); por[por.length - 1].n++; });
+        h1 += por.map(g => `<th colspan="${g.n}" style="text-align:center">${escapeHtml(g.g)}</th>`).join('');
+        h2 = '<tr>' + cab.map(c => th(c.sub)).join('') + '</tr>';
+    } else h1 += cab.map(c => th(c.grupo)).join('');
+    const corpo = linhas.map(({ l, cel }) => {
+        const estilo = l.tipo === 'grupo' ? 'font-weight:800;text-transform:uppercase;background:#BFD2C7;' : '';
+        const tds = cel.map(c => {
+            const cor = c.neg || c.fav === false ? '#C0392B' : c.fav === true ? '#1E8449' : '';
+            return `<td style="text-align:right;white-space:nowrap;${cor ? 'color:' + cor + ';' : ''}">${escapeHtml(c.txt)}</td>`;
+        }).join('');
+        return `<tr style="${estilo}"><td style="padding-left:${6 + l.nivel * 16}px">${escapeHtml(l.rotulo)}</td>${tds}</tr>`;
+    }).join('');
+    _dreAbrirImpressao(titulo, `Regime: Competência &nbsp;·&nbsp; Período: ${escapeHtml(periodoTxt)}`,
+        `<table><thead><tr>${h1}</tr>${h2}</thead><tbody>${corpo}</tbody></table>`, dicaPdf);
+}
+
+// ---- DRE por Item (tela principal): ano todo, tudo expandido ----
+function _dreItemImprimirAtual(dica) {
+    const ano = _dreItemAnoAtual();
+    _dreItemImprimir(DRE_ITEM_TITULO, '01/01/' + ano + ' a 31/12/' + ano, 'dre', finDreItemTabelaAtual(), 'Total ' + ano, dica);
+}
+function exportarDreItemPdf() { _dreItemImprimirAtual(true); }
+function imprimirDreItem() { _dreItemImprimirAtual(false); }
+function exportarDreItemExcel() {
+    const ano = _dreItemAnoAtual();
+    return _dreBaixarExcel('DRE_por_item_' + ano + '.xlsx', 'DRE por Item', _dreComCabecalhoExcel(_dreItemMatrizExcel('dre', finDreItemTabelaAtual(), 'Total ' + ano), DRE_ITEM_TITULO, 'Competência', '01/01/' + ano + ' a 31/12/' + ano));
+}
+
+// ---- Relatorios ----
+function _dreItemRelTabela() {
+    return DreItemCore.tabelaItens(_dreItemParams(finRelItem.de, finRelItem.ate, finRelItem.intervalo));
+}
+const _dreItemRelTitulo = () => (finRelItem.tipo === 'horizontal' ? 'Análise Horizontal' : 'Análise Vertical') + ' por Item';
+
+function abrirRelatoriosDreItem() {
+    const hoje = hojeLocal();
+    Object.assign(finRelItem, { tipo: 'vertical', intervalo: 'mensal', de: hoje.slice(0, 4) + '-01-01', ate: hoje, abertos: new Set() });
+    const antigo = document.getElementById('dreitem-rel-overlay');
+    if (antigo) antigo.remove();
+    const o = document.createElement('div');
+    o.id = 'dreitem-rel-overlay';
+    o.className = 'dre-rel';
+    o.setAttribute('role', 'dialog');
+    o.setAttribute('aria-modal', 'true');
+    o.setAttribute('aria-label', 'Relatórios da DRE por Item');
+    o.tabIndex = -1;
+    const tip = (v, t) => `<button type="button" class="dre-seg-btn" id="dreitem-rel-tipo-${v}" aria-pressed="false" onclick="finRelItemMudar('tipo','${v}')">${t}</button>`;
+    const ints = [['mensal', 'Mensal'], ['trimestral', 'Trimestral'], ['semestral', 'Semestral'], ['anual', 'Anual'], ['personalizado', 'Personalizado']];
+    o.innerHTML = `<div class="dre-rel-caixa">
+        <div class="dre-topo"><h3 id="dreitem-rel-titulo"></h3>
+            <div class="dre-acoes">
+                <button class="btn btn-outline btn-sm" id="dreitem-rel-pdf" onclick="exportarRelatorioDreItemPdf()">PDF</button>
+                <button class="btn btn-outline btn-sm" id="dreitem-rel-excel" onclick="exportarRelatorioDreItemExcel()">Excel</button>
+                <button class="btn btn-outline btn-sm" id="dreitem-rel-imprimir" onclick="imprimirRelatorioDreItem()">Imprimir</button>
+                <button class="btn btn-outline btn-sm" id="dreitem-rel-fechar" onclick="_dreItemRelFechar(true)">Fechar</button>
+            </div></div>
+        <div class="lanc-barra dre-barra">
+            <div class="form-group"><label>Tipo</label><div class="dre-seg" role="group" aria-label="Tipo">${tip('vertical', 'Vertical')}${tip('horizontal', 'Horizontal')}</div></div>
+            <div class="form-group"><label>Visualizar por</label><div class="dre-seg" role="group" aria-label="Visualizar por"><button type="button" class="dre-seg-btn active" id="dreitem-rel-regime-competencia" aria-pressed="true">Competência</button></div></div>
+            <div class="form-group"><label for="dreitem-rel-intervalo">Intervalo</label><select id="dreitem-rel-intervalo" onchange="finRelItemMudar('intervalo',this.value)">${ints.map(i => `<option value="${i[0]}">${i[1]}</option>`).join('')}</select></div>
+            <div class="form-group"><label for="dreitem-rel-de">Período de</label><input type="date" id="dreitem-rel-de" value="${finRelItem.de}" onchange="finRelItemMudar('de',this.value)"></div>
+            <div class="form-group"><label for="dreitem-rel-ate">até</label><input type="date" id="dreitem-rel-ate" value="${finRelItem.ate}" onchange="finRelItemMudar('ate',this.value)"></div>
+        </div>
+        <div id="dreitem-rel-corpo"></div></div>`;
+    document.body.appendChild(o);
+    o.addEventListener('click', e => {
+        const tg = e.target.closest('[data-tg]');
+        if (tg) { finRelItemAlternar(tg.dataset.tg); o.focus(); } // a tabela e redesenhada: devolve o foco para o Esc seguir valendo
+    });
+    // Esc so vale para esta janela (ouvinte do proprio overlay).
+    o.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); _dreItemRelFechar(true); } });
+    _dreItemRelRender();
+    o.focus();
+}
+
+function _dreItemRelFechar(devolverFoco) {
+    const o = document.getElementById('dreitem-rel-overlay');
+    if (o) o.remove();
+    const b = document.getElementById('dreitem-btn-relatorios');
+    if (devolverFoco && b) b.focus();
+}
+
+function finRelItemMudar(campo, valor) {
+    if (campo === 'tipo') finRelItem.tipo = valor === 'horizontal' ? 'horizontal' : 'vertical';
+    else finRelItem[campo] = valor;
+    _dreItemRelRender();
+}
+
+function finRelItemAlternar(chave) {
+    if (finRelItem.abertos.has(chave)) {
+        const tab = _dreItemRelTabela();
+        const desc = c => tab.linhas.filter(l => l.pai === c).forEach(l => { finRelItem.abertos.delete(l.chave); desc(l.chave); });
+        finRelItem.abertos.delete(chave); desc(chave);
+    } else finRelItem.abertos.add(chave);
+    _dreItemRelRender();
+}
+
+function _dreItemRelRender() {
+    const corpo = document.getElementById('dreitem-rel-corpo');
+    if (!corpo) return;
+    document.getElementById('dreitem-rel-titulo').textContent = _dreItemRelTitulo();
+    ['vertical', 'horizontal'].forEach(t => { const b = document.getElementById('dreitem-rel-tipo-' + t); b.classList.toggle('active', finRelItem.tipo === t); b.setAttribute('aria-pressed', String(finRelItem.tipo === t)); });
+    const sel = document.getElementById('dreitem-rel-intervalo'); if (sel) sel.value = finRelItem.intervalo;
+    const tab = _dreItemRelTabela();
+    if (!tab.periodos.length) { corpo.innerHTML = '<p class="lanc-sub">Período inválido: a data inicial deve ser anterior à final.</p>'; return; }
+    const { cab, linhas } = _dreItemCelulas(finRelItem.tipo, tab);
+    const filhos = new Set(tab.linhas.filter(l => l.pai).map(l => l.pai));
+    const por = []; cab.forEach(c => { if (!por.length || por[por.length - 1].g !== c.grupo) por.push({ g: c.grupo, n: 0 }); por[por.length - 1].n++; });
+    const porChave = new Map(tab.linhas.map(l => [l.chave, l]));
+    const visivel = l => !l.pai || (finRelItem.abertos.has(l.pai) && visivel(porChave.get(l.pai)));
+    const trs = linhas.filter(x => visivel(x.l)).map(({ l, cel }) => {
+        const aberto = finRelItem.abertos.has(l.chave);
+        const tg = filhos.has(l.chave)
+            ? `<button type="button" class="dre-tg" data-tg="${escapeHtml(l.chave)}" aria-expanded="${aberto}" aria-label="${aberto ? 'Recolher' : 'Expandir'} ${escapeHtml(l.rotulo)}">${aberto ? '−' : '+'}</button>`
+            : '<span class="dre-tg dre-tg-vazio"></span>';
+        const tds = cel.map(c => {
+            const cls = 'dre-num' + (c.pct ? ' dre-pct' : '') + (c.neg ? ' dre-neg' : '') + (c.fav === true ? ' dre-fav' : c.fav === false ? ' dre-desfav' : '');
+            return `<td class="${cls}">${escapeHtml(c.txt)}</td>`;
+        }).join('');
+        return `<tr class="dre-l dre-${l.tipo}" data-chave="${escapeHtml(l.chave)}"><th scope="row" class="dre-rot" style="padding-left:${8 + l.nivel * 18}px">${tg}${escapeHtml(l.rotulo)}</th>${tds}</tr>`;
+    }).join('');
+    corpo.innerHTML = `<div class="dre-quadro"><table class="dre-tabela dre-tabela-rel" id="dreitem-rel-tabela">
+        <thead><tr><th class="dre-rot" rowspan="2">ITEM</th>${por.map(g => `<th class="dre-num dre-grupo-cab" colspan="${g.n}">${escapeHtml(g.g)}</th>`).join('')}</tr>
+        <tr>${cab.map(c => `<th class="dre-num dre-sub-cab">${escapeHtml(c.sub)}</th>`).join('')}</tr></thead>
+        <tbody>${trs}</tbody></table></div>
+        ${_dreItemRelNotaParcial(tab)}
+        <p class="lanc-sub" style="margin-top:8px">Clique em + para abrir o grupo.</p>`;
+}
+
+function _dreItemRelNotaParcial(tab) {
+    const ult = tab.periodos[tab.periodos.length - 1];
+    if (finRelItem.tipo !== 'horizontal' || tab.periodos.length < 2 || !/^\d{2}\/\d{2}/.test(ult.rotulo)) return '';
+    return `<p class="lanc-sub" id="dreitem-rel-parcial" style="margin-top:8px">A última coluna vai só até ${ult.ate.slice(8, 10)}/${ult.ate.slice(5, 7)}; compare com cuidado.</p>`;
+}
+
+function _dreItemRelPeriodoTxt() { return _dreDataBr(finRelItem.de) + ' a ' + _dreDataBr(finRelItem.ate); }
+function _dreItemRelImprimirAgora(dica) {
+    const tab = _dreItemRelTabela();
+    if (!tab.periodos.length) { toast('Período inválido.', 'info'); return; }
+    _dreItemImprimir(_dreItemRelTitulo(), _dreItemRelPeriodoTxt(), finRelItem.tipo, tab, '', dica);
+}
+function exportarRelatorioDreItemPdf() { _dreItemRelImprimirAgora(true); }
+function imprimirRelatorioDreItem() { _dreItemRelImprimirAgora(false); }
+function exportarRelatorioDreItemExcel() {
+    const tab = _dreItemRelTabela();
+    if (!tab.periodos.length) { toast('Período inválido.', 'info'); return; }
+    return _dreBaixarExcel('Analise_' + finRelItem.tipo + '_por_item_' + finRelItem.de + '_' + finRelItem.ate + '.xlsx', _dreItemRelTitulo(), _dreComCabecalhoExcel(_dreItemMatrizExcel(finRelItem.tipo, tab, ''), _dreItemRelTitulo(), 'Competência', _dreItemRelPeriodoTxt()));
+}
