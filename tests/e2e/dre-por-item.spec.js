@@ -129,13 +129,12 @@ test('Relatório vertical por item', async ({ page }) => {
     await page.locator('#dreitem-rel-tipo-vertical').click();
     await page.locator('#dreitem-rel-tabela tr[data-chave="receitas"] .dre-tg').click();
     await page.locator('#dreitem-rel-tabela tr[data-chave="custos"] .dre-tg').click();
-    await expect(page.locator('#dreitem-rel-tabela tr[data-chave="rec:material:1"]')).toContainText('25,0%');
-    await expect(page.locator('#dreitem-rel-tabela tr[data-chave="cus:material:2"]')).toContainText('100,0%');
+    await expect(page.locator('#dreitem-rel-tabela tr[data-chave="rec:material:1"]')).toContainText('25%');
+    await expect(page.locator('#dreitem-rel-tabela tr[data-chave="cus:material:2"]')).toContainText('100%');
     await expect(page.locator('#dreitem-rel-tabela thead th').first()).toHaveText('ITEM');
 });
 
 test('Relatório horizontal por item e Esc', async ({ page }) => {
-    await page.addInitScript(() => {});
     await abrirItem(page);
     await page.evaluate(() => {
         db.pedidos.push({ id: 503, clienteNome: 'Cliente Bia', status: 'Medição', data_aprovacao: '2026-04-05', data_criacao: '2026-04-01', valor: 200, ambientes: [], itens: [{ materialId: 1, nome: 'Ponteira Wave', subtotal: 200 }] });
@@ -162,4 +161,26 @@ test('Esc do detalhe não engole Esc de outra janela', async ({ page }) => {
     await page.locator('#dreitem-btn-relatorios').click();
     await page.keyboard.press('Escape');
     await expect(page.locator('#dreitem-rel-overlay')).toHaveCount(0);
+});
+
+test('Excel dentro dos Relatórios por item', async ({ page }) => {
+    await abrirRel(page);
+    const [dl] = await Promise.all([page.waitForEvent('download'), page.locator('#dreitem-rel-excel').click()]);
+    expect(dl.suggestedFilename()).toMatch(/^Analise_vertical_por_item_.*\.xlsx$/);
+});
+
+test('Relatórios por item: clicar no valor abre os pedidos do período', async ({ page }) => {
+    await abrirRel(page);
+    await page.selectOption('#dreitem-rel-intervalo', 'trimestral');
+    await page.locator('#dreitem-rel-tabela tr[data-chave="receitas"] .dre-tg').click();
+    await page.locator('#dreitem-rel-tabela tr[data-chave="rec:material:1"] td[data-chave]').first().click();
+    const jan = page.locator('#dreitem-detalhe-overlay');
+    await expect(jan).toBeVisible();
+    await expect(jan).toContainText('#501');
+    await expect(jan).toContainText('Cliente Ana');
+    await expect(jan).not.toContainText('Cliente Orc');
+    await expect(page.locator('#dreitem-det-total')).toContainText('100,00');
+    await page.keyboard.press('Escape');
+    await expect(jan).toHaveCount(0);
+    await expect(page.locator('#dreitem-rel-overlay')).toBeVisible();
 });

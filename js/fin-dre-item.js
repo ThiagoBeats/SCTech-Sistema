@@ -132,18 +132,19 @@ function finDreItemAlternar(chave) {
 function finDreItemMudarAno(a) { finDreItem.ano = Number(a) || Number(hojeLocal().slice(0, 4)); renderFinDreItem(); }
 
 // ===================== DETALHE (pedidos que formam uma celula) =====================
-function abrirDetalheDreItem(chave, indice) {
-    const tab = finDreItemTabelaAtual();
+// ctx (opcional, vindo dos Relatorios): { tab, params } usa a tabela e o periodo do relatorio.
+function abrirDetalheDreItem(chave, indice, ctx) {
+    const tab = ctx ? ctx.tab : finDreItemTabelaAtual();
     const linha = tab.linhas.find(l => l.chave === chave);
     if (!linha || linha.tipo !== 'categoria') return;
     const ano = _dreItemAnoAtual();
-    const total = indice < 0 || indice >= tab.periodos.length;
+    const total = !ctx && (indice < 0 || indice >= tab.periodos.length);
     const per = total ? null : tab.periodos[indice];
     if (!total && !per) return;
-    const lista = DreItemCore.detalheItens(_dreItemParams(ano + '-01-01', ano + '-12-31', 'mensal'), chave, total ? -1 : indice);
+    const lista = DreItemCore.detalheItens(ctx ? ctx.params : _dreItemParams(ano + '-01-01', ano + '-12-31', 'mensal'), chave, total ? -1 : indice);
     const brl = v => (Number(v) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const dataBr = d => d.slice(8, 10) + '/' + d.slice(5, 7) + '/' + d.slice(0, 4);
-    const periodoTxt = total ? String(ano) : _dreMeses[Number(per.de.slice(5, 7)) - 1] + '/' + per.de.slice(0, 4);
+    const periodoTxt = ctx ? per.rotulo : total ? String(ano) : _dreMeses[Number(per.de.slice(5, 7)) - 1] + '/' + per.de.slice(0, 4);
     const soma = lista.reduce((t, i) => t + (Number(i.valor) || 0), 0);
     const quem = linha.sinal === 'saida' ? 'Fornecedor' : 'Cliente';
     const linhasHtml = lista.map(i => `<tr class="dre-det-linha">
@@ -202,13 +203,13 @@ function _dreItemCelulas(modo, tab, rotuloTotal) {
     if (modo === 'dre') cab.push({ grupo: rotuloTotal, sub: '', plano: rotuloTotal, total: true });
     const valor = (l, v, i, total) => {
         const f = finDreFormatarValor(v, l.sinal);
-        return { txt: f.txt, neg: f.neg, num: _dreR2((l.sinal === 'saida' ? -1 : 1) * (Number(v) || 0)), i, clicavel: false, total };
+        return { txt: f.txt, neg: f.neg, num: _dreR2((l.sinal === 'saida' ? -1 : 1) * (Number(v) || 0)), i, clicavel: l.tipo === 'categoria' && (Number(v) || 0) !== 0 && !total, total };
     };
     const linhas = tab.linhas.map(l => {
         const cel = [];
         tab.periodos.forEach((p, i) => {
             cel.push(valor(l, l.valores[i], i));
-            if (av) { const a = av[l.chave][i]; cel.push({ txt: a == null ? '—' : a.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + '%', num: a == null ? null : _dreR1(a), pct: true }); }
+            if (av) { const a = av[l.chave][i]; cel.push({ txt: a == null ? '—' : _dreFmt(a, 1) + '%', num: a == null ? null : _dreR1(a), pct: true }); }
             else if (ah && i > 0) {
                 const a = ah[l.chave][i];
                 const base = a.pct == null ? '—' : a.acima999 ? '> 999%' : (a.pct > 0 ? '+' : '') + _dreFmt(a.pct, 2) + '%';
@@ -306,10 +307,17 @@ function abrirRelatoriosDreItem() {
     document.body.appendChild(o);
     o.addEventListener('click', e => {
         const tg = e.target.closest('[data-tg]');
-        if (tg) { finRelItemAlternar(tg.dataset.tg); o.focus(); } // a tabela e redesenhada: devolve o foco para o Esc seguir valendo
+        if (tg) { finRelItemAlternar(tg.dataset.tg); o.focus(); return; } // a tabela e redesenhada: devolve o foco para o Esc seguir valendo
+        const c = e.target.closest('td[data-chave]');
+        if (c) _dreItemRelDetalhe(c.dataset.chave, Number(c.dataset.i));
     });
     // Esc so vale para esta janela (ouvinte do proprio overlay).
-    o.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); _dreItemRelFechar(true); } });
+    o.addEventListener('keydown', e => {
+        if (e.key === 'Escape') { e.stopPropagation(); _dreItemRelFechar(true); return; }
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        const c = e.target.closest('td[data-chave]');
+        if (c) { e.preventDefault(); _dreItemRelDetalhe(c.dataset.chave, Number(c.dataset.i)); }
+    });
     _dreItemRelRender();
     o.focus();
 }
@@ -336,6 +344,10 @@ function finRelItemAlternar(chave) {
     _dreItemRelRender();
 }
 
+function _dreItemRelDetalhe(chave, indice) {
+    abrirDetalheDreItem(chave, indice, { tab: _dreItemRelTabela(), params: _dreItemParams(finRelItem.de, finRelItem.ate, finRelItem.intervalo) });
+}
+
 function _dreItemRelRender() {
     const corpo = document.getElementById('dreitem-rel-corpo');
     if (!corpo) return;
@@ -355,8 +367,8 @@ function _dreItemRelRender() {
             ? `<button type="button" class="dre-tg" data-tg="${escapeHtml(l.chave)}" aria-expanded="${aberto}" aria-label="${aberto ? 'Recolher' : 'Expandir'} ${escapeHtml(l.rotulo)}">${aberto ? '−' : '+'}</button>`
             : '<span class="dre-tg dre-tg-vazio"></span>';
         const tds = cel.map(c => {
-            const cls = 'dre-num' + (c.pct ? ' dre-pct' : '') + (c.neg ? ' dre-neg' : '') + (c.fav === true ? ' dre-fav' : c.fav === false ? ' dre-desfav' : '');
-            return `<td class="${cls}">${escapeHtml(c.txt)}</td>`;
+            const cls = 'dre-num' + (c.pct ? ' dre-pct' : '') + (c.neg ? ' dre-neg' : '') + (c.fav === true ? ' dre-fav' : c.fav === false ? ' dre-desfav' : '') + (c.clicavel ? ' dre-clicavel' : '');
+            return `<td class="${cls}"${c.clicavel ? ` data-chave="${escapeHtml(l.chave)}" data-i="${c.i}" tabindex="0" role="button"` : ''}>${escapeHtml(c.txt)}</td>`;
         }).join('');
         return `<tr class="dre-l dre-${l.tipo}" data-chave="${escapeHtml(l.chave)}"><th scope="row" class="dre-rot" style="padding-left:${8 + l.nivel * 18}px">${tg}${escapeHtml(l.rotulo)}</th>${tds}</tr>`;
     }).join('');
