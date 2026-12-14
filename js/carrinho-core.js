@@ -92,7 +92,19 @@
         return { linhas, total: arredondar(linhas.reduce((s, l) => s + l.valor, 0)) };
     }
 
-    const api = { arredondar, adicionarAoCarrinho, alterarQuantidade, removerItem, removerVazios, totalCarrinho, contarItens, valorPedidoCompra, historicoFornecedor };
+    // Etapas do pedido do cliente em que o material ja voltou do fornecedor:
+    // ao entrar numa delas, a compra vinculada vira Recebido sozinha.
+    const ETAPAS_RECEBIMENTO_AUTO = ['Na Costura', 'Pronto p/ Instalação', 'Aguardando Financeiro', 'Instalado'];
+
+    // Compras geradas a partir do pedido do cliente (pedido_venda_id) que ainda
+    // nao estao Recebidas. So consulta: quem chama e que marca.
+    function comprasARecebir(pedidosCompra, pedidoVendaId, novoStatus) {
+        if (!Array.isArray(pedidosCompra) || pedidoVendaId == null) return [];
+        if (!ETAPAS_RECEBIMENTO_AUTO.includes(novoStatus)) return [];
+        return pedidosCompra.filter(pc => pc && mesmoId(pc.pedido_venda_id, pedidoVendaId) && pc.status !== 'Recebido');
+    }
+
+    const api = { arredondar, adicionarAoCarrinho, alterarQuantidade, removerItem, removerVazios, totalCarrinho, contarItens, valorPedidoCompra, historicoFornecedor, ETAPAS_RECEBIMENTO_AUTO, comprasARecebir };
 
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     if (raiz) raiz.CarrinhoCore = api;

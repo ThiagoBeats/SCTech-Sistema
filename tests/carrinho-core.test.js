@@ -132,3 +132,32 @@ test('removerVazios tira carrinho sem item', () => {
     const r = C.removerVazios([{ fornecedor_id: 1, itens: [] }, { fornecedor_id: 2, itens: [{ subtotal: 1 }] }, { fornecedor_id: 3 }]);
     assert.deepStrictEqual(r.map(c => c.fornecedor_id), [2]);
 });
+
+// --- Recebido automatico do pedido de fornecedor vinculado ---
+const comprasVinc = () => [
+    { id: 1, pedido_venda_id: '7', status: 'Enviado' },
+    { id: 2, pedido_venda_id: 7, status: 'Rascunho' },
+    { id: 3, pedido_venda_id: 7, status: 'Recebido' },
+    { id: 4, status: 'Enviado' },
+    { id: 5, pedido_venda_id: 8, status: 'Enviado' }
+];
+
+test('comprasARecebir: so as vinculadas ao pedido e ainda nao Recebidas', () => {
+    assert.deepStrictEqual(C.comprasARecebir(comprasVinc(), 7, 'Na Costura').map(p => p.id), [1, 2]);
+    assert.deepStrictEqual(C.comprasARecebir(comprasVinc(), '7', 'Na Costura').map(p => p.id), [1, 2]);
+});
+
+test('comprasARecebir: as quatro etapas disparam, as anteriores nao', () => {
+    assert.deepStrictEqual(C.ETAPAS_RECEBIMENTO_AUTO, ['Na Costura', 'Pronto p/ Instalação', 'Aguardando Financeiro', 'Instalado']);
+    for (const st of C.ETAPAS_RECEBIMENTO_AUTO) assert.deepStrictEqual(C.comprasARecebir(comprasVinc(), 7, st).map(p => p.id), [1, 2], st);
+    for (const st of ['Orçamento', 'Medição', 'Aguardando Tecido']) assert.deepStrictEqual(C.comprasARecebir(comprasVinc(), 7, st), [], st);
+});
+
+test('comprasARecebir: entradas vazias devolvem lista vazia e nada e alterado', () => {
+    assert.deepStrictEqual(C.comprasARecebir(null, 7, 'Na Costura'), []);
+    assert.deepStrictEqual(C.comprasARecebir(undefined, 7, 'Na Costura'), []);
+    assert.deepStrictEqual(C.comprasARecebir(comprasVinc(), null, 'Na Costura'), []);
+    const lista = comprasVinc();
+    C.comprasARecebir(lista, 7, 'Instalado');
+    assert.deepStrictEqual(lista, comprasVinc());
+});

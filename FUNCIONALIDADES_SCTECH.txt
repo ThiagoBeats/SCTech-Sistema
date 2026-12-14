@@ -3624,6 +3624,16 @@ BANCOS (base de instituições e logos)
     BrasilAPI (cache no navegador); sem internet ou com erro, segue com a lista do sistema, sem aviso.
   - Financeiro > Resumo > Minhas contas: o selo redondo mostra a logo do banco quando houver (senão sigla e cor).
 
+PEDIDO DE FORNECEDOR "RECEBIDO" AUTOMÁTICO
+  - Pedido de fornecedor gerado a partir de um pedido de cliente (o que mostra "↳ Pedido #N — Cliente"): quando o pedido do
+    cliente entra em Na Costura, Pronto p/ Instalação, Aguardando Financeiro ou Instalado / Entregue, o pedido de fornecedor
+    (Rascunho ou Enviado) passa sozinho para "Recebido". Vale pelo Kanban, pela confirmação da entrega (Kanban e Agenda de
+    Instalações), pela confirmação do pagamento e pelo campo "Status do Pedido" ao salvar o pedido. Aparece o aviso "Pedido de fornecedor #N marcado como Recebido".
+  - Só o status: não abre a conta a pagar (a lista mostra "sem conta a pagar" e o botão Gerar conta) nem a entrada no
+    estoque (o tecido já precisa estar no estoque para o pedido chegar na costura).
+  - Pedidos de fornecedor criados à mão (sem vínculo) continuam com o status manual. Vale daqui em diante (pedidos antigos
+    não mudam ao abrir o sistema) e voltar o pedido do cliente de etapa não desfaz o Recebido.
+
 SERVIDOR LOCAL (Node.js)
   - Iniciar-SCTech.bat (pasta do sistema): dois cliques confere se o Node.js está instalado (senão avisa e abre nodejs.org),
     liga o servidor e abre o navegador em http://localhost:3210/; se o servidor já estiver ligado, só abre o navegador.
