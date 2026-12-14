@@ -44,7 +44,7 @@
   - `tabelaItens(p) => { periodos, linhas }`, com `p = { pedidos, pedidosCompra, cadastros: { catalogo, materiais, kits, persianas }, de, ate, intervalo, statusDe?: fn, ehPersiana?: fn }`.
     - `pedidos` já vêm com `ambientes` normalizados.
     - `statusDe(ped)` devolve o status normalizado; o padrão é `ped.status`.
-    - `ehPersiana(amb)`: o padrão é `amb.tipo_produto === 'persiana'`. Confira em `app.js` a função `ehPersiana` e use a mesma regra.
+    - `ehPersiana(amb)`: o padrão é `!!amb && amb.produto_tipo === 'persiana'` (mesma regra de `ehPersiana` em `app.js`).
   - Cada linha: `{ chave, tipo, nivel, id, rotulo, pai, sinal, valores, total }`.
     - Grupos: `tipo:'grupo'`, `nivel:0`, chaves `receitas`/`custos`.
     - Produtos e linhas especiais: `tipo:'categoria'`, `nivel:1`, `pai` = chave do grupo.
