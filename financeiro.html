@@ -17,7 +17,7 @@
             <button class="tab-btn fin-tab-btn active" data-tab="resumo"      onclick="mostrarTabFinanceiro('resumo')">Resumo</button>
             <button class="tab-btn fin-tab-btn"        data-tab="lancamentos" onclick="mostrarTabFinanceiro('lancamentos')">Lançamentos</button>
             <button class="tab-btn fin-tab-btn"        data-tab="fluxo"       onclick="mostrarTabFinanceiro('fluxo')">Fluxo de caixa</button>
-            <button class="tab-btn fin-tab-btn"        data-tab="dre"         onclick="mostrarTabFinanceiro('dre')">DRE</button>
+            <button class="tab-btn fin-tab-btn"        data-tab="dre"         onclick="mostrarTabFinanceiro('dre')">Painel de Acompanhamento</button>
         </div>
 
         <!-- Avisos da migracao (copia de seguranca e pedidos para conferir): valem para todas as abas -->
@@ -435,7 +435,12 @@
 
         <!-- TAB: DRE -->
         <div id="fin-dre" class="fin-panel">
+            <div class="tab-nav dre-subabas">
+                <button class="tab-btn dre-sub-btn active" data-sub="dre" onclick="mostrarSubDre('dre')">DRE</button>
+                <button class="tab-btn dre-sub-btn" data-sub="item" onclick="mostrarSubDre('item')">DRE por Item</button>
+            </div>
             <div class="card" id="fin-dre-conteudo"></div>
+            <div class="card" id="fin-dre-item-conteudo" style="display:none"></div>
         </div>
     </main>
     <script src="js/vendor/chart.umd.min.js?v=20261231a"></script>
@@ -456,6 +461,7 @@
     <script src="js/feriados-core.js?v=20261231a"></script>
     <script src="js/fin-cat-core.js?v=20261231a"></script>
     <script src="js/dre-core.js?v=20261231a"></script>
+    <script src="js/dre-item-core.js?v=20261231a"></script>
     <script src="js/fluxo-core.js?v=20261231a"></script>
     <script src="js/conciliacao-core.js?v=20261231a"></script>
     <script src="js/fiscal-core.js?v=20261231a"></script>
@@ -481,6 +487,7 @@
     <script src="js/nfse-emissao.js?v=20261231a"></script>
     <script src="js/fin-novo.js?v=20261231a"></script>
     <script src="js/fin-dre.js?v=20261231a"></script>
+    <script src="js/fin-dre-item.js?v=20261231a"></script>
     <script src="js/fin-fluxo.js?v=20261231a"></script>
     <script src="js/agenda.js?v=20261231a"></script>
     <script src="js/rotas.js?v=20261231a"></script>

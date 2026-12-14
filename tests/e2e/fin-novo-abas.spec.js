@@ -25,9 +25,9 @@ async function abrir(page, dados, pagina, papel) {
 
 test('Administrador ve so 4 abas e nenhuma das telas antigas', async ({ page }) => {
     await abrir(page);
-    await expect(abas(page)).toHaveText(['Resumo', 'Lançamentos', 'Fluxo de caixa', 'DRE']);
+    await expect(abas(page)).toHaveText(['Resumo', 'Lançamentos', 'Fluxo de caixa', 'Painel de Acompanhamento']);
     for (const t of ['Hoje', 'Visão Geral', 'Resultado do mês', 'Simular', 'Despesas Fixas', 'DRE por Pedido', 'Extrato'])
-        await expect(page.locator('.tab-nav')).not.toContainText(t);
+        await expect(page.locator('.tab-nav').first()).not.toContainText(t);
     await expect(page.locator('.fin-tab-btn[data-tab="resumo"]')).toHaveClass(/active/);
 });
 
@@ -114,7 +114,7 @@ test('papel antigo com Visao Geral ganha Resumo; Extrato vira Fluxo; Resultado v
     await abrir(page, { sc_usr: USU(21) }, 'index.html', papel);
     await comoUsuario(page, 2, 'vend@sctech.local');
     await page.goto(BASE + '/financeiro.html');
-    await expect(abas(page)).toHaveText(['Resumo', 'Fluxo de caixa', 'DRE']);
+    await expect(abas(page)).toHaveText(['Resumo', 'Fluxo de caixa', 'Painel de Acompanhamento']);
     const p = (await lerPap(page)).find(x => x.id === 21).permissoes;
     expect([p['financeiro.resumo'].nivel, p['financeiro.fluxo'].nivel, p['financeiro.dre'].nivel]).toEqual(['visualizar', 'completo', 'visualizar']);
 });
