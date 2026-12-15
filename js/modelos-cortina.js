@@ -236,14 +236,15 @@
         const cfg = rascunhoPers[persAtual] || {};
         const blocos = Core.ADICIONAIS_PERSIANA.map(a => {
             const c = cfg[a.chave] || { ativo: false, forma: 'metro', valor: 0 };
-            const bruto = c.valor_txt !== undefined ? c.valor_txt : (c.valor ? String(c.valor).replace('.', ',') : '');
+            const num = c.valor_txt !== undefined ? Core.numero(c.valor_txt) : (c.valor ? c.valor : null);
+            const bruto = num === null ? '' : MascarasCore.formatarMoeda(num);
             return `<div class="mc-coluna">
                 <h5>${esc(a.rotulo)}</h5>
                 <label class="mc-check"><input type="checkbox" id="mp-${a.chave}-ativo"${c.ativo ? ' checked' : ''}> Ativo</label>
                 <div class="mc-linha"><label for="mp-${a.chave}-forma">Forma de cobrança</label>
                     <select id="mp-${a.chave}-forma">${Core.FORMAS_COBRANCA.map(f => `<option value="${f.v}"${c.forma === f.v ? ' selected' : ''}>${esc(f.l)}</option>`).join('')}</select></div>
                 <div class="mc-linha"><label for="mp-${a.chave}-valor">Valor</label>
-                    <div class="mc-campo-un"><span>R$</span><input type="text" id="mp-${a.chave}-valor" inputmode="decimal" autocomplete="off" placeholder="Ex.: 12,50" value="${esc(bruto)}"></div></div>
+                    <div class="mc-campo-un"><input type="text" id="mp-${a.chave}-valor" inputmode="decimal" data-moeda autocomplete="off" placeholder="R$ 0,00" value="${esc(bruto)}"></div></div>
             </div>`;
         }).join('');
         alvo.innerHTML = `<div class="mc-cartoes" id="mc-cartoes-pers">${cartoes}</div>
@@ -257,8 +258,8 @@
             document.getElementById('mp-' + a.chave + '-forma').addEventListener('change', ev => { adicionalRascunho(persAtual, a.chave).forma = ev.target.value; });
             document.getElementById('mp-' + a.chave + '-valor').addEventListener('input', ev => {
                 const c = adicionalRascunho(persAtual, a.chave);
-                c.valor_txt = ev.target.value;
-                const n = Core.numero(ev.target.value);
+                const n = window.lerCampoMoeda ? window.lerCampoMoeda(ev.target) : Core.numero(ev.target.value);
+                c.valor_txt = n === null ? '' : String(n);   // texto numerico ('' = vazio) ate salvar
                 c.valor = n !== null && n > 0 ? n : 0;
                 quando();
             });

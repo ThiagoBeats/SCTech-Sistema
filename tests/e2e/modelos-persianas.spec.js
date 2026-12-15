@@ -31,7 +31,7 @@ test('configurar ROLO, salvar, preservar instalacao e reabrir', async ({ page })
     await cartao(page, 'ROLÔ').click();
     await page.locator('#mp-guia-ativo').check();
     await page.locator('#mp-guia-forma').selectOption('metro');
-    await page.locator('#mp-guia-valor').fill('12,50');
+    await page.locator('#mp-guia-valor').pressSequentially('1250');
     await page.locator('#mc-salvar').click();
     await expect(page.locator('#modelos-overlay')).toHaveCount(0);
     const cfg = await lerCfg(page);
@@ -43,7 +43,7 @@ test('configurar ROLO, salvar, preservar instalacao e reabrir', async ({ page })
     await cartao(page, 'ROLÔ').click();
     await expect(page.locator('#mp-guia-ativo')).toBeChecked();
     await expect(page.locator('#mp-guia-forma')).toHaveValue('metro');
-    await expect(page.locator('#mp-guia-valor')).toHaveValue('12,5');
+    await expect(page.locator('#mp-guia-valor')).toHaveValue('R$ 12,50');
     await expect(page.locator('#mp-bando-ativo')).not.toBeChecked();
 });
 
