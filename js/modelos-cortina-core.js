@@ -200,7 +200,58 @@
         });
     }
 
-    const api = { MODELOS, CHAVE_STORAGE, normalizarConfig, lerTodas, normalizarInstalacao, lerInstalacao, linhasInstalacao, validarConfig, modeloDaPrega, chaveDoAmbiente, acessoriosDaCamada, numero, semAcento };
+    // ── Persianas: adicionais (guia niveladora, bando) configurados por modelo ──
+    const ADICIONAIS_PERSIANA = [
+        { chave: 'guia', rotulo: 'Guia Niveladora', texto: 'Com guia niveladora' },
+        { chave: 'bando', rotulo: 'Bandô', texto: 'Com bandô' }
+    ];
+    const FORMAS_COBRANCA = [{ v: 'metro', l: 'Por metro' }, { v: 'm2', l: 'Por m²' }, { v: 'unidade', l: 'Por unidade' }];
+
+    function chaveModeloPersiana(modelo) {
+        return String(modelo === null || modelo === undefined ? '' : modelo).normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toUpperCase();
+    }
+    function normalizarAdicional(a) {
+        a = a && typeof a === 'object' ? a : {};
+        const n = numero(a.valor);
+        return { ativo: a.ativo === true, forma: FORMAS_COBRANCA.some(f => f.v === a.forma) ? a.forma : 'metro', valor: n !== null && n > 0 ? n : 0 };
+    }
+    function normalizarPersianas(x) {
+        const out = {};
+        if (!x || typeof x !== 'object') return out;
+        Object.keys(x).forEach(k => {
+            const chave = chaveModeloPersiana(k);
+            if (!chave) return;
+            const c = x[k] && typeof x[k] === 'object' ? x[k] : {};
+            out[chave] = { guia: normalizarAdicional(c.guia), bando: normalizarAdicional(c.bando) };
+        });
+        return out;
+    }
+    function lerPersianas(entrada) {
+        let obj = entrada;
+        if (typeof entrada === 'string') { try { obj = JSON.parse(entrada); } catch (e) { return {}; } }
+        return normalizarPersianas(obj && typeof obj === 'object' ? obj.persianas : null);
+    }
+    function configPersiana(cfgPersianas, modelo) {
+        const c = (cfgPersianas && cfgPersianas[chaveModeloPersiana(modelo)]) || {};
+        return { guia: normalizarAdicional(c.guia), bando: normalizarAdicional(c.bando) };
+    }
+    function validarAdicional(a) {
+        if (!a || !a.ativo) return [];
+        const n = numero(a.valor);
+        return n === null || n < 0 ? ['informe um valor maior ou igual a zero.'] : [];
+    }
+    function valorAdicional(p) {
+        p = p || {};
+        const v = numero(p.valor), l = numero(p.largura), h = numero(p.altura), q = numero(p.quantidade);
+        if (v === null || v < 0) return 0;
+        let total = 0;
+        if (p.forma === 'unidade') { if (q === null) return 0; total = v * q; }
+        else if (p.forma === 'm2') { if (l === null || h === null || q === null) return 0; total = v * l * h * q; }
+        else if (p.forma === 'metro') { if (l === null || q === null) return 0; total = v * l * q; }
+        return Math.round(total * 100) / 100;
+    }
+
+    const api = { ADICIONAIS_PERSIANA, FORMAS_COBRANCA, chaveModeloPersiana, normalizarPersianas, lerPersianas, configPersiana, validarAdicional, valorAdicional, MODELOS, CHAVE_STORAGE, normalizarConfig, lerTodas, normalizarInstalacao, lerInstalacao, linhasInstalacao, validarConfig, modeloDaPrega, chaveDoAmbiente, acessoriosDaCamada, numero, semAcento };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else raiz.ModelosCortinaCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);

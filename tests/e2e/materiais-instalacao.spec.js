@@ -58,7 +58,7 @@ const gatilho = (page, kit) => page.locator(`#modelos-overlay .mc-sel[data-campo
 test('a aba nova fica ao lado de "Modelos de Cortinas", que continua igual', async ({ page }) => {
     await abrirAba(page);
     const abas = page.locator('#modelos-overlay .tab-nav .tab-btn');
-    expect((await abas.allTextContents()).map(t => t.trim())).toEqual(['Modelos de Cortinas', 'Materiais de Instalação']);
+    expect((await abas.allTextContents()).map(t => t.trim())).toEqual(['Modelos de Cortinas', 'Materiais de Instalação', 'Modelos de Persianas']);
     await expect(abas.nth(1)).toHaveClass(/active/);
     await expect(page.locator('#mc-instalacao')).toBeVisible();
     await expect(page.locator('#mc-cartoes')).toBeHidden();

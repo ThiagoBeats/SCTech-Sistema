@@ -33,3 +33,4 @@ Pendências pequenas fora do Financeiro, para revisar quando o usuário pedir.
 ## Do tema e da busca no estoque (2026-11-13)
 - [x] Tema escuro: outras telas e janelas ainda têm cores claras fixas no estilo da linha (como o Balanço tinha); revisar tela a tela. (Resolvido: cores claras fixas viraram variáveis de CSS com valor escuro (`--surface-2`, `--info-bg`, `--danger-bg`, `--warn-bg`, `--ok-bg` etc.); documentos e PDF (proposta, OS, pedido de compra, relatórios, etiquetas) continuam claros de propósito, inclusive dentro da janela de documento. Teste em `pendencias-gerais-tema-escuro.spec.js`.)
 - [x] Balanço: dois itens com o mesmo nome (ex.: um tecido e um material) — o nome puxa o código do primeiro que achar.
+- (15/12/2026) Teste e2e financeiro-pendencias-r3-fase0.spec.js:288 (estorno, exportar e importar) passou a falhar sempre, tambem na base da entrega 1 (a6e3af2) — nao vem das persianas; investigar (possivel dependencia de data).
