@@ -8499,13 +8499,12 @@ function recalcularItensModelo() {
     const somas = new Map();
     if (cfgs) pedidoDraft.ambientes.forEach(a => {
         if (ehPersiana(a) || !a.calculado || !(a.largura > 0)) return;
-        const local = document.getElementById(`a-local-${a.id}`)?.value || a.local_instalacao || 'Parede';
         const trilho = Core.chaveDoAmbiente(a, db.kits);
         (a.tecidos || []).forEach((t, tidx) => {
             const prega = document.getElementById(`t-prega-${a.id}-${tidx}`)?.value || t.prega;
             const chave = trilho || Core.modeloDaPrega(prega);
             if (!chave) return;
-            Core.acessoriosDaCamada({ largura: a.largura, local, cfg: cfgs[chave], materiais: db.materiais }).forEach(l => {
+            Core.acessoriosDaCamada({ largura: a.largura, cfg: cfgs[chave], materiais: db.materiais }).forEach(l => {
                 const s = somas.get(l.materialId) || { qtd: 0, aviso: '' };
                 s.qtd += l.quantidade;
                 if (l.aviso) s.aviso = l.aviso;
@@ -8533,7 +8532,8 @@ function recalcularItensModelo() {
     const instalacao = [];
     if (cfgs) {
         const txt = (() => { try { return localStorage.getItem(Core.CHAVE_STORAGE); } catch (e) { return null; } })();
-        Core.linhasInstalacao({ ambientes: pedidoDraft.ambientes, cfg: Core.lerInstalacao(txt), kits: db.kits, materiais: db.materiais }).forEach(l => {
+        const ambs = pedidoDraft.ambientes.map(a => Object.assign({}, a, { local_instalacao: document.getElementById(`a-local-${a.id}`)?.value || a.local_instalacao || 'Parede' }));
+        Core.linhasInstalacao({ ambientes: ambs, cfg: Core.lerInstalacao(txt), kits: db.kits, materiais: db.materiais }).forEach(l => {
             const mat = db.materiais.find(m => m.id == l.materialId);
             if (!mat) return;
             const aj = ajustes['i:' + mat.id];

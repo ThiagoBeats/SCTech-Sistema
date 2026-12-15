@@ -692,33 +692,33 @@ Configurar Modelos (botão ao lado do Balanço de Estoque; só para quem pode ed
     Franzido, Prega Americana, Prega Macho, Painel e Trilho Motorizado (o
     selecionado fica destacado). Ao escolher um, abaixo aparece "Configuração do
     Modelo X" com duas colunas.
-  - Acessórios Padrão: Suporte (Teto), Suporte (Parede), Deslizante/Rodízio,
-    Terminal e Corda de Espaçamento/Rosário. Cada campo é um seletor entre os
+  - Acessórios Padrão: Deslizante/Rodízio, Terminal e Corda de Espaçamento/Rosário
+    (suportes e ponteira agora ficam em Materiais de Instalação). Cada campo é um seletor entre os
     materiais já cadastrados (não cria cadastro), com campo de pesquisa por nome
     ou código (sem acento/caixa) que filtra enquanto digita; setas, Enter, Esc,
     clicar fora fecha; "— nenhum —" deixa a peça de fora. Material excluído
     depois de configurado aparece como "produto não encontrado".
-  - Regras de Cálculo: espaçamento entre rodízios (cm), espaçamento entre
-    suportes (cm) e "Utiliza corda de espaçamento / Rosário" (marcado: a corda é
+  - Regras de Cálculo: espaçamento entre rodízios (cm) e "Utiliza corda de espaçamento / Rosário" (marcado: a corda é
     calculada com o espaçamento dos rodízios). Aceita vírgula; preenchido precisa
     ser maior que zero; vazio = regra desligada.
   - Aba "Materiais de Instalação": uma linha por kit de fixação (os 7 padrão e os
     criados pela empresa, em ordem alfabética), cada uma com o mesmo seletor
     pesquisável (nome ou código) para escolher o produto padrão do estoque; o
     aviso "este kit já tem itens na composição" aparece quando o kit já lança
-    peças. Produto excluído aparece como "produto não encontrado". Salva junto
-    com os modelos em sc_modelos_cortina (instalacao: { kitId: { produto_id } }),
+    peças. Cada kit tem também Suporte (Teto), Suporte (Parede), Ponteira e
+    Espaçamento entre suportes (cm). Produto excluído aparece como "produto não encontrado". Salva junto
+    com os modelos em sc_modelos_cortina (instalacao: { kitId: { produto_id, suporte_teto_id, suporte_parede_id, ponteira_id, esp_suporte_cm } }),
     por empresa, no mesmo backup.
   - Trocar de modelo sem salvar mantém o que foi digitado até Cancelar (descarta
     tudo). "Salvar Configuração" grava a configuração de todos os modelos por
     empresa (chave sc_modelos_cortina, que entra no backup e volta ao restaurar).
   - Quantidades por camada (largura do ambiente, em m): rodízios = ⌈largura ÷
-    espaçamento dos rodízios⌉ + 1; suportes (teto ou parede conforme o Local de
-    Instalação) = ⌈largura ÷ espaçamento dos suportes⌉ + 1; terminais = 2; corda =
+    espaçamento dos rodízios⌉ + 1; terminais = 2; corda =
     (rodízios − 1) × espaçamento dos rodízios (em metros; se o material da corda
     for em cm, em cm; outra unidade: metros com aviso). Exemplo: 3,00 m, rodízios
-    a cada 8 cm, suportes a cada 60 cm = 39 rodízios, 6 suportes, 2 terminais e
-    3,04 m de corda.
+    a cada 8 cm = 39 rodízios, 2 terminais e 3,04 m de corda. Por ambiente (uma vez, não por
+    tecido), no Material de Instalação: suporte do Local de Instalação (Teto ou Parede)
+    = ⌈largura ÷ espaçamento dos suportes⌉ + 1 (3,00 m a cada 60 cm = 6) e ponteira = 2.
   - Cada tecido do ambiente usa o modelo da sua prega (Americana = Prega
     Americana; Wave Botão = Wave; Wave Plus = Wave Plus; Franzido; Macho-Fêmea =
     Prega Macho; Painel). Se o Material de Instalação do ambiente for o kit
@@ -2692,14 +2692,16 @@ Cada ambiente é um painel colapsável com:
   - Acessórios do modelo (Estoque > Configurar Modelos): a cada "Calcular Consumo"
     (e ao trocar o Material de Instalação, a largura, o Local de Instalação ou a
     prega de um ambiente já calculado) as linhas com o selo "modelo" são refeitas:
-    para cada tecido do ambiente, os acessórios do modelo da sua prega (suporte de
-    teto ou de parede conforme o Local de Instalação, rodízios, terminais e corda),
+    para cada tecido do ambiente, os acessórios do modelo da sua prega (rodízios, terminais e corda),
     somados por material entre tecidos e ambientes de cortina calculados, ao preço
     de venda do material. Se o Material de Instalação for o kit "Trilho
     Motorizador", vale a configuração de Trilho Motorizado. O kit de fixação
     continua trazendo trilho/varão. Modelo sem configuração não lança nada;
     persiana não usa modelos. Nenhuma baixa de estoque ao calcular (a baixa por
     pedido continua igual e já leva estes itens).
+  - Suportes e ponteira (Materiais de Instalação): por ambiente de cortina, o suporte do
+    Local de Instalação (Teto/Parede, padrão Parede) e a ponteira configurados no kit
+    entram com o selo "instalação", uma vez por ambiente; trocar o local refaz na hora.
   - Materiais de Instalação no pedido: ao calcular (e ao trocar o Material de
     Instalação, a largura ou remover o ambiente) entra em Materiais e Acessórios o
     produto padrão do kit escolhido, com o selo "instalação": quantidade = largura
