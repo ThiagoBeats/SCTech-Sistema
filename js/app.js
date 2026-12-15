@@ -8228,7 +8228,9 @@ async function calcularAmbientePersiana(a) {
         p.adicionais = [];
         if (cfgAd) ModelosCortinaCore.ADICIONAIS_PERSIANA.forEach(ad => {
             const c = cfgAd[ad.chave];
-            if (!p['com_' + ad.chave] || !c.ativo || !(c.valor > 0)) return;
+            if (!p['com_' + ad.chave]) return;
+            // Marcado, mas desligado (ou sem valor) no modelo: desmarca, para a tela nao sugerir que esta sendo cobrado.
+            if (!c.ativo || !(c.valor > 0)) { p['com_' + ad.chave] = false; return; }
             const valor = ModelosCortinaCore.valorAdicional({ forma: c.forma, valor: c.valor, largura: p.largura, altura: p.altura, quantidade: p.quantidade });
             p.adicionais.push({ chave: ad.chave, texto: ad.texto, forma: c.forma, valor_cfg: c.valor, valor });
         });

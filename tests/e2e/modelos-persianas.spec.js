@@ -136,6 +136,19 @@ test('modelo sem adicional ativo nao mostra as caixas', async ({ page }) => {
     await expect(page.locator('#a-pers-bando-1')).toBeVisible();
 });
 
+test('caixa marcada que ficou desligada no modelo novo e desmarcada no Calcular', async ({ page }) => {
+    await abrirPedido(page, CFG());
+    await montar(page, 1, '2', '1.5', '1', ['bando']);
+    expect(await totalAmb(page)).toBe(325);
+    await page.selectOption('#a-pers-modelo-1', '');
+    await page.selectOption('#a-pers-prod-1', '52');
+    await expect(page.locator('#a-pers-bando-1')).toBeChecked();
+    await page.click('#amb-card-1 button:has-text("Calcular Valor")');
+    expect(await totalAmb(page)).toBe(300);
+    await expect(page.locator('#a-pers-bando-1')).toHaveCount(0);
+    expect(await page.evaluate(() => pedidoDraft.ambientes[0].persiana.com_bando)).toBe(false);
+});
+
 test('marcar a caixa depois de calcular invalida o calculo', async ({ page }) => {
     await abrirPedido(page, CFG());
     await montar(page, 1, '2', '1.5', '1', []);
