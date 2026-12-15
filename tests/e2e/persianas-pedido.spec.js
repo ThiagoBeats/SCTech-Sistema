@@ -532,13 +532,16 @@ test('kanban marca o pedido com persiana; sem persiana o card fica como era', as
 
 // --- Custo (Financeiro) --------------------------------------------------------
 
-test('custo do pedido soma a persiana: custo/m2 x area faturavel x quantidade', async ({ page }) => {
+test('custo do pedido soma a persiana: custo/m2 x area real x quantidade (area minima nao entra)', async ({ page }) => {
     await fixarRelogio(page);
-    await entrar(page, BASE, Object.assign({}, SEED, { sc_ped: [PED_MISTO()] }));
+    const ped = PED_MISTO();
+    // 0,90 x 0,80 = 0,72 m² real; faturada pela minima (1 m²), mas o custo vai pela real
+    ped.ambientes.filter(a => a.persiana).forEach(a => Object.assign(a.persiana, { largura: 0.9, altura: 0.8, area_real: 0.72, area_faturavel: 1 }));
+    await entrar(page, BASE, Object.assign({}, SEED, { sc_ped: [ped] }));
     await page.goto(BASE + '/pcp.html');
     const s = await page.evaluate(() => registrarCustoPedido && FinanceiroCore.custoSnapshotPedido({ ...db.pedidos[0], ambientes: normalizarAmbientes(db.pedidos[0]) }, { catalogo: db.catalogo, materiais: db.materiais, kits: db.kits, persianas: db.persianas }));
-    expect(s.total).toBeCloseTo(330 + 86.4, 2);   // tecido 5.5 x 60 + persiana 40 x 1.08 x 2
-    expect(s.itens.find(i => i.origem === 'persiana')).toMatchObject({ nome: 'ROLO BLACKOUT', quantidade: 2.16, custo_unit: 40 });
+    expect(s.total).toBeCloseTo(330 + 57.6, 2);   // tecido 5.5 x 60 + persiana 40 x 0.72 x 2
+    expect(s.itens.find(i => i.origem === 'persiana')).toMatchObject({ nome: 'ROLO BLACKOUT', quantidade: 1.44, custo_unit: 40 });
 });
 
 // --- Excluir do catalogo com persiana em uso ---------------------------------
