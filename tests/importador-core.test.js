@@ -2390,3 +2390,16 @@ test('persiana: reimportar por codigo uma persiana ja migrada nao tira a cor do 
     assert.strictEqual(ap.persianas[0].nome, 'ROLÔ BLACKOUT CINZA');
     assert.strictEqual(ap.persianas[0].cor, '');
 });
+
+test('persiana: reimportar sem cor por codigo mantem o nome que ja tem a cor; nome diferente troca', () => {
+    const mapa = { codigo: 0, nome: 1, modelo: 2, preco: 3 };
+    const existente = () => ({ id: 1, referencia: 'P1', nome: 'ROLÔ BLACKOUT CINZA', modelo: 'ROLÔ', cor: '', preco_custo: 50, preco: 60 });
+    const aplicar = nome => {
+        const ex = existente();
+        const [it] = C.montarItensPersiana({ linhas: [['P1', nome, 'Rolô', '100']], mapa, inicio: 0 });
+        return C.aplicarImportacaoPersianas({ decisoes: [{ item: it, existente: ex, markup: 0, acao: 'atualizar' }], persianas: [ex], agora: 1 }).persianas[0].nome;
+    };
+    assert.strictEqual(aplicar('Rolô Blackout'), 'ROLÔ BLACKOUT CINZA');
+    assert.strictEqual(aplicar('ROLO BLACKOUT  Cinza'), 'ROLO BLACKOUT CINZA');
+    assert.strictEqual(aplicar('Rolô Tela Solar'), 'ROLÔ TELA SOLAR');
+});

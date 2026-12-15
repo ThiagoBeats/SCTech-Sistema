@@ -1389,6 +1389,11 @@
         return PC.juntarCorAoNome(nome, cor);
     }
 
+    // Palavras do nome sem acento, caixa e espacos repetidos (para comparar nomes).
+    function _palavrasNome(v) {
+        return normalizarNome(v).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    }
+
     function _maiusc(v) { return String(v === null || v === undefined ? '' : v).trim().toLocaleUpperCase('pt-BR'); }
 
     function montarItensPersiana(opcoes) {
@@ -1442,6 +1447,7 @@
                 codigo,
                 modelo,
                 cor: '',
+                tinha_cor: !!cor,
                 nome,
                 unidade: UNIDADE_PERSIANA,
                 preco_custo: custoOk ? p.valor : null,
@@ -1568,7 +1574,11 @@
                 alvo.referencia = _maiusc(codigo);
                 alvo.modelo = _maiusc(item.modelo);
                 alvo.cor = '';
-                alvo.nome = _maiusc(item.nome);
+                // Sem cor na planilha: se o nome gravado e o da planilha + mais palavras (a cor ja
+                // migrada para o nome), mantem o nome gravado em vez de apagar a cor.
+                const semCor = !item.tinha_cor;
+                const gravado = _palavrasNome(alvo.nome), daPlanilha = _palavrasNome(item.nome);
+                if (!(semCor && daPlanilha && gravado.startsWith(daPlanilha + ' '))) alvo.nome = _maiusc(item.nome);
                 alvo.unidade = UNIDADE_PERSIANA;
                 alvo.preco_custo = precoCusto;
                 alvo.preco = preco;
