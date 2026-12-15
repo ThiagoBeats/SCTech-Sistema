@@ -140,14 +140,16 @@
             <div class="mc-colunas">
                 <div class="mc-coluna">
                     <h5>Acessórios Padrão</h5>
-                    ${CAMPOS_ACESSORIO.map(c => `<div class="mc-linha"><label>${c.rotulo}</label><div class="mc-sel-host" data-campo="${c.campo}"></div></div>`).join('')}
+                    ${CAMPOS_ACESSORIO.map(c => `<div class="mc-linha"><label>${c.rotulo}</label><div class="mc-sel-host" data-campo="${c.campo}"></div>`
+                        // a caixa da corda fica na propria linha da corda, logo abaixo do produto
+                        + (c.campo === 'corda_id' ? `<label class="mc-check mc-check-linha"><input type="checkbox" id="mc-usa-corda"${cfg.usa_corda ? ' checked' : ''}> Utiliza corda de espaçamento / Rosário</label>`
+                            + '<p class="mc-dica mc-check-linha">Marcado, a corda é calculada com o espaçamento dos rodízios.</p>' : '')
+                        + '</div>').join('')}
                 </div>
                 <div class="mc-coluna">
                     <h5>Regras de Cálculo</h5>
                     <div class="mc-linha"><label for="mc-esp-rodizio">Espaçamento entre rodízios</label>
                         <div class="mc-campo-un"><input type="text" id="mc-esp-rodizio" inputmode="decimal" autocomplete="off" placeholder="Ex.: 8" value="${esc(esp(cfg.esp_rodizio_cm_txt !== undefined ? cfg.esp_rodizio_cm_txt : cfg.esp_rodizio_cm))}"><span>cm</span></div></div>
-                    <label class="mc-check"><input type="checkbox" id="mc-usa-corda"${cfg.usa_corda ? ' checked' : ''}> Utiliza corda de espaçamento / Rosário</label>
-                    <p class="mc-dica">Marcado, a corda é calculada com o espaçamento dos rodízios.</p>
                 </div>
             </div>
             <div class="mc-erro" id="mc-erro" role="alert" hidden></div>`;
