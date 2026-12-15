@@ -520,6 +520,11 @@ td:last-child { white-space: nowrap; }
 .kanban-card-age { font-size: 11px; color: #8F8F8F; background: var(--surface-3); padding: 1px 6px; border-radius: 10px; }
 .kanban-card-vendedor { font-size: 11px; color: #8F8F8F; margin-bottom: 4px; }
 .kanban-card-cliente { font-weight: bold; font-size: 14px; color: var(--dark); margin-bottom: 1px; }
+.kanban-card-valor { font-weight: 700; font-size: 14px; color: var(--primary, #005D3B); margin: 2px 0 4px; }
+.kanban-card-setas { display: flex; justify-content: space-between; gap: 6px; margin-top: 8px; }
+.kanban-seta { min-width: 34px; height: 28px; border: 1px solid var(--border); background: var(--surface-3); color: var(--dark); border-radius: 6px; font-size: 18px; line-height: 1; cursor: pointer; }
+.kanban-seta:hover { border-color: var(--secondary); }
+.kanban-seta-avancar { margin-left: auto; }
 .kanban-card-top .kanban-card-age { margin-left: auto; }
 .kanban-card-top .btn-kebab { width: 26px; height: 26px; font-size: 18px; margin: -3px -4px -3px 4px; }
 .kanban-empty { color: #8F8F8F; font-size: 13px; text-align: center; padding: 24px 8px; font-style: italic; }
