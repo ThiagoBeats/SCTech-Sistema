@@ -3438,3 +3438,10 @@ html[data-theme="dark"] .mc-modelo.selecionado { background: rgba(0, 93, 59, .25
 .mc-bloco-inst { margin: 0 0 16px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
 .mc-bloco-inst h5 { margin: 0 0 8px; }
 @media (max-width: 700px) { .mc-cartoes { grid-template-columns: repeat(2, 1fr); } .mc-colunas { grid-template-columns: 1fr; } }
+/* Kanban: segurar e arrastar */
+.kanban-card { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.kanban-card-levantado { opacity: .35; border-style: dashed; }
+.kanban-fantasma { position: fixed; z-index: 10000; margin: 0; pointer-events: none; opacity: .95; transform: rotate(2deg) scale(1.03); box-shadow: 0 12px 28px rgba(0,0,0,.28); touch-action: none; }
+.kanban-col-alvo { outline: 2px dashed var(--secondary); outline-offset: -2px; }
+html.kanban-arrastando, html.kanban-arrastando * { cursor: grabbing !important; touch-action: none; }
+html[data-theme="dark"] .kanban-card-valor { color: #3DD598; }
