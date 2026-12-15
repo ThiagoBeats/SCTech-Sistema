@@ -114,7 +114,8 @@
         });
         persianasDoPedido(ped).forEach(p => {
             const c = achar(persianas, p.persianaId);
-            const m2 = Math.round((Number(p.area_faturavel) || 0) * (Number(p.quantidade) || 0) * 10000) / 10000;
+            // Custo pela area real (o que sai do estoque); a area minima so vale para o preco de venda.
+            const m2 = Math.round((Number(p.area_real) || 0) * (Number(p.quantidade) || 0) * 10000) / 10000;
             add('persiana', p.persianaId, c ? c.nome : (p.nome || ''), m2, c && c.preco_custo);
         });
         (ped.itens || []).forEach(i => {
