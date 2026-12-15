@@ -3409,6 +3409,9 @@ html[data-theme="dark"] .ne-ok { color: #F5F6F8; }
 .mc-campo-un { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
 .mc-campo-un input { width: 100%; min-width: 0; padding: 7px 10px; border: 1px solid var(--border); border-radius: 6px; font-size: 13px; background: var(--white); color: var(--dark); text-align: right; }
 .mc-check { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 13px; color: var(--dark); cursor: pointer; }
+.mc-linha .mc-check-linha { grid-column: 2; }
+.mc-linha label.mc-check-linha { margin: -4px 0 0; font-size: 13px; color: var(--dark); }
+.mc-linha p.mc-check-linha { margin: -8px 0 0 24px; }
 .mc-dica { margin: 4px 0 0 24px; font-size: 11px; color: var(--muted); }
 .mc-erro { margin-top: 14px; padding: 8px 12px; border-radius: 6px; background: rgba(244, 57, 39, .10); border: 1px solid #F43927; color: #F43927; font-size: 13px; }
 .mc-rodape { display: flex; justify-content: flex-end; gap: 10px; padding: 16px 26px; border-top: 1px solid var(--border); }

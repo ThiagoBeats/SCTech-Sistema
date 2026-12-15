@@ -51,7 +51,10 @@ test('o botao fica ao lado do Balanco e abre a janela com os 7 modelos', async (
     await expect(page.locator('#mc-config h4')).toHaveText('Configuração do Modelo Wave');
     await expect(page.locator('#mc-config h5')).toHaveText(['Acessórios Padrão', 'Regras de Cálculo']);
     expect((await page.locator('#mc-config .mc-coluna').first().locator('label').allTextContents()).map(t => t.trim()))
-        .toEqual(['Deslizante/Rodízio', 'Terminal', 'Corda de Espaçamento / Rosário']);
+        .toEqual(['Deslizante/Rodízio', 'Terminal', 'Corda de Espaçamento / Rosário', 'Utiliza corda de espaçamento / Rosário']);
+    // a caixa da corda fica na linha da corda, e nao mais nas Regras de Calculo
+    await expect(page.locator('#mc-config .mc-coluna').first().locator('.mc-linha').last().locator('#mc-usa-corda')).toHaveCount(1);
+    await expect(page.locator('#mc-config .mc-coluna').nth(1).locator('#mc-usa-corda')).toHaveCount(0);
     await expect(page.locator('#mc-cancelar')).toHaveText('Cancelar');
     await expect(page.locator('#mc-salvar')).toHaveText('Salvar Configuração');
     await modelo(page, 'Painel').click();
