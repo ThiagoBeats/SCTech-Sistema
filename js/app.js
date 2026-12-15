@@ -7905,7 +7905,16 @@ function _persianaVazia(base) {
     return { persianaId: null, referencia: '', nome: '', cor: '', modelo: '',
         abertura: (base && base.abertura) || 'A', local_instalacao: (base && base.local_instalacao) || 'Parede',
         largura: null, altura: null, quantidade: 1, observacoes: '', area_minima: null,
-        area_real: 0, area_faturavel: 0, preco_m2: 0, valor_unit: 0, total: 0 };
+        area_real: 0, area_faturavel: 0, preco_m2: 0, valor_unit: 0, total: 0,
+        com_guia: false, com_bando: false, adicionais: [], valor_adicionais: 0 };
+}
+
+// Configuração de adicionais (guia niveladora, bandô) do modelo; vazia se o núcleo não estiver carregado.
+function _cfgAdicionaisPersiana(modelo) {
+    if (typeof ModelosCortinaCore === 'undefined') return null;
+    let txt = null;
+    try { txt = localStorage.getItem(ModelosCortinaCore.CHAVE_STORAGE); } catch (e) { /* sem storage */ }
+    return ModelosCortinaCore.configPersiana(ModelosCortinaCore.lerPersianas(txt), modelo);
 }
 
 function htmlTipoProduto(a) {
@@ -7926,6 +7935,8 @@ function _lerPersianaDOM(a) {
         const prod = el(`a-pers-prod-${a.id}`)?.value;
         p.persianaId = prod ? (parseInt(prod) || null) : null;
         p.observacoes = el(`a-pers-obs-${a.id}`)?.value.trim() || '';
+        p.com_guia = !!el(`a-pers-guia-${a.id}`)?.checked;
+        p.com_bando = !!el(`a-pers-bando-${a.id}`)?.checked;
     }
     if (el(`a-abertura-${a.id}`)) p.abertura = a.abertura = el(`a-abertura-${a.id}`).value || 'A';
     if (el(`a-local-${a.id}`)) p.local_instalacao = a.local_instalacao = el(`a-local-${a.id}`).value || 'Parede';
@@ -7936,7 +7947,7 @@ function _lerPersianaDOM(a) {
 function _invalidarPersiana(a) {
     const p = a.persiana;
     a.calculado = false; a.total_material = 0; delete a._erros_persiana;
-    if (p) Object.assign(p, { area_real: 0, area_faturavel: 0, valor_unit: 0, total: 0 });
+    if (p) Object.assign(p, { area_real: 0, area_faturavel: 0, valor_unit: 0, total: 0, adicionais: [], valor_adicionais: 0 });
     const bd = document.getElementById(`pers-bd-${a.id}`);
     if (bd) bd.innerHTML = '';
 }
@@ -8072,6 +8083,7 @@ function renderBreakdownPersiana(a) {
             <div class="breakdown-row"><span class="label">Preço por m²</span><span>R$ <strong>${(p.preco_m2 || 0).toFixed(2)}</strong></span></div>
             <div class="breakdown-row"><span class="label">Valor unitário</span><span>R$ <strong>${(p.valor_unit || 0).toFixed(2)}</strong></span></div>
             <div class="breakdown-row"><span class="label">Quantidade</span><span><strong>${p.quantidade || 0}</strong> un</span></div>
+            ${(p.adicionais || []).map(x => `<div class="breakdown-row"><span class="label">${escapeHtml(x.texto)}</span><span>R$ <strong>${(Number(x.valor) || 0).toFixed(2)}</strong></span></div>`).join('')}
             <div class="breakdown-row destaque"><span>Valor da persiana</span><span>R$ <strong>${(p.total || 0).toFixed(2)}</strong></span></div>
         </div>`;
     }
@@ -8108,6 +8120,10 @@ function htmlCorpoPersiana(a, n, primeira, numero) {
     const localAtual = p.local_instalacao || a.local_instalacao || 'Parede';
     const localOpts = ['Parede', 'Teto'].map(o => `<option value="${o}"${localAtual === o ? ' selected' : ''}>${o}</option>`).join('');
     const campo = v => (v === null || v === undefined ? '' : v);
+    const cfgAd = _cfgAdicionaisPersiana((prodSel && prodSel.modelo) || p.modelo);
+    const adicionaisHTML = typeof ModelosCortinaCore === 'undefined' ? '' : ModelosCortinaCore.ADICIONAIS_PERSIANA
+        .filter(ad => (cfgAd && cfgAd[ad.chave].ativo) || p['com_' + ad.chave])
+        .map(ad => `<label style="display:inline-flex;align-items:center;gap:6px;margin-right:16px;font-size:13px"><input type="checkbox" id="a-pers-${ad.chave}-${a.id}"${p['com_' + ad.chave] ? ' checked' : ''} onchange="onPersianaCampoChange(${a.id})"> ${escapeHtml(ad.texto)}</label>`).join('');
     const cab = numero
         ? `<div class="pers-bloco-head" style="display:flex;align-items:center;justify-content:space-between;margin-top:${primeira ? 12 : 16}px;${primeira ? '' : 'border-top:1px dashed var(--border);padding-top:10px;'}">
         <strong style="color:var(--primary)">Persiana ${numero}</strong>
@@ -8135,6 +8151,7 @@ function htmlCorpoPersiana(a, n, primeira, numero) {
                 <div class="form-group"><label>Quantidade</label><input type="number" id="a-pers-qtd-${a.id}" value="${campo(p.quantidade)}" placeholder="1" step="1" min="1" onchange="onPersianaCampoChange(${a.id})"></div>
                 <div class="form-group"><label>Observações (opcional)</label><input type="text" id="a-pers-obs-${a.id}" value="${escapeHtml(p.observacoes || '')}" placeholder="Ex: acabamento, cor da corrente"></div>
             </div>
+            ${adicionaisHTML ? `<div class="pers-adicionais" style="margin-top:8px">${adicionaisHTML}</div>` : ''}
             <div style="text-align:right;margin-top:5px">
                 <button class="btn" onclick="calcularAmbiente(${a.id})">Calcular Valor &rarr;</button>
             </div>
@@ -8207,7 +8224,17 @@ async function calcularAmbientePersiana(a) {
         Object.assign(p, { persianaId: prod.id, referencia: prod.referencia || '', nome: prod.nome, cor: prod.cor || '',
             modelo: prod.modelo || '', area_minima: prod.area_minima > 0 ? prod.area_minima : null, preco_m2: Number(prod.preco) || 0,
             area_real: r.area_real, area_faturavel: r.area_faturavel, valor_unit: r.valor_unit, total: r.total });
-        a.total_material = r.total;
+        const cfgAd = _cfgAdicionaisPersiana(prod.modelo);
+        p.adicionais = [];
+        if (cfgAd) ModelosCortinaCore.ADICIONAIS_PERSIANA.forEach(ad => {
+            const c = cfgAd[ad.chave];
+            if (!p['com_' + ad.chave] || !c.ativo || !(c.valor > 0)) return;
+            const valor = ModelosCortinaCore.valorAdicional({ forma: c.forma, valor: c.valor, largura: p.largura, altura: p.altura, quantidade: p.quantidade });
+            p.adicionais.push({ chave: ad.chave, texto: ad.texto, forma: c.forma, valor_cfg: c.valor, valor });
+        });
+        p.valor_adicionais = Math.round(p.adicionais.reduce((t, x) => t + x.valor, 0) * 100) / 100;
+        p.total = Math.round((r.total + p.valor_adicionais) * 100) / 100;
+        a.total_material = p.total;
         a.calculado = true;
     }
     renderAmbientes(); atualizarTotalPedido();
@@ -9736,6 +9763,7 @@ function _htmlOS(ped, cliente, layout) {
                         ${osSpec('Local', escapeHtml(p.local_instalacao || a.local_instalacao || 'Parede'))}
                         ${osSpec('Medidas', (p.largura||'—')+' m × '+(p.altura||'—')+' m')}
                         ${osSpec('Quantidade', (p.quantidade||0)+' un')}
+                        ${(p.adicionais||[]).map(x => osSpec('Adicional', escapeHtml(x.texto))).join('')}
                         <span class="os-spec os-spec-consumo"><span class="os-spec-lbl">Área faturável</span><strong>${_fmtAreaPersiana(p.area_faturavel)} m²</strong></span>
                     </div>
                     ${p.observacoes ? `<div style="font-size:12px;margin-top:4px">Obs.: ${escapeHtml(p.observacoes)}</div>` : ''}
@@ -9952,7 +9980,7 @@ function _htmlProposta(ped, cliente, diasValidade, layout) {
             <td>
                 <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px">
                     <div>
-                        <strong>Persiana</strong> ${escapeHtml(p.modelo||'')} — ${escapeHtml(p.nome||'')}${p.cor ? ' ('+escapeHtml(p.cor)+')' : ''} | ${escapeHtml(rotuloAbertura(letra))} | ${escapeHtml(p.local_instalacao || m.local_instalacao || 'Parede')}
+                        <strong>Persiana</strong> ${escapeHtml(p.modelo||'')} — ${escapeHtml(p.nome||'')}${p.cor ? ' ('+escapeHtml(p.cor)+')' : ''} | ${escapeHtml(rotuloAbertura(letra))} | ${escapeHtml(p.local_instalacao || m.local_instalacao || 'Parede')}${(p.adicionais || []).map(x => ' | ' + escapeHtml(x.texto)).join('')}
                         <br><small>${p.largura||'—'}m × ${p.altura||'—'}m | ${p.quantidade||0} un | Área faturável: ${_fmtAreaPersiana(p.area_faturavel)} m² | Valor: R$ ${(Number(p.total)||0).toFixed(2)}</small>
                     </div>
                     <img src="${urlAberturaPersiana(letra)}" alt="${escapeHtml(rotuloAbertura(letra))}"

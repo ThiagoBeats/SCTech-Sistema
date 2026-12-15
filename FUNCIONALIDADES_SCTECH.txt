@@ -1186,6 +1186,11 @@ Persiana no pedido (formulário do pedido, cada ambiente):
     = faturável x preço/m²; total = unitário x quantidade. Largura/altura > 0;
     acima do limite de fabricação (se configurado) dá erro no resumo e o ambiente
     não calcula. Nenhuma folga, acréscimo ou fator.
+  - Adicionais (guia niveladora e bandô): configurados por modelo em Configurar Modelos >
+    Modelos de Persianas (forma Por metro, Por m² ou Por unidade, e valor). No ambiente
+    aparecem como caixas de marcar quando ativos no modelo; o valor entra no total ao
+    Calcular Valor, fica gravado no pedido (mudar a configuração depois não altera
+    pedidos salvos) e a proposta e a OS mostram "Com guia niveladora" / "Com bandô".
   - Pedido: o valor do ambiente de persiana entra no total do pedido junto com as
     cortinas (o desconto, a mão de obra e os acessórios seguem como sempre).
     Componentes e acessórios continuam como hoje (nenhuma baixa de componente).

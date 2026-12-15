@@ -80,3 +80,100 @@ test('sem persianas cadastradas mostra o aviso', async ({ page }) => {
     await abrir(page, []);
     await expect(page.locator('#mc-persianas')).toContainText('Nenhum modelo de persiana cadastrado. Cadastre persianas em Catálogo > Persianas.');
 });
+
+// ---- Adicionais no pedido, proposta e OS ----------------------------------
+const PERS_ROLO = { id: 51, referencia: 'ROL-01', modelo: 'ROLÔ', nome: 'ROLO BLACKOUT', cor: 'Branco', unidade: 'm²', preco_custo: 40, preco: 100, area_minima: 1, estoque_infinito: true };
+const PERS_OUTRA = { ...PERS_ROLO, id: 52, referencia: 'DV-01', modelo: 'DOUBLE VISION', nome: 'DOUBLE' };
+const CFG = (guia) => ({ persianas: { ROLO: { guia: Object.assign({ ativo: true, forma: 'metro', valor: 10 }, guia), bando: { ativo: true, forma: 'unidade', valor: 25 } } } });
+const CLI = [{ id: 9, nome: 'Cli Teste' }];
+const VEND = [{ id: 1, nome: 'Ana', comissao_pct: 5 }];
+
+async function abrirPedido(page, cfg, extras) {
+    await page.clock.setFixedTime(new Date(2026, 11, 15, 9, 0, 0));
+    await entrar(page, BASE, Object.assign({ sc_vend: VEND, sc_cli: CLI, sc_cat: [], sc_mat: [], sc_pers: [PERS_ROLO, PERS_OUTRA], sc_ped: [], sc_est: [], sc_modelos_cortina: cfg }, extras || {}));
+    if (extras && extras.editando) await page.evaluate(i => localStorage.setItem('sc_editando_id', i), extras.editando);
+    await page.goto(BASE + '/pedido.html');
+    await page.waitForFunction(() => typeof pedidoDraft !== 'undefined' && pedidoDraft.ambientes.length > 0);
+}
+async function montar(page, id, larg, alt, qtd, marcar) {
+    await page.selectOption(`#a-tipo-${id}`, 'persiana');
+    await page.selectOption(`#a-pers-prod-${id}`, '51');
+    for (const [c, v] of [[`#a-larg-${id}`, larg], [`#a-alt-${id}`, alt], [`#a-pers-qtd-${id}`, qtd]]) { await page.fill(c, v); await page.locator(c).dispatchEvent('change'); }
+    for (const ch of marcar || []) await page.locator(`#a-pers-${ch}-${id}`).check();
+    await page.click(`#amb-card-${id} button:has-text("Calcular Valor")`);
+}
+const totalAmb = page => page.evaluate(() => pedidoDraft.ambientes[0].total_material);
+
+test('guia por metro e bando por unidade somam ao total do ambiente', async ({ page }) => {
+    await abrirPedido(page, CFG());
+    await montar(page, 1, '2', '1.5', '1', ['guia', 'bando']);
+    expect(await totalAmb(page)).toBe(345);
+    await expect(page.locator('#pers-bd-1')).toContainText('Com guia niveladora');
+    await expect(page.locator('#pers-bd-1')).toContainText('Com bandô');
+    const p = await page.evaluate(() => pedidoDraft.ambientes[0].persiana);
+    expect(p.valor_unit).toBe(300);
+    expect(p.valor_adicionais).toBe(45);
+    expect(p.adicionais.map(x => x.chave)).toEqual(['guia', 'bando']);
+});
+
+test('por m2 usa a area real, nao a minima', async ({ page }) => {
+    await abrirPedido(page, CFG({ forma: 'm2' }));
+    await montar(page, 1, '0.5', '0.5', '1', ['guia']);
+    const p = await page.evaluate(() => pedidoDraft.ambientes[0].persiana);
+    expect(p.adicionais[0].valor).toBe(2.5);
+    expect(await totalAmb(page)).toBe(102.5);
+});
+
+test('modelo sem adicional ativo nao mostra as caixas', async ({ page }) => {
+    await abrirPedido(page, CFG());
+    await page.selectOption('#a-tipo-1', 'persiana');
+    await page.selectOption('#a-pers-prod-1', '52');
+    await expect(page.locator('#a-pers-guia-1')).toHaveCount(0);
+    await expect(page.locator('#a-pers-bando-1')).toHaveCount(0);
+    await page.selectOption('#a-pers-modelo-1', '');
+    await page.selectOption('#a-pers-prod-1', '51');
+    await expect(page.locator('#a-pers-guia-1')).toBeVisible();
+    await expect(page.locator('#a-pers-bando-1')).toBeVisible();
+});
+
+test('marcar a caixa depois de calcular invalida o calculo', async ({ page }) => {
+    await abrirPedido(page, CFG());
+    await montar(page, 1, '2', '1.5', '1', []);
+    expect(await totalAmb(page)).toBe(300);
+    await page.locator('#a-pers-guia-1').check();
+    expect(await page.evaluate(() => pedidoDraft.ambientes[0].calculado)).toBe(false);
+});
+
+async function salvarComAdicionais(page) {
+    await page.fill('#ped-cliente-busca', 'Cli Teste');
+    await page.evaluate(() => filtrarClientes());
+    await page.selectOption('#ped-cliente', '9');
+    await page.selectOption('#ped-vendedor', '1');
+    await page.fill('#ped-entrega', '2099-12-01');
+    await page.click('button:has-text("Salvar Pedido")');
+    await page.waitForURL(/index\.html/);
+}
+
+test('retrato: mudar a config depois nao altera o pedido salvo; proposta e OS mostram os adicionais', async ({ page }) => {
+    await abrirPedido(page, CFG());
+    await montar(page, 1, '2', '1.5', '1', ['guia', 'bando']);
+    await salvarComAdicionais(page);
+    const ped = await page.evaluate(() => JSON.parse(localStorage.getItem('sc_ped'))[0]);
+    await page.evaluate(c => localStorage.setItem('sc_modelos_cortina', JSON.stringify(c)), CFG({ valor: 99 }));
+    await page.evaluate(i => localStorage.setItem('sc_editando_id', i), ped.id);
+    await page.goto(BASE + '/pedido.html');
+    await page.waitForFunction(() => typeof pedidoDraft !== 'undefined' && pedidoDraft.ambientes.length > 0);
+    expect(await totalAmb(page)).toBe(345);
+    await expect(page.locator('#a-pers-guia-1')).toBeChecked();
+    await page.goto(BASE + '/pcp.html');
+    await page.waitForFunction(() => typeof db !== 'undefined' && db.pedidos.length > 0 && db.clientes.length > 0);
+    const r = await page.evaluate(() => { const p = db.pedidos[0], c = db.clientes[0]; return { os: _htmlOS(p, c), proposta: _htmlProposta(p, c, 15) }; });
+    for (const h of [r.os, r.proposta]) { expect(h).toContain('Com guia niveladora'); expect(h).toContain('Com bandô'); }
+});
+
+test('pedido antigo sem os campos calcula como antes', async ({ page }) => {
+    await abrirPedido(page, undefined);
+    await montar(page, 1, '2', '1.5', '1', []);
+    expect(await totalAmb(page)).toBe(300);
+    await expect(page.locator('#a-pers-guia-1')).toHaveCount(0);
+});
