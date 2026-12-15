@@ -172,3 +172,28 @@ test('re-render no meio do arrasto limpa tudo sem erro', async ({ page }) => {
     expect((await lerPed(page, 26401)).status).toBe('Medição');
     expect(erros).toEqual([]);
 });
+
+test('auto-rolagem na borda: leva o quadro ate a proxima coluna e solta nela', async ({ page }) => {
+    await abrir(page);
+    await page.setViewportSize({ width: 420, height: 900 });
+    await page.waitForTimeout(400);
+    const sl0 = await page.evaluate(() => document.getElementById('kanban-board').scrollLeft);
+    const o = await centro(card(page, 'Medida Ana').locator('.kanban-card-cliente'));
+    await page.mouse.move(o.x, o.y);
+    await page.mouse.down();
+    await page.waitForTimeout(650);
+    const r = await page.evaluate(() => { const b = document.getElementById('kanban-board').getBoundingClientRect(); return { right: b.right, top: b.top }; });
+    await page.mouse.move(r.right - 6, o.y, { steps: 6 });
+    await page.waitForFunction(s => document.getElementById('kanban-board').scrollLeft > s + 150, sl0);
+    await page.mouse.move(r.right - 7, o.y);
+    // para de rolar ao sair da zona
+    await page.mouse.move(r.right - 200, o.y, { steps: 4 });
+    const alvo = page.locator('.kanban-col[data-status="Aguardando Tecido"]');
+    const b = await alvo.boundingBox();
+    const px = Math.min(Math.max(b.x + b.width / 2, 60), r.right - 80);
+    await page.mouse.move(px, o.y, { steps: 4 });
+    await expect(alvo).toHaveClass(/kanban-col-alvo/);
+    await page.mouse.up();
+    await expect(page.locator('.kanban-col[data-status="Aguardando Tecido"]')).toContainText('Medida Ana');
+    expect((await lerPed(page, 26401)).status).toBe('Aguardando Tecido');
+});

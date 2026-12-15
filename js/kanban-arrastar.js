@@ -4,6 +4,8 @@
     'use strict';
     var ESPERA_MS = 500;
     var TOLERANCIA_PX = 8;
+    var ZONA_BORDA_PX = 40;
+    var VEL_MAX_PX = 12;
     var IGNORAR = 'button, a, input, select, textarea, .btn-acoes, .menu-acoes';
 
     var st = null; // { card, id, pid, x0, y0, timer, ativo, fantasma, dx, dy, colAlvo, obs }
@@ -31,6 +33,7 @@
         var s = st;
         st = null;
         clearTimeout(s.timer);
+        if (s.raf) cancelAnimationFrame(s.raf);
         if (s.obs) s.obs.disconnect();
         if (s.colAlvo) s.colAlvo.classList.remove('kanban-col-alvo');
         if (s.fantasma && s.fantasma.parentNode) s.fantasma.parentNode.removeChild(s.fantasma);
@@ -53,7 +56,7 @@
     function suprimirProximoClique() {
         function engolir(e) { e.stopPropagation(); e.preventDefault(); }
         document.addEventListener('click', engolir, true);
-        setTimeout(function () { document.removeEventListener('click', engolir, true); }, 60);
+        setTimeout(function () { document.removeEventListener('click', engolir, true); }, 350);
     }
 
     function levantar() {
@@ -80,8 +83,24 @@
             st.obs.observe(board, { childList: true, subtree: true });
         }
         document.addEventListener('touchmove', travarRolagem, { capture: true, passive: false });
-        document.addEventListener('contextmenu', travarMenu, true);
+        st.px = st.x0;
+        st.py = st.y0;
         marcarAlvo(colunaEm(st.x0, st.y0));
+        st.raf = requestAnimationFrame(rolarBorda);
+    }
+
+    // Perto da borda esquerda/direita do quadro, rola o quadro (o toque nao rola sozinho durante o arrasto).
+    function rolarBorda() {
+        if (!st || !st.ativo) return;
+        st.raf = requestAnimationFrame(rolarBorda);
+        var board = document.getElementById('kanban-board');
+        if (!board) return;
+        var r = board.getBoundingClientRect();
+        var v = 0;
+        if (st.px < r.left + ZONA_BORDA_PX) v = -Math.min(1, (r.left + ZONA_BORDA_PX - st.px) / ZONA_BORDA_PX) * VEL_MAX_PX;
+        else if (st.px > r.right - ZONA_BORDA_PX) v = Math.min(1, (st.px - (r.right - ZONA_BORDA_PX)) / ZONA_BORDA_PX) * VEL_MAX_PX;
+        if (v) board.scrollLeft += v;
+        marcarAlvo(colunaEm(st.px, st.py));
     }
 
     function aoMover(e) {
@@ -91,6 +110,8 @@
             return;
         }
         e.preventDefault();
+        st.px = e.clientX;
+        st.py = e.clientY;
         posicionar(e.clientX, e.clientY);
         marcarAlvo(colunaEm(e.clientX, e.clientY));
     }
@@ -132,12 +153,13 @@
         if (alvo.closest(IGNORAR)) return;
         var card = alvo.closest('.kanban-card[data-pedido-id]');
         if (!card) return;
-        st = { card: card, id: card.getAttribute('data-pedido-id'), pid: e.pointerId, x0: e.clientX, y0: e.clientY, ativo: false, timer: null, fantasma: null, dx: 0, dy: 0, colAlvo: null, obs: null };
+        st = { card: card, id: card.getAttribute('data-pedido-id'), pid: e.pointerId, x0: e.clientX, y0: e.clientY, ativo: false, timer: null, fantasma: null, dx: 0, dy: 0, colAlvo: null, obs: null, raf: 0, px: e.clientX, py: e.clientY };
         st.timer = setTimeout(levantar, ESPERA_MS);
         document.addEventListener('pointermove', aoMover, true);
         document.addEventListener('pointerup', aoSoltar, true);
         document.addEventListener('pointercancel', aoCancelar, true);
         document.addEventListener('keydown', aoTecla, true);
+        document.addEventListener('contextmenu', travarMenu, true);
     }
 
     function iniciar() {
