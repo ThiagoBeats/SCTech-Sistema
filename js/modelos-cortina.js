@@ -20,6 +20,7 @@
     let rascunhoInst = null; // { [kitId]: { produto_id } } da aba Materiais de Instalacao
     let rascunhoPers = null; // { [chaveModelo]: { guia, bando } } da aba Modelos de Persianas (valor bruto em texto ate salvar)
     let persAtual = null;    // chave do modelo de persiana selecionado
+    let persErroPendente = null; // mensagem de erro a mostrar ao redesenhar a aba de persianas
     let aba = 'modelos';   // 'modelos' | 'instalacao' | 'persianas'
     const ICONE_PERSIANA = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">'
         + '<rect x="4" y="3" width="16" height="18" rx="1"/><path d="M4 7.5h16M4 12h16M4 16.5h16"/></svg>';
@@ -236,7 +237,7 @@
         const cfg = rascunhoPers[persAtual] || {};
         const blocos = Core.ADICIONAIS_PERSIANA.map(a => {
             const c = cfg[a.chave] || { ativo: false, forma: 'metro', valor: 0 };
-            const num = c.valor_txt !== undefined ? Core.numero(c.valor_txt) : (c.valor ? c.valor : null);
+            const num = c.valor_txt !== undefined ? Core.numero(c.valor_txt) : (c.ativo || c.valor ? c.valor : null);   // ativo salvo com 0 reabre como R$ 0,00
             const bruto = num === null ? '' : MascarasCore.formatarMoeda(num);
             return `<div class="mc-coluna">
                 <h5>${esc(a.rotulo)}</h5>
@@ -254,7 +255,12 @@
         document.getElementById('mc-cartoes-pers').addEventListener('click', ev => { const b = ev.target.closest('.mc-modelo'); if (b) { persAtual = b.dataset.persModelo; desenharPersianas(); } });
         Core.ADICIONAIS_PERSIANA.forEach(a => {
             const quando = () => document.getElementById('mc-erro-pers').hidden = true;
-            document.getElementById('mp-' + a.chave + '-ativo').addEventListener('change', ev => { adicionalRascunho(persAtual, a.chave).ativo = ev.target.checked; quando(); });
+            document.getElementById('mp-' + a.chave + '-ativo').addEventListener('change', ev => {
+                const c = adicionalRascunho(persAtual, a.chave);
+                c.ativo = ev.target.checked;
+                if (c.ativo && c.valor_txt === undefined && !c.valor) c.valor_txt = '';   // recem-ativado sem valor: vazio, nao zero
+                quando();
+            });
             document.getElementById('mp-' + a.chave + '-forma').addEventListener('change', ev => { adicionalRascunho(persAtual, a.chave).forma = ev.target.value; });
             document.getElementById('mp-' + a.chave + '-valor').addEventListener('input', ev => {
                 const c = adicionalRascunho(persAtual, a.chave);
@@ -266,7 +272,6 @@
         });
         if (persErroPendente) { const e = document.getElementById('mc-erro-pers'); e.textContent = persErroPendente; e.hidden = false; persErroPendente = null; }
     }
-    let persErroPendente = null;
 
     function mostrarAba(nome) {
         fecharPainel();
@@ -315,7 +320,7 @@
             const c = rascunhoPers[m.chave] || {};
             for (const a of Core.ADICIONAIS_PERSIANA) {
                 const ad = c[a.chave] || {};
-                const erros = Core.validarAdicional({ ativo: ad.ativo, valor: ad.valor_txt !== undefined ? ad.valor_txt : (ad.valor ? ad.valor : '') });
+                const erros = Core.validarAdicional({ ativo: ad.ativo, valor: ad.valor_txt !== undefined ? ad.valor_txt : (ad.ativo ? ad.valor : '') });
                 if (erros.length) {
                     persErroPendente = 'Modelo ' + m.rotulo + ' — ' + a.rotulo + ': ' + erros.join(' ');
                     persAtual = m.chave;
