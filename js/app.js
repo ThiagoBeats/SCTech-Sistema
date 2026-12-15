@@ -7787,6 +7787,11 @@ function renderAmbienteBreakdown(a) {
     return `<div class="breakdown-wrap">${parts}</div>${totalRow}`;
 }
 
+// O nome do ambiente vale para o grupo todo: as irmãs copiam o nome da 1a.
+function _propagarNomeGrupo() {
+    PersianasCore.agruparAmbientes(pedidoDraft.ambientes).forEach(g => g.ambientes.slice(1).forEach(x => { x.amb = g.ambientes[0].amb; }));
+}
+
 function syncAmbientesFromDOM() {
     pedidoDraft.ambientes.forEach(a => {
         const v = id => document.getElementById(id)?.value;
@@ -7810,6 +7815,7 @@ function syncAmbientesFromDOM() {
             const cab = parseFloat(v(`t-cabecote-${a.id}-${tidx}`)); if (!isNaN(cab)) t.cabecote_cm = cab;
         });
     });
+    _propagarNomeGrupo();
 }
 
 const ABERTURAS_OPTS = [
@@ -7944,10 +7950,18 @@ async function onTipoProdutoChange(id) {
     if (!a) return;
     const novo = document.getElementById(`a-tipo-${id}`)?.value === 'persiana' ? 'persiana' : 'cortina';
     if (novo === (ehPersiana(a) ? 'persiana' : 'cortina')) return;
-    if (_ambienteTemDados(a)
-        && !await showConfirm('Trocar o tipo apaga o cálculo deste ambiente e o kit de instalação dele. Continuar?', '⚠️', 'Continuar', 'Cancelar')) {
+    const irmas = novo === 'cortina' && ehPersiana(a) ? _grupoDoAmbiente(id).slice(1) : [];
+    const msgTroca = irmas.length
+        ? 'Trocar o tipo remove as outras persianas deste ambiente e apaga o cálculo dele. Continuar?'
+        : 'Trocar o tipo apaga o cálculo deste ambiente e o kit de instalação dele. Continuar?';
+    if ((irmas.length || _ambienteTemDados(a))
+        && !await showConfirm(msgTroca, '⚠️', 'Continuar', 'Cancelar')) {
         renderAmbientes();   // volta o seletor para o tipo atual
         return;
+    }
+    if (irmas.length) {
+        const fora = new Set(irmas.map(m => m.id));
+        pedidoDraft.ambientes = pedidoDraft.ambientes.filter(m => !fora.has(m.id));
     }
     const tinhaKit = a.fixacao_kit_id != null;
     const g = a._guardado || (a._guardado = {});
@@ -8064,7 +8078,16 @@ function renderBreakdownPersiana(a) {
     return `<div id="pers-bd-${a.id}">${corpo ? `<div class="breakdown-wrap">${corpo}</div>` : ''}</div>`;
 }
 
-function htmlAmbientePersiana(a, n) {
+// Grupo de persianas do mesmo ambiente: a 1a e as "irmas" (grupo_persiana = id da 1a).
+function _grupoDoAmbiente(id) {
+    const g = PersianasCore.agruparAmbientes(pedidoDraft.ambientes).find(x => x.ambientes.some(m => m.id === id));
+    return g ? g.ambientes : [];
+}
+function _qtdGruposDraft() { return PersianasCore.agruparAmbientes(pedidoDraft.ambientes).length; }
+
+// Corpo de uma persiana (campos, imagem e resumo). Só a 1a do grupo tem o Nome do Ambiente;
+// com mais de uma no grupo, cada uma ganha um título "Persiana k" e o "×".
+function htmlCorpoPersiana(a, n, primeira, numero) {
     const p = a.persiana || (a.persiana = _persianaVazia(a));
     const lista = db.persianas || [];
     const modelos = [...new Set(lista.map(x => x.modelo).filter(Boolean))];
@@ -8084,20 +8107,22 @@ function htmlAmbientePersiana(a, n) {
     const aberturaOpts = ABERTURAS_OPTS.map(o => `<option value="${o.v}"${letra === o.v ? ' selected' : ''}>${o.l}</option>`).join('');
     const localAtual = p.local_instalacao || a.local_instalacao || 'Parede';
     const localOpts = ['Parede', 'Teto'].map(o => `<option value="${o}"${localAtual === o ? ' selected' : ''}>${o}</option>`).join('');
-    const removeAmb = pedidoDraft.ambientes.length > 1
-        ? `<button class="btn btn-outline btn-sm btn-danger" onclick="removerAmbiente(${a.id})" title="Remover ambiente">Remover</button>` : '';
     const campo = v => (v === null || v === undefined ? '' : v);
-    return `
-<div class="card ambiente-card ambiente-persiana" id="amb-card-${a.id}">
-    <div class="ambiente-card-header">
-        <h4 style="margin:0;color:var(--primary)">Ambiente ${n}</h4>${htmlTipoProduto(a)}${removeAmb}
-    </div>
-    <div style="display:flex;gap:20px;align-items:flex-start;margin-top:15px;flex-wrap:wrap">
-        <div style="flex:1;min-width:280px">
-            <div class="grid" style="margin-bottom:0">
+    const cab = numero
+        ? `<div class="pers-bloco-head" style="display:flex;align-items:center;justify-content:space-between;margin-top:${primeira ? 12 : 16}px;${primeira ? '' : 'border-top:1px dashed var(--border);padding-top:10px;'}">
+        <strong style="color:var(--primary)">Persiana ${numero}</strong>
+        <button class="btn btn-outline btn-sm btn-danger" onclick="removerPersianaDoGrupo(${a.id})" title="Remover esta persiana" style="flex-shrink:0">×</button></div>` : '';
+    const nomeAmb = primeira
+        ? `<div class="grid" style="margin-bottom:0">
                 <div class="form-group" style="max-width:280px"><label>Nome do Ambiente</label>
                     <input type="text" id="a-amb-${a.id}" value="${escapeHtml(a.amb || '')}" placeholder="Ex: Quarto Casal"></div>
-            </div>
+            </div>` : '';
+    return `
+    <div class="pers-bloco" id="pers-bloco-${a.id}">
+    ${cab}
+    <div style="display:flex;gap:20px;align-items:flex-start;margin-top:15px;flex-wrap:wrap">
+        <div style="flex:1;min-width:280px">
+            ${nomeAmb}
             <div class="grid">
                 <div class="form-group"><label>Modelo da Persiana</label><select id="a-pers-modelo-${a.id}" onchange="onPersianaModeloChange(${a.id})">${modeloOpts}</select></div>
                 <div class="form-group"><label>Ref. Persiana</label><input type="text" id="a-pers-ref-${a.id}" value="${escapeHtml(refAtual)}" placeholder="Código" style="text-transform:uppercase" data-sem-maiuscula onchange="buscarPersianaPorRef(${a.id})" onkeydown="if(event.key==='Enter'){event.preventDefault();this.blur();}"></div>
@@ -8120,7 +8145,51 @@ function htmlAmbientePersiana(a, n) {
         </div>
     </div>
     ${renderBreakdownPersiana(a)}
+    </div>`;
+}
+
+// Card do ambiente de persiana: o cabeçalho, uma ou mais persianas (grupo) e o "+".
+function htmlAmbientePersiana(a, n, grupo) {
+    grupo = grupo && grupo.length ? grupo : [a];
+    const removeAmb = _qtdGruposDraft() > 1
+        ? `<button class="btn btn-outline btn-sm btn-danger" onclick="removerAmbiente(${a.id})" title="Remover ambiente">Remover</button>` : '';
+    const corpos = grupo.map((m, k) => htmlCorpoPersiana(m, n, k === 0, grupo.length > 1 ? k + 1 : 0)).join('');
+    return `
+<div class="card ambiente-card ambiente-persiana" id="amb-card-${a.id}">
+    <div class="ambiente-card-header">
+        <h4 style="margin:0;color:var(--primary)">Ambiente ${n}</h4>${htmlTipoProduto(a)}${removeAmb}
+    </div>
+    ${corpos}
+    <div style="margin-top:10px"><button class="btn btn-outline btn-sm" onclick="adicionarPersianaAoAmbiente(${a.id})" style="font-size:12px">+ Adicionar Persiana</button></div>
 </div>`;
+}
+
+// "+": mais uma persiana no mesmo ambiente (ambiente irmão, com o nome e o vínculo do grupo).
+function adicionarPersianaAoAmbiente(ambId) {
+    syncAmbientesFromDOM();
+    const grupo = _grupoDoAmbiente(ambId);
+    const raiz = grupo[0];
+    if (!raiz || !ehPersiana(raiz)) return;
+    _ambienteCounter++;
+    const nova = { id: _ambienteCounter, produto_tipo: 'persiana', calculado: false, amb: raiz.amb || '', grupo_persiana: raiz.id,
+        abertura: 'A', local_instalacao: 'Parede', largura: null, altura: null, tecidos: [], total_material: 0 };
+    nova.persiana = _persianaVazia(nova);
+    pedidoDraft.ambientes.splice(pedidoDraft.ambientes.indexOf(grupo[grupo.length - 1]) + 1, 0, nova);
+    renderAmbientes(); atualizarTotalPedido();
+}
+
+// "×" de uma persiana do grupo (a 1a também): as que ficam continuam juntas, com o vínculo na nova 1a.
+function removerPersianaDoGrupo(ambId) {
+    syncAmbientesFromDOM();
+    const grupo = _grupoDoAmbiente(ambId);
+    if (grupo.length < 2) return;
+    const resto = grupo.filter(x => x.id !== ambId);
+    pedidoDraft.ambientes = pedidoDraft.ambientes.filter(a => a.id !== ambId);
+    if (grupo[0].id === ambId) {
+        delete resto[0].grupo_persiana;
+        resto.slice(1).forEach(x => { x.grupo_persiana = resto[0].id; });
+    }
+    renderAmbientes(); atualizarTotalPedido();
 }
 
 // Cálculo da persiana: PersianasCore (área, área mínima, limites). Com erro, o ambiente
@@ -8156,9 +8225,10 @@ function renderAmbientes() {
         {v:'Macho-Femea',l:'Prega Macho-Fêmea'},
         {v:'Painel',l:'Painel / Sem Prega'}
     ];
-    container.innerHTML = pedidoDraft.ambientes.map((a, idx) => {
+    container.innerHTML = PersianasCore.agruparAmbientes(pedidoDraft.ambientes).map((g, idx) => {
+        const a = g.ambientes[0];
         const n = idx + 1;
-        if (ehPersiana(a)) return htmlAmbientePersiana(a, n);
+        if (ehPersiana(a)) return htmlAmbientePersiana(a, n, g.ambientes);
         const fixacaoOpts = opcoesFixacaoAmbiente(a);
         const localOpts = ['Parede','Teto'].map(o=>`<option value="${o}"${(a.local_instalacao||'Parede')===o?' selected':''}>${o}</option>`).join('');
         const aberturaOpts = ABERTURAS_OPTS.map(o=>`<option value="${o.v}"${(a.abertura||'A')===o.v?' selected':''}>${o.l}</option>`).join('');
@@ -8205,7 +8275,7 @@ function renderAmbientes() {
         const addTecBtn = tecidos.length < 3
             ? `<button class="btn btn-outline btn-sm" onclick="adicionarTecidoAoAmbiente(${a.id})" style="margin-bottom:10px;font-size:12px">+ Adicionar Tecido</button>`
             : '';
-        const removeAmb = pedidoDraft.ambientes.length > 1
+        const removeAmb = _qtdGruposDraft() > 1
             ? `<button class="btn btn-outline btn-sm btn-danger" onclick="removerAmbiente(${a.id})" title="Remover ambiente">Remover</button>` : '';
         return `
 <div class="card ambiente-card" id="amb-card-${a.id}">
@@ -8276,10 +8346,13 @@ function removerTecidoDoAmbiente(ambId, tidx) {
     atualizarTotalPedido();
 }
 
-function removerAmbiente(id) {
+async function removerAmbiente(id) {
     syncAmbientesFromDOM();
+    const grupo = _grupoDoAmbiente(id);
+    if (grupo.length > 1 && !await showConfirm(`Remover este ambiente e as ${grupo.length} persianas dele?`, '⚠️', 'Remover', 'Cancelar')) return;
+    const ids = new Set(grupo.length ? grupo.map(m => m.id) : [id]);
     const removido = pedidoDraft.ambientes.find(a => a.id === id);
-    pedidoDraft.ambientes = pedidoDraft.ambientes.filter(a => a.id !== id);
+    pedidoDraft.ambientes = pedidoDraft.ambientes.filter(a => !ids.has(a.id));
     const mudouModelo = recalcularItensModelo();
     if (removido?.fixacao_kit_id) { recalcularItensFixacao(); renderItensPedido(); }
     else if (mudouModelo) renderItensPedido();
@@ -8784,6 +8857,7 @@ Volte o pedido para Orçamento para editar.`, '🔒');
         if (el) a.amb = el.value.trim() || a.amb;
         if (ehPersiana(a)) _lerPersianaDOM(a);   // abertura, local e observações não invalidam o cálculo
     });
+    _propagarNomeGrupo();
     const cliente          = db.clientes.find(c => c.id == clienteId);
     const maoObra          = lerCampoMoeda('ped-mao') || 0;
     const desconto_pct     = parseFloat(document.getElementById('ped-desconto')?.value) || 0;
@@ -8792,7 +8866,7 @@ Volte o pedido para Orçamento para editar.`, '🔒');
     const bruto            = total_material + total_acessorios + maoObra;
     const desconto_valor   = Math.round(bruto * desconto_pct / 100 * 100) / 100;
     const valor            = bruto - desconto_valor;
-    const ambNomes         = pedidoDraft.ambientes.map(a=>a.amb).filter(Boolean).join(', ') || 'Sem nome';
+    const ambNomes         = PersianasCore.agruparAmbientes(pedidoDraft.ambientes).map(g => g.titulo).filter(Boolean).join(', ') || 'Sem nome';
     const vendedor_id_sel  = parseInt(document.getElementById('ped-vendedor')?.value) || null;
     const arq_id_sel       = parseInt(document.getElementById('ped-arquiteto')?.value) || null;
     if (!vendedor_id_sel && !arq_id_sel) { await showAlert('Informe pelo menos um vendedor ou um arquiteto.', '⚠️'); return; }
@@ -9026,11 +9100,19 @@ function carregarPedidoParaEdicao(id) {
     atualizarMeiosPedido();
     const ambientes = normalizarAmbientes(ped);
     _ambienteCounter = ambientes.length;
-    pedidoDraft.ambientes = ambientes.map((a, i) => ({
-        ...a, id: i + 1,
-        tecidos: (a.tecidos || []).map(t => ({...t})),
-        ...(a.persiana ? { persiana: { ...a.persiana } } : {})
-    }));
+    const idsAntigos = ambientes.map(a => a.id);
+    pedidoDraft.ambientes = ambientes.map((a, i) => {
+        const c = {
+            ...a, id: i + 1,
+            tecidos: (a.tecidos || []).map(t => ({...t})),
+            ...(a.persiana ? { persiana: { ...a.persiana } } : {})
+        };
+        if (c.grupo_persiana !== undefined) {   // os ids são renumerados: o vínculo vai para o novo id da 1a
+            const k = idsAntigos.indexOf(c.grupo_persiana);
+            if (k >= 0 && k < i) c.grupo_persiana = k + 1; else delete c.grupo_persiana;
+        }
+        return c;
+    });
     pedidoDraft.itens = (ped.itens || []).map(i => ({ ...i }));
     pedidoDraft.modelo_ajustes = ped.modelo_ajustes ? JSON.parse(JSON.stringify(ped.modelo_ajustes)) : {};
     renderAmbientes(); renderItensPedido(); atualizarTotalPedido();
@@ -9637,17 +9719,14 @@ function _htmlOS(ped, cliente, layout) {
     });
     const tit = id => textoDoc(blocoDoLayout(layout, id).titulo, valores);
     const osSpec = (label, val) => `<span class="os-spec"><span class="os-spec-lbl">${label}</span>${val}</span>`;
-    const ambientesHTML = ambientes.map((a, idx) => {
-        // Persiana: bloco próprio (sem tecidos nem desenho de cortina).
-        if (ehPersiana(a)) {
-            const p = a.persiana || {};
-            const letra = p.abertura || a.abertura || 'A';
-            return `
-        <div class="os-amb-card os-amb-persiana">
-            <div class="os-amb-head">
-                <span class="os-amb-name">Ambiente ${idx+1}${a.amb ? ': '+escapeHtml(a.amb) : ''} · Persiana</span>
-                <span class="os-amb-meta">${escapeHtml(p.local_instalacao || a.local_instalacao || 'Parede')} · Abertura ${escapeHtml(letra)} · ${p.largura||'—'}m × ${p.altura||'—'}m${a.acionamento ? ' · ' + escapeHtml(textoAcionamento(a)) : ''}</span>
-            </div>
+    const metaPersianaOS = pa => {
+        const pp = pa.persiana || {}, lt = pp.abertura || pa.abertura || 'A';
+        return `${escapeHtml(pp.local_instalacao || pa.local_instalacao || 'Parede')} · Abertura ${escapeHtml(lt)} · ${pp.largura||'—'}m × ${pp.altura||'—'}m${pa.acionamento ? ' · ' + escapeHtml(textoAcionamento(pa)) : ''}`;
+    };
+    const blocoPersianaOS = a => {
+        const p = a.persiana || {};
+        const letra = p.abertura || a.abertura || 'A';
+        return `
             <div class="os-tec-block" style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px">
                 <div>
                     <div class="os-tec-name">${escapeHtml(p.nome||'—')}${p.cor ? ' — ' + escapeHtml(p.cor) : ''}</div>
@@ -9662,7 +9741,20 @@ function _htmlOS(ped, cliente, layout) {
                     ${p.observacoes ? `<div style="font-size:12px;margin-top:4px">Obs.: ${escapeHtml(p.observacoes)}</div>` : ''}
                 </div>
                 <img src="${urlAberturaPersiana(letra)}" alt="${escapeHtml(rotuloAbertura(letra))}" style="height:54px;width:auto;border:1px solid #E0E0E0;border-radius:4px;padding:2px;background:#fff">
+            </div>`;
+    };
+    const ambientesHTML = PersianasCore.agruparAmbientes(ambientes).map((g, idx) => {
+        const a = g.ambientes[0];
+        // Persiana: bloco próprio (sem tecidos nem desenho de cortina). Persianas do mesmo grupo: um título, um bloco cada.
+        if (ehPersiana(a)) {
+            const varias = g.ambientes.length > 1;
+            return `
+        <div class="os-amb-card os-amb-persiana">
+            <div class="os-amb-head">
+                <span class="os-amb-name">Ambiente ${idx+1}${a.amb ? ': '+escapeHtml(a.amb) : ''} · ${varias ? 'Persianas' : 'Persiana'}</span>
+                ${varias ? '' : `<span class="os-amb-meta">${metaPersianaOS(a)}</span>`}
             </div>
+            ${g.ambientes.map((m, k) => (varias ? `<div class="os-amb-meta" style="padding:6px 12px 0">Persiana ${k+1} · ${metaPersianaOS(m)}</div>` : '') + blocoPersianaOS(m)).join('')}
         </div>`;
         }
         const tecidos = a.tecidos || [];
@@ -9847,17 +9939,20 @@ function _htmlProposta(ped, cliente, diasValidade, layout) {
         vendedor: ped.vendedor_nome || '', forma_pagamento: formaPagamentoDoPedido(ped)
     });
     const tit = id => textoDoc(blocoDoLayout(layout, id).titulo, valores);
-    const ambRows = ambientes.map(a => {
+    const ambRows = PersianasCore.agruparAmbientes(ambientes).map(g => {
+        const a = g.ambientes[0];
         // Persiana: bloco próprio no lugar do desenho e dos tecidos da cortina.
+        // Persianas do mesmo grupo: o ambiente aparece uma vez, com uma linha por persiana.
         if (ehPersiana(a)) {
-            const p = a.persiana || {};
-            const letra = p.abertura || a.abertura || 'A';
+            return g.ambientes.map((m, k) => {
+            const p = m.persiana || {};
+            const letra = p.abertura || m.abertura || 'A';
             return `<tr>
-            <td><strong>${escapeHtml(a.amb||'—')}</strong></td>
+            ${k === 0 ? `<td${g.ambientes.length > 1 ? ` rowspan="${g.ambientes.length}"` : ''}><strong>${escapeHtml(a.amb||'—')}</strong></td>` : ''}
             <td>
                 <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px">
                     <div>
-                        <strong>Persiana</strong> ${escapeHtml(p.modelo||'')} — ${escapeHtml(p.nome||'')}${p.cor ? ' ('+escapeHtml(p.cor)+')' : ''} | ${escapeHtml(rotuloAbertura(letra))} | ${escapeHtml(p.local_instalacao || a.local_instalacao || 'Parede')}
+                        <strong>Persiana</strong> ${escapeHtml(p.modelo||'')} — ${escapeHtml(p.nome||'')}${p.cor ? ' ('+escapeHtml(p.cor)+')' : ''} | ${escapeHtml(rotuloAbertura(letra))} | ${escapeHtml(p.local_instalacao || m.local_instalacao || 'Parede')}
                         <br><small>${p.largura||'—'}m × ${p.altura||'—'}m | ${p.quantidade||0} un | Área faturável: ${_fmtAreaPersiana(p.area_faturavel)} m² | Valor: R$ ${(Number(p.total)||0).toFixed(2)}</small>
                     </div>
                     <img src="${urlAberturaPersiana(letra)}" alt="${escapeHtml(rotuloAbertura(letra))}"
@@ -9866,6 +9961,7 @@ function _htmlProposta(ped, cliente, diasValidade, layout) {
                 </div>
             </td>
         </tr>`;
+            }).join('');
         }
         const tecidos = a.tecidos || [];
         const primTec = tecidos[0] || {};
@@ -12394,8 +12490,11 @@ function _pcTextoPanos(lista) {
 
 // Medidas e confeccao de cada ambiente do pedido de venda (vai no PDF).
 function _pcEspecificacoesDoPedido(ped) {
-    return normalizarAmbientes(ped).map((a, i) => ({
-        amb: a.amb || `Ambiente ${i + 1}`,
+    // Persianas do mesmo grupo: o ambiente aparece uma vez (as demais linhas vão sem o nome).
+    const linhas = [];
+    PersianasCore.agruparAmbientes(normalizarAmbientes(ped)).forEach((g, i) => g.ambientes.forEach((a, k) => linhas.push({ a, i, k })));
+    return linhas.map(({ a, i, k }) => ({
+        amb: a.amb || `Ambiente ${i + 1}`, ...(k > 0 ? { continuacao: true } : {}),
         largura: a.largura || null, altura: a.altura || null,
         abertura: a.abertura || '', acionamento: a.acionamento || '', altura_acionamento: a.altura_acionamento || null,
         tecidos: (a.tecidos || []).filter(t => t.tecidoId).map(t => ({
@@ -12867,7 +12966,7 @@ function _pcEspecificacoesHTML(pc, tituloHtml) {
     for (const a of specs) {
         const tecidos = filtrar ? a.tecidos.filter(t => tecidosDaCompra.has(String(t.tecido_id))) : a.tecidos;
         if (filtrar && !tecidos.length) continue;
-        const base = `<td><strong>${escapeHtml(a.amb)}</strong></td>
+        const base = `<td>${a.continuacao ? '' : `<strong>${escapeHtml(a.amb)}</strong>`}</td>
             <td style="white-space:nowrap">${m(a.largura)} × ${m(a.altura)}</td>
             <td>${escapeHtml(a.abertura ? rotuloAbertura(a.abertura) : '—')}</td>
             <td>${escapeHtml(textoAcionamento(a))}</td>`;

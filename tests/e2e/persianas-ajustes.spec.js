@@ -177,3 +177,126 @@ test('pedido antigo de persiana (sem acionamento) abre e salva sem erro', async 
     expect(salvo.ambientes[0].persiana.persianaId).toBe(51);
     expect(salvo.ambientes[0].grupo_persiana).toBeUndefined();
 });
+
+// --- Pedido: varias persianas no mesmo ambiente (entrega 1, tarefa 3) --------------------------
+const preencherPers = async (page, id, prod, larg, alt, calcular) => {
+    await page.selectOption(`#a-pers-prod-${id}`, prod);
+    await page.fill(`#a-larg-${id}`, larg); await page.locator(`#a-larg-${id}`).dispatchEvent('change');
+    await page.fill(`#a-alt-${id}`, alt); await page.locator(`#a-alt-${id}`).dispatchEvent('change');
+    if (calcular !== false) {
+        await page.click(`#pers-bloco-${id} button:has-text("Calcular Valor")`);
+        await expect(page.locator(`#pers-bd-${id}`)).toContainText('Valor da persiana');
+    }
+};
+const maisPers = async (page, id) => { await page.click(`#amb-card-${id} button:has-text("Adicionar Persiana")`); };
+async function salvarPedidoTela(page) {
+    await page.fill('#ped-cliente-busca', 'Cli Teste');
+    await page.evaluate(() => filtrarClientes());
+    await page.selectOption('#ped-cliente', '9');
+    await page.selectOption('#ped-vendedor', '1');
+    await page.fill('#ped-entrega', '2099-12-01');
+    await page.click('button:has-text("Salvar Pedido")');
+    await page.waitForURL(/index\.html/);
+    return (await page.evaluate(() => JSON.parse(localStorage.getItem('sc_ped'))))[0];
+}
+
+test('"+" cria 2a persiana no mesmo bloco com medidas proprias; salvar grava irma com grupo_persiana; OS e proposta agrupam', async ({ page }) => {
+    await abrirPedido(page);
+    await virar(page, 1);
+    await page.fill('#a-amb-1', 'Quarto');
+    await preencherPers(page, 1, '51', '1.2', '1.5');
+    await maisPers(page, 1);
+    await expect(page.locator('.ambiente-card')).toHaveCount(1);
+    await expect(page.locator('#amb-card-1 #a-pers-prod-2')).toBeVisible();
+    await expect(page.locator('#a-amb-2')).toHaveCount(0);
+    await expect(page.locator('#amb-card-1 #a-acion-grupo-2')).toBeVisible();
+    await expect(page.locator('#amb-card-1 #a-pers-ref-2')).toBeVisible();
+    await preencherPers(page, 2, '52', '2', '2');
+    await expect(page.locator('#pers-bd-1')).toContainText('1.80');      // a 1a continua com a propria area
+    await expect(page.locator('#pers-bd-2')).toContainText('400.00');   // 4 m2 x 100
+    const ped = await salvarPedidoTela(page);
+    expect(ped.ambientes).toHaveLength(2);
+    expect(ped.ambientes[0].grupo_persiana).toBeUndefined();
+    expect(ped.ambientes[1]).toMatchObject({ produto_tipo: 'persiana', amb: 'Quarto', grupo_persiana: ped.ambientes[0].id });
+    expect(ped.ambientes[1].persiana).toMatchObject({ persianaId: 52, largura: 2, altura: 2 });
+    expect(ped.amb).toBe('Quarto');
+    const os = await page.evaluate(id => gerarHTMLOS(id), ped.id);
+    expect((os.match(/os-amb-name/g) || []).length).toBe(1);
+    expect(os).toContain('Ambiente 1: Quarto');
+    expect(os).toContain('ROLÔ BLACKOUT'); expect(os).toContain('ROMANA LINHO');
+    const prop = await page.evaluate(id => gerarHTMLProposta(id, 15), ped.id);
+    expect((prop.match(/<strong>Quarto<\/strong>/g) || []).length).toBe(1);
+    expect(prop).toContain('ROLÔ BLACKOUT'); expect(prop).toContain('ROMANA LINHO');
+});
+
+test('renomear o ambiente muda o nome das duas persianas', async ({ page }) => {
+    await abrirPedido(page);
+    await virar(page, 1);
+    await page.fill('#a-amb-1', 'Quarto');
+    await maisPers(page, 1);
+    await preencherPers(page, 1, '51', '1', '1', false);
+    await preencherPers(page, 2, '52', '1', '1', false);
+    await page.fill('#a-amb-1', 'Suite');
+    const ped = await salvarPedidoTelaComCalculo(page);
+    expect(ped.ambientes.map(a => a.amb)).toEqual(['Suite', 'Suite']);
+});
+async function salvarPedidoTelaComCalculo(page) {
+    for (const id of await page.evaluate(() => pedidoDraft.ambientes.map(a => a.id))) {
+        await page.click(`#pers-bloco-${id} button:has-text("Calcular Valor")`);
+        await expect(page.locator(`#pers-bd-${id}`)).toContainText('Valor da persiana');
+    }
+    return salvarPedidoTela(page);
+}
+
+test('"x" remove a irma; remover o ambiente (com confirmacao) remove o grupo', async ({ page }) => {
+    await abrirPedido(page);
+    await virar(page, 1);
+    await maisPers(page, 1);
+    await page.click('button:has-text("Adicionar Ambiente")');
+    await expect(page.locator('.ambiente-card')).toHaveCount(2);
+    await page.click('button[onclick="removerPersianaDoGrupo(2)"]');
+    expect(await page.evaluate(() => pedidoDraft.ambientes.map(a => a.id))).toEqual([1, 3]);
+    await maisPers(page, 1);
+    expect(await page.evaluate(() => pedidoDraft.ambientes.map(a => a.id))).toEqual([1, 4, 3]);
+    await page.click('button[onclick="removerAmbiente(1)"]');
+    await page.click('#sc-modal-cancel');
+    expect(await page.evaluate(() => pedidoDraft.ambientes.length)).toBe(3);
+    await page.click('button[onclick="removerAmbiente(1)"]');
+    await page.click('#sc-modal-ok');
+    expect(await page.evaluate(() => pedidoDraft.ambientes.map(a => a.id))).toEqual([3]);
+});
+
+test('remover a 1a de 3 mantem as outras 2 juntas, com o vinculo na nova primeira', async ({ page }) => {
+    await abrirPedido(page);
+    await virar(page, 1);
+    await page.fill('#a-amb-1', 'Quarto');
+    await maisPers(page, 1);
+    await maisPers(page, 1);
+    await page.click('button[onclick="removerPersianaDoGrupo(1)"]');
+    const r = await page.evaluate(() => pedidoDraft.ambientes.map(a => ({ id: a.id, g: a.grupo_persiana, amb: a.amb })));
+    expect(r.map(x => x.id)).toEqual([2, 3]);
+    expect(r).toHaveLength(2);
+    expect(r[0].g).toBeUndefined();
+    expect(r[1].g).toBe(r[0].id);
+    expect(r.map(x => x.amb)).toEqual(['Quarto', 'Quarto']);
+    await expect(page.locator('.ambiente-card')).toHaveCount(1);
+    await expect(page.locator(`#a-amb-${r[0].id}`)).toHaveValue('Quarto');
+});
+
+test('pedido salvo com irmas reabre agrupado e ids renumerados mantem o vinculo; nomes iguais sem grupo nao se fundem', async ({ page }) => {
+    const pers = (id, amb, g) => ({ id, calculado: true, produto_tipo: 'persiana', amb, ...(g ? { grupo_persiana: g } : {}), abertura: 'A', local_instalacao: 'Parede', largura: 1, altura: 1, tecidos: [], total_material: 60,
+        persiana: { persianaId: 51, referencia: 'ROL-1', nome: 'ROLÔ BLACKOUT', cor: '', modelo: 'ROLÔ', abertura: 'A', local_instalacao: 'Parede', largura: 1, altura: 1, quantidade: 1, observacoes: '', area_minima: 1, area_real: 1, area_faturavel: 1, preco_m2: 60, valor_unit: 60, total: 60 } });
+    const ped = { id: 777, clienteId: 9, clienteNome: 'Cli Teste', amb: 'Quarto, Quarto, Quarto', status: 'Orçamento', data_criacao: 1700000000000, data_entrega: '2099-12-01',
+        ambientes: [pers(4, 'Quarto'), pers(7, 'Quarto', 4), pers(9, 'Quarto')], itens: [], maoObra: 0, total_material: 180, total_acessorios: 0, desconto_pct: 0, desconto_valor: 0, valor: 180, vendedor_id: 1, vendedor_nome: 'Ana' };
+    await entrar(page, BASE, Object.assign({}, SEED_PED, { sc_ped: [ped] }));
+    await page.goto(BASE + '/index.html');
+    const os = await page.evaluate(() => gerarHTMLOS(777));
+    expect((os.match(/os-amb-name/g) || []).length).toBe(2);
+    await page.evaluate(() => localStorage.setItem('sc_editando_id', 777));
+    await page.goto(BASE + '/pedido.html');
+    await page.waitForFunction(() => typeof pedidoDraft !== 'undefined' && pedidoDraft.ambientes.length === 3);
+    await expect(page.locator('.ambiente-card')).toHaveCount(2);
+    expect(await page.evaluate(() => pedidoDraft.ambientes.map(a => [a.id, a.grupo_persiana || null]))).toEqual([[1, null], [2, 1], [3, null]]);
+    const salvo = await salvarPedidoTela(page);
+    expect(salvo.ambientes.map(a => a.grupo_persiana || null)).toEqual([null, 1, null]);
+});

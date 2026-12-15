@@ -217,9 +217,26 @@
         return { ok: true, area_real, area_faturavel, valor_unit, total, erros: [] };
     }
 
+    // Ambientes agrupados para a tela e os documentos: a persiana "irma" (grupo_persiana = id de um
+    // ambiente anterior) entra no grupo desse ambiente. Mesmo nome sem vinculo nao funde.
+    // Devolve [{ titulo, ambientes }] na ordem do primeiro de cada grupo.
+    function agruparAmbientes(ambientes) {
+        const grupos = [], porId = new Map();
+        (ambientes || []).forEach(a => {
+            if (!a) return;
+            const vinc = a.grupo_persiana !== undefined && a.grupo_persiana !== null && a.grupo_persiana !== ''
+                ? porId.get(String(a.grupo_persiana)) : null;
+            const g = vinc || { titulo: texto(a.amb), ambientes: [] };
+            if (!vinc) grupos.push(g);
+            g.ambientes.push(a);
+            if (a.id !== undefined && a.id !== null) porId.set(String(a.id), g);
+        });
+        return grupos;
+    }
+
     const api = { UNIDADE, MODELOS_PADRAO, normalizarPersiana, validarPersiana, textoAreaMinima, calcularItemPersiana,
         normalizaBusca, normalizaCodigo, acharPorCodigo, sugerirPorCodigo, buscarPorNome, rotuloPersiana,
-        maiusculo, juntarCorAoNome, acharPorReferencia, migrarCorParaNome };
+        maiusculo, juntarCorAoNome, acharPorReferencia, migrarCorParaNome, agruparAmbientes };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else raiz.PersianasCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -275,3 +275,17 @@ test('migrarCorParaNome so considera a cor ja presente quando ela e palavra inte
     assert.strictEqual(P.migrarCorParaNome([{ nome: 'Rolô Blackout Cinza', cor: 'CINZA', modelo: 'a', referencia: 'b' }]).lista[0].nome, 'ROLÔ BLACKOUT CINZA');
     assert.strictEqual(P.juntarCorAoNome('Rolo Cru', 'Crú'), 'ROLO CRU');
 });
+
+test('agruparAmbientes junta as irmas (grupo_persiana) ao ambiente anterior e nao funde nomes iguais sem vinculo', () => {
+    const A = { id: 1, amb: 'Quarto' }, B = { id: 2, amb: 'Quarto', grupo_persiana: 1 }, C = { id: 3, amb: 'Sala' }, D = { id: 4, amb: 'Quarto' };
+    const g = P.agruparAmbientes([A, B, C, D]);
+    assert.deepStrictEqual(g.map(x => x.titulo), ['Quarto', 'Sala', 'Quarto']);
+    assert.deepStrictEqual(g.map(x => x.ambientes.map(a => a.id)), [[1, 2], [3], [4]]);
+});
+
+test('agruparAmbientes: irma nao adjacente entra no grupo do primeiro; vinculo orfao vira grupo proprio; lista vazia', () => {
+    const g = P.agruparAmbientes([{ id: 1, amb: 'A' }, { id: 2, amb: 'B' }, { id: 3, amb: 'A', grupo_persiana: 1 }, { id: 4, amb: 'X', grupo_persiana: 99 }]);
+    assert.deepStrictEqual(g.map(x => x.ambientes.map(a => a.id)), [[1, 3], [2], [4]]);
+    assert.deepStrictEqual(P.agruparAmbientes([]), []);
+    assert.deepStrictEqual(P.agruparAmbientes(null), []);
+});
