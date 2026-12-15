@@ -1,6 +1,6 @@
 'use strict';
 // Nucleo de "Configurar Modelos" de cortina: cada modelo (Wave, Franzido, ...) tem os
-// acessorios padrao (suportes, rodizio, terminal, corda) e as regras de calculo
+// acessorios padrao (rodizio, terminal, corda) e as regras de calculo
 // (espacamentos). So funcoes puras — sem DOM, sem db, sem localStorage — para rodar em `node --test`.
 (function (raiz) {
 
@@ -45,13 +45,10 @@
     function normalizarConfig(c) {
         const x = c || {};
         return {
-            suporte_teto_id: idOuNulo(x.suporte_teto_id),
-            suporte_parede_id: idOuNulo(x.suporte_parede_id),
             rodizio_id: idOuNulo(x.rodizio_id),
             terminal_id: idOuNulo(x.terminal_id),
             corda_id: idOuNulo(x.corda_id),
             esp_rodizio_cm: espacamento(x.esp_rodizio_cm),
-            esp_suporte_cm: espacamento(x.esp_suporte_cm),
             usa_corda: x.usa_corda === true
         };
     }
@@ -70,7 +67,7 @@
     function validarConfig(c) {
         const x = c || {};
         const erros = [];
-        [['esp_rodizio_cm', 'rodízios'], ['esp_suporte_cm', 'suportes']].forEach(([campo, rotulo]) => {
+        [['esp_rodizio_cm', 'rodízios']].forEach(([campo, rotulo]) => {
             const bruto = x[campo];
             if (bruto === null || bruto === undefined || String(bruto).trim() === '') return;
             const n = numero(bruto);
@@ -112,9 +109,9 @@
         return Math.ceil(largura * 100 / espCm - 1e-9);
     }
 
-    // Acessorios de UMA camada (um tecido) do ambiente. `largura` em m, `local` 'Teto' | 'Parede',
+    // Acessorios de UMA camada (um tecido) do ambiente. `largura` em m,
     // `cfg` a configuracao do modelo, `materiais` o cadastro. Devolve linhas { materialId, quantidade, aviso? }
-    // na ordem suporte, rodizio, terminal, corda. Peca vazia, regra desligada ou material excluido: nao entra.
+    // na ordem rodizio, terminal, corda (suporte agora vem de Materiais de Instalacao). Peca vazia, regra desligada ou material excluido: nao entra.
     function acessoriosDaCamada(entrada) {
         const e = entrada || {};
         const largura = numero(e.largura);
@@ -123,12 +120,6 @@
         const materiais = e.materiais || [];
         const acha = id => (id === null ? null : materiais.find(m => m && String(m.id) === String(id)) || null);
         const linhas = [];
-
-        const teto = semAcento(e.local) === 'teto';
-        const suporte = acha(teto ? cfg.suporte_teto_id : cfg.suporte_parede_id);
-        if (suporte && cfg.esp_suporte_cm !== null) {
-            linhas.push({ materialId: suporte.id, quantidade: intervalos(largura, cfg.esp_suporte_cm) + 1 });
-        }
 
         let rodizios = null;
         if (cfg.esp_rodizio_cm !== null) rodizios = intervalos(largura, cfg.esp_rodizio_cm) + 1;
@@ -150,14 +141,22 @@
     }
 
     // ── Materiais de Instalacao (kits de fixacao) ──────────────────────────────
-    // `instalacao: { [kitId]: { produto_id } }` mora no mesmo texto gravado, ao lado dos modelos.
+    // `instalacao: { [kitId]: { produto_id, suporte_teto_id, suporte_parede_id, ponteira_id, esp_suporte_cm } }`
+    // mora no mesmo texto gravado, ao lado dos modelos. Kit com tudo vazio e descartado.
     function normalizarInstalacao(x) {
         const r = {};
         if (!x || typeof x !== 'object' || Array.isArray(x)) return r;
         Object.keys(x).forEach(k => {
             const v = x[k];
-            const id = v && typeof v === 'object' ? idOuNulo(v.produto_id) : null;
-            if (id !== null) r[k] = { produto_id: id };
+            if (!v || typeof v !== 'object') return;
+            const c = {
+                produto_id: idOuNulo(v.produto_id),
+                suporte_teto_id: idOuNulo(v.suporte_teto_id),
+                suporte_parede_id: idOuNulo(v.suporte_parede_id),
+                ponteira_id: idOuNulo(v.ponteira_id),
+                esp_suporte_cm: espacamento(v.esp_suporte_cm)
+            };
+            if (c.produto_id !== null || c.suporte_teto_id !== null || c.suporte_parede_id !== null || c.ponteira_id !== null || c.esp_suporte_cm !== null) r[k] = c;
         });
         return r;
     }
@@ -169,15 +168,30 @@
         return normalizarInstalacao(obj.instalacao);
     }
 
-    // Produto padrao de cada Material de Instalacao x largura do ambiente (m): 1 x largura, somado por produto
-    // entre os ambientes de cortina calculados. Devolve linhas { materialId, quantidade (m, 2 casas), aviso? }.
-    // `cfg` = { [kitId]: { produto_id } }; produto excluido ou kit sem configuracao: nenhuma linha.
+    // Erros do espacamento entre suportes de um kit digitado na janela: preenchido precisa ser > 0.
+    function validarInstalacao(c) {
+        const bruto = (c || {}).esp_suporte_cm;
+        if (bruto === null || bruto === undefined || String(bruto).trim() === '') return [];
+        const n = numero(bruto);
+        return n === null || n <= 0 ? ['Espaçamento entre suportes: informe um número maior que zero (ex.: 8 ou 7,5).'] : [];
+    }
+
+    // Por ambiente de cortina calculado, com o kit configurado: trilho/varao = largura (m); suporte do local do
+    // ambiente (Teto/Parede, padrao Parede) = intervalos + 1; ponteira = 2. Uma vez por ambiente (nao por tecido),
+    // somado por produto. Devolve linhas { materialId, quantidade, aviso? }. Produto excluido ou kit sem configuracao: nada.
     function linhasInstalacao(entrada) {
         const e = entrada || {};
         const cfg = normalizarInstalacao(e.cfg);
         const kits = e.kits || [];
         const materiais = e.materiais || [];
         const somas = new Map();
+        const acha = id => (id === null ? null : materiais.find(m => m && String(m.id) === String(id)) || null);
+        const soma = (mat, q) => {
+            const s = somas.get(mat.id) || { materialId: mat.id, quantidade: 0, trilho: false };
+            s.quantidade += q;
+            somas.set(mat.id, s);
+            return s;
+        };
         (e.ambientes || []).forEach(a => {
             if (!a || a.produto_tipo === 'persiana' || !a.calculado) return;
             const largura = numero(a.largura);
@@ -186,16 +200,19 @@
             if (a.fixacao_kit_id !== null && a.fixacao_kit_id !== undefined) kit = kits.find(k => k && String(k.id) === String(a.fixacao_kit_id)) || null;
             if (!kit && a.fixacao) { const alvo = semAcento(a.fixacao); kit = kits.find(k => k && semAcento(k.nome) === alvo) || null; }
             if (!kit || !cfg[kit.id]) return;
-            const mat = materiais.find(m => m && String(m.id) === String(cfg[kit.id].produto_id));
-            if (!mat) return;
-            const s = somas.get(mat.id) || { materialId: mat.id, quantidade: 0 };
-            s.quantidade += largura;
-            somas.set(mat.id, s);
+            const c = cfg[kit.id];
+            const trilho = acha(c.produto_id);
+            if (trilho) soma(trilho, largura).trilho = true;
+            const teto = semAcento(a.local_instalacao) === 'teto';
+            const suporte = acha(teto ? c.suporte_teto_id : c.suporte_parede_id);
+            if (suporte && c.esp_suporte_cm !== null) soma(suporte, intervalos(largura, c.esp_suporte_cm) + 1);
+            const ponteira = acha(c.ponteira_id);
+            if (ponteira) soma(ponteira, 2);
         });
         return Array.from(somas.values()).map(s => {
             const mat = materiais.find(m => m && String(m.id) === String(s.materialId));
             const l = { materialId: s.materialId, quantidade: arred(s.quantidade, 2) };
-            if (!/^(m|mt|mts|ml|metro|metros|metro linear|metros lineares)$/.test(semAcento(mat.unidade).trim())) l.aviso = 'unidade do produto não é metro — confira';
+            if (s.trilho && !/^(m|mt|mts|ml|metro|metros|metro linear|metros lineares)$/.test(semAcento(mat.unidade).trim())) l.aviso = 'unidade do produto não é metro — confira';
             return l;
         });
     }
@@ -251,7 +268,7 @@
         return Math.round(total * 100) / 100;
     }
 
-    const api = { ADICIONAIS_PERSIANA, FORMAS_COBRANCA, chaveModeloPersiana, normalizarPersianas, lerPersianas, configPersiana, validarAdicional, valorAdicional, MODELOS, CHAVE_STORAGE, normalizarConfig, lerTodas, normalizarInstalacao, lerInstalacao, linhasInstalacao, validarConfig, modeloDaPrega, chaveDoAmbiente, acessoriosDaCamada, numero, semAcento };
+    const api = { ADICIONAIS_PERSIANA, FORMAS_COBRANCA, chaveModeloPersiana, normalizarPersianas, lerPersianas, configPersiana, validarAdicional, valorAdicional, MODELOS, CHAVE_STORAGE, normalizarConfig, lerTodas, normalizarInstalacao, lerInstalacao, validarInstalacao, linhasInstalacao, validarConfig, modeloDaPrega, chaveDoAmbiente, acessoriosDaCamada, numero, semAcento };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else raiz.ModelosCortinaCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);

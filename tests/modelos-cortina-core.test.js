@@ -45,26 +45,23 @@ test('Trilho Motorizado: pelo kit do Material de Instalacao (id ou nome, sem ace
 
 test('exemplo do dono: 3,00 m, rodizios a cada 8 cm, suportes a cada 60 cm', () => {
     const l = calc();
-    assert.strictEqual(qtd(l, 2), 6);      // suporte de parede
+    assert.strictEqual(qtd(l, 2), undefined);      // suporte nao vem mais do modelo
     assert.strictEqual(qtd(l, 3), 39);     // rodizios
     assert.strictEqual(qtd(l, 4), 2);      // terminais
     assert.strictEqual(qtd(l, 5), 3.04);   // corda em metros
     assert.strictEqual(qtd(l, 1), undefined);
-    assert.deepStrictEqual(l.map(x => x.materialId), [2, 3, 4, 5]);
+    assert.deepStrictEqual(l.map(x => x.materialId), [3, 4, 5]);
 });
 
-test('teto usa o suporte de teto; parede, o de parede', () => {
-    assert.strictEqual(qtd(calc({}, 3, 'Teto'), 1), 6);
+test('suporte nao vem do modelo, nem com config antiga gravada (teto ou parede)', () => {
+    assert.strictEqual(qtd(calc({}, 3, 'Teto'), 1), undefined);
     assert.strictEqual(qtd(calc({}, 3, 'Teto'), 2), undefined);
-    assert.strictEqual(qtd(calc({}, 3, 'teto'), 1), 6);
-    assert.strictEqual(qtd(calc({}, 3, 'Parede'), 2), 6);
-    assert.strictEqual(qtd(calc({}, 3, undefined), 2), 6);
+    assert.strictEqual(qtd(calc({}, 3, 'Parede'), 2), undefined);
+    assert.strictEqual(qtd(calc({ suporte_parede_id: 2, esp_suporte_cm: 60 }), 2), undefined);
+    assert.ok(calc({ suporte_parede_id: 2, esp_suporte_cm: 60 }).every(x => x.materialId !== 1 && x.materialId !== 2));
 });
 
 test('arredonda para cima e nao erra por ponto flutuante', () => {
-    assert.strictEqual(qtd(calc({}, 3.01), 2), 7);    // 301/60 = 5,01 -> 6 + 1
-    assert.strictEqual(qtd(calc({ esp_suporte_cm: 60 }, 3.0), 2), 6); // 300/60 = 5 exato
-    assert.strictEqual(qtd(calc({ esp_suporte_cm: 10 }, 1.1), 2), 12); // 110/10 = 11 -> 12
     assert.strictEqual(qtd(calc({ esp_rodizio_cm: '7,5' }, 3), 3), 41); // 40 + 1
 });
 
@@ -89,8 +86,6 @@ test('peca vazia, espacamento vazio, material excluido e sem configuracao: nao e
     assert.strictEqual(qtd(semEspRod, 3), undefined);
     assert.strictEqual(qtd(semEspRod, 5), undefined);   // corda depende do espacamento dos rodizios
     assert.strictEqual(qtd(semEspRod, 4), 2);
-    assert.strictEqual(qtd(calc({ esp_suporte_cm: '' }), 2), undefined);
-    assert.strictEqual(qtd(calc({ esp_suporte_cm: 0 }), 2), undefined);
     assert.strictEqual(qtd(calc({ rodizio_id: 999 }), 3), undefined);
     assert.deepStrictEqual(M.acessoriosDaCamada({ largura: 3, local: 'Parede', cfg: null, materiais: MATS }), []);
     assert.deepStrictEqual(M.acessoriosDaCamada({ largura: 3, local: 'Parede', cfg: {}, materiais: MATS }), []);
@@ -103,11 +98,10 @@ test('largura invalida nao lanca nada', () => {
 });
 
 test('normalizarConfig e lerTodas', () => {
-    const n = M.normalizarConfig({ suporte_teto_id: '', rodizio_id: 3, esp_rodizio_cm: '8,5', esp_suporte_cm: '-2', usa_corda: 'sim' });
-    assert.strictEqual(n.suporte_teto_id, null);
+    const n = M.normalizarConfig({ suporte_teto_id: 1, rodizio_id: 3, esp_rodizio_cm: '8,5', esp_suporte_cm: 60, usa_corda: 'sim' });
+    assert.deepStrictEqual(Object.keys(n).sort(), ['corda_id', 'esp_rodizio_cm', 'rodizio_id', 'terminal_id', 'usa_corda']);
     assert.strictEqual(n.rodizio_id, 3);
     assert.strictEqual(n.esp_rodizio_cm, 8.5);
-    assert.strictEqual(n.esp_suporte_cm, null);
     assert.strictEqual(n.usa_corda, false);
     const t = M.lerTodas(JSON.stringify({ wave: CFG }));
     assert.deepStrictEqual(Object.keys(t), M.MODELOS.map(m => m.chave));
@@ -118,10 +112,10 @@ test('normalizarConfig e lerTodas', () => {
 });
 
 test('validarConfig: espacamento preenchido precisa ser maior que zero', () => {
-    assert.deepStrictEqual(M.validarConfig({ esp_rodizio_cm: '8', esp_suporte_cm: '7,5' }), []);
-    assert.deepStrictEqual(M.validarConfig({ esp_rodizio_cm: '', esp_suporte_cm: null }), []);
+    assert.deepStrictEqual(M.validarConfig({ esp_rodizio_cm: '8' }), []);
+    assert.deepStrictEqual(M.validarConfig({ esp_rodizio_cm: '' }), []);
     assert.strictEqual(M.validarConfig({ esp_rodizio_cm: '0' }).length, 1);
-    assert.strictEqual(M.validarConfig({ esp_rodizio_cm: 'abc', esp_suporte_cm: '-1' }).length, 2);
+    assert.strictEqual(M.validarConfig({ esp_rodizio_cm: 'abc', esp_suporte_cm: '-1' }).length, 1);
 });
 
 // ── Materiais de Instalacao (aba) ──
@@ -132,7 +126,7 @@ const amb = (extra) => Object.assign({ produto_tipo: 'cortina', calculado: true,
 const inst = (ambientes, cfg, materiais) => M.linhasInstalacao({ ambientes, cfg: cfg === undefined ? CFG_I : cfg, kits: KITS_I, materiais: materiais || MATS_I });
 
 test('instalacao: normaliza e le a parte instalacao do texto gravado', () => {
-    assert.deepStrictEqual(M.lerInstalacao(JSON.stringify({ wave: CFG, instalacao: { 10: { produto_id: 100 }, 11: { produto_id: null }, 12: 'x' } })), { 10: { produto_id: 100 } });
+    assert.deepStrictEqual(M.lerInstalacao(JSON.stringify({ wave: CFG, instalacao: { 10: { produto_id: 100 }, 11: { produto_id: null }, 12: 'x' } })), { 10: { produto_id: 100, suporte_teto_id: null, suporte_parede_id: null, ponteira_id: null, esp_suporte_cm: null } });
     assert.deepStrictEqual(M.lerInstalacao('lixo'), {});
     assert.deepStrictEqual(M.lerInstalacao(null), {});
     assert.deepStrictEqual(M.lerInstalacao({ instalacao: [1] }), {});
@@ -167,6 +161,51 @@ test('instalacao: pedido antigo so com o nome do kit acha o kit pelo nome', () =
 
 test('instalacao: unidade diferente de metro leva aviso', () => {
     assert.deepStrictEqual(inst([amb({ fixacao_kit_id: 12 })]), [{ materialId: 102, quantidade: 3, aviso: 'unidade do produto não é metro — confira' }]);
+});
+
+test('instalacao v2: normalizarInstalacao completa, descarta kit vazio', () => {
+    assert.deepStrictEqual(M.normalizarInstalacao({ K: {}, J: { ponteira_id: '5' } }), { J: { produto_id: null, suporte_teto_id: null, suporte_parede_id: null, ponteira_id: '5', esp_suporte_cm: null } });
+});
+
+test('instalacao v2: validarInstalacao', () => {
+    assert.strictEqual(M.validarInstalacao({ esp_suporte_cm: '0' }).length, 1);
+    assert.strictEqual(M.validarInstalacao({ esp_suporte_cm: '0' })[0], 'Espaçamento entre suportes: informe um número maior que zero (ex.: 8 ou 7,5).');
+    assert.deepStrictEqual(M.validarInstalacao({ esp_suporte_cm: '7,5' }), []);
+    assert.deepStrictEqual(M.validarInstalacao({ esp_suporte_cm: '' }), []);
+    assert.strictEqual(M.validarInstalacao({ esp_suporte_cm: 'abc' }).length, 1);
+});
+
+const KIT_V2 = { 10: { produto_id: 100, suporte_teto_id: 200, suporte_parede_id: 201, ponteira_id: 202, esp_suporte_cm: 60 } };
+const MATS_V2 = MATS_I.concat([{ id: 200, nome: 'SUP TETO', unidade: 'un' }, { id: 201, nome: 'SUP PAREDE', unidade: 'un' }, { id: 202, nome: 'PONTEIRA', unidade: 'un' }]);
+const q2 = (l, id) => { const x = l.find(y => y.materialId === id); return x ? x.quantidade : undefined; };
+
+test('instalacao v2: um ambiente, parede, 2 tecidos: suportes e ponteira uma vez so', () => {
+    const l = inst([amb({ local_instalacao: 'Parede', tecidos: [1, 2] })], KIT_V2, MATS_V2);
+    assert.strictEqual(q2(l, 100), 3);
+    assert.strictEqual(q2(l, 201), 6);
+    assert.strictEqual(q2(l, 200), undefined);
+    assert.strictEqual(q2(l, 202), 2);
+});
+
+test('instalacao v2: dois ambientes (teto e parede) somam por produto', () => {
+    const l = inst([amb({ largura: 2.5, local_instalacao: 'Teto' }), amb({ largura: 1.2, local_instalacao: 'Parede' })], KIT_V2, MATS_V2);
+    assert.strictEqual(q2(l, 100), 3.7);
+    assert.strictEqual(q2(l, 200), 6);   // ceil(250/60)=5 +1
+    assert.strictEqual(q2(l, 201), 3);   // ceil(120/60)=2 +1
+    assert.strictEqual(q2(l, 202), 4);
+});
+
+test('instalacao v2: local ausente = parede; config antiga so com trilho; sem espacamento sem suporte', () => {
+    assert.strictEqual(q2(inst([amb()], KIT_V2, MATS_V2), 201), 6);
+    assert.deepStrictEqual(inst([amb()], { 10: { produto_id: 100 } }, MATS_V2), [{ materialId: 100, quantidade: 3 }]);
+    const l = inst([amb()], { 10: Object.assign({}, KIT_V2[10], { esp_suporte_cm: null }) }, MATS_V2);
+    assert.strictEqual(q2(l, 201), undefined);
+    assert.strictEqual(q2(l, 202), 2);
+});
+
+test('instalacao v2: kit so com ponteira vale; ponteira excluida do estoque nao entra', () => {
+    assert.deepStrictEqual(inst([amb()], { 10: { ponteira_id: 202 } }, MATS_V2), [{ materialId: 202, quantidade: 2 }]);
+    assert.deepStrictEqual(inst([amb()], { 10: { ponteira_id: 999 } }, MATS_V2), []);
 });
 
 test('persianas: chaveModeloPersiana', () => {
