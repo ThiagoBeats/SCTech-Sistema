@@ -29,7 +29,6 @@ async function preencher(page, d) {
     if (d.ref !== undefined) await page.fill('#pers-ref', d.ref);
     if (d.modelo !== undefined) await page.fill('#pers-modelo', d.modelo);
     if (d.nome !== undefined) await page.fill('#pers-nome', d.nome);
-    if (d.cor !== undefined) await page.fill('#pers-cor', d.cor);
     if (d.custo !== undefined) await page.fill('#pers-custo', d.custo);
     if (d.areaMin !== undefined) await page.fill('#pers-area-min', d.areaMin);
     if (d.largMax !== undefined) await page.fill('#pers-larg-max', d.largMax);
@@ -57,7 +56,7 @@ test('a aba Persianas vem depois de Kits e abre o formulario', async ({ page }) 
 
 test('cadastrar com margem: preco de venda por m2 certo e unidade m2', async ({ page }) => {
     await abrir(page, {}, false);
-    await preencher(page, { ref: 'rol 10', modelo: 'Romana', nome: 'ROMANA LINHO', cor: 'Areia', custo: '40,00', margem: '50' });
+    await preencher(page, { ref: 'rol 10', modelo: 'Romana', nome: 'ROMANA LINHO', custo: '40,00', margem: '50' });
     await expect(page.locator('#pers-venda')).toHaveText('R$ 60.00/m²');
     await page.fill('#pers-area-min', '1.5');
     await page.fill('#pers-larg-max', '2.8');
@@ -66,7 +65,7 @@ test('cadastrar com margem: preco de venda por m2 certo e unidade m2', async ({ 
     await page.waitForLoadState('load');
     await expect.poll(async () => (await persistidas(page)).length).toBe(1);
     const [p] = await persistidas(page);
-    expect(p).toMatchObject({ referencia: 'ROL10', modelo: 'Romana', nome: 'ROMANA LINHO', cor: 'Areia', unidade: 'm²', preco_custo: 40, preco: 60, area_minima: 1.5, largura_max: 2.8, altura_max: 3, estoque_infinito: false, estoque_atual: 0 });
+    expect(p).toMatchObject({ referencia: 'ROL10', modelo: 'ROMANA', nome: 'ROMANA LINHO', cor: '', unidade: 'm²', preco_custo: 40, preco: 60, area_minima: 1.5, largura_max: 2.8, altura_max: 3, estoque_infinito: false, estoque_atual: 0 });
     // a aba continua aberta depois de salvar e a linha aparece
     await expect(page.locator('#tab-cat-persianas')).toBeVisible();
     await expect(page.locator('#tb-persianas tr', { hasText: 'ROMANA LINHO' })).toHaveCount(1);
@@ -211,13 +210,13 @@ test('codigo repetido e recusado: de persiana, de tecido, de material e de kit',
     expect(await persistidas(page)).toHaveLength(1);
 });
 
-test('mesmo nome, modelo e cor e recusado; outra cor passa', async ({ page }) => {
+test('mesmo nome e modelo e recusado; nome com outra cor passa', async ({ page }) => {
     await abrir(page, { sc_pers: [PERS] });
-    await preencher(page, { ref: 'ROL-77', modelo: 'rolô', nome: 'rolo blackout', cor: 'BRANCO', custo: '10,00', margem: '10' });
+    await preencher(page, { ref: 'ROL-77', modelo: 'rolô', nome: 'rolo blackout', custo: '10,00', margem: '10' });
     await page.click('#pers-btn-salvar');
     expect(await aviso(page)).toContain('Já existe');
     await fecharAviso(page);
-    await page.fill('#pers-cor', 'Preto');
+    await page.fill('#pers-nome', 'rolo blackout preto');
     await page.click('#pers-btn-salvar');
     await page.waitForLoadState('load');
     await expect.poll(async () => (await persistidas(page)).length).toBe(2);
@@ -252,7 +251,6 @@ test('editar: carrega tudo, altera e mantem o saldo e o custo', async ({ page })
     await page.locator(MENU + ' .menu-acoes-item', { hasText: 'Editar' }).click();
     await expect(page.locator('#pers-ref')).toHaveValue('ROL-01');
     await expect(page.locator('#pers-modelo')).toHaveValue('Rolô');
-    await expect(page.locator('#pers-cor')).toHaveValue('Branco');
     await expect(page.locator('#pers-area-min')).toHaveValue('1');
     await expect(page.locator('#pers-larg-max')).toHaveValue('2.8');
     await expect(page.locator('#pers-alt-max')).toHaveValue('3');

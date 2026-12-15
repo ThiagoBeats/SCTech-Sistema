@@ -307,24 +307,20 @@
                 <div class="grid">
                     <div class="form-group">
                         <label>Código <span class="info-tag">código único</span></label>
-                        <input type="text" id="pers-ref" placeholder="Ex: ROL-001">
+                        <input type="text" id="pers-ref" placeholder="Ex: ROL-001" data-sem-maiuscula style="text-transform:uppercase">
                     </div>
                     <div class="form-group">
                         <label>Modelo</label>
-                        <input type="text" id="pers-modelo" list="pers-modelos-lista" placeholder="Ex: Rolô, Romana, Horizontal…" autocomplete="off">
+                        <input type="text" id="pers-modelo" list="pers-modelos-lista" placeholder="Ex: Rolô, Romana, Horizontal…" autocomplete="off" data-sem-maiuscula style="text-transform:uppercase">
                         <datalist id="pers-modelos-lista"></datalist>
                     </div>
                     <div class="form-group" style="grid-column:span 2">
-                        <label>Nome do Produto</label>
-                        <input type="text" id="pers-nome" placeholder="Ex: Rolô Blackout Liso">
+                        <label>Nome do Produto + Cor</label>
+                        <input type="text" id="pers-nome" placeholder="Ex: Rolô Blackout Liso Branco" data-sem-maiuscula style="text-transform:uppercase">
                     </div>
                     <div class="form-group">
                         <label>Coleção / Linha <span class="info-tag">opcional</span></label>
                         <input type="text" id="pers-colecao" placeholder="Ex: Linha Premium">
-                    </div>
-                    <div class="form-group">
-                        <label>Cor ou Código da Cor <span class="info-tag">opcional</span></label>
-                        <input type="text" id="pers-cor" placeholder="Ex: Branco">
                     </div>
                     <div class="form-group">
                         <label>Unidade de Cobrança</label>

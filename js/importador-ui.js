@@ -803,6 +803,11 @@ function _impMapaDoLayout(layout) {
         : C.sugerirMapeamento(layout.colunas);
 }
 
+// Aviso fixo da importacao de persianas (no estilo dos avisos de destaque do sistema).
+function _impAvisoPersianasHTML() {
+    return `<div class="aviso-inst-confirmar imp-aviso-persiana" role="alert"><strong>Atenção: escolha o Modelo de cada persiana (Rolô, Double Vision, Horizontal…) para ela aparecer no pedido, e informe a Área mínima.</strong></div>`;
+}
+
 function _impPasso3HTML() {
     const C = window.ImportadorCore;
     const layouts = _impLayoutsDistintos();
@@ -914,6 +919,7 @@ function _impPasso3HTML() {
 
     return `
     <p style="font-size:13px;color:var(--muted);margin-bottom:12px">Diga o que é cada coluna — a escolha vale para a coluna inteira. Abas com o mesmo cabeçalho são mapeadas juntas. Desmarque as linhas que não quiser importar.</p>
+    ${layouts.some(l => l.tipo === 'persiana') ? _impAvisoPersianasHTML() : ''}
     ${_impPainelProblemasHTML()}
     ${blocos}
     <div style="display:flex;justify-content:space-between;margin-top:8px">
@@ -1917,6 +1923,7 @@ function _impPasso4HTML() {
 
     return `
     <p style="font-size:13px;color:var(--muted);margin-bottom:12px">Confira e ajuste o que quiser. Só as linhas marcadas serão gravadas.</p>
+    ${_impTemPersianas() ? _impAvisoPersianasHTML() : ''}
     ${campoBuscaHTML}
     ${_impPainelDuplicadosHTML()}
     ${_impPainelPendenciasHTML()}

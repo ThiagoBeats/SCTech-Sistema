@@ -2275,8 +2275,8 @@ test('persiana: aplicar cria e atualiza sem mexer em saldo, foto e limites ausen
     });
     assert.deepStrictEqual(r.resumo, { criados: 1, atualizados: 1, ignorados: 0 });
     const a = r.persianas[0];
-    assert.strictEqual(a.nome, 'Novo nome');
-    assert.strictEqual(a.modelo, 'Romana');
+    assert.strictEqual(a.nome, 'NOVO NOME', 'importado em maiusculas');
+    assert.strictEqual(a.modelo, 'ROMANA');
     assert.strictEqual(a.preco_custo, 100);
     assert.strictEqual(a.preco, 150);
     assert.strictEqual(a.estoque_atual, 6);
@@ -2287,6 +2287,8 @@ test('persiana: aplicar cria e atualiza sem mexer em saldo, foto e limites ausen
     assert.strictEqual(a.fornecedor_nome, 'RC');
     const n = r.persianas[1];
     assert.strictEqual(n.referencia, 'P9');
+    assert.strictEqual(n.nome, 'CRIADA');
+    assert.strictEqual(n.modelo, 'VERTICAL');
     assert.strictEqual(n.unidade, 'm²');
     assert.strictEqual(n.preco, 300);
     assert.strictEqual(n.area_minima, 0.6);

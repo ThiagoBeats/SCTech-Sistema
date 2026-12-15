@@ -294,6 +294,17 @@ function _lerFinCategorias() {
     if (c && typeof c === 'object' && Array.isArray(c.categorias) && Array.isArray(c.subgrupos)) return c;
     return typeof FinCatCore !== 'undefined' ? FinCatCore.categoriasPadrao() : null;
 }
+// Migracao unica (marca sc_pers_migr_cor_v1): a cor da persiana vai para o fim do nome e
+// nome/codigo/modelo ficam em maiusculas. Grava sc_pers so quando algo mudou.
+function _persMigrarCorParaNome(lista) {
+    try {
+        if (localStorage.getItem('sc_pers_migr_cor_v1') === '1') return lista;
+        const r = PersianasCore.migrarCorParaNome(lista);
+        if (r.mudou) localStorage.setItem('sc_pers', JSON.stringify(r.lista));
+        localStorage.setItem('sc_pers_migr_cor_v1', '1');
+        return r.lista;
+    } catch (e) { return lista; }
+}
 let db = {
     clientes:    JSON.parse(localStorage.getItem('sc_cli'))  || [],
     catalogo:    JSON.parse(localStorage.getItem('sc_cat'))  || [
@@ -303,7 +314,7 @@ let db = {
     estoque:     JSON.parse(localStorage.getItem('sc_est'))  || [],
     materiais:   JSON.parse(localStorage.getItem('sc_mat'))  || [],
     kits:        JSON.parse(localStorage.getItem('sc_kits')) || [],
-    persianas:   JSON.parse(localStorage.getItem('sc_pers')) || [],
+    persianas:   _persMigrarCorParaNome(JSON.parse(localStorage.getItem('sc_pers')) || []),
     movimentos:  JSON.parse(localStorage.getItem('sc_mov'))  || [],
     vendedores:  JSON.parse(localStorage.getItem('sc_vend')) || [],
     fornecedores:    JSON.parse(localStorage.getItem('sc_forn')) || [],
@@ -6763,21 +6774,23 @@ function _persLerFormulario() {
         modelo: txt('pers-modelo'),
         nome: txt('pers-nome'),
         colecao: txt('pers-colecao'),
-        cor: txt('pers-cor'),
         area_minima: txt('pers-area-min'),
         largura_max: txt('pers-larg-max'),
         altura_max: txt('pers-alt-max')
     };
 }
 
-// Persiana com a mesma identidade (nome + modelo + cor), fora a que está sendo editada.
-function _persDuplicada(nome, modelo, cor, ignorarId) {
+// Persiana com a mesma identidade (nome + modelo; a cor faz parte do nome), fora a que está sendo editada.
+function _persDuplicada(nome, modelo, ignorarId) {
     const k = t => String(t || '').trim().toLowerCase();
-    return (db.persianas || []).find(x => x.id != ignorarId && k(x.nome) === k(nome) && k(x.modelo) === k(modelo) && k(x.cor) === k(cor)) || null;
+    return (db.persianas || []).find(x => x.id != ignorarId && k(x.nome) === k(nome) && k(x.modelo) === k(modelo)) || null;
 }
 
 async function salvarPersiana() {
     const form = _persLerFormulario();
+    form.nome = PersianasCore.maiusculo(form.nome);
+    form.modelo = PersianasCore.maiusculo(form.modelo);
+    form.referencia = PersianasCore.maiusculo(form.referencia).replace(/\s+/g, '');
     const editando = editandoPersianaId !== null ? (db.persianas || []).find(x => x.id == editandoPersianaId) : null;
     form.preco_custo = lerCampoMoeda('pers-custo') || 0;
     const v = PersianasCore.validarPersiana(form);
@@ -6789,8 +6802,8 @@ async function salvarPersiana() {
     const min_estoque = parseFloat(document.getElementById('pers-min')?.value) || 0;
     const dono = donoDoCodigo(form.referencia, undefined, editando ? editando.id : undefined);
     if (dono) { await showAlert(`O código ${form.referencia} já é de ${dono}. Use outro código.`, '🚫'); return; }
-    const dup = _persDuplicada(form.nome, form.modelo, form.cor, editando ? editando.id : undefined);
-    if (dup) { await showAlert(`Já existe a persiana "${dup.nome}" com este modelo e esta cor.`, '⚠️'); return; }
+    const dup = _persDuplicada(form.nome, form.modelo, editando ? editando.id : undefined);
+    if (dup) { await showAlert(`Já existe a persiana "${dup.nome}" com este modelo.`, '⚠️'); return; }
 
     if (editando) {
         const preco = lerCampoMoeda('pers-preco') || editando.preco || 0;
@@ -6854,7 +6867,6 @@ function editarPersiana(id) {
     val('pers-modelo', p.modelo || '');
     val('pers-nome', p.nome || '');
     val('pers-colecao', p.colecao || '');
-    val('pers-cor', p.cor || '');
     val('pers-area-min', p.area_minima || '');
     val('pers-larg-max', p.largura_max || '');
     val('pers-alt-max', p.altura_max || '');

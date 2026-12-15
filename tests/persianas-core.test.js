@@ -155,8 +155,8 @@ test('buscarPorNome: nome igual vence os parecidos; nao achou e vazio sao situac
     assert.strictEqual(P.buscarPorNome(null, 'x').situacao, 'nenhum');
 });
 
-test('rotuloPersiana distingue por modelo e cor', () => {
-    assert.strictEqual(P.rotuloPersiana(LISTA[0]), 'Rolô Blackout — Rolô — Branco');
+test('rotuloPersiana distingue por modelo (a cor agora esta no nome)', () => {
+    assert.strictEqual(P.rotuloPersiana(LISTA[0]), 'Rolô Blackout — Rolô');
     assert.strictEqual(P.rotuloPersiana(LISTA[2]), 'Romana Linho — Romana');
     assert.strictEqual(P.rotuloPersiana(null), '');
 });
@@ -226,4 +226,44 @@ test('calcularItemPersiana: dinheiro arredondado em centavos; total soma o unita
     assert.strictEqual(r.valor_unit, 44.08);          // 1.3225 x 33.33 = 44.0789...
     assert.strictEqual(r.total, 132.24);               // 44.08 x 3
     assert.strictEqual(P.calcularItemPersiana({ largura: 0.1, altura: 0.2, quantidade: 1, produto: PROD }).area_real, 0.02);
+});
+
+test('migrarCorParaNome junta a cor ao nome e poe nome, codigo e modelo em maiusculas', () => {
+    const r = P.migrarCorParaNome([{ nome: 'Rolô Blackout', cor: 'Cinza', modelo: 'rolô', referencia: 'rol-1' }]);
+    assert.strictEqual(r.mudou, true);
+    assert.deepStrictEqual(r.lista, [{ nome: 'ROLÔ BLACKOUT CINZA', cor: '', modelo: 'ROLÔ', referencia: 'ROL-1' }]);
+});
+
+test('migrarCorParaNome nao repete a cor que ja esta no nome', () => {
+    const r = P.migrarCorParaNome([{ nome: 'Rolô Blackout Cinza', cor: 'cinza', modelo: 'Rolô', referencia: 'R1' }]);
+    assert.strictEqual(r.lista[0].nome, 'ROLÔ BLACKOUT CINZA');
+    assert.strictEqual(r.lista[0].cor, '');
+    const acento = P.migrarCorParaNome([{ nome: 'Linho Cru', cor: 'CRU', modelo: 'x', referencia: 'a' }]);
+    assert.strictEqual(acento.lista[0].nome, 'LINHO CRU');
+});
+
+test('migrarCorParaNome sem cor so poe em maiusculas, e lista migrada nao muda', () => {
+    const r = P.migrarCorParaNome([{ nome: 'Romana Linho', cor: '', modelo: 'Romana', referencia: 'rom-2', preco: 5 }]);
+    assert.strictEqual(r.lista[0].nome, 'ROMANA LINHO');
+    assert.strictEqual(r.lista[0].preco, 5);
+    const de_novo = P.migrarCorParaNome(r.lista);
+    assert.strictEqual(de_novo.mudou, false);
+    assert.deepStrictEqual(de_novo.lista, r.lista);
+    assert.strictEqual(P.migrarCorParaNome([]).mudou, false);
+});
+
+test('maiusculo apara e usa pt-BR', () => {
+    assert.strictEqual(P.maiusculo('  rolô blackout '), 'ROLÔ BLACKOUT');
+    assert.strictEqual(P.maiusculo(null), '');
+});
+
+test('acharPorReferencia ignora caixa e espacos, e prefere o ativo', () => {
+    const l = [{ id: 1, referencia: 'ROL-1', ativo: false }, { id: 2, referencia: 'ROL-1' }, { id: 3, referencia: 'ROM-2' }];
+    assert.strictEqual(P.acharPorReferencia(l, ' rol-1 ').id, 2);
+    assert.strictEqual(P.acharPorReferencia(l, ' ro m-2 ').id, 3);
+    assert.strictEqual(P.acharPorReferencia(l, 'rom-2').id, 3);
+    assert.strictEqual(P.acharPorReferencia(l, 'nada'), null);
+    assert.strictEqual(P.acharPorReferencia(l, ''), null);
+    const so_inativos = [{ id: 9, referencia: 'X1', ativo: false }, { id: 8, referencia: 'X1', ativo: false }];
+    assert.strictEqual(P.acharPorReferencia(so_inativos, 'x1').id, 9);
 });

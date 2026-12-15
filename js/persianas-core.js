@@ -11,6 +11,9 @@
 
     function texto(v) { return v === null || v === undefined ? '' : String(v).trim(); }
 
+    // Nome, codigo e modelo da persiana ficam em MAIUSCULAS.
+    function maiusculo(v) { return texto(v).toLocaleUpperCase('pt-BR'); }
+
     // Numero digitado (aceita virgula decimal). Vazio ou ilegivel = null.
     function numero(v) {
         if (v === null || v === undefined || v === '') return null;
@@ -43,9 +46,9 @@
         const infinito = !!b.estoque_infinito;
         const fornecedorId = b.fornecedor_id === undefined || b.fornecedor_id === '' ? null : b.fornecedor_id;
         const p = {
-            referencia: texto(b.referencia).replace(/\s+/g, '').toUpperCase(),
-            modelo: texto(b.modelo),
-            nome: texto(b.nome),
+            referencia: texto(b.referencia).replace(/\s+/g, '').toLocaleUpperCase('pt-BR'),
+            modelo: maiusculo(b.modelo),
+            nome: maiusculo(b.nome),
             colecao: texto(b.colecao),
             cor: texto(b.cor),
             unidade: UNIDADE,
@@ -108,6 +111,30 @@
         return (lista || []).find(p => normalizaCodigo(p.referencia) === c) || null;
     }
 
+    // Persiana cuja referencia e esta (ignora caixa e espacos). Entre repetidas prefere a
+    // ativa (ativo !== false); depois a primeira da lista. Nao achou = null.
+    function acharPorReferencia(lista, ref) {
+        const c = normalizaCodigo(ref);
+        if (!c) return null;
+        const iguais = (lista || []).filter(p => normalizaCodigo(p.referencia) === c);
+        return iguais.find(p => p.ativo !== false) || iguais[0] || null;
+    }
+
+    // Migracao unica: a cor passa para o fim do nome (salvo se o nome ja a contem), a cor
+    // fica vazia e nome/referencia/modelo vao para maiusculas. Devolve copia; mudou diz se
+    // algum cadastro foi alterado.
+    function migrarCorParaNome(lista) {
+        let mudou = false;
+        const nova = (lista || []).map(p => {
+            const nome0 = texto(p.nome), cor = texto(p.cor);
+            const nome = cor && !normalizaBusca(nome0).includes(normalizaBusca(cor)) ? (nome0 + ' ' + cor).trim() : nome0;
+            const m = Object.assign({}, p, { nome: maiusculo(nome), cor: '', modelo: maiusculo(p.modelo), referencia: maiusculo(p.referencia) });
+            if (JSON.stringify(m) !== JSON.stringify(p)) mudou = true;
+            return m;
+        });
+        return { lista: nova, mudou };
+    }
+
     // Persianas cujo codigo contem o que foi digitado (para a lista de sugestoes),
     // em ordem de codigo, no maximo `max`.
     function sugerirPorCodigo(lista, termo, max) {
@@ -140,10 +167,10 @@
         return { situacao: 'varios', item: null, itens };
     }
 
-    // Texto da opcao na lista de escolha: nomes parecidos se distinguem por modelo e cor.
+    // Texto da opcao na lista de escolha: nomes parecidos se distinguem por modelo (a cor fica dentro do nome).
     function rotuloPersiana(p) {
         if (!p) return '';
-        return [texto(p.nome), texto(p.modelo), texto(p.cor)].filter(Boolean).join(' — ');
+        return [texto(p.nome), texto(p.modelo)].filter(Boolean).join(' — ');
     }
 
     // ---- Calculo da persiana no pedido (por m2) ----
@@ -182,7 +209,8 @@
     }
 
     const api = { UNIDADE, MODELOS_PADRAO, normalizarPersiana, validarPersiana, textoAreaMinima, calcularItemPersiana,
-        normalizaBusca, normalizaCodigo, acharPorCodigo, sugerirPorCodigo, buscarPorNome, rotuloPersiana };
+        normalizaBusca, normalizaCodigo, acharPorCodigo, sugerirPorCodigo, buscarPorNome, rotuloPersiana,
+        maiusculo, acharPorReferencia, migrarCorParaNome };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else raiz.PersianasCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);

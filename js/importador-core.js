@@ -1382,6 +1382,9 @@
 
     // Lê as linhas segundo o mapeamento. Cada item sai com `problema` quando algo
     // impede a gravação, para a conferência mostrar o motivo.
+    // Nome, codigo e modelo de persiana entram em MAIUSCULAS (como no cadastro).
+    function _maiusc(v) { return String(v === null || v === undefined ? '' : v).trim().toLocaleUpperCase('pt-BR'); }
+
     function montarItensPersiana(opcoes) {
         const linhas = opcoes.linhas || [];
         const mapa = opcoes.mapa || {};
@@ -1553,10 +1556,10 @@
                 const alvo = decisao.existente ? persianas.find(p => p.id === decisao.existente.id) : null;
                 if (!alvo) { resumo.ignorados++; return; }
                 mudancas.atualizados.push({ id: alvo.id, antes: _fotografarPersiana(alvo) });
-                alvo.referencia = codigo;
-                alvo.modelo = item.modelo;
+                alvo.referencia = _maiusc(codigo);
+                alvo.modelo = _maiusc(item.modelo);
                 if (normalizarNome(item.cor)) alvo.cor = normalizarNome(item.cor);
-                alvo.nome = item.nome;
+                alvo.nome = _maiusc(item.nome);
                 alvo.unidade = UNIDADE_PERSIANA;
                 alvo.preco_custo = precoCusto;
                 alvo.preco = preco;
@@ -1572,9 +1575,9 @@
 
             const novo = {
                 id: proximoId++,
-                referencia: codigo,
-                modelo: item.modelo,
-                nome: item.nome,
+                referencia: _maiusc(codigo),
+                modelo: _maiusc(item.modelo),
+                nome: _maiusc(item.nome),
                 colecao: '',
                 cor: normalizarNome(item.cor),
                 unidade: UNIDADE_PERSIANA,
