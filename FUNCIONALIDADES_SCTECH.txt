@@ -3644,6 +3644,16 @@ PAINEL DE ACOMPANHAMENTO / DRE POR ITEM
   - PDF, Excel e Imprimir: na tela e na janela de Relatórios. O Excel sai como DRE_por_item_<ano>.xlsx; o PDF e a impressão usam a janela de documentos do sistema (para PDF, escolha "Salvar como PDF" na impressora).
   - Acesso: mesma permissão da DRE (financeiro.dre).
 
+PERSIANAS — AJUSTES NO CADASTRO, NA IMPORTAÇÃO E NO PEDIDO
+  - Cadastro de persianas: o campo "Cor ou Código da Cor" saiu; o campo agora se chama "Nome do Produto + Cor" (a cor vai dentro do nome, como nos outros itens). Nome, código e modelo ficam em MAIÚSCULAS enquanto você digita e ao salvar.
+  - Ao abrir o sistema pela primeira vez depois desta versão, as persianas que já estavam cadastradas são ajustadas uma única vez: a cor passa para o fim do nome (se o nome já tiver a cor, ela não é repetida), o campo cor fica vazio e nome, código e modelo vão para maiúsculas. Pedidos já feitos não mudam.
+  - Importação de tabela de persianas: aparece um aviso fixo no topo lembrando de escolher o Modelo de cada persiana (para ela aparecer no pedido) e de informar a Área mínima. Nome, código e modelo importados também entram em maiúsculas.
+  - Pedido, ambiente de persiana: ganhou o Acionamento (Com acionamento, com a altura do comando, ou Sem acionamento), igual ao da cortina, e o texto aparece na proposta e na ordem de serviço.
+  - Pedido, ambiente de persiana: campo novo "Ref. Persiana", entre o Modelo e a Persiana (Produto). Digite o código e saia do campo (ou aperte Enter): o sistema acha a persiana, sem diferença de maiúsculas ou espaços, e preenche o modelo e o produto. Se não achar, avisa "Código não encontrado" e nada muda. Escolher o produto na lista também preenche a Ref.
+  - Pedido, ambiente de persiana: botão "+ Adicionar Persiana" para pôr mais de uma persiana no mesmo ambiente. Cada uma tem as próprias medidas, modelo, Ref., produto, acionamento e é calculada separadamente. O nome do ambiente é um só (mudar o nome vale para todas). O "×" tira uma persiana do grupo; "Remover" no ambiente tira o grupo todo, com confirmação.
+  - Proposta, ordem de serviço e especificações do pedido de compra: as persianas do mesmo ambiente aparecem sob um único título de ambiente, uma linha (ou bloco) para cada persiana. Ambientes de nomes iguais que não foram agrupados continuam separados.
+  - Estoque, compras, nota fiscal, etiquetas e DRE por Item continuam funcionando por persiana, como antes. Pedidos antigos abrem e salvam sem conversão.
+
 SERVIDOR LOCAL (Node.js)
   - Iniciar-SCTech.bat (pasta do sistema): dois cliques confere se o Node.js está instalado (senão avisa e abre nodejs.org),
     liga o servidor e abre o navegador em http://localhost:3210/; se o servidor já estiver ligado, só abre o navegador.
