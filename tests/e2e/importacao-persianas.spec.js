@@ -210,7 +210,7 @@ test('grava em Persianas com preco pela margem, m2, limites e fornecedor', async
         min: p.area_minima, larg: p.largura_max, alt: p.altura_max, forn: p.fornecedor_nome, fornId: p.fornecedor_id,
         saldo: p.estoque_atual, inf: p.estoque_infinito
     })));
-    expect(lista[0]).toEqual({ ref: 'RL-01', modelo: 'Rolô', nome: 'Blackout Cinza', un: 'm²', custo: 120, preco: 180,
+    expect(lista[0]).toEqual({ ref: 'RL-01', modelo: 'ROLÔ', nome: 'BLACKOUT CINZA', un: 'm²', custo: 120, preco: 180,
         min: 0.5, larg: 2.8, alt: 3, forn: 'RC Tecidos', fornId: 7, saldo: 0, inf: false });
     expect(lista.map(p => p.preco)).toEqual([180, 225, 300]);
     expect(lista[1].min).toBeNull();
@@ -224,7 +224,7 @@ test('a persiana importada aparece na aba Persianas do catalogo', async ({ page 
     await page.click('button[data-tab="cat-persianas"]');
     const linha = page.locator('#tabela-persianas tr', { hasText: 'Day Night' }).first();
     await expect(linha).toContainText('DV-03');
-    await expect(linha).toContainText('Double Vision');
+    await expect(linha).toContainText('DOUBLE VISION');
 });
 
 test('margem por item vale para as persianas', async ({ page }) => {
@@ -248,7 +248,7 @@ test('estoque infinito escolhido vale para as persianas', async ({ page }) => {
     expect(await page.evaluate(() => db.estoque.length), 'persiana nao cria rolo').toBe(0);
 });
 
-test('atualiza a persiana existente sem mexer em saldo, foto e cor, mantendo a margem dela', async ({ page }) => {
+test('atualiza a persiana existente sem mexer em saldo e foto (a cor fica so no nome), mantendo a margem dela', async ({ page }) => {
     await importar(page, {
         markup: 99,
         semente: { pers: [{ id: 5, referencia: 'RL-01', modelo: 'Rolo', nome: 'Antigo', cor: 'Branco', colecao: 'C', unidade: 'm²',
@@ -256,13 +256,13 @@ test('atualiza a persiana existente sem mexer em saldo, foto e cor, mantendo a m
             imagem: 'data:foto', estoque_atual: 8, min_estoque: 3, estoque_infinito: false }] }
     }, 3);
     const p = await page.evaluate(() => db.persianas.find(x => x.id === 5));
-    expect(p.nome).toBe('Blackout Cinza');
+    expect(p.nome).toBe('BLACKOUT CINZA');
     expect(p.preco_custo).toBe(120);
     expect(p.preco, 'margem de 50% do registro, nao os 99% da importacao').toBe(180);
     expect(p.estoque_atual).toBe(8);
     expect(p.min_estoque).toBe(3);
     expect(p.imagem).toBe('data:foto');
-    expect(p.cor).toBe('Branco');
+    expect(p.cor).toBe('');
     expect(p.area_minima).toBe(0.5);
     expect(await page.evaluate(() => db.persianas.length)).toBe(3);
 });
@@ -311,7 +311,7 @@ test('o desfazer reverte a atualizada e mantem a criada que ja recebeu saldo', a
     await page.waitForFunction(() => typeof db !== 'undefined' && db.persianas.length === 2);
     const r = await page.evaluate(() => db.persianas.map(p => ({ ref: p.referencia, nome: p.nome, preco: p.preco, saldo: p.estoque_atual, min: p.area_minima })));
     expect(r).toContainEqual({ ref: 'RL-01', nome: 'Antigo', preco: 150, saldo: 8, min: 1.5 });
-    expect(r).toContainEqual({ ref: 'DV-03', nome: 'Day Night', preco: 300, saldo: 4, min: 1 });
+    expect(r).toContainEqual({ ref: 'DV-03', nome: 'DAY NIGHT', preco: 300, saldo: 4, min: 1 });
 });
 
 // ─── Tecido, material e kit seguem iguais ───────────────────────────────
@@ -363,7 +363,7 @@ test('tecido marcado com codigo de persiana existente nao grava', async ({ page 
     expect(await page.evaluate(() => db.catalogo.length)).toBe(0);
 });
 
-test('coluna Cor: as cores do mesmo produto entram juntas e a cor e gravada', async ({ page }) => {
+test('coluna Cor: as cores do mesmo produto entram juntas e a cor vai para o nome', async ({ page }) => {
     const texto = [
         'Cód.\tDescrição\tModelo\tCor\tValor m²',
         'RL-10\tBlackout\tRolô\tBranco\t120,00',
@@ -375,6 +375,6 @@ test('coluna Cor: as cores do mesmo produto entram juntas e a cor e gravada', as
     await page.click('#imp-corpo button:has-text("Gravar")');
     await page.click('#sc-modal-ok');
     await page.waitForFunction(() => typeof db !== 'undefined' && db.persianas.length === 2);
-    const lista = await page.evaluate(() => db.persianas.map(p => ({ ref: p.referencia, cor: p.cor })));
-    expect(lista).toEqual([{ ref: 'RL-10', cor: 'Branco' }, { ref: 'RL-11', cor: 'Cinza' }]);
+    const lista = await page.evaluate(() => db.persianas.map(p => ({ ref: p.referencia, nome: p.nome, cor: p.cor })));
+    expect(lista).toEqual([{ ref: 'RL-10', nome: 'BLACKOUT BRANCO', cor: '' }, { ref: 'RL-11', nome: 'BLACKOUT CINZA', cor: '' }]);
 });

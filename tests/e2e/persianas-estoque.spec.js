@@ -124,8 +124,8 @@ test('nomes parecidos mostram a lista para escolher, com codigo, modelo e cor', 
     await expect(page.locator('#est-pers-nome-sug')).not.toHaveClass(/aberta/);
 });
 
-test('mesmo nome em duas cores tambem pede escolha (a cor aparece na lista)', async ({ page }) => {
-    await abrir(page);
+test('mesmo nome em duas cores tambem pede escolha (a cor faz parte do nome)', async ({ page }) => {
+    await abrir(page, { sc_pers: [{ ...PERS, nome: 'Rolô Blackout Branco', cor: '' }, { ...PERS2, nome: 'Rolô Blackout Grafite', cor: '' }] });
     await page.fill('#est-pers-nome', 'Rolô Blackout');
     const itens = page.locator('#est-pers-nome-sug .consulta-sug-item');
     await expect(itens).toHaveCount(2);

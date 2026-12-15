@@ -90,10 +90,10 @@ test('cada ambiente tem Tipo de produto, padrao Cortina; persiana mostra so os c
     for (const id of ['#a-amb-1', '#a-pers-modelo-1', '#a-pers-prod-1', '#a-abertura-1', '#a-local-1', '#a-larg-1', '#a-alt-1', '#a-pers-qtd-1', '#a-pers-obs-1'])
         await expect(page.locator(id)).toBeVisible();
     // nada de cortina na persiana
-    for (const id of ['#a-tecido-1-0', '#t-prega-1-0', '#a-fixacao-1', '#a-acion-grupo-1'])
+    for (const id of ['#a-tecido-1-0', '#t-prega-1-0', '#a-fixacao-1'])
         await expect(page.locator(id)).toHaveCount(0);
     expect(await page.locator('#amb-card-1 label').allInnerTexts().then(l => l.map(t => t.trim()).filter(Boolean))).toEqual(
-        expect.arrayContaining(['Nome do Ambiente', 'Modelo da Persiana', 'Persiana (Produto)', 'Tipo de Abertura', 'Local de Instalação', 'Largura (m)', 'Altura (m)', 'Quantidade', 'Observações (opcional)']));
+        expect.arrayContaining(['Nome do Ambiente', 'Modelo da Persiana', 'Ref. Persiana', 'Persiana (Produto)', 'Acionamento', 'Tipo de Abertura', 'Local de Instalação', 'Largura (m)', 'Altura (m)', 'Quantidade', 'Observações (opcional)']));
     await expect(page.locator('#a-pers-qtd-1')).toHaveValue('1');
 
     // voltar para Cortina traz o formulario de cortina de volta

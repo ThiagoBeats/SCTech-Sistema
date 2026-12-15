@@ -1382,6 +1382,20 @@
 
     // Lê as linhas segundo o mapeamento. Cada item sai com `problema` quando algo
     // impede a gravação, para a conferência mostrar o motivo.
+    // Nome, codigo e modelo de persiana entram em MAIUSCULAS (como no cadastro).
+    // Regra unica de nome + cor: a do PersianasCore (carregado antes do importador nas telas).
+    function _juntarCorAoNome(nome, cor) {
+        const PC = typeof PersianasCore !== 'undefined' ? PersianasCore : (typeof require === 'function' ? require('./persianas-core.js') : null);
+        return PC.juntarCorAoNome(nome, cor);
+    }
+
+    // Palavras do nome sem acento, caixa e espacos repetidos (para comparar nomes).
+    function _palavrasNome(v) {
+        return normalizarNome(v).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    }
+
+    function _maiusc(v) { return String(v === null || v === undefined ? '' : v).trim().toLocaleUpperCase('pt-BR'); }
+
     function montarItensPersiana(opcoes) {
         const linhas = opcoes.linhas || [];
         const mapa = opcoes.mapa || {};
@@ -1400,7 +1414,9 @@
             const { codigo } = normalizarCodigo(celula(linha, mapa.codigo));
             const modelo = normalizarNome(celula(linha, mapa.modelo));
             const cor = normalizarNome(celula(linha, mapa.cor));
-            const nome = normalizarNome(celula(linha, mapa.nome));
+            // A cor vai para o fim do nome (mesma regra da migracao); o campo cor fica vazio.
+            const nomeBruto = normalizarNome(celula(linha, mapa.nome));
+            const nome = nomeBruto ? _juntarCorAoNome(nomeBruto, cor) : nomeBruto;
             const p = normalizarPreco(celula(linha, mapa.preco));
             const custoOk = p.ok && p.valor > 0;
 
@@ -1430,7 +1446,8 @@
                 linha: i,
                 codigo,
                 modelo,
-                cor,
+                cor: '',
+                tinha_cor: !!cor,
                 nome,
                 unidade: UNIDADE_PERSIANA,
                 preco_custo: custoOk ? p.valor : null,
@@ -1444,8 +1461,9 @@
         return itens;
     }
 
-    function _chaveNomeModelo(nome, modelo, cor) {
-        return normalizarNome(nome).toLowerCase() + '|' + normalizarNome(modelo).toLowerCase() + '|' + normalizarNome(cor).toLowerCase();
+    // A cor ja esta dentro do nome (item.nome = nome + cor); a chave e nome + modelo.
+    function _chaveNomeModelo(nome, modelo) {
+        return normalizarNome(nome).toLowerCase() + '|' + normalizarNome(modelo).toLowerCase();
     }
 
     // Separa o que será criado, atualizado e o que não pode entrar. Código é
@@ -1465,7 +1483,7 @@
 
         const outraComMesmoNome = (item, idProprio) => persianas.find(x =>
             x.id !== idProprio
-            && _chaveNomeModelo(x.nome, x.modelo, x.cor) === _chaveNomeModelo(item.nome, item.modelo, item.cor));
+            && _chaveNomeModelo(x.nome, x.modelo) === _chaveNomeModelo(item.nome, item.modelo));
 
         itens.forEach(item => {
             if (item.problema) { r.problemas.push({ item, existente: null, motivo: item.problema }); return; }
@@ -1476,7 +1494,7 @@
             }
             codigosDoLote.add(item.codigo);
 
-            const chaveNome = _chaveNomeModelo(item.nome, item.modelo, item.cor);
+            const chaveNome = _chaveNomeModelo(item.nome, item.modelo);
             if (nomesDoLote.has(chaveNome)) {
                 r.conflitos.push({ item, existente: null, motivo: 'O nome "' + item.nome + '" do modelo ' + item.modelo + ' aparece mais de uma vez nesta tabela' });
                 return;
@@ -1553,10 +1571,14 @@
                 const alvo = decisao.existente ? persianas.find(p => p.id === decisao.existente.id) : null;
                 if (!alvo) { resumo.ignorados++; return; }
                 mudancas.atualizados.push({ id: alvo.id, antes: _fotografarPersiana(alvo) });
-                alvo.referencia = codigo;
-                alvo.modelo = item.modelo;
-                if (normalizarNome(item.cor)) alvo.cor = normalizarNome(item.cor);
-                alvo.nome = item.nome;
+                alvo.referencia = _maiusc(codigo);
+                alvo.modelo = _maiusc(item.modelo);
+                alvo.cor = '';
+                // Sem cor na planilha: se o nome gravado e o da planilha + mais palavras (a cor ja
+                // migrada para o nome), mantem o nome gravado em vez de apagar a cor.
+                const semCor = !item.tinha_cor;
+                const gravado = _palavrasNome(alvo.nome), daPlanilha = _palavrasNome(item.nome);
+                if (!(semCor && daPlanilha && gravado.startsWith(daPlanilha + ' '))) alvo.nome = _maiusc(item.nome);
                 alvo.unidade = UNIDADE_PERSIANA;
                 alvo.preco_custo = precoCusto;
                 alvo.preco = preco;
@@ -1572,11 +1594,11 @@
 
             const novo = {
                 id: proximoId++,
-                referencia: codigo,
-                modelo: item.modelo,
-                nome: item.nome,
+                referencia: _maiusc(codigo),
+                modelo: _maiusc(item.modelo),
+                nome: _maiusc(item.nome),
                 colecao: '',
-                cor: normalizarNome(item.cor),
+                cor: '',
                 unidade: UNIDADE_PERSIANA,
                 preco_custo: precoCusto,
                 preco,
