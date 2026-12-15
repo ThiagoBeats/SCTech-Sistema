@@ -218,7 +218,8 @@
             entrega: formatarDataBR(p.data_entrega),
             vendedor: txt(p.vendedor_nome || p.arq_nome),
             status: txt(p.status),
-            ambientes: String((p.ambientes || []).length),
+            // Persianas irmas (grupo_persiana) contam como o mesmo ambiente.
+            ambientes: String((p.ambientes || []).filter(a => a && !a.grupo_persiana).length),
             observacoes: txt(p.observacoes),
             volume: volume + '/' + total,
             logo: txt(logoUrl)

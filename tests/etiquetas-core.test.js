@@ -306,3 +306,13 @@ test('codigoCompleto: codigo que e comeco de outro codigo existente espera a pau
     assert.strictEqual(E.codigoCompleto('261000104', lista), 'pausa');
     assert.strictEqual(E.codigoCompleto('2610001040', lista), 'agora');
 });
+
+test('valoresEtiquetaPedido: persianas irmas do mesmo ambiente contam uma vez', () => {
+    const { pedido, cliente } = E.pedidoExemplo();
+    const ped = Object.assign({}, pedido, { ambientes: [
+        { id: 1, amb: 'Quarto', produto_tipo: 'persiana' },
+        { id: 2, amb: 'Quarto', produto_tipo: 'persiana', grupo_persiana: 1 },
+        { id: 3, amb: 'Sala' }
+    ] });
+    assert.strictEqual(E.valoresEtiquetaPedido(ped, cliente, 1, 1, '').ambientes, '2');
+});

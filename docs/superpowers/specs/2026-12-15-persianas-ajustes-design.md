@@ -27,7 +27,7 @@ Deixar o cadastro de persianas no mesmo padrão dos outros itens (MAIÚSCULAS e 
 - **Ref. Persiana:** um campo novo entre "Modelo de persiana" e "Persianas (produto)". Ao digitar o código e sair do campo, ou apertar Enter, o sistema acha o produto pela referência (sem diferença de maiúsculas) e preenche o modelo e o produto. Se não achar, aparece o aviso "código não encontrado" e nada muda. Escolher o produto na lista preenche a Ref.
 - **"+" para mais de uma persiana no mesmo ambiente** (forma B, escolhida pelo dono):
   - por dentro, cada persiana a mais é um ambiente "irmão" do tipo persiana, com o mesmo nome e um vínculo de grupo (`grupo_persiana` = id do primeiro);
-  - na tela do pedido, as irmãs aparecem dentro do mesmo bloco do ambiente, cada uma com as próprias medidas, modelo, Ref, produto e acionamento, e com um "×" para remover (a primeira não tem "×"; remover o ambiente remove o grupo inteiro, com a confirmação de hoje);
+  - na tela do pedido, as irmãs aparecem dentro do mesmo bloco do ambiente, cada uma com as próprias medidas, modelo, Ref, produto e acionamento, e com um "×" em cada persiana quando o grupo tem 2 ou mais (inclusive na primeira: a seguinte assume o vínculo); remover o ambiente remove o grupo inteiro e, com 2 ou mais persianas, pede confirmação;
   - mudar o nome do ambiente muda o nome das irmãs.
   - Baixa no estoque, compras ("Importar de pedido"), nota fiscal, etiquetas e DRE por Item continuam como estão, porque já trabalham por ambiente.
   - **Proposta, ordem de serviço e demais documentos** que listam ambientes: as persianas do mesmo grupo aparecem sob um único título de ambiente, uma linha por persiana.
