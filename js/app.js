@@ -7838,6 +7838,17 @@ function onAcionamentoChange(id) {
     const grupo = document.getElementById(`a-acion-alt-grupo-${id}`);
     if (grupo) grupo.hidden = !com;
 }
+// Radios "Com/Sem acionamento" + altura do comando: o mesmo bloco da cortina e da persiana.
+function htmlAcionamentoAmbiente(a, n) {
+    return `<div class="form-group amb-acion" id="a-acion-grupo-${a.id}">
+                    <label>Acionamento</label>
+                    <div class="amb-acion-opcoes" role="radiogroup" aria-label="Acionamento do ambiente ${n}">
+                        <label class="amb-acion-op"><input type="radio" name="a-acion-${a.id}" value="com"${a.acionamento==='com'?' checked':''} onchange="onAcionamentoChange(${a.id})"> Com acionamento</label>
+                        <label class="amb-acion-op"><input type="radio" name="a-acion-${a.id}" value="sem"${a.acionamento==='sem'?' checked':''} onchange="onAcionamentoChange(${a.id})"> Sem acionamento</label>
+                    </div>
+                </div>
+                <div class="form-group" id="a-acion-alt-grupo-${a.id}"${a.acionamento==='com'?'':' hidden'}><label>Altura do Acionamento (m)</label><input type="number" id="a-acion-alt-${a.id}" value="${a.altura_acionamento||''}" placeholder="Ex: 1.20" step="0.01" min="0"></div>`;
+}
 function _lerAcionamentoDOM(a) {
     const marcado = document.querySelector(`input[name="a-acion-${a.id}"]:checked`);
     if (!marcado) return;
@@ -7912,6 +7923,7 @@ function _lerPersianaDOM(a) {
     }
     if (el(`a-abertura-${a.id}`)) p.abertura = a.abertura = el(`a-abertura-${a.id}`).value || 'A';
     if (el(`a-local-${a.id}`)) p.local_instalacao = a.local_instalacao = el(`a-local-${a.id}`).value || 'Parede';
+    _lerAcionamentoDOM(a);
 }
 
 // Mexeu em algo que muda o valor: o cálculo anterior deixa de valer.
@@ -7948,9 +7960,13 @@ async function onTipoProdutoChange(id) {
         delete g.persiana;
         a.tecidos = []; a.fixacao = ''; a.fixacao_kit_id = null;
         delete a.acionamento; delete a.altura_acionamento;
+        if (g.acionPersiana) { a.acionamento = g.acionPersiana.acionamento; a.altura_acionamento = g.acionPersiana.altura_acionamento; }
+        delete g.acionPersiana;
         a.largura = a.persiana.largura ?? null; a.altura = a.persiana.altura ?? null;
     } else {
         if (a.persiana) g.persiana = a.persiana;
+        g.acionPersiana = { acionamento: a.acionamento, altura_acionamento: a.altura_acionamento };
+        delete a.acionamento; delete a.altura_acionamento;
         const c = g.cortina || {};
         a.produto_tipo = 'cortina';
         delete a.persiana;
@@ -7987,6 +8003,21 @@ function onPersianaProdutoChange(id) {
     if (!a || !ehPersiana(a)) return;
     const prod = (db.persianas || []).find(x => x.id == a.persiana.persianaId);
     if (prod) a.persiana.modelo = prod.modelo || '';
+    _invalidarPersiana(a);
+    renderAmbientes(); atualizarTotalPedido();
+}
+
+// Ref. Persiana: acha o produto pelo código (sem diferença de maiúsculas/espaços) e preenche modelo e produto.
+function buscarPersianaPorRef(id) {
+    const ref = (document.getElementById(`a-pers-ref-${id}`)?.value || '').trim();
+    if (!ref) return;
+    syncAmbientesFromDOM();
+    const a = pedidoDraft.ambientes.find(x => x.id === id);
+    if (!a || !ehPersiana(a)) return;
+    const prod = PersianasCore.acharPorReferencia(db.persianas || [], ref);
+    if (!prod) { toast('Código não encontrado', 'warning'); return; }
+    a.persiana.modelo = prod.modelo || '';
+    a.persiana.persianaId = prod.id;
     _invalidarPersiana(a);
     renderAmbientes(); atualizarTotalPedido();
 }
@@ -8047,6 +8078,8 @@ function htmlAmbientePersiana(a, n) {
         ? `<option value="${escapeHtml(String(p.persianaId))}" selected>${escapeHtml((p.nome || 'Persiana') + (p.cor ? ' — ' + p.cor : '') + ' (gravado no pedido)')}</option>` : '';
     const prodOpts = '<option value="">— Selecione a Persiana —</option>' + optGravada + produtos.map(x =>
         `<option value="${x.id}"${p.persianaId == x.id ? ' selected' : ''}>${escapeHtml((x.referencia ? x.referencia + ' · ' : '') + x.nome + (x.cor ? ' — ' + x.cor : '') + ' — R$ ' + Number(x.preco || 0).toFixed(2) + '/m²')}</option>`).join('');
+    const prodSel = lista.find(x => x.id == p.persianaId);
+    const refAtual = prodSel ? (prodSel.referencia || '') : (p.referencia || '');
     const letra = p.abertura || a.abertura || 'A';
     const aberturaOpts = ABERTURAS_OPTS.map(o => `<option value="${o.v}"${letra === o.v ? ' selected' : ''}>${o.l}</option>`).join('');
     const localAtual = p.local_instalacao || a.local_instalacao || 'Parede';
@@ -8067,9 +8100,11 @@ function htmlAmbientePersiana(a, n) {
             </div>
             <div class="grid">
                 <div class="form-group"><label>Modelo da Persiana</label><select id="a-pers-modelo-${a.id}" onchange="onPersianaModeloChange(${a.id})">${modeloOpts}</select></div>
+                <div class="form-group"><label>Ref. Persiana</label><input type="text" id="a-pers-ref-${a.id}" value="${escapeHtml(refAtual)}" placeholder="Código" style="text-transform:uppercase" data-sem-maiuscula onchange="buscarPersianaPorRef(${a.id})" onkeydown="if(event.key==='Enter'){event.preventDefault();this.blur();}"></div>
                 <div class="form-group"><label>Persiana (Produto)</label><select id="a-pers-prod-${a.id}" onchange="onPersianaProdutoChange(${a.id})">${prodOpts}</select></div>
                 <div class="form-group"><label>Tipo de Abertura</label><select id="a-abertura-${a.id}" onchange="onPersianaAberturaChange(${a.id})">${aberturaOpts}</select></div>
                 <div class="form-group"><label>Local de Instalação</label><select id="a-local-${a.id}">${localOpts}</select></div>
+                ${htmlAcionamentoAmbiente(a, n)}
                 <div class="form-group"><label>Largura (m)</label><input type="number" id="a-larg-${a.id}" value="${campo(p.largura)}" placeholder="Ex: 1.20" step="0.01" min="0" onchange="onPersianaCampoChange(${a.id})"></div>
                 <div class="form-group"><label>Altura (m)</label><input type="number" id="a-alt-${a.id}" value="${campo(p.altura)}" placeholder="Ex: 1.50" step="0.01" min="0" onchange="onPersianaCampoChange(${a.id})"></div>
                 <div class="form-group"><label>Quantidade</label><input type="number" id="a-pers-qtd-${a.id}" value="${campo(p.quantidade)}" placeholder="1" step="1" min="1" onchange="onPersianaCampoChange(${a.id})"></div>
@@ -8189,14 +8224,7 @@ function renderAmbientes() {
                 <div class="form-group"><label>Local de Instalação</label><select id="a-local-${a.id}" onchange="onLocalAmbienteChange(${a.id})">${localOpts}</select></div>
                 <div class="form-group"><label>Largura da Parede (m)</label><input type="number" id="a-larg-${a.id}" value="${a.largura||''}" placeholder="Ex: 2.40" step="0.01" onchange="onLarguraAmbienteChange(${a.id})"></div>
                 <div class="form-group"><label>Altura da Parede (m)</label><input type="number" id="a-alt-${a.id}" value="${a.altura||''}" placeholder="Ex: 2.60" step="0.01"></div>
-                <div class="form-group amb-acion" id="a-acion-grupo-${a.id}">
-                    <label>Acionamento</label>
-                    <div class="amb-acion-opcoes" role="radiogroup" aria-label="Acionamento do ambiente ${n}">
-                        <label class="amb-acion-op"><input type="radio" name="a-acion-${a.id}" value="com"${a.acionamento==='com'?' checked':''} onchange="onAcionamentoChange(${a.id})"> Com acionamento</label>
-                        <label class="amb-acion-op"><input type="radio" name="a-acion-${a.id}" value="sem"${a.acionamento==='sem'?' checked':''} onchange="onAcionamentoChange(${a.id})"> Sem acionamento</label>
-                    </div>
-                </div>
-                <div class="form-group" id="a-acion-alt-grupo-${a.id}"${a.acionamento==='com'?'':' hidden'}><label>Altura do Acionamento (m)</label><input type="number" id="a-acion-alt-${a.id}" value="${a.altura_acionamento||''}" placeholder="Ex: 1.20" step="0.01" min="0"></div>
+                ${htmlAcionamentoAmbiente(a, n)}
             </div>
             <div style="max-width:none">${tecidosHTML}${addTecBtn}</div>
             <div style="text-align:right;margin-top:5px">
@@ -9618,7 +9646,7 @@ function _htmlOS(ped, cliente, layout) {
         <div class="os-amb-card os-amb-persiana">
             <div class="os-amb-head">
                 <span class="os-amb-name">Ambiente ${idx+1}${a.amb ? ': '+escapeHtml(a.amb) : ''} · Persiana</span>
-                <span class="os-amb-meta">${escapeHtml(p.local_instalacao || a.local_instalacao || 'Parede')} · Abertura ${escapeHtml(letra)} · ${p.largura||'—'}m × ${p.altura||'—'}m</span>
+                <span class="os-amb-meta">${escapeHtml(p.local_instalacao || a.local_instalacao || 'Parede')} · Abertura ${escapeHtml(letra)} · ${p.largura||'—'}m × ${p.altura||'—'}m${a.acionamento ? ' · ' + escapeHtml(textoAcionamento(a)) : ''}</span>
             </div>
             <div class="os-tec-block" style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px">
                 <div>
