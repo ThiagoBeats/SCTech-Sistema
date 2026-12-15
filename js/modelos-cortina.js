@@ -18,7 +18,11 @@
     let rascunho = null;   // { [chave]: config } editada na janela; so vai para o storage em "Salvar"
     let atual = null;      // chave do modelo selecionado
     let rascunhoInst = null; // { [kitId]: { produto_id } } da aba Materiais de Instalacao
-    let aba = 'modelos';   // 'modelos' | 'instalacao'
+    let rascunhoPers = null; // { [chaveModelo]: { guia, bando } } da aba Modelos de Persianas (valor bruto em texto ate salvar)
+    let persAtual = null;    // chave do modelo de persiana selecionado
+    let aba = 'modelos';   // 'modelos' | 'instalacao' | 'persianas'
+    const ICONE_PERSIANA = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">'
+        + '<rect x="4" y="3" width="16" height="18" rx="1"/><path d="M4 7.5h16M4 12h16M4 16.5h16"/></svg>';
 
     function esc(s) { return typeof escapeHtml === 'function' ? escapeHtml(s) : String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
     function lerStorage() { try { return localStorage.getItem(Core.CHAVE_STORAGE); } catch (e) { return null; } }
@@ -203,13 +207,75 @@
             montar();
         });
     }
+    // ── Aba Modelos de Persianas: adicionais (guia niveladora, bando) por modelo cadastrado ──
+    function modelosPersiana() {
+        const mapa = new Map();
+        ((typeof db !== 'undefined' && db.persianas) || []).forEach(p => {
+            const nome = String(p && p.modelo !== undefined && p.modelo !== null ? p.modelo : '').trim();
+            const chave = Core.chaveModeloPersiana(nome);
+            if (chave && !mapa.has(chave)) mapa.set(chave, nome);
+        });
+        return Array.from(mapa, ([chave, rotulo]) => ({ chave, rotulo })).sort((a, b) => a.rotulo.localeCompare(b.rotulo, 'pt-BR'));
+    }
+    function adicionalRascunho(chave, adic) {
+        if (!rascunhoPers[chave]) rascunhoPers[chave] = {};
+        if (!rascunhoPers[chave][adic]) rascunhoPers[chave][adic] = { ativo: false, forma: 'metro', valor: 0 };
+        return rascunhoPers[chave][adic];
+    }
+    function desenharPersianas() {
+        const alvo = document.getElementById('mc-persianas');
+        const modelos = modelosPersiana();
+        if (!modelos.length) {
+            alvo.innerHTML = '<p class="mc-dica">Nenhum modelo de persiana cadastrado. Cadastre persianas em Catálogo > Persianas.</p><div class="mc-erro" id="mc-erro-pers" role="alert" hidden></div>';
+            return;
+        }
+        if (!modelos.some(m => m.chave === persAtual)) persAtual = modelos[0].chave;
+        const rotulo = modelos.find(m => m.chave === persAtual).rotulo;
+        const cartoes = modelos.map(m => `<button type="button" class="mc-modelo${m.chave === persAtual ? ' selecionado' : ''}" data-pers-modelo="${esc(m.chave)}" aria-pressed="${m.chave === persAtual}">`
+            + `<span class="mc-modelo-icone">${ICONE_PERSIANA}</span><span class="mc-modelo-nome">${esc(m.rotulo)}</span><span class="mc-modelo-seta" aria-hidden="true">›</span></button>`).join('');
+        const cfg = rascunhoPers[persAtual] || {};
+        const blocos = Core.ADICIONAIS_PERSIANA.map(a => {
+            const c = cfg[a.chave] || { ativo: false, forma: 'metro', valor: 0 };
+            const bruto = c.valor_txt !== undefined ? c.valor_txt : (c.valor ? String(c.valor).replace('.', ',') : '');
+            return `<div class="mc-coluna">
+                <h5>${esc(a.rotulo)}</h5>
+                <label class="mc-check"><input type="checkbox" id="mp-${a.chave}-ativo"${c.ativo ? ' checked' : ''}> Ativo</label>
+                <div class="mc-linha"><label for="mp-${a.chave}-forma">Forma de cobrança</label>
+                    <select id="mp-${a.chave}-forma">${Core.FORMAS_COBRANCA.map(f => `<option value="${f.v}"${c.forma === f.v ? ' selected' : ''}>${esc(f.l)}</option>`).join('')}</select></div>
+                <div class="mc-linha"><label for="mp-${a.chave}-valor">Valor</label>
+                    <div class="mc-campo-un"><span>R$</span><input type="text" id="mp-${a.chave}-valor" inputmode="decimal" autocomplete="off" placeholder="Ex.: 12,50" value="${esc(bruto)}"></div></div>
+            </div>`;
+        }).join('');
+        alvo.innerHTML = `<div class="mc-cartoes" id="mc-cartoes-pers">${cartoes}</div>
+            <h4 class="mc-titulo-config">Adicionais do Modelo ${esc(rotulo)}</h4>
+            <div class="mc-colunas">${blocos}</div>
+            <div class="mc-erro" id="mc-erro-pers" role="alert" hidden></div>`;
+        document.getElementById('mc-cartoes-pers').addEventListener('click', ev => { const b = ev.target.closest('.mc-modelo'); if (b) { persAtual = b.dataset.persModelo; desenharPersianas(); } });
+        Core.ADICIONAIS_PERSIANA.forEach(a => {
+            const quando = () => document.getElementById('mc-erro-pers').hidden = true;
+            document.getElementById('mp-' + a.chave + '-ativo').addEventListener('change', ev => { adicionalRascunho(persAtual, a.chave).ativo = ev.target.checked; quando(); });
+            document.getElementById('mp-' + a.chave + '-forma').addEventListener('change', ev => { adicionalRascunho(persAtual, a.chave).forma = ev.target.value; });
+            document.getElementById('mp-' + a.chave + '-valor').addEventListener('input', ev => {
+                const c = adicionalRascunho(persAtual, a.chave);
+                c.valor_txt = ev.target.value;
+                const n = Core.numero(ev.target.value);
+                c.valor = n !== null && n > 0 ? n : 0;
+                quando();
+            });
+        });
+        if (persErroPendente) { const e = document.getElementById('mc-erro-pers'); e.textContent = persErroPendente; e.hidden = false; persErroPendente = null; }
+    }
+    let persErroPendente = null;
+
     function mostrarAba(nome) {
         fecharPainel();
         aba = nome;
         document.querySelectorAll('#modelos-overlay .tab-btn').forEach(b => b.classList.toggle('active', b.dataset.aba === nome));
         document.getElementById('mc-painel-modelos').hidden = nome !== 'modelos';
         document.getElementById('mc-instalacao').hidden = nome !== 'instalacao';
+        document.getElementById('mc-persianas').hidden = nome !== 'persianas';
         if (nome === 'instalacao') desenharInstalacao();
+        if (nome === 'persianas') desenharPersianas();
     }
 
     function selecionar(chave) {
@@ -225,6 +291,7 @@
         document.removeEventListener('keydown', teclaGeral, true);
         rascunho = null;
         rascunhoInst = null;
+        rascunhoPers = null;
     }
     function teclaGeral(ev) { if (ev.key === 'Escape' && !painelAberto) fechar(); }
 
@@ -243,9 +310,23 @@
                 return;
             }
         }
+        for (const m of modelosPersiana()) {
+            const c = rascunhoPers[m.chave] || {};
+            for (const a of Core.ADICIONAIS_PERSIANA) {
+                const ad = c[a.chave] || {};
+                const erros = Core.validarAdicional({ ativo: ad.ativo, valor: ad.valor_txt !== undefined ? ad.valor_txt : (ad.valor ? ad.valor : '') });
+                if (erros.length) {
+                    persErroPendente = 'Modelo ' + m.rotulo + ' — ' + a.rotulo + ': ' + erros.join(' ');
+                    persAtual = m.chave;
+                    mostrarAba('persianas');
+                    return;
+                }
+            }
+        }
         const saida = {};
         Core.MODELOS.forEach(m => { saida[m.chave] = Core.normalizarConfig(rascunho[m.chave]); });
         saida.instalacao = Core.normalizarInstalacao(rascunhoInst);
+        saida.persianas = Core.normalizarPersianas(rascunhoPers);
         try { localStorage.setItem(Core.CHAVE_STORAGE, JSON.stringify(saida)); }
         catch (e) { mostrarErro('Não foi possível salvar a configuração neste navegador.'); return; }
         fechar();
@@ -257,6 +338,8 @@
         if (velho) velho.remove();
         rascunho = Core.lerTodas(lerStorage());
         rascunhoInst = Core.lerInstalacao(lerStorage());
+        rascunhoPers = Core.lerPersianas(lerStorage());
+        persAtual = null;
         aba = 'modelos';
         atual = Core.MODELOS[0].chave;
         const ov = document.createElement('div');
@@ -274,12 +357,14 @@
                 <div class="tab-nav" role="tablist">
                     <button type="button" class="tab-btn active" data-aba="modelos" role="tab">Modelos de Cortinas</button>
                     <button type="button" class="tab-btn" data-aba="instalacao" role="tab">Materiais de Instalação</button>
+                    <button type="button" class="tab-btn" data-aba="persianas" role="tab">Modelos de Persianas</button>
                 </div>
                 <div id="mc-painel-modelos">
                     <div class="mc-cartoes" id="mc-cartoes"></div>
                     <div id="mc-config"></div>
                 </div>
                 <div id="mc-instalacao" hidden></div>
+                <div id="mc-persianas" hidden></div>
             </div>
             <div class="mc-rodape">
                 <button type="button" class="btn btn-outline" id="mc-cancelar">Cancelar</button>
