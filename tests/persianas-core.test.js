@@ -267,3 +267,11 @@ test('acharPorReferencia ignora caixa e espacos, e prefere o ativo', () => {
     const so_inativos = [{ id: 9, referencia: 'X1', ativo: false }, { id: 8, referencia: 'X1', ativo: false }];
     assert.strictEqual(P.acharPorReferencia(so_inativos, 'x1').id, 9);
 });
+
+test('migrarCorParaNome so considera a cor ja presente quando ela e palavra inteira', () => {
+    assert.strictEqual(P.migrarCorParaNome([{ nome: 'Rolô 120', cor: '12', modelo: 'a', referencia: 'b' }]).lista[0].nome, 'ROLÔ 120 12');
+    assert.strictEqual(P.migrarCorParaNome([{ nome: 'Linho Cruzado', cor: 'Cru', modelo: 'a', referencia: 'b' }]).lista[0].nome, 'LINHO CRUZADO CRU');
+    assert.strictEqual(P.migrarCorParaNome([{ nome: 'Rolô Blackout Cinza', cor: 'cinza', modelo: 'a', referencia: 'b' }]).lista[0].nome, 'ROLÔ BLACKOUT CINZA');
+    assert.strictEqual(P.migrarCorParaNome([{ nome: 'Rolô Blackout Cinza', cor: 'CINZA', modelo: 'a', referencia: 'b' }]).lista[0].nome, 'ROLÔ BLACKOUT CINZA');
+    assert.strictEqual(P.juntarCorAoNome('Rolo Cru', 'Crú'), 'ROLO CRU');
+});

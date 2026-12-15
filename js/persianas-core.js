@@ -120,15 +120,24 @@
         return iguais.find(p => p.ativo !== false) || iguais[0] || null;
     }
 
+    // Palavras do texto (sem acento, sem caixa, sem pontuacao) separadas por espaco simples.
+    function _palavras(t) { return normalizaBusca(t).replace(/[^a-z0-9]+/g, ' ').trim(); }
+
+    // Nome + cor em MAIUSCULAS. A cor so e acrescentada se o nome ainda nao a contem como
+    // palavra(s) inteira(s): cor "12" em "Rolo 120" nao conta. Unica regra, usada na migracao e na importacao.
+    function juntarCorAoNome(nome, cor) {
+        const n = texto(nome), c = texto(cor);
+        const jaTem = !c || (' ' + _palavras(n) + ' ').includes(' ' + _palavras(c) + ' ');
+        return maiusculo(jaTem ? n : (n + ' ' + c).trim());
+    }
+
     // Migracao unica: a cor passa para o fim do nome (salvo se o nome ja a contem), a cor
     // fica vazia e nome/referencia/modelo vao para maiusculas. Devolve copia; mudou diz se
     // algum cadastro foi alterado.
     function migrarCorParaNome(lista) {
         let mudou = false;
         const nova = (lista || []).map(p => {
-            const nome0 = texto(p.nome), cor = texto(p.cor);
-            const nome = cor && !normalizaBusca(nome0).includes(normalizaBusca(cor)) ? (nome0 + ' ' + cor).trim() : nome0;
-            const m = Object.assign({}, p, { nome: maiusculo(nome), cor: '', modelo: maiusculo(p.modelo), referencia: maiusculo(p.referencia) });
+            const m = Object.assign({}, p, { nome: juntarCorAoNome(p.nome, p.cor), cor: '', modelo: maiusculo(p.modelo), referencia: maiusculo(p.referencia) });
             if (JSON.stringify(m) !== JSON.stringify(p)) mudou = true;
             return m;
         });
@@ -210,7 +219,7 @@
 
     const api = { UNIDADE, MODELOS_PADRAO, normalizarPersiana, validarPersiana, textoAreaMinima, calcularItemPersiana,
         normalizaBusca, normalizaCodigo, acharPorCodigo, sugerirPorCodigo, buscarPorNome, rotuloPersiana,
-        maiusculo, acharPorReferencia, migrarCorParaNome };
+        maiusculo, juntarCorAoNome, acharPorReferencia, migrarCorParaNome };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else raiz.PersianasCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);

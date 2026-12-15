@@ -10026,7 +10026,7 @@ function importarDados(event) {
             db.estoque    = dados.estoque    || [];
             db.materiais  = dados.materiais  || [];
             db.kits       = dados.kits       || [];
-            db.persianas  = Array.isArray(dados.persianas) ? dados.persianas : [];
+            db.persianas  = PersianasCore.migrarCorParaNome(Array.isArray(dados.persianas) ? dados.persianas : []).lista; // backup antigo traz cor
             db.movimentos = dados.movimentos || [];
             db.vendedores    = dados.vendedores    || [];
             db.fornecedores  = dados.fornecedores  || [];

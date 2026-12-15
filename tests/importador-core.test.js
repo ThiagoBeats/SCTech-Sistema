@@ -2172,7 +2172,7 @@ test('persiana: le a linha completa e usa m2 como unidade', () => {
     ]);
     assert.strictEqual(a.codigo, 'RL-01');
     assert.strictEqual(a.modelo, 'Rolô');
-    assert.strictEqual(a.nome, 'Blackout Cinza');
+    assert.strictEqual(a.nome, 'BLACKOUT CINZA');
     assert.strictEqual(a.unidade, 'm²');
     assert.strictEqual(a.preco_custo, 120.5);
     assert.strictEqual(a.area_minima, 0.5);
@@ -2281,7 +2281,7 @@ test('persiana: aplicar cria e atualiza sem mexer em saldo, foto e limites ausen
     assert.strictEqual(a.preco, 150);
     assert.strictEqual(a.estoque_atual, 6);
     assert.strictEqual(a.imagem, 'data:foto');
-    assert.strictEqual(a.cor, 'Branco');
+    assert.strictEqual(a.cor, '');
     assert.strictEqual(a.area_minima, 1, 'limite em branco na tabela nao apaga');
     assert.strictEqual(a.altura_max, 2.5);
     assert.strictEqual(a.fornecedor_nome, 'RC');
@@ -2362,20 +2362,31 @@ test('persiana: limites em cm e mm dividem pelo cabecalho; sem unidade acima de 
     assert.strictEqual(r.novos.length, 0);
 });
 
-test('persiana: cor opcional entra na chave nome+modelo+cor e e gravada', () => {
+test('persiana: a cor da planilha vai para o fim do nome (maiusculas), cor fica vazia e a chave e nome+modelo', () => {
     const mapa = { codigo: 0, nome: 1, modelo: 2, cor: 3, preco: 4 };
     const linhas = [['P1', 'Blackout', 'Rolô', 'Branco', '100'], ['P2', 'Blackout', 'Rolô', 'Cinza', '100'], ['P3', 'Blackout', 'Rolô', 'Cinza', '100'], ['P4', 'Linho', 'Rolô', '', '90']];
     const itens = C.montarItensPersiana({ linhas, mapa, inicio: 0 });
-    assert.deepStrictEqual(itens.map(i => i.cor), ['Branco', 'Cinza', 'Cinza', '']);
+    assert.deepStrictEqual(itens.map(i => i.nome), ['BLACKOUT BRANCO', 'BLACKOUT CINZA', 'BLACKOUT CINZA', 'LINHO']);
+    assert.deepStrictEqual(itens.map(i => i.cor), ['', '', '', '']);
     const r = C.classificarPersianas({ itens, persianas: [], kits: [], catalogo: [], materiais: [] });
     assert.deepStrictEqual(r.novos.map(e => e.item.codigo), ['P1', 'P2', 'P4']);
-    assert.strictEqual(r.conflitos.length, 1);
-    assert.strictEqual(r.conflitos[0].item.codigo, 'P3');
+    assert.deepStrictEqual(r.conflitos.map(e => e.item.codigo), ['P3']);
     const ap = C.aplicarImportacaoPersianas({ decisoes: r.novos.map(e => ({ item: e.item, existente: null, markup: 0, acao: 'criar' })), persianas: [], agora: 1 });
-    assert.deepStrictEqual(ap.persianas.map(p => p.cor), ['Branco', 'Cinza', '']);
-    // existente com a mesma cor conflita; com cor diferente nao
-    const ex = [{ id: 1, referencia: 'X', nome: 'Blackout', modelo: 'Rolô', cor: 'Branco' }];
+    assert.deepStrictEqual(ap.persianas.map(p => [p.nome, p.cor]), [['BLACKOUT BRANCO', ''], ['BLACKOUT CINZA', ''], ['LINHO', '']]);
+    // existente ja migrado com o mesmo nome conflita; cor diferente nao
+    const ex = [{ id: 1, referencia: 'X', nome: 'BLACKOUT BRANCO', modelo: 'ROLÔ', cor: '' }];
     const r2 = C.classificarPersianas({ itens: C.montarItensPersiana({ linhas: [linhas[0], linhas[1]], mapa, inicio: 0 }), persianas: ex, kits: [], catalogo: [], materiais: [] });
     assert.deepStrictEqual(r2.novos.map(e => e.item.codigo), ['P2']);
     assert.deepStrictEqual(r2.conflitos.map(e => e.item.codigo), ['P1']);
+});
+
+test('persiana: reimportar por codigo uma persiana ja migrada nao tira a cor do nome nem a repete', () => {
+    const mapa = { codigo: 0, nome: 1, modelo: 2, cor: 3, preco: 4 };
+    const existente = { id: 1, referencia: 'P1', nome: 'ROLÔ BLACKOUT CINZA', modelo: 'ROLÔ', cor: '', preco_custo: 50, preco: 60 };
+    const [a, b] = C.montarItensPersiana({ linhas: [['P1', 'Rolô Blackout', 'Rolô', 'Cinza', '100'], ['P1', 'Rolô Blackout Cinza', 'Rolô', 'cinza', '100']], mapa, inicio: 0 });
+    assert.strictEqual(a.nome, 'ROLÔ BLACKOUT CINZA');
+    assert.strictEqual(b.nome, 'ROLÔ BLACKOUT CINZA');
+    const ap = C.aplicarImportacaoPersianas({ decisoes: [{ item: a, existente, markup: 0, acao: 'atualizar' }], persianas: [existente], agora: 1 });
+    assert.strictEqual(ap.persianas[0].nome, 'ROLÔ BLACKOUT CINZA');
+    assert.strictEqual(ap.persianas[0].cor, '');
 });
