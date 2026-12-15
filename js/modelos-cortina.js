@@ -5,8 +5,6 @@
 (function () {
     const Core = window.ModelosCortinaCore;
     const CAMPOS_ACESSORIO = [
-        { campo: 'suporte_teto_id', rotulo: 'Suporte (Teto)' },
-        { campo: 'suporte_parede_id', rotulo: 'Suporte (Parede)' },
         { campo: 'rodizio_id', rotulo: 'Deslizante/Rodízio' },
         { campo: 'terminal_id', rotulo: 'Terminal' },
         { campo: 'corda_id', rotulo: 'Corda de Espaçamento / Rosário' }
@@ -17,7 +15,7 @@
 
     let rascunho = null;   // { [chave]: config } editada na janela; so vai para o storage em "Salvar"
     let atual = null;      // chave do modelo selecionado
-    let rascunhoInst = null; // { [kitId]: { produto_id } } da aba Materiais de Instalacao
+    let rascunhoInst = null; // { [kitId]: { produto_id, suporte_teto_id, suporte_parede_id, ponteira_id, esp_suporte_cm } } da aba Materiais de Instalacao
     let rascunhoPers = null; // { [chaveModelo]: { guia, bando } } da aba Modelos de Persianas (valor bruto em texto ate salvar)
     let persAtual = null;    // chave do modelo de persiana selecionado
     let persErroPendente = null; // mensagem de erro a mostrar ao redesenhar a aba de persianas
@@ -148,8 +146,6 @@
                     <h5>Regras de Cálculo</h5>
                     <div class="mc-linha"><label for="mc-esp-rodizio">Espaçamento entre rodízios</label>
                         <div class="mc-campo-un"><input type="text" id="mc-esp-rodizio" inputmode="decimal" autocomplete="off" placeholder="Ex.: 8" value="${esc(esp(cfg.esp_rodizio_cm_txt !== undefined ? cfg.esp_rodizio_cm_txt : cfg.esp_rodizio_cm))}"><span>cm</span></div></div>
-                    <div class="mc-linha"><label for="mc-esp-suporte">Espaçamento entre suportes</label>
-                        <div class="mc-campo-un"><input type="text" id="mc-esp-suporte" inputmode="decimal" autocomplete="off" placeholder="Ex.: 60" value="${esc(esp(cfg.esp_suporte_cm_txt !== undefined ? cfg.esp_suporte_cm_txt : cfg.esp_suporte_cm))}"><span>cm</span></div></div>
                     <label class="mc-check"><input type="checkbox" id="mc-usa-corda"${cfg.usa_corda ? ' checked' : ''}> Utiliza corda de espaçamento / Rosário</label>
                     <p class="mc-dica">Marcado, a corda é calculada com o espaçamento dos rodízios.</p>
                 </div>
@@ -176,7 +172,6 @@
             document.getElementById('mc-erro').hidden = true;
         });
         guardaEsp('mc-esp-rodizio', 'esp_rodizio_cm');
-        guardaEsp('mc-esp-suporte', 'esp_suporte_cm');
         document.getElementById('mc-usa-corda').addEventListener('change', ev => { rascunho[atual].usa_corda = ev.target.checked; });
         // erro de validacao pendente neste modelo
         if (cfgErroPendente && cfgErroPendente.chave === atual) mostrarErro(cfgErroPendente.msg);
@@ -185,28 +180,56 @@
     let cfgErroPendente = null;
     function mostrarErro(msg) { const e = document.getElementById('mc-erro'); if (e) { e.textContent = msg; e.hidden = false; } }
 
-    // ── Aba Materiais de Instalacao: um produto padrao do estoque por kit de fixacao ──
+    // ── Aba Materiais de Instalacao: por kit de fixacao, trilho/varao, suportes, ponteira e espacamento ──
+    const CAMPOS_INSTALACAO = [
+        { campo: 'produto_id', sufixo: '', rotulo: 'Trilho ou Varão' },
+        { campo: 'suporte_teto_id', sufixo: '-suporte_teto', rotulo: 'Suporte (Teto)' },
+        { campo: 'suporte_parede_id', sufixo: '-suporte_parede', rotulo: 'Suporte (Parede)' },
+        { campo: 'ponteira_id', sufixo: '-ponteira', rotulo: 'Ponteira' }
+    ];
+    let instErroPendente = null;
     function kitsInstalacao() {
         const kits = (typeof db !== 'undefined' && db.kits) || [];
         return kits.filter(k => typeof ehKitFixacao === 'function' ? ehKitFixacao(k) : false)
             .slice().sort((x, y) => String(x.nome).localeCompare(String(y.nome), 'pt-BR'));
     }
+    function instRascunho(kitId) {
+        if (!rascunhoInst[kitId]) rascunhoInst[kitId] = { produto_id: null, suporte_teto_id: null, suporte_parede_id: null, ponteira_id: null, esp_suporte_cm: null };
+        return rascunhoInst[kitId];
+    }
     function desenharInstalacao() {
         const alvo = document.getElementById('mc-instalacao');
         const kits = kitsInstalacao();
         const opcoes = opcoesMateriais();
+        const esp = v => v === null || v === undefined ? '' : String(v).replace('.', ',');
         alvo.innerHTML = '<h4 class="mc-titulo-config">Materiais de Instalação</h4>'
-            + '<p class="mc-dica mc-dica-inst">Produto padrão do estoque para cada Material de Instalação. No pedido, a quantidade é a largura da cortina (m) e o preço é o preço por metro do estoque.</p>'
-            + (kits.length ? kits.map(k => `<div class="mc-linha mc-linha-inst"><label>${esc(k.nome)}`
-                + `${(k.itens || []).length ? '<span class="mc-aviso-kit">este kit já tem itens na composição</span>' : ''}</label>`
-                + `<div class="mc-sel-host" data-kit="${esc(k.id)}"></div></div>`).join('')
-                : '<p class="mc-dica">Nenhum Material de Instalação cadastrado em Kits.</p>');
+            + '<p class="mc-dica mc-dica-inst">Produtos padrão do estoque para cada Material de Instalação. No pedido: trilho/varão = largura da cortina (m); suporte do local escolhido (teto ou parede) pelo espaçamento; ponteira = 2 por ambiente.</p>'
+            + (kits.length ? kits.map(k => {
+                const c = rascunhoInst[k.id] || {};
+                const txt = c.esp_suporte_cm_txt !== undefined ? c.esp_suporte_cm_txt : c.esp_suporte_cm;
+                return `<div class="mc-bloco-inst"><h5>${esc(k.nome)}`
+                    + `${(k.itens || []).length ? '<span class="mc-aviso-kit">este kit já tem itens na composição</span>' : ''}</h5>`
+                    + CAMPOS_INSTALACAO.map(f => `<div class="mc-linha mc-linha-inst"><label>${f.rotulo}</label><div class="mc-sel-host" data-kit="${esc(k.id)}" data-chave="${f.campo}" data-campo="inst-${esc(k.id)}${f.sufixo}"></div></div>`).join('')
+                    + `<div class="mc-linha mc-linha-inst"><label for="mc-esp-sup-${esc(k.id)}">Espaçamento entre suportes</label>`
+                    + `<div class="mc-campo-un"><input type="text" id="mc-esp-sup-${esc(k.id)}" data-kit="${esc(k.id)}" inputmode="decimal" autocomplete="off" placeholder="Ex.: 60" value="${esc(esp(txt))}"><span>cm</span></div></div></div>`;
+            }).join('')
+                : '<p class="mc-dica">Nenhum Material de Instalação cadastrado em Kits.</p>')
+            + '<div class="mc-erro" id="mc-erro-inst" role="alert" hidden></div>';
         alvo.querySelectorAll('.mc-sel-host').forEach(host => {
-            const kitId = host.dataset.kit;
-            const montar = () => seletorPesquisavel(host, { campo: 'inst-' + kitId, valor: rascunhoInst[kitId] ? rascunhoInst[kitId].produto_id : null, opcoes,
-                aoMudar: id => { if (id === null) delete rascunhoInst[kitId]; else rascunhoInst[kitId] = { produto_id: id }; montar(); } });
+            const kitId = host.dataset.kit, chave = host.dataset.chave, campo = host.dataset.campo;
+            const montar = () => seletorPesquisavel(host, { campo, valor: rascunhoInst[kitId] ? rascunhoInst[kitId][chave] : null, opcoes,
+                aoMudar: id => { instRascunho(kitId)[chave] = id; montar(); } });
             montar();
         });
+        alvo.querySelectorAll('input[data-kit]').forEach(inp => inp.addEventListener('input', ev => {
+            // guarda o texto digitado (validacao ao salvar); numero valido vai para a config
+            const c = instRascunho(inp.dataset.kit);
+            c.esp_suporte_cm_txt = ev.target.value;
+            const n = Core.numero(ev.target.value);
+            c.esp_suporte_cm = n !== null && n > 0 ? n : null;
+            document.getElementById('mc-erro-inst').hidden = true;
+        }));
+        if (instErroPendente) { const e = document.getElementById('mc-erro-inst'); e.textContent = instErroPendente; e.hidden = false; instErroPendente = null; }
     }
     // ── Aba Modelos de Persianas: adicionais (guia niveladora, bando) por modelo cadastrado ──
     function modelosPersiana() {
@@ -306,13 +329,22 @@
         for (const m of Core.MODELOS) {
             const c = rascunho[m.chave];
             const erros = Core.validarConfig({
-                esp_rodizio_cm: c.esp_rodizio_cm_txt !== undefined ? c.esp_rodizio_cm_txt : c.esp_rodizio_cm,
-                esp_suporte_cm: c.esp_suporte_cm_txt !== undefined ? c.esp_suporte_cm_txt : c.esp_suporte_cm
+                esp_rodizio_cm: c.esp_rodizio_cm_txt !== undefined ? c.esp_rodizio_cm_txt : c.esp_rodizio_cm
             });
             if (erros.length) {
                 cfgErroPendente = { chave: m.chave, msg: (m.chave === atual ? '' : 'Modelo ' + m.rotulo + ' — ') + erros.join(' ') };
                 mostrarAba('modelos');   // o erro fica na aba dos modelos: mostra ela antes
                 selecionar(m.chave);
+                return;
+            }
+        }
+        for (const k of kitsInstalacao()) {
+            const c = rascunhoInst[k.id];
+            if (!c) continue;
+            const erros = Core.validarInstalacao({ esp_suporte_cm: c.esp_suporte_cm_txt !== undefined ? c.esp_suporte_cm_txt : c.esp_suporte_cm });
+            if (erros.length) {
+                instErroPendente = k.nome + ' — ' + erros.join(' ');
+                mostrarAba('instalacao');
                 return;
             }
         }

@@ -37,7 +37,7 @@ test('configurar ROLO, salvar, preservar instalacao e reabrir', async ({ page })
     const cfg = await lerCfg(page);
     expect(cfg.persianas.ROLO.guia).toEqual({ ativo: true, forma: 'metro', valor: 12.5 });
     expect(cfg.persianas.ROLO.bando.ativo).toBe(false);
-    expect(cfg.instalacao).toEqual(INST);
+    expect(cfg.instalacao).toEqual({ 7: { produto_id: 11, suporte_teto_id: null, suporte_parede_id: null, ponteira_id: null, esp_suporte_cm: null } });
     await page.locator('#btn-config-modelos').click();
     await page.locator('#modelos-overlay .tab-btn[data-aba="persianas"]').click();
     await cartao(page, 'ROLÔ').click();

@@ -51,7 +51,7 @@ test('o botao fica ao lado do Balanco e abre a janela com os 7 modelos', async (
     await expect(page.locator('#mc-config h4')).toHaveText('Configuração do Modelo Wave');
     await expect(page.locator('#mc-config h5')).toHaveText(['Acessórios Padrão', 'Regras de Cálculo']);
     expect((await page.locator('#mc-config .mc-coluna').first().locator('label').allTextContents()).map(t => t.trim()))
-        .toEqual(['Suporte (Teto)', 'Suporte (Parede)', 'Deslizante/Rodízio', 'Terminal', 'Corda de Espaçamento / Rosário']);
+        .toEqual(['Deslizante/Rodízio', 'Terminal', 'Corda de Espaçamento / Rosário']);
     await expect(page.locator('#mc-cancelar')).toHaveText('Cancelar');
     await expect(page.locator('#mc-salvar')).toHaveText('Salvar Configuração');
     await modelo(page, 'Painel').click();
@@ -98,13 +98,13 @@ test('seletor: pesquisa por nome e por codigo enquanto digita, setas+Enter, nenh
 test('salvar grava sc_modelos_cortina e reabrir mantem; cada modelo com a sua configuracao', async ({ page }) => {
     await abrir(page);
     await abrirJanela(page);
-    await escolher(page, 'suporte_teto_id', 'duplo', 'Suporte Teto Duplo');
-    await escolher(page, 'suporte_parede_id', 'sup-p1', 'Suporte Parede Reforçado');
+    // suporte e espacamento entre suportes nao existem mais no modelo (moram em Materiais de Instalacao)
+    await expect(page.locator('.mc-sel[data-campo^="suporte"]')).toHaveCount(0);
+    await expect(page.locator('#mc-esp-suporte')).toHaveCount(0);
     await escolher(page, 'rodizio_id', '', 'Rodízio Silencioso');
     await escolher(page, 'terminal_id', 'cromado', 'Terminal Cromado');
     await escolher(page, 'corda_id', 'ros-01', 'Rosário Preto');
     await page.fill('#mc-esp-rodizio', '8');
-    await page.fill('#mc-esp-suporte', '7,5');
     await page.check('#mc-usa-corda');
     // outro modelo, outra configuracao (o rascunho do Wave continua na janela)
     await modelo(page, 'Franzido').click();
@@ -113,11 +113,11 @@ test('salvar grava sc_modelos_cortina e reabrir mantem; cada modelo com a sua co
     await page.fill('#mc-esp-rodizio', '10');
     await modelo(page, 'Wave').click();
     await expect(trigger(page, 'rodizio_id')).toHaveText('Rodízio Silencioso');
-    await expect(page.locator('#mc-esp-suporte')).toHaveValue('7,5');
+    await expect(page.locator('#mc-esp-rodizio')).toHaveValue('8');
     await page.click('#mc-salvar');
     await expect(page.locator('#modelos-overlay')).toHaveCount(0);
     const cfg = await lerCfg(page);
-    expect(cfg.wave).toEqual({ suporte_teto_id: 11, suporte_parede_id: 12, rodizio_id: 13, terminal_id: 14, corda_id: 15, esp_rodizio_cm: 8, esp_suporte_cm: 7.5, usa_corda: true });
+    expect(cfg.wave).toEqual({ rodizio_id: 13, terminal_id: 14, corda_id: 15, esp_rodizio_cm: 8, usa_corda: true });
     expect(cfg.franzido.rodizio_id).toBe(16);
     expect(cfg.franzido.esp_rodizio_cm).toBe(10);
     expect(cfg.franzido.usa_corda).toBe(false);
@@ -125,13 +125,11 @@ test('salvar grava sc_modelos_cortina e reabrir mantem; cada modelo com a sua co
     // reabre (apos recarregar): tudo no lugar
     await page.reload();
     await abrirJanela(page);
-    await expect(trigger(page, 'suporte_teto_id')).toHaveText('Suporte Teto Duplo');
     await expect(trigger(page, 'corda_id')).toHaveText('Rosário Preto');
     await expect(page.locator('#mc-esp-rodizio')).toHaveValue('8');
     await expect(page.locator('#mc-usa-corda')).toBeChecked();
     await modelo(page, 'Franzido').click();
     await expect(trigger(page, 'rodizio_id')).toHaveText('Rodízio Pesado');
-    await expect(trigger(page, 'suporte_teto_id')).toHaveText('— nenhum —');
     await expect(page.locator('#mc-usa-corda')).not.toBeChecked();
     await modelo(page, 'Trilho Motorizado').click();
     await expect(trigger(page, 'rodizio_id')).toHaveText('— nenhum —');
@@ -163,17 +161,17 @@ test('espacamento invalido nao salva e aponta o modelo; vazio e valido', async (
     await abrir(page);
     await abrirJanela(page);
     await modelo(page, 'Painel').click();
-    await page.fill('#mc-esp-suporte', '0');
+    await page.fill('#mc-esp-rodizio', '0');
     await modelo(page, 'Wave').click();
     await page.click('#mc-salvar');
     await expect(page.locator('#modelos-overlay')).toBeVisible();
     await expect(page.locator('#mc-config h4')).toHaveText('Configuração do Modelo Painel');
     await expect(page.locator('#mc-erro')).toContainText('maior que zero');
     expect(await lerCfg(page)).toBeNull();
-    await page.fill('#mc-esp-suporte', '');
+    await page.fill('#mc-esp-rodizio', '');
     await page.click('#mc-salvar');
     await expect(page.locator('#modelos-overlay')).toHaveCount(0);
-    expect((await lerCfg(page)).painel.esp_suporte_cm).toBeNull();
+    expect((await lerCfg(page)).painel.esp_rodizio_cm).toBeNull();
 });
 
 test('material excluido depois de configurado: o campo mostra "produto nao encontrado"', async ({ page }) => {
@@ -192,7 +190,7 @@ test('o backup leva e restaura a configuracao dos modelos', async ({ page }) => 
     await page.evaluate(() => localStorage.removeItem('sc_modelos_cortina'));
     expect(await page.evaluate(() => Object.keys(_configsLS()))).not.toContain('sc_modelos_cortina');
     await page.evaluate(d => localStorage.setItem('sc_modelos_cortina', d.config_ls.sc_modelos_cortina), dados);
-    expect((await lerCfg(page)).wave.esp_suporte_cm).toBe(60);
+    expect((await lerCfg(page)).wave.esp_rodizio_cm).toBe(8);
 });
 
 test('o resto do Estoque continua igual: abas e cabecalho', async ({ page }) => {

@@ -15,7 +15,10 @@ const MATS = [
     mat(23, 'VAR-01', 'VARAO ALUMINIO 28MM', 'm', 12),
     mat(24, 'TRI-M1', 'TRILHO MOTORIZADO 3M', 'm', 40),
     mat(17, 'BAR-01', 'BARRA DO KIT', 'un', 30),
-    mat(25, 'TRI-U1', 'TRILHO EM BARRA', 'un', 90)
+    mat(25, 'TRI-U1', 'TRILHO EM BARRA', 'un', 90),
+    mat(31, 'SUP-T1', 'SUPORTE TETO', 'un', 3),
+    mat(32, 'SUP-P1', 'SUPORTE PAREDE', 'un', 2),
+    mat(33, 'PON-01', 'PONTEIRA', 'un', 1)
 ];
 const TEC = [{ id: 1, referencia: 'TEC-1', nome: 'LINHO', preco: 50, largura_rolo: 2.8 }];
 const KITS = [
@@ -24,6 +27,7 @@ const KITS = [
     { id: 907, referencia: 'FX-7', nome: 'Varão Alumínio Comum', fixacao: true, itens: [] },
     { id: 908, referencia: 'KIT-X', nome: 'Kit qualquer sem fixacao', itens: [] }
 ];
+const VAZIO = (p, extra) => Object.assign({ produto_id: p, suporte_teto_id: null, suporte_parede_id: null, ponteira_id: null, esp_suporte_cm: null }, extra || {});
 const CFG = { instalacao: { 905: { produto_id: 24 }, 906: { produto_id: 21 }, 907: { produto_id: 23 } } };
 
 async function abrir(page, pagina, extras) {
@@ -72,7 +76,7 @@ test('a aba nova fica ao lado de "Modelos de Cortinas", que continua igual', asy
 
 test('lista os kits de fixacao com o produto padrao; pesquisar por nome ou codigo e escolher; salvar e reabrir', async ({ page }) => {
     await abrirAba(page, { sc_modelos_cortina: {} });
-    const linhasKit = page.locator('#mc-instalacao .mc-linha label');
+    const linhasKit = page.locator('#mc-instalacao .mc-bloco-inst h5');
     expect((await linhasKit.allTextContents()).map(t => t.trim().replace(/este kit já tem.*/, '').trim()))
         .toEqual(['Trilho Motorizador', 'Trilho Suíço Simples', 'Varão Alumínio Comum']);
     await expect(page.locator('#mc-instalacao')).not.toContainText('Kit qualquer');
@@ -91,13 +95,48 @@ test('lista os kits de fixacao com o produto padrao; pesquisar por nome ou codig
     await page.screenshot({ path: process.env.CAPTURA_INSTALACAO || 'aba-instalacao.png' });
     await page.click('#mc-salvar');
     await expect(page.locator('#modelos-overlay')).toHaveCount(0);
-    expect((await ler(page, 'sc_modelos_cortina')).instalacao).toEqual({ 906: { produto_id: 22 }, 907: { produto_id: 23 } });
+    expect((await ler(page, 'sc_modelos_cortina')).instalacao).toEqual({ 906: VAZIO(22), 907: VAZIO(23) });
     // reabre
     await page.locator('#btn-config-modelos').click();
     await page.locator('#modelos-overlay .tab-btn', { hasText: 'Materiais de Instalação' }).click();
     await expect(gatilho(page, 906).locator('.mc-sel-txt')).toHaveText('TRILHO SUICO SIMPLES PRETO');
     await expect(gatilho(page, 907).locator('.mc-sel-txt')).toHaveText('VARAO ALUMINIO 28MM');
     await expect(gatilho(page, 905).locator('.mc-sel-txt')).toHaveText('— nenhum —');
+});
+
+test('cada kit e um bloco com trilho, suporte de teto e de parede, ponteira e espacamento; salvar grava; reabrir mostra; persianas preservado', async ({ page }) => {
+    const PERS = { 'ROMANA': { guia: { ativo: true, forma: 'metro', valor: 5 } } };
+    await abrirAba(page, { sc_modelos_cortina: { persianas: PERS } });
+    const bloco = page.locator('#mc-instalacao .mc-bloco-inst', { hasText: 'Trilho Suíço Simples' });
+    await expect(bloco.locator('.mc-linha label')).toHaveText(['Trilho ou Varão', 'Suporte (Teto)', 'Suporte (Parede)', 'Ponteira', 'Espaçamento entre suportes']);
+    const pick = async (campo, termo) => { await page.locator(`#modelos-overlay .mc-sel[data-campo="${campo}"]`).click(); await page.locator('.mc-painel .mc-busca').fill(termo); await page.locator('.mc-painel .mc-opcao:not(.mc-opcao-nenhum)').first().click(); };
+    await pick('inst-906', 'tri-s1');
+    await pick('inst-906-suporte_teto', 'sup-t');
+    await pick('inst-906-suporte_parede', 'sup-p');
+    await pick('inst-906-ponteira', 'pont');
+    await page.fill('#mc-esp-sup-906', '60');
+    await page.click('#mc-salvar');
+    await expect(page.locator('#modelos-overlay')).toHaveCount(0);
+    const c = await ler(page, 'sc_modelos_cortina');
+    expect(c.instalacao[906]).toEqual({ produto_id: 21, suporte_teto_id: 31, suporte_parede_id: 32, ponteira_id: 33, esp_suporte_cm: 60 });
+    expect(c.persianas).toBeTruthy();
+    expect(Object.keys(c.persianas)).toEqual(['ROMANA']);
+    await page.locator('#btn-config-modelos').click();
+    await page.locator('#modelos-overlay .tab-btn', { hasText: 'Materiais de Instalação' }).click();
+    await expect(page.locator('#modelos-overlay .mc-sel[data-campo="inst-906-suporte_teto"] .mc-sel-txt')).toHaveText('SUPORTE TETO');
+    await expect(page.locator('#modelos-overlay .mc-sel[data-campo="inst-906-ponteira"] .mc-sel-txt')).toHaveText('PONTEIRA');
+    await expect(page.locator('#mc-esp-sup-906')).toHaveValue('60');
+});
+
+test('espacamento entre suportes "0": mostra erro na aba, nao grava nada', async ({ page }) => {
+    await abrirAba(page);
+    await page.fill('#mc-esp-sup-906', '0');
+    await page.locator('#modelos-overlay .tab-btn', { hasText: 'Modelos de Cortinas' }).click();
+    await page.click('#mc-salvar');
+    await expect(page.locator('#modelos-overlay')).toBeVisible();
+    await expect(page.locator('#mc-instalacao')).toBeVisible();
+    await expect(page.locator('#mc-erro-inst')).toContainText('Trilho Suíço Simples — Espaçamento entre suportes: informe um número maior que zero');
+    expect((await ler(page, 'sc_modelos_cortina')).instalacao[906]).toEqual({ produto_id: 21 });
 });
 
 test('Cancelar descarta a escolha; salvar na primeira aba preserva a instalacao e os modelos', async ({ page }) => {
@@ -110,7 +149,7 @@ test('Cancelar descarta a escolha; salvar na primeira aba preserva a instalacao 
     await page.locator('#mc-esp-rodizio').fill('8');
     await page.click('#mc-salvar');
     const c = await ler(page, 'sc_modelos_cortina');
-    expect(c.instalacao).toEqual(CFG.instalacao);
+    expect(c.instalacao).toEqual({ 905: VAZIO(24), 906: VAZIO(21), 907: VAZIO(23) });
     expect(c.wave.esp_rodizio_cm).toBe(8);
 });
 

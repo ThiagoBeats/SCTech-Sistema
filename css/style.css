@@ -3430,4 +3430,6 @@ html[data-theme="dark"] .mc-modelo.selecionado { background: rgba(0, 93, 59, .25
 #mc-instalacao .mc-linha { grid-template-columns: 1fr 1fr; }
 .mc-aviso-kit { display: block; font-size: 11px; color: var(--muted); }
 .mc-dica-inst { margin: 0 0 14px; }
+.mc-bloco-inst { margin: 0 0 16px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+.mc-bloco-inst h5 { margin: 0 0 8px; }
 @media (max-width: 700px) { .mc-cartoes { grid-template-columns: repeat(2, 1fr); } .mc-colunas { grid-template-columns: 1fr; } }
