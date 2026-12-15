@@ -409,6 +409,10 @@ Cada card no kanban exibe:
     "Ver timeline", "Voltar etapa" e "Avançar etapa" (as duas últimas só quando a
     etapa permite). O card não tem mais ícones de ação soltos; "Agendar instalação" e
     "Confirmar pagamento" continuam como botões. Clicar no número do pedido edita.
+  - Valor do pedido em destaque no card (sem valor, não aparece).
+  - Setas ‹ e › no rodapé do card voltam/avançam a etapa pelas mesmas regras do menu ⋮.
+  - Segurar o card (~0,5 s) e arrastar para a coluna vizinha move o pedido (mouse ou toque);
+    coluna distante avisa "Mova uma etapa por vez."; Esc ou soltar fora cancela.
 
 Avanço de status com comportamentos automáticos:
   - Orçamento → Medição: gera lançamentos em Contas a Receber automaticamente

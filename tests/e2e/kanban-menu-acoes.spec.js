@@ -29,7 +29,7 @@ test('card sem icones de acao e com o botao ⋮', async ({ page }) => {
         await expect(c.locator('.btn-kebab')).toHaveCount(1);
         await expect(c.locator('.btn-kebab')).toHaveText('⋮');
         for (const t of ['Ver Ordem de Serviço', 'Ver timeline', 'Notas fiscais', 'Avançar etapa', 'Voltar etapa', 'Voltar status', 'Imprimir etiquetas'])
-            await expect(c.locator(`button[title="${t}"]`), `${n}: sem ${t}`).toHaveCount(0);
+            await expect(c.locator(`button[title="${t}"]:not(.kanban-seta)`), `${n}: sem ${t}`).toHaveCount(0);
     }
     await expect(card(page, 'Medida Ana').locator('.kanban-card-id')).toHaveText('#26301');
 });

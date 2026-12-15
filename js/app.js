@@ -9242,6 +9242,16 @@ function renderKanban() {
     board.innerHTML = grupos.map(({ col, pedidos: pedidosCol }) => {
         const idx = STATUS_PIPELINE.indexOf(col.status);
         const isInstalado = col.status === 'Instalado';
+        const _setaDe = (p, destino, cls, titulo, glifo) => {
+            if (typeof KanbanCore === 'undefined' || !destino) return '';
+            const r = KanbanCore.acaoMover({ pipeline: STATUS_PIPELINE, statusAtual: col.status, statusDestino: destino, agendado: _instAgendada(p), podeConfirmarPagamento: podeConfirmarPagamento() });
+            return r.acao === 'nada' ? '' : `<button class="kanban-seta ${cls}" title="${titulo}" aria-label="${titulo}" onclick="kanbanMover(${p.id},'${destino}')">${glifo}</button>`;
+        };
+        const _setasHTML = p => {
+            const h = _setaDe(p, STATUS_PIPELINE[idx - 1], 'kanban-seta-voltar', 'Voltar etapa', '‹') + _setaDe(p, STATUS_PIPELINE[idx + 1], 'kanban-seta-avancar', 'Avançar etapa', '›');
+            return h ? `<div class="kanban-card-setas">${h}</div>` : '';
+        };
+        const _valorHTML = p => { const v = typeof KanbanCore !== 'undefined' ? KanbanCore.formatarValor(p.valor) : ''; return v ? `<div class="kanban-card-valor">${v}</div>` : ''; };
         const cards = pedidosCol.length === 0 ? `<div class="kanban-empty">Nenhum pedido nesta etapa</div>`
             : pedidosCol.map(p => {
                 const dataRef      = p.data_producao || p.id;
@@ -9254,7 +9264,7 @@ function renderKanban() {
                 const vendedorLinha = p.vendedor_nome ? `<div class="kanban-card-vendedor">👤 ${escapeHtml(p.vendedor_nome)}</div>` : '';
                 if (isInstalado) {
                     const dataInst = p.data_instalado ? new Date(p.data_instalado).toLocaleDateString('pt-BR') : (dias + 'd atrás');
-                    return `<div class="kanban-card${cardAtrasado}" style="padding:8px 10px">
+                    return `<div class="kanban-card${cardAtrasado}" data-pedido-id="${p.id}" style="padding:8px 10px">
                         <div class="kanban-card-top">
                             <span class="kanban-card-id" style="cursor:pointer;text-decoration:underline" onclick="editarPedido(${p.id})" title="Editar pedido">#${formatPedidoId(p.id)}</span>
                             <span class="kanban-card-age">${dataInst}</span>
@@ -9262,8 +9272,10 @@ function renderKanban() {
                         </div>
                         ${vendedorLinha}
                         <div class="kanban-card-cliente" style="font-size:13px">${escapeHtml(p.clienteNome||'')}${obsBadge}</div>
+                        ${_valorHTML(p)}
                         ${_badgeSaldoEmAberto(p)}
                         ${_badgeConferencia(p) ? `<div style="margin-top:4px">${_badgeConferencia(p)}</div>` : ''}
+                        ${_setasHTML(p)}
                     </div>`;
                 }
                 let badgeEst = '';
@@ -9297,7 +9309,7 @@ function renderKanban() {
                 const btnAgendar = prontoSemAgenda
                     ? `<button class="btn btn-sm kanban-btn-agendar" onclick="irParaAgendaInstalacao(${p.id})" title="Agendar instalação">📅 Agendar instalação</button>`
                     : '';
-                return `<div class="kanban-card${cardAtrasado}">
+                return `<div class="kanban-card${cardAtrasado}" data-pedido-id="${p.id}">
                     <div class="kanban-card-top">
                         <span class="kanban-card-id" style="cursor:pointer;text-decoration:underline" onclick="editarPedido(${p.id})" title="Editar pedido">#${formatPedidoId(p.id)}</span>
                         <span class="kanban-card-age${dias >= 30 ? ' kanban-card-age-critical' : dias >= 14 ? ' kanban-card-age-warning' : ''}">${dias === 0 ? 'hoje' : dias + 'd'}</span>
@@ -9305,20 +9317,33 @@ function renderKanban() {
                     </div>
                     ${vendedorLinha}
                     <div class="kanban-card-cliente">${escapeHtml(p.clienteNome||'')}${obsBadge}</div>
+                    ${_valorHTML(p)}
                     ${entregaBadge ? `<div style="margin:3px 0 5px">${entregaBadge}</div>` : ''}
                     ${instLinha}
                     ${finLinha}
                     ${badgeEst||badgeBaixa ? `<div style="margin-bottom:6px">${badgeEst}${badgeBaixa}</div>` : ''}
                     ${btnAgendar}
                     ${agFin ? _kanbanBtnConfirmarPagamento(p) : ''}
+                    ${_setasHTML(p)}
                 </div>`;
             }).join('');
-        return `<div class="kanban-col">
+        return `<div class="kanban-col" data-status="${col.status}">
             <div class="kanban-col-header" style="background:${col.cor}"><span>${col.label}</span><span class="kanban-count">${pedidosCol.length}</span></div>
             <div class="kanban-col-body" style="background:${col.bg}">${cards}</div>
         </div>`;
     }).join('');
     _kanbanAjustarAltura();
+}
+
+// Setas e arrasto: mover o pedido para a coluna vizinha pelas mesmas regras do
+// Avancar/Voltar etapa do menu (KanbanCore.acaoMover).
+function kanbanMover(id, statusDestino) {
+    const p = db.pedidos.find(x => x.id == id);
+    if (!p || typeof KanbanCore === 'undefined') return;
+    const r = KanbanCore.acaoMover({ pipeline: STATUS_PIPELINE, statusAtual: normalizarStatus(p.status), statusDestino, agendado: _instAgendada(p), podeConfirmarPagamento: podeConfirmarPagamento() });
+    if (r.aviso) toast(r.aviso, 'warning');
+    if (r.acao === 'mover') moverStatus(p.id, r.direcao);
+    else if (r.acao === 'agenda') irParaAgendaInstalacao(p.id);
 }
 
 // Card em Aguardando Financeiro: a forma de pagamento escolhida na emissao
