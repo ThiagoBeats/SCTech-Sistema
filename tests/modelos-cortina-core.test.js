@@ -168,3 +168,40 @@ test('instalacao: pedido antigo so com o nome do kit acha o kit pelo nome', () =
 test('instalacao: unidade diferente de metro leva aviso', () => {
     assert.deepStrictEqual(inst([amb({ fixacao_kit_id: 12 })]), [{ materialId: 102, quantidade: 3, aviso: 'unidade do produto não é metro — confira' }]);
 });
+
+test('persianas: chaveModeloPersiana', () => {
+    assert.strictEqual(M.chaveModeloPersiana(' Rolô '), 'ROLO');
+    assert.strictEqual(M.chaveModeloPersiana(null), '');
+});
+
+test('persianas: valorAdicional por metro, m2 e unidade', () => {
+    assert.strictEqual(M.valorAdicional({ forma: 'metro', valor: 10, largura: 1.5, altura: 2, quantidade: 2 }), 30);
+    assert.strictEqual(M.valorAdicional({ forma: 'm2', valor: 10, largura: 1.5, altura: 2, quantidade: 2 }), 60);
+    assert.strictEqual(M.valorAdicional({ forma: 'unidade', valor: 12.5, largura: 1.5, altura: 2, quantidade: 3 }), 37.5);
+    assert.strictEqual(M.valorAdicional({ forma: 'metro', valor: 3.333, largura: 1, altura: 1, quantidade: 1 }), 3.33);
+    assert.strictEqual(M.valorAdicional({ forma: 'metro', valor: 10 }), 0);
+});
+
+test('persianas: normalizarPersianas', () => {
+    const n = M.normalizarPersianas({ X: { guia: { ativo: true, forma: 'xx', valor: -1 } }, '': { guia: { ativo: true } } });
+    assert.deepStrictEqual(n.X.guia, { ativo: true, forma: 'metro', valor: 0 });
+    assert.deepStrictEqual(n.X.bando, { ativo: false, forma: 'metro', valor: 0 });
+    assert.deepStrictEqual(Object.keys(n), ['X']);
+});
+
+test('persianas: lerPersianas e configPersiana', () => {
+    const p = M.lerPersianas('{"persianas":{"ROLO":{"bando":{"ativo":true,"forma":"unidade","valor":"25"}}}}');
+    assert.deepStrictEqual(p.ROLO.bando, { ativo: true, forma: 'unidade', valor: 25 });
+    assert.deepStrictEqual(M.lerPersianas('lixo'), {});
+    assert.deepStrictEqual(M.configPersiana(p, 'rolô').bando, { ativo: true, forma: 'unidade', valor: 25 });
+    const d = M.configPersiana(p, 'outro');
+    assert.strictEqual(d.guia.ativo, false);
+    assert.strictEqual(d.bando.ativo, false);
+});
+
+test('persianas: validarAdicional', () => {
+    assert.strictEqual(M.validarAdicional({ ativo: true, valor: '' }).length, 1);
+    assert.deepStrictEqual(M.validarAdicional({ ativo: true, valor: '12,50' }), []);
+    assert.deepStrictEqual(M.validarAdicional({ ativo: false, valor: '' }), []);
+    assert.strictEqual(M.validarAdicional({ ativo: true, valor: '-2' }).length, 1);
+});
