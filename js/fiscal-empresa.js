@@ -72,6 +72,7 @@
         const al = el('nfe-trib-aliq'); if (al) al.style.display = regimeAtual() === 'normal' ? '' : 'none';
         const m = el('fis-nfe-msg'); if (m) m.innerHTML = '';
         renderInutilizacoes();
+        renderContingencia();
     }
     const regimeAtual = () => String(FC.dadosFiscais(lerEmpresa()).regime || '');
     // Configuracao tributaria: com "A empresa emite NF-e" ligada tudo e exigido (indPres; e, no Regime Normal, as aliquotas do IBS/CBS);
@@ -86,7 +87,8 @@
         const n = FC.normalizarNfe({ serie: val('nfe-serie'), proximo_numero: val('nfe-proximo'), ambiente: val('nfe-ambiente'),
             finalidade: val('nfe-finalidade'), natureza_operacao: val('nfe-natureza'), emite: !!(el('nfe-emite') && el('nfe-emite').checked),
             trib: { ind_pres: val('nfe-ind-pres'), p_cbs: val('nfe-p-cbs'), p_ibs_uf: val('nfe-p-ibs-uf'), p_ibs_mun: val('nfe-p-ibs-mun') },
-            inutilizacoes: (lerEmpresa().nfe || {}).inutilizacoes });   // as faixas ja inutilizadas nao saem do formulario: preservadas
+            inutilizacoes: (lerEmpresa().nfe || {}).inutilizacoes,
+            contingencia: (lerEmpresa().nfe || {}).contingencia });   // o modo contingencia (SVC) tambem nao e do formulario: preservado   // as faixas ja inutilizadas nao saem do formulario: preservadas
         const m = el('fis-nfe-msg');
         const p = pendenciasTrib(n);
         if (p.length) {
@@ -224,6 +226,85 @@
         } finally { _inutilizando = false; if (bt) bt.disabled = false; }
     }
 
+    // ---------- NF-e: modo contingencia SVC (homologacao) ----------
+    const dataHoraBr = iso => { const d = new Date(iso); if (isNaN(d)) return ''; const p = n => String(n).padStart(2, '0');
+        return p(d.getDate()) + '/' + p(d.getMonth() + 1) + '/' + d.getFullYear() + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()); };
+    const contingenciaGravada = () => { const c = (lerEmpresa().nfe || {}).contingencia; return c && c.ativa === true ? c : null; };
+    const nomeUsuario = () => { try { const u = typeof getUsuarioLogado === 'function' ? getUsuarioLogado() : null; return u ? String(u.nome || u.email || '') : ''; } catch (e) { return ''; } };
+    function renderContingencia() {
+        const box = el('cont-corpo');
+        if (!box) return;
+        const c = contingenciaGravada();
+        if (c) {
+            box.innerHTML = '<div id="cont-estado" class="nf-dica" style="color:#e08a00;font-weight:600;margin-bottom:8px">Em contingência ligada</div>'
+                + '<div style="font-size:14px;line-height:1.6"><div>Servidor: <strong id="cont-tipo">' + esc(c.tipo) + '</strong></div>'
+                + '<div>Desde: <strong id="cont-desde">' + esc(dataHoraBr(c.dh_entrada)) + '</strong></div>'
+                + '<div>Justificativa: <span id="cont-just">' + esc(c.justificativa) + '</span></div></div>'
+                + '<button type="button" class="btn btn-outline" id="cont-sair" style="margin-top:8px" onclick="FiscalEmpresa.sairContingencia()">Sair da contingência</button>';
+        } else {
+            box.innerHTML = '<div class="form-group"><label for="cont-just-in">Justificativa (15 a 256 caracteres)</label><textarea id="cont-just-in" rows="2" maxlength="256"></textarea></div>'
+                + '<button type="button" class="btn btn-outline" id="cont-entrar" onclick="FiscalEmpresa.entrarContingencia()">Entrar em contingência (SVC)</button>';
+        }
+    }
+    function mostrarContingencia(tipo, texto) {
+        const saida = el('cont-msg');
+        if (!saida) return;
+        const cor = { ok: 'var(--success, #2e7d32)', erro: '#F43927', aviso: '#e08a00' }[tipo];
+        saida.innerHTML = '<div id="cont-resultado" data-tipo="' + tipo + '" style="color:' + cor + ';font-weight:600;overflow-wrap:anywhere">' + esc(texto) + '</div>';
+    }
+    function gravarNfe(nfe) {
+        try { localStorage.setItem('sc_empresa', JSON.stringify({ ...lerEmpresa(), nfe })); return true; }
+        catch (e) { mostrarContingencia('erro', 'Não foi possível gravar: o armazenamento do navegador está cheio.'); return false; }
+    }
+    let _contingenciando = false;
+    async function entrarContingencia() {
+        if (_contingenciando) return;
+        if (!podeEmitirNota()) { mostrarContingencia('erro', 'Você não tem permissão para alterar a contingência da NF-e.'); return; }
+        const uf = String(FC.dadosFiscais(lerEmpresa()).uf || '').toUpperCase();
+        if (!uf) { mostrarContingencia('erro', 'Informe a UF da empresa em "Dados fiscais da empresa" antes de entrar em contingência.'); return; }
+        const just = val('cont-just-in');
+        const previa = FC.entrarContingencia(lerEmpresa().nfe, { uf, justificativa: just, usuario: nomeUsuario() });
+        if (previa.erros) { mostrarContingencia('erro', previa.erros[0]); return; }
+        if (!raiz.NfseServidor) { mostrarContingencia('erro', 'A comunicação com o servidor do SCTech não está disponível nesta página.'); return; }
+        const bt = el('cont-entrar');
+        _contingenciando = true;
+        if (bt) bt.disabled = true;
+        mostrarContingencia('aviso', 'Consultando a SEFAZ normal e o SVC…');
+        try {
+            let normal = null, svc = null;
+            for (let tentativa = 0; tentativa < 2; tentativa++) {
+                const cert = await raiz.NfseServidor.garantirCertificado();
+                if (!cert.ok) { mostrarContingencia(cert.motivo === 'cancelado' ? 'aviso' : 'erro', cert.mensagem); return; }
+                let perdeu = false;
+                // falha de rede na SEFAZ normal = "normal fora" (e o cenario); na do SVC = recusa
+                try { const r = await raiz.NfseServidor.apiNfe('status', { uf, ambiente: 'homologacao', sha256: cert.sha256 }, 60000); normal = r.json || {}; } catch (e) { normal = { ok: false }; }
+                if (normal.erro === 'certificado_nao_carregado') perdeu = true;
+                else if (normal.ok === true) { mostrarContingencia('erro', 'A SEFAZ normal está funcionando; não é preciso contingência.'); return; }
+                else {
+                    try { const r = await raiz.NfseServidor.apiNfe('status', { uf, ambiente: 'homologacao', sha256: cert.sha256, svc: true }, 60000); svc = r.json || {}; } catch (e) { svc = { ok: false }; }
+                    if (svc.erro === 'certificado_nao_carregado') perdeu = true;
+                }
+                if (perdeu) { raiz.NfseServidor.esquecerLocal(); normal = null; svc = null; continue; }
+                break;
+            }
+            if (!normal || !svc) { mostrarContingencia('erro', 'O servidor perdeu o certificado (foi reiniciado). Clique de novo para informar a senha.'); return; }
+            if (svc.ok !== true) { mostrarContingencia('erro', 'A contingência SVC não está ligada para este estado agora.'); return; }
+            const r = FC.entrarContingencia(lerEmpresa().nfe, { uf, justificativa: just, usuario: nomeUsuario() });
+            if (r.erros) { mostrarContingencia('erro', r.erros[0]); return; }
+            if (!gravarNfe(r.nfe)) return;
+            renderContingencia();
+            mostrarContingencia('ok', 'Contingência ligada (' + r.nfe.contingencia.tipo + '). As próximas NF-e saem por ela.');
+        } finally { _contingenciando = false; const b = el('cont-entrar'); if (b) b.disabled = false; }
+    }
+    function sairContingencia() {
+        if (!podeEmitirNota()) { mostrarContingencia('erro', 'Você não tem permissão para alterar a contingência da NF-e.'); return; }
+        const r = FC.sairContingencia(lerEmpresa().nfe, { usuario: nomeUsuario() });
+        if (r.erros) { mostrarContingencia('erro', r.erros[0]); return; }
+        if (!gravarNfe(r.nfe)) return;
+        renderContingencia();
+        mostrarContingencia('ok', 'Contingência desligada. As próximas NF-e saem pela SEFAZ normal.');
+    }
+
     // ---------- salvar ----------
     async function salvar() {
         const d = lerForm();
@@ -331,7 +412,7 @@
         if (corpo && raiz.MutationObserver) new MutationObserver(atualizarCartoes).observe(corpo, { childList: true });
     }
 
-    raiz.FiscalEmpresa = { salvar, salvarNfe, testarConexao, inutilizar, cnpjMudou, recarregar, atualizarCartoes };
+    raiz.FiscalEmpresa = { salvar, salvarNfe, testarConexao, inutilizar, entrarContingencia, sairContingencia, cnpjMudou, recarregar, atualizarCartoes };
     raiz.mostrarAreaFiscal = mostrarAreaFiscal;
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar();
 })(window);
