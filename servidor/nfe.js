@@ -342,6 +342,8 @@ function criarRotas(opcoes) {
         if (cnpj && cred.cnpj && cnpj !== cred.cnpj) {
             return { erro: 'O CNPJ do certificado digital (' + cred.cnpj + ') é diferente do CNPJ da inutilização (' + cnpj + '). A SEFAZ exige o certificado do emitente.', codigo: 'cnpj_diferente' };
         }
+        const esperado = 'ID' + cUF + campo(inf, 'ano').padStart(2, '0') + cnpj + '55' + campo(inf, 'serie').padStart(3, '0') + campo(inf, 'nNFIni').padStart(9, '0') + campo(inf, 'nNFFin').padStart(9, '0');
+        if (id !== esperado) return { erro: 'O identificador da inutilização (Id) não confere com a UF, o ano, o CNPJ, a série e a faixa informados.' };
         return { id, cnpj, serie: Number(campo(inf, 'serie')), ini: Number(campo(inf, 'nNFIni')), fim: Number(campo(inf, 'nNFFin')) };
     }
     const assinarGeral = (xml, cred, raizNome, infNome) =>
@@ -395,13 +397,15 @@ function criarRotas(opcoes) {
         const cStat = texto(inf, 'cStat'), xMotivo = texto(inf, 'xMotivo');
         Object.assign(base, { cStat, xMotivo, protocolo: texto(inf, 'nProt'), dhRegEvento: texto(inf, 'dhRegEvento') });
         if (!cStat) return incerto('O retorno da SEFAZ não trouxe o código de resultado do evento; verifique na SEFAZ antes de reenviar.');
-        if (cStat === '573') return Object.assign(base, { resultado: 'duplicidade', mensagem: 'A SEFAZ já tem este evento registrado (cStat 573); verifique na SEFAZ.' });
-        const registrou = cStat === '135' || cStat === '136' || cStat === '155';
-        if (!registrou) return Object.assign(base, { resultado: 'rejeitado' });
         const chRet = texto(inf, 'chNFe'), tpRet = texto(inf, 'tpEvento'), seqRet = texto(inf, 'nSeqEvento');
-        if ((chRet && chRet !== base.chave) || (tpRet && tpRet !== base.tpEvento) || (seqRet && Number(seqRet) !== base.nSeq)) {
-            return incerto('O retorno da SEFAZ é de outro evento (chave, tipo ou sequência diferentes); verifique na SEFAZ antes de reenviar.');
-        }
+        const outro = () => incerto('O retorno da SEFAZ é de outro evento (chave, tipo ou sequência diferentes); verifique na SEFAZ antes de reenviar.');
+        if ((chRet && chRet !== base.chave) || (tpRet && tpRet !== base.tpEvento) || (seqRet && Number(seqRet) !== base.nSeq)) return outro();
+        if (cStat === '573') return Object.assign(base, { resultado: 'duplicidade', mensagem: 'A SEFAZ já tem este evento registrado (cStat 573); verifique na SEFAZ.' });
+        const SUCESSO = { '110111': ['135', '155'], '110110': ['135', '136'] };
+        const eSucesso = ['135', '136', '155'].indexOf(cStat) >= 0;
+        if (!eSucesso) return Object.assign(base, { resultado: 'rejeitado' });
+        if (SUCESSO[base.tpEvento].indexOf(cStat) < 0) return incerto('A SEFAZ devolveu o código ' + cStat + ', que não confirma este tipo de evento; verifique na SEFAZ antes de reenviar.');
+        if (!chRet || !tpRet || !seqRet) return incerto('O retorno da SEFAZ não identifica a chave, o tipo e a sequência do evento; verifique na SEFAZ antes de reenviar.');
         if (!base.protocolo) return incerto('A SEFAZ informou o registro sem o protocolo; verifique na SEFAZ antes de reenviar.');
         base.resultado = 'registrado';
         base.xml_proc = '<?xml version="1.0" encoding="UTF-8"?><procEventoNFe xmlns="' + NS_NFE + '" versao="1.00">' + semDeclaracao(assinado) + retEv + '</procEventoNFe>';

@@ -185,16 +185,56 @@ test('evento: conferencias (raiz, namespace, tpAmb, UF, CNPJ) recusam sem chamad
         assert.strictEqual(A.F.eventos, 0);
     } finally { await A.fechar(); }
 });
-test('evento: dois envios iguais ao mesmo tempo -> so um chega a SEFAZ (outro em_andamento)', async () => {
+test('evento: dois envios iguais ao mesmo tempo -> exatamente um chega a SEFAZ e o outro recebe 409 em_andamento', async () => {
     const A = await subir();
     try {
         await A.certificado();
-        A.F.atrasoMs = 0;
+        A.F.atrasoEventoMs = 400;
         const xml = cancelar('SC', 1);
-        const [a, b] = await Promise.all([evento(A, 'SC', xml), evento(A, 'SC', xml)]);
-        const rs = [a, b];
-        assert.strictEqual(rs.filter(r => r.status === 409 && r.json.erro === 'em_andamento').length + rs.filter(r => r.json.resultado === 'registrado').length, 2);
-        assert.ok(A.F.eventos >= 1);
+        const rs = await Promise.all([evento(A, 'SC', xml), evento(A, 'SC', xml)]);
+        assert.strictEqual(rs.filter(r => r.status === 409 && r.json.erro === 'em_andamento').length, 1, rs.map(r => r.texto).join(' | '));
+        assert.strictEqual(rs.filter(r => r.json.resultado === 'registrado').length, 1);
+        assert.strictEqual(A.F.eventos, 1);
+        // outra sequencia/tipo da mesma nota nao e bloqueada
+        const rs2 = await Promise.all([evento(A, 'SC', cce('SC', 1)), evento(A, 'SC', cce('SC', 1, { nSeq: 2 }))]);
+        assert.ok(rs2.every(r => r.json.resultado === 'registrado'));
+    } finally { await A.fechar(); }
+});
+test('evento: codigo de sucesso tem que bater com o tipo (cancelamento 136 e CC-e 155 -> desconhecido)', async () => {
+    const A = await subir();
+    try {
+        await A.certificado();
+        A.F.cStatEvento = '136';
+        let r = await evento(A, 'SC', cancelar('SC', 1));
+        assert.strictEqual(r.json.resultado, 'desconhecido', r.texto);
+        assert.strictEqual(r.json.xml_proc, null);
+        A.F.cStatEvento = '155';
+        r = await evento(A, 'SC', cce('SC', 1));
+        assert.strictEqual(r.json.resultado, 'desconhecido');
+        A.F.cStatEvento = '135';
+        assert.strictEqual((await evento(A, 'SC', cancelar('SC', 1))).json.resultado, 'registrado');
+        assert.strictEqual((await evento(A, 'SC', cce('SC', 1))).json.resultado, 'registrado');
+    } finally { await A.fechar(); }
+});
+test('evento: registrado exige chNFe, tpEvento e nSeqEvento no retorno; 573/rejeicao de outra chave -> desconhecido', async () => {
+    const A = await subir();
+    try {
+        await A.certificado();
+        for (const campo of ['chNFe', 'tpEvento', 'nSeqEvento']) {
+            A.F.omitirNoRetorno = [campo];
+            const r = await evento(A, 'SC', cancelar('SC', 1));
+            assert.strictEqual(r.json.resultado, 'desconhecido', campo + ' ' + r.texto);
+            assert.strictEqual(r.json.xml_proc, null);
+        }
+        A.F.omitirNoRetorno = [];
+        A.F.semNProtEvento = true;
+        assert.strictEqual((await evento(A, 'SC', cancelar('SC', 1))).json.resultado, 'desconhecido');
+        A.F.semNProtEvento = false;
+        A.F.chaveRetorno = chaveDe('SC', 99);
+        for (const c of ['573', '220']) {
+            A.F.cStatEvento = c;
+            assert.strictEqual((await evento(A, 'SC', cancelar('SC', 1))).json.resultado, 'desconhecido', c);
+        }
     } finally { await A.fechar(); }
 });
 
@@ -277,11 +317,27 @@ test('inutilizar: conexao recusada -> nao_enviada; producao -> 400; XML fora do 
         assert.ok(r.json.erros_xsd.length > 0);
         r = await inutilizar(A, 'SC', inut('SC', { cnpj: '98765432000110' }));
         assert.strictEqual(r.json.erro, 'cnpj_diferente');
+        // Id que nao confere com o corpo
+        r = await inutilizar(A, 'SC', inut('SC').replace('<nNFFin>7</nNFFin>', '<nNFFin>8</nNFFin>'));
+        assert.strictEqual(r.status, 400, r.texto);
+        assert.strictEqual(r.json.erro, 'xml_invalido');
         r = await inutilizar(A, 'SC', inut('MG'));
         assert.strictEqual(r.status, 400);
         r = await inutilizar(A, 'SC', inut('SC').replace('<tpAmb>2</tpAmb>', '<tpAmb>1</tpAmb>'));
         assert.strictEqual(r.status, 400);
         assert.strictEqual(A.F.inutilizacoes, 0);
         assert.deepStrictEqual(A.vistas, []);
+    } finally { await A.fechar(); }
+});
+test('inutilizar: dois envios iguais ao mesmo tempo -> exatamente um chega a SEFAZ e o outro recebe 409 em_andamento', async () => {
+    const A = await subir();
+    try {
+        await A.certificado();
+        A.F.atrasoEventoMs = 400;
+        const xml = inut('SC');
+        const rs = await Promise.all([inutilizar(A, 'SC', xml), inutilizar(A, 'SC', xml)]);
+        assert.strictEqual(rs.filter(r => r.status === 409 && r.json.erro === 'em_andamento').length, 1, rs.map(r => r.texto).join(' | '));
+        assert.strictEqual(rs.filter(r => r.json.resultado === 'homologada').length, 1);
+        assert.strictEqual(A.F.inutilizacoes, 1);
     } finally { await A.fechar(); }
 });

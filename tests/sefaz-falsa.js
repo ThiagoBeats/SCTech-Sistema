@@ -29,7 +29,7 @@ async function iniciarSefazFalsa() {
         modo: 'autorizada', fila: [], cStatStatus: '107', cStatConsulta: null, atrasoMs: 0,
         registros: [],            // { caminho, contentType, action, servico, clienteCN, clienteFp }
         notas: new Map(),         // chave -> { nProt, situacao: 'autorizada'|'denegada' }
-        cStatEvento: '135', cStatInut: '102', filaEvento: [], filaInut: [], eventos: 0, inutilizacoes: 0, ultimoEvento: null, ultimaInut: null,
+        cStatEvento: '135', cStatInut: '102', atrasoEventoMs: 0, semNProtEvento: false, omitirNoRetorno: [], filaEvento: [], filaInut: [], eventos: 0, inutilizacoes: 0, ultimoEvento: null, ultimaInut: null,
         autorizacoes: 0,          // quantas vezes chegou um enviNFe
         ultimaAutorizacao: null,  // { lote, nfe, verificacao, certConfere, chave, indSinc, idLote }
         caPem: fs.readFileSync(CA_ARQUIVO, 'utf8'), caArquivo: CA_ARQUIVO, segurar: [],
@@ -130,8 +130,8 @@ async function iniciarSefazFalsa() {
         const nProt = ok ? '9' + String(++seq).padStart(14, '0') : '';
         const motivos = { 135: 'Evento registrado e vinculado a NF-e', 136: 'Evento registrado, mas nao vinculado a NF-e', 155: 'Cancelamento homologado fora de prazo', 573: 'Rejeicao: Duplicidade de evento' };
         const retEv = '<retEvento versao="1.00"><infEvento><tpAmb>2</tpAmb><verAplic>SEFAZ-FALSA</verAplic><cOrgao>' + g('cOrgao') + '</cOrgao><cStat>' + modo + '</cStat><xMotivo>' + (motivos[modo] || 'Rejeicao configurada')
-            + '</xMotivo><chNFe>' + (F.chaveRetorno || g('chNFe')) + '</chNFe><tpEvento>' + g('tpEvento') + '</tpEvento><xEvento>Evento</xEvento><nSeqEvento>' + g('nSeqEvento') + '</nSeqEvento><CNPJDest>98765432000110</CNPJDest>'
-            + '<dhRegEvento>2026-12-17T10:30:00-03:00</dhRegEvento>' + (nProt ? '<nProt>' + nProt + '</nProt>' : '') + '</infEvento></retEvento>';
+            + '</xMotivo>' + (F.omitirNoRetorno.includes('chNFe') ? '' : '<chNFe>' + (F.chaveRetorno || g('chNFe')) + '</chNFe>') + (F.omitirNoRetorno.includes('tpEvento') ? '' : '<tpEvento>' + g('tpEvento') + '</tpEvento>') + '<xEvento>Evento</xEvento>' + (F.omitirNoRetorno.includes('nSeqEvento') ? '' : '<nSeqEvento>' + g('nSeqEvento') + '</nSeqEvento>') + '<CNPJDest>98765432000110</CNPJDest>'
+            + '<dhRegEvento>2026-12-17T10:30:00-03:00</dhRegEvento>' + (nProt && !F.semNProtEvento ? '<nProt>' + nProt + '</nProt>' : '') + '</infEvento></retEvento>';
         return soap(res, 200, '<retEnvEvento xmlns="' + NS + '" versao="1.00"><idLote>' + (F.ultimoEvento.idLote || '1') + '</idLote><tpAmb>2</tpAmb><verAplic>SEFAZ-FALSA</verAplic><cOrgao>' + g('cOrgao')
             + '</cOrgao><cStat>128</cStat><xMotivo>Lote de Evento Processado</xMotivo>' + retEv + '</retEnvEvento>', ns);
     }
@@ -192,8 +192,8 @@ async function iniciarSefazFalsa() {
             }
             if (sv === 'NFeAutorizacao4' && action === ns + '/nfeAutorizacaoLote') return F.atrasoMs > 0 ? setTimeout(() => autorizacao(req, res, msg, pc, ns), F.atrasoMs) : autorizacao(req, res, msg, pc, ns);
             if (sv === 'NFeConsultaProtocolo4' && action === ns + '/nfeConsultaNF') return consulta(res, msg, ns);
-            if (sv === 'NFeRecepcaoEvento4' && action === ns + '/nfeRecepcaoEvento') return evento(req, res, msg, pc, ns);
-            if (sv === 'NFeInutilizacao4' && action === ns + '/nfeInutilizacaoNF') return inutilizacao(req, res, msg, pc, ns);
+            if (sv === 'NFeRecepcaoEvento4' && action === ns + '/nfeRecepcaoEvento') return F.atrasoEventoMs > 0 ? setTimeout(() => evento(req, res, msg, pc, ns), F.atrasoEventoMs) : evento(req, res, msg, pc, ns);
+            if (sv === 'NFeInutilizacao4' && action === ns + '/nfeInutilizacaoNF') return F.atrasoEventoMs > 0 ? setTimeout(() => inutilizacao(req, res, msg, pc, ns), F.atrasoEventoMs) : inutilizacao(req, res, msg, pc, ns);
             return falha(res, 404, 'servico desconhecido');
         });
     });
