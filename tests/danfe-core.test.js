@@ -177,6 +177,22 @@ test('danfeHtml: textos, chave agrupada, folha, tarja de homologacao e CSOSN', (
     assert.ok(prod.includes('Folha 1/1'));
 });
 
+test('danfeHtml: opcao cancelada poe a tarja NF-e CANCELADA em todas as folhas; sem a opcao nao aparece', () => {
+    let { xml } = proc('simples', base());
+    assert.ok(!D.danfeHtml(xml).includes('NF-e CANCELADA'));
+    assert.ok(!D.danfeHtml(xml, { cancelada: false }).includes('NF-e CANCELADA'));
+    const um = D.danfeHtml(xml, { cancelada: true });
+    assert.strictEqual(um.split('>NF-e CANCELADA<').length - 1, 1);
+    assert.ok(um.includes('SEM VALOR FISCAL — AMBIENTE'), 'a tarja de homologacao continua');
+    const det = /<det nItem="1">[\s\S]*?<\/det>/.exec(xml)[0];
+    const muitos = Array.from({ length: 120 }, (_, i) => det.replace('nItem="1"', 'nItem="' + (i + 1) + '"')).join('');
+    xml = xml.replace(/<det nItem=[\s\S]*<\/det>/, muitos);
+    const h = D.danfeHtml(xml, { cancelada: true });
+    assert.strictEqual((h.match(/<section class="danfe-folha"/g) || []).length, 3);
+    assert.strictEqual(h.split('>NF-e CANCELADA<').length - 1, 3);
+    assert.ok(D.TARJA_CANCELADA === 'NF-e CANCELADA');
+});
+
 test('danfeHtml: Regime Normal mostra origem+CST na coluna CST', () => {
     const h = D.danfeHtml(proc('normal', base({ icms_cod: '00', icms_aliq: '18', ibscbs_cst: '000', cclasstrib: '000001', pis_cst: '01', pis_aliq: '0,65', cofins_cst: '01', cofins_aliq: '3' })).xml);
     assert.ok(/<td[^>]*>000<\/td>/.test(h));

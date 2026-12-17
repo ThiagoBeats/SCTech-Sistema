@@ -6,6 +6,7 @@
 (function (raiz) {
 
     const TARJA_HOMOLOG = 'SEM VALOR FISCAL — AMBIENTE DE HOMOLOGAÇÃO';
+    const TARJA_CANCELADA = 'NF-e CANCELADA';
     const FRASE_CONSULTA = 'Consulta de autenticidade no portal nacional da NF-e www.nfe.fazenda.gov.br/portal ou no site da Sefaz Autorizadora';
     const ROT_FRETE = {
         '0': '0 - Contratação do frete por conta do remetente (CIF)',
@@ -254,6 +255,7 @@
         const nome = e.xNome || (opts.empresa && (opts.empresa.razao_social || opts.empresa.nome_fantasia)) || '';
         const linhaEnd = [endTxt(e), e.xBairro, [e.xMun, e.UF].filter(Boolean).join(' - '), e.CEP ? 'CEP ' + cepMasc(e.CEP) : '', e.fone ? 'Fone ' + foneMasc(e.fone) : ''].filter(Boolean).join(' · ');
         const tarja = homolog ? '<div class="danfe-tarja" style="margin:0 0 3px;padding:3px;border:2px solid #c62828;color:#c62828;text-align:center;font-weight:900;font-size:12px;letter-spacing:.5px">' + esc(TARJA_HOMOLOG) + '</div>' : '';
+        const cancelada = opts.cancelada ? '<div class="danfe-tarja-cancelada" style="margin:0 0 3px;padding:4px;background:#c62828;color:#fff;text-align:center;font-weight:900;font-size:16px;letter-spacing:1px;-webkit-print-color-adjust:exact;print-color-adjust:exact">' + esc(TARJA_CANCELADA) + '</div>' : '';
         const canhoto = folha === 1
             ? '<table style="width:100%;border-collapse:collapse;table-layout:fixed;margin-bottom:3px"><tr>'
             + '<td style="border:' + BORDA + ';padding:2px 3px;vertical-align:top"><div style="font-size:8px">RECEBEMOS DE ' + esc(nome) + ' OS PRODUTOS CONSTANTES DA NOTA FISCAL ELETRÔNICA INDICADA AO LADO</div>'
@@ -279,7 +281,7 @@
         ]) + tabela([
             campo('Inscrição estadual', e.IE, '33%') + campo('Inscrição estadual do substituto tributário', '', '33%') + campo('CNPJ', docMasc(e.CNPJ), '')
         ]);
-        return tarja + canhoto + bloco1 + bloco2;
+        return cancelada + tarja + canhoto + bloco1 + bloco2;
     }
 
     const volTxt = v => !v ? '' : [v.qVol ? v.qVol + (v.esp ? ' ' + v.esp : '') : v.esp, v.pesoB ? 'Bruto ' + num(v.pesoB, 3) + ' kg' : '', v.pesoL ? 'Líq. ' + num(v.pesoL, 3) + ' kg' : ''].filter(Boolean).join(' · ');
@@ -325,6 +327,7 @@
     }
 
     // nfeProc (texto) -> HTML do DANFE (uma <section> A4 por folha, com quebra de pagina). '' sem nota autorizada.
+    // opts.cancelada: true -> tarja "NF-e CANCELADA" no topo de toda folha (o nfeProc guardado continua sendo o autorizado).
     function danfeHtml(xml, opts) {
         const d = lerNfeProc(xml);
         if (!d) return '';
@@ -343,7 +346,7 @@
         return '<div class="danfe">' + css + folhas + '</div>';
     }
 
-    const api = { lerNfeProc, code128c, barrasSvg, paginar, danfeHtml, PADROES, TARJA_HOMOLOG, FRASE_CONSULTA, ROT_FRETE, ITENS_PRIMEIRA, ITENS_DEMAIS, RESERVA_ADICIONAIS, linhasDoItem, folhasDoDanfe, numeroNf, chaveGrupos };
+    const api = { lerNfeProc, code128c, barrasSvg, paginar, danfeHtml, PADROES, TARJA_HOMOLOG, TARJA_CANCELADA, FRASE_CONSULTA, ROT_FRETE, ITENS_PRIMEIRA, ITENS_DEMAIS, RESERVA_ADICIONAIS, linhasDoItem, folhasDoDanfe, numeroNf, chaveGrupos };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     if (raiz) raiz.DanfeCore = api;
 })(typeof window !== 'undefined' ? window : null);
