@@ -141,6 +141,7 @@
     // ---------- DPS ----------
     // montarDps({ pedido, cliente, empresa, fiscal, numero, agora, tomadorIbge, localIbge, tomador, discriminacao })
     //  -> { ok:true, id, xml, avisos, numero, serie, ibgeAjuste } | { ok:false, erros:[texto] }
+    //  valor: centavos (opcional); ausente = total do pedido. Com a NF-e ligada a tela passa so o valor do servico.
     //  fiscal: sc_empresa.fiscal SALVO. tomador/discriminacao: ajustes feitos na tela (so desta nota).
     //  Valida a configuracao fiscal (sem o certificado, que a tela e o servidor conferem).
     function montarDps(o) {
@@ -159,7 +160,7 @@
         else erros.push('Dados da Empresa: informe o CNPJ do prestador.');
 
         // valor
-        const total = totalPedido(pedido);
+        const total = o.valor != null ? Math.max(0, Math.round(Number(o.valor) || 0)) : totalPedido(pedido);
         if (!(total > 0)) erros.push('O pedido não tem valor para emitir a nota.');
 
         // numeracao

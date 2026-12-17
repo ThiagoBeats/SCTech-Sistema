@@ -272,3 +272,12 @@ test('discriminacao: texto muito longo resume como Ambientes quando mistura cort
     const t = D.discriminacao({ id: 11, valor: 8000, ambientes: muitos }, N.padrao());
     assert.ok(t.includes('Ambientes — 80 ambientes — R$ 8.000,00'));
 });
+
+test('montarDps: valor (centavos) substitui o total do pedido em vServ; sem valor e o total do pedido', () => {
+    assert.ok(montar({ valor: 54000 }).xml.includes('<vServ>540.00</vServ>'));
+    assert.ok(montar().xml.includes('<vServ>3450.00</vServ>'));
+    assert.ok(montar({ valor: undefined }).xml.includes('<vServ>3450.00</vServ>'));
+    const r = montar({ valor: 0 });
+    assert.strictEqual(r.ok, false);
+    assert.ok(r.erros.includes('O pedido não tem valor para emitir a nota.'));
+});

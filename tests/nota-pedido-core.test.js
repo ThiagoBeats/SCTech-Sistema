@@ -113,7 +113,7 @@ test('tributos', () => {
     assert.strictEqual(N.tributos(l, cst({ icms_cod: '90', icms_aliq: '18,5' }), 'normal').icms, 1850);
     const r20 = N.tributos(l, cst({ icms_cod: '20', icms_aliq: '18', icms_red_bc: '50' }), 'normal');
     assert.strictEqual(r20.icms, 900);
-    assert.strictEqual(r20.icms_red_bc, 5000);
+    assert.strictEqual(r20.bc_icms, 5000);
     assert.strictEqual(N.tributos(l, cst({ icms_cod: '101', cred_sn: '2,5' }), 'simples').cred_sn, 250);
     const r102 = N.tributos(l, cst({ icms_cod: '102' }), 'simples');
     assert.deepStrictEqual([r102.icms, r102.cred_sn], [0, 0]);
@@ -122,7 +122,7 @@ test('tributos', () => {
     assert.strictEqual(N.tributos(l, cst({ pis_cst: '01', pis_aliq: '1,65' }), 'simples').pis, 165);
     assert.strictEqual(N.tributos({ valor: 10000, desconto: 0, quantidade: 3 }, cst({ pis_cst: '03', pis_aliq: '0,50', cofins_cst: '03', cofins_aliq: '0,50' }), 'simples').pis, 150);
     assert.strictEqual(N.tributos({ valor: 10000, desconto: 2000, quantidade: 1 }, cst({ icms_cod: '00', icms_aliq: '10' }), 'normal').icms, 800);
-    assert.deepStrictEqual(N.tributos(l, null, 'simples'), { base: 10000, icms: 0, icms_red_bc: 0, cred_sn: 0, ipi: 0, pis: 0, cofins: 0 });
+    assert.deepStrictEqual(N.tributos(l, null, 'simples'), { base: 10000, icms: 0, bc_icms: 0, cred_sn: 0, ipi: 0, pis: 0, cofins: 0 });
 });
 
 test('montar: nota completa, CFOP pela UF, totais, sem bloqueios', () => {
@@ -187,7 +187,12 @@ test('montar: persiana com usa_produto — nome da persiana, codigos do alvo', (
 test('discriminacaoServico', () => {
     const f = { servico: { descricao_padrao: 'Instalação de cortinas' } };
     assert.strictEqual(N.discriminacaoServico({ id: 7, maoObra: 600 }, f, { bruto: 60000, desconto: 6000, valor: 54000 }),
-        'Instalação de cortinas\nMão de obra / instalação — R$ 600,00\nDesconto — R$ -60,00\nPedido #7');
+        'Instalação de cortinas\nMão de obra / instalação — R$ 600,00\nDesconto — -R$ 60,00\nPedido #7');
     assert.strictEqual(N.discriminacaoServico({ id: 7 }, f, { bruto: 60000, desconto: 0, valor: 60000 }),
         'Instalação de cortinas\nMão de obra / instalação — R$ 600,00\nPedido #7');
+});
+
+test('dividir: desconto da mao de obra nunca passa dela (servico.valor >= 0)', () => {
+    const r = N.dividir({ valor: 0, maoObra: 100, desconto_valor: 500, ambientes: [] }, ESTADO);
+    assert.deepStrictEqual(r.servico, { bruto: 10000, desconto: 10000, valor: 0 });
 });

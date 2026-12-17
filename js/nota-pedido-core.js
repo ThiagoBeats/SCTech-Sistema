@@ -135,7 +135,7 @@
         const V = cent(ped.valor);
 
         const den = BigInt(B + M);
-        const dM = den > 0n ? Number((2n * BigInt(D) * BigInt(M) + den) / (2n * den)) : 0;
+        const dM = den > 0n ? Math.min(M, Number((2n * BigInt(D) * BigInt(M) + den) / (2n * den))) : 0;
         const servico = { bruto: M, desconto: dM, valor: M - dM };
 
         let produtos = { bruto: B, desconto: 0, valor: 0 };
@@ -165,9 +165,9 @@
     }
 
     // ---------- tributos ----------
-    // base = valor - desconto. icms_red_bc = base do ICMS já reduzida (só CST 20), em centavos.
+    // base = valor - desconto. bc_icms = base do ICMS já reduzida (só CST 20), em centavos.
     function tributos(linha, produto, regime) {
-        const r = { base: 0, icms: 0, icms_red_bc: 0, cred_sn: 0, ipi: 0, pis: 0, cofins: 0 };
+        const r = { base: 0, icms: 0, bc_icms: 0, cred_sn: 0, ipi: 0, pis: 0, cofins: 0 };
         linha = linha || {};
         r.base = (Number(linha.valor) || 0) - (Number(linha.desconto) || 0);
         if (!produto) return r;
@@ -183,7 +183,7 @@
             else if (cod === '20' && !Number.isNaN(aliq)) {
                 const red = numero(produto.icms_red_bc);
                 if (!Number.isNaN(red)) {
-                    r.icms_red_bc = arred(base * (100 - red) / 100);
+                    r.bc_icms = arred(base * (100 - red) / 100);
                     r.icms = arred(base * (100 - red) * aliq / 10000);
                 }
             }
@@ -280,7 +280,7 @@
         const s = servico || { bruto: Math.max(0, cent(ped.maoObra)), desconto: 0 };
         const cab = t(f.servico && f.servico.descricao_padrao) || (f.descricao_padrao ? t(f.descricao_padrao) : '');
         const linhas = [cab, 'Mão de obra / instalação — ' + dinheiro(s.bruto)];
-        if (s.desconto > 0) linhas.push('Desconto — R$ -' + brl(s.desconto));
+        if (s.desconto > 0) linhas.push('Desconto — ' + dinheiro(-s.desconto));
         linhas.push('Pedido #' + (ped.id == null ? '' : ped.id));
         return linhas.filter(Boolean).join('\n');
     }

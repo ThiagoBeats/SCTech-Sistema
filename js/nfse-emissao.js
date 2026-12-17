@@ -57,28 +57,37 @@ const NfseEmissao = (() => {
         return tomIbge;
     }
 
+    const MSG_SEM_SERVICO = 'Este pedido não tem mão de obra/instalação: não há NFS-e.';
+    // Com "A empresa emite NF-e" ligada, a NFS-e leva so o servico (mao de obra - sua parte do desconto); desligada: null = total do pedido.
+    function servicoDe(ped, emp) {
+        if (typeof NotaPedidoCore === 'undefined' || !NotaPedidoCore.emiteNfe(emp)) return null;
+        return NotaPedidoCore.dividir(ped, emp.produtos_fiscais).servico;
+    }
+
     function situacao(numero) {
         const ped = pedidoDe(est.pedidoId);
         const emp = getEmpresa();
+        const servico = servicoDe(ped, emp);
         const fiscal = emp.fiscal || null;   // SALVO
         const cfgV = NfseConfigCore.validar(fiscal, { certificado: emp.certificado || null });
         const dps = NfseDpsCore.montarDps({
             pedido: ped, cliente: clienteDe(ped), empresa: emp, fiscal, agora: new Date(),
             tomadorIbge: v('ne-tom-ibge'), localIbge: localIbgeAtual(ped), tomador: tomadorDaTela(), discriminacao: v('ne-desc'),
-            numero: numero != null ? numero : undefined
+            numero: numero != null ? numero : undefined, valor: servico ? servico.valor : undefined
         });
         const cfgSet = new Set(cfgV.faltando);
-        const nota = dps.ok ? [] : dps.erros.filter(e => !cfgSet.has(e));
-        return { ped, emp, fiscal, cfg: cfgV.faltando, nota, dps };
+        let nota = dps.ok ? [] : dps.erros.filter(e => !cfgSet.has(e));
+        if (servico && servico.valor === 0) nota = [MSG_SEM_SERVICO].concat(nota.filter(e => e !== 'O pedido não tem valor para emitir a nota.'));
+        return { ped, emp, fiscal, cfg: cfgV.faltando, nota, dps, servico };
     }
 
     // ---------- desenho ----------
     function resumoValores(s) {
-        const total = Math.round((Number(s.ped.valor) || 0) * 100);
+        const total = s.servico ? s.servico.valor : Math.round((Number(s.ped.valor) || 0) * 100);
         const f = NfseConfigCore.aplicarMunicipio(s.fiscal, localIbgeAtual(s.ped) || (s.fiscal && s.fiscal.municipio_ibge));
         const r = NfseConfigCore.regras(f);
         const linhas = [];
-        linhas.push(['Total do pedido (valor da nota)', NfseDpsCore.dinheiro(total)]);
+        linhas.push([s.servico ? 'Serviço do pedido (valor da nota)' : 'Total do pedido (valor da nota)', NfseDpsCore.dinheiro(total)]);
         const retido = r.retencaoPermitida && (f.iss.tp_ret === '2' || f.iss.tp_ret === '3');
         if (r.aliquota !== 'proibida' && f.iss.aliquota != null) linhas.push(['ISS', 'alíquota ' + String(f.iss.aliquota).replace('.', ',') + '%' + (retido ? ', retido pelo tomador' : ', não retido')]);
         else linhas.push(['ISS', 'alíquota não informada na nota (a Receita calcula conforme o regime)' + (retido ? ', retido pelo tomador' : '')]);
@@ -145,7 +154,8 @@ const NfseEmissao = (() => {
         const f = NfseConfigCore.normalizar(emp.fiscal);
         const tom = NfseDpsCore.tomadorDoPedido(ped, clienteDe(ped), emp, null);
         est = { pedidoId: ped.id, ibgeLocal: '', enviando: false };
-        dg('emissao_abrir', { pedidoId: ped.id, ambiente: f.ambiente, valor: ped.valor, tentativas: NfseEnvioCore.tentativas(ped).map(tentDg) });
+        const servico = servicoDe(ped, emp);
+        dg('emissao_abrir', { pedidoId: ped.id, ambiente: f.ambiente, valor: servico ? servico.valor / 100 : ped.valor, apenasServico: servico ? true : undefined, tentativas: NfseEnvioCore.tentativas(ped).map(tentDg) });
         const testes = f.ambiente !== 'producao';
         const anexadas = typeof _nfNotas === 'function' ? _nfNotas().filter(n => String(n.pedido_id) === String(ped.id)).length : 0;
         const local = f.local_prestacao === 'empresa' ? 'Sede da empresa (' + esc(f.municipio_nome || f.municipio_ibge || '—') + ')' : 'Local da instalação (município do endereço do cliente)';
@@ -189,7 +199,7 @@ const NfseEmissao = (() => {
                 <button type="button" class="btn btn-outline" onclick="_nfFechar('${ID}')">Fechar</button>
                 <button type="button" class="btn btn-success" id="ne-emitir" onclick="NfseEmissao.emitir()" disabled>Emitir NFS-e</button>
             </div>`, 820);
-        document.getElementById('ne-desc').value = NfseDpsCore.discriminacao(ped, f);
+        document.getElementById('ne-desc').value = servico ? NotaPedidoCore.discriminacaoServico(ped, f, servico) : NfseDpsCore.discriminacao(ped, f);
         const o = document.getElementById(ID);
         o.addEventListener('input', e => {
             if (e.target.id === 'ne-tom-cep') { const ib = document.getElementById('ne-tom-ibge'); if (ib) ib.value = ''; }
