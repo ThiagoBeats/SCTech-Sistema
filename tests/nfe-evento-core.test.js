@@ -16,7 +16,7 @@ const assinar = (xml, raizNome, infNome) => X.assinar(xml, { chavePem: cred.chav
 const CHAVE = '42261212345678000195550010000000011123456780';
 const CNPJ = '12345678000195';
 const NPROT = '142260000000001';
-const DH = new Date('2026-12-17T15:00:00Z'); // 12:00 em Brasilia (menos a margem de 2 min -> 11:58)
+const DH = new Date('2026-12-17T15:00:00Z'); // 12:00 em Brasilia, sem margem
 const JUST = 'Nota emitida com valor errado pelo vendedor';
 
 test('cancelamento: Id, campos e ordem do XSD; passa no XSD assinado e dentro do lote', async () => {
@@ -24,7 +24,7 @@ test('cancelamento: Id, campos e ordem do XSD; passa no XSD assinado e dentro do
     assert.strictEqual(r.id, 'ID110111' + CHAVE + '01');
     assert.ok(!r.erros, JSON.stringify(r.erros));
     assert.ok(r.xml.includes('<infEvento Id="' + r.id + '">'));
-    assert.ok(r.xml.includes('<cOrgao>42</cOrgao><tpAmb>2</tpAmb><CNPJ>' + CNPJ + '</CNPJ><chNFe>' + CHAVE + '</chNFe><dhEvento>2026-12-17T11:58:00-03:00</dhEvento><tpEvento>110111</tpEvento><nSeqEvento>1</nSeqEvento><verEvento>1.00</verEvento>'));
+    assert.ok(r.xml.includes('<cOrgao>42</cOrgao><tpAmb>2</tpAmb><CNPJ>' + CNPJ + '</CNPJ><chNFe>' + CHAVE + '</chNFe><dhEvento>2026-12-17T12:00:00-03:00</dhEvento><tpEvento>110111</tpEvento><nSeqEvento>1</nSeqEvento><verEvento>1.00</verEvento>'));
     assert.ok(r.xml.includes('<detEvento versao="1.00"><descEvento>Cancelamento</descEvento><nProt>' + NPROT + '</nProt><xJust>' + JUST + '</xJust></detEvento>'));
     const ass = assinar(r.xml, 'evento', 'infEvento');
     const v = await validar(ass, 'eventoCancNFe');
@@ -67,6 +67,28 @@ test('CC-e: Id com nSeq de 2 digitos, xCondUso exato; passa no XSD assinado e no
     assert.deepStrictEqual(v.erros, []);
     const w = await validar(E.envolverLote(ass, '123456789012345'), 'envCCe');
     assert.deepStrictEqual(w.erros, []);
+});
+
+test('dhEvento: nao fica antes da autorizacao (dhRecbto); depois dela vale o instante exato', () => {
+    const base = { chave: CHAVE, cnpj: CNPJ, nProt: NPROT, justificativa: JUST };
+    const dh = x => x.xml.match(/<dhEvento>([^<]*)</)[1];
+    const antes = E.montarCancelamento({ ...base, dhEvento: new Date('2026-12-17T15:00:40Z'), dhRecbto: '2026-12-17T12:00:50-03:00' });
+    assert.strictEqual(dh(antes), '2026-12-17T12:00:50-03:00');
+    const depois = E.montarCancelamento({ ...base, dhEvento: new Date('2026-12-17T15:00:40Z'), dhRecbto: '2026-12-17T12:00:10-03:00' });
+    assert.strictEqual(dh(depois), '2026-12-17T12:00:40-03:00');
+    const cce = E.montarCce({ chave: CHAVE, cnpj: CNPJ, correcao: 'a'.repeat(20), nSeq: 1, dhEvento: new Date('2026-12-17T15:00:40Z'), dhRecbto: '2026-12-17T12:00:50-03:00' });
+    assert.strictEqual(dh(cce), '2026-12-17T12:00:50-03:00');
+    assert.strictEqual(dh(E.montarCancelamento({ ...base, dhEvento: new Date('2026-12-17T15:00:40Z'), dhRecbto: 'lixo' })), '2026-12-17T12:00:40-03:00');
+});
+
+test('aplicarCce guarda a sequencia enviada; nao grava duas vezes a mesma', () => {
+    const t = AUT();
+    const a = E.aplicarCce(t, REG, 'correcao enviada como 3', DH, 3);
+    assert.strictEqual(a.seq, 3);
+    assert.strictEqual(E.aplicarCce(t, { ...REG, nSeq: 3 }, 'repetida aqui ok', DH).motivo, 'duplicada');
+    assert.strictEqual(E.aplicarCce(t, { ...REG, nSeq: 4 }, 'quarta carta aqui', DH).seq, 4);
+    assert.strictEqual(t.cces.length, 2);
+    assert.strictEqual(E.aplicarCce(t, REG, 'fora do limite ok', DH, 21).motivo, 'limite');
 });
 
 test('CC-e: COND_USO e o 2o texto do enum do XSD; limites de correcao e sequencia', () => {
@@ -170,6 +192,9 @@ test('conflitoFaixa: numero usado, sobreposicao com inutilizacao (mesma serie), 
     assert.match(E.conflitoFaixa({ serie: 1, inicio: 100, fim: 10100 }, usados, inut), /10\.000/);
     assert.strictEqual(E.conflitoFaixa({ serie: 1, inicio: 100, fim: 10099 }, usados, inut), null);
     assert.ok(E.conflitoFaixa({ serie: 1, inicio: 'a', fim: 5 }, usados, inut));
+    assert.ok(E.conflitoFaixa({ inicio: 1, fim: 5 }, usados, inut), 'sem serie');
+    assert.ok(E.conflitoFaixa({ serie: 'x', inicio: 1, fim: 5 }, usados, inut));
+    assert.ok(E.conflitoFaixa({ serie: 1, inicio: 999999990, fim: 1000000000 }, usados, inut));
 });
 
 const AUT = () => ({ id: CHAVE, status: 'autorizada', protocolo: NPROT, dh_recbto: '2026-12-17T10:00:00-03:00' });

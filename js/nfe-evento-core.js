@@ -11,7 +11,7 @@
 // e SO gravam em 'registrado'. Devolvem { gravou: true, ... } ou { gravou: false, motivo, mensagem }, com motivo:
 //   'rejeitado' | 'duplicidade' | 'desconhecido' | 'nao_enviado' (resultado do servidor, nada gravado; duplicidade/desconhecido
 //   pedem "Verificar na SEFAZ"), 'nao_autorizada' (tentativa nao esta autorizada), 'ja_cancelada', 'cancelada' (CC-e em nota cancelada),
-//   'limite' (CC-e: 20 cartas ja registradas).
+//   'limite' (CC-e: 20 cartas ja registradas), 'duplicada' (CC-e: essa sequencia ja esta guardada).
 // Global: NfeEventoCore.
 (function (raiz) {
 
@@ -40,11 +40,22 @@
     function ufSemInutilizacao(uf) { return UF_SEM_INUT.indexOf(ufSigla(uf)) >= 0; }
 
     // ---------- eventos (cancelamento / CC-e) ----------
-    function montarEvento({ tpEvento, chave, cnpj, nSeq, dhEvento, det }) {
+    // dhEvento: instante exato em -03:00, SEM margem para tras (a SEFAZ recusa evento anterior a autorizacao). Com dhRecbto
+    // (autorizacao, ISO com fuso) o evento nunca fica antes dela: dhEvento = max(dhEvento, dhRecbto).
+    function dhEventoFmt(dhEvento, dhRecbto) {
+        let ms = dhEvento.getTime();
+        const rec = Date.parse(t(dhRecbto));
+        if (!isNaN(rec) && rec > ms) ms = rec;
+        const l = new Date(ms - 3 * 3600 * 1000);
+        return l.getUTCFullYear() + '-' + p2(l.getUTCMonth() + 1) + '-' + p2(l.getUTCDate())
+            + 'T' + p2(l.getUTCHours()) + ':' + p2(l.getUTCMinutes()) + ':' + p2(l.getUTCSeconds()) + '-03:00';
+    }
+
+    function montarEvento({ tpEvento, chave, cnpj, nSeq, dhEvento, dhRecbto, det }) {
         const id = 'ID' + tpEvento + chave + p2(nSeq);
         const xml = '<evento xmlns="' + NS + '" versao="1.00"><infEvento Id="' + id + '">'
             + el('cOrgao', chave.slice(0, 2)) + el('tpAmb', '2') + el('CNPJ', cnpj) + el('chNFe', chave)
-            + el('dhEvento', XC.dataHora(dhEvento)) + el('tpEvento', tpEvento) + el('nSeqEvento', String(nSeq)) + el('verEvento', '1.00')
+            + el('dhEvento', dhEventoFmt(dhEvento, dhRecbto)) + el('tpEvento', tpEvento) + el('nSeqEvento', String(nSeq)) + el('verEvento', '1.00')
             + '<detEvento versao="1.00">' + det + '</detEvento></infEvento></evento>';
         return { xml, id };
     }
@@ -66,7 +77,7 @@
         const just = txt(a.justificativa);
         if (just.length < 15 || just.length > 255) erros.push('A justificativa do cancelamento deve ter de 15 a 255 caracteres.');
         if (erros.length) return { erros };
-        return montarEvento({ tpEvento: '110111', chave: t(a.chave), cnpj: soDig(a.cnpj), nSeq, dhEvento: a.dhEvento,
+        return montarEvento({ tpEvento: '110111', chave: t(a.chave), cnpj: soDig(a.cnpj), nSeq, dhEvento: a.dhEvento, dhRecbto: a.dhRecbto,
             det: el('descEvento', 'Cancelamento') + el('nProt', nProt) + el('xJust', just) });
     }
 
@@ -79,7 +90,7 @@
         const corr = txt(a.correcao);
         if (corr.length < 15 || corr.length > 1000) erros.push('A correção deve ter de 15 a 1000 caracteres.');
         if (erros.length) return { erros };
-        return montarEvento({ tpEvento: '110110', chave: t(a.chave), cnpj: soDig(a.cnpj), nSeq, dhEvento: a.dhEvento,
+        return montarEvento({ tpEvento: '110110', chave: t(a.chave), cnpj: soDig(a.cnpj), nSeq, dhEvento: a.dhEvento, dhRecbto: a.dhRecbto,
             det: el('descEvento', 'Carta de Correcao') + el('xCorrecao', corr) + el('xCondUso', COND_USO) });
     }
 
@@ -123,7 +134,8 @@
     function conflitoFaixa(faixa, usados, inutilizacoes) {
         const f = faixa || {};
         const ini = inteiro(f.inicio), fim = inteiro(f.fim);
-        if (!(ini >= 1) || !(fim >= 1)) return 'Informe o número inicial e o final (inteiros a partir de 1).';
+        if (!(ini >= 1 && ini <= 999999999) || !(fim >= 1 && fim <= 999999999)) return 'Informe o número inicial e o final (inteiros de 1 a 999999999).';
+        if (!(inteiro(f.serie) >= 0 && inteiro(f.serie) <= 999)) return 'Série inválida (0 a 999).';
         if (fim < ini) return 'O número final não pode ser menor que o inicial.';
         if (fim - ini + 1 > MAX_FAIXA) return 'A faixa não pode ter mais de 10.000 números.';
         const serie = inteiro(f.serie);
@@ -175,14 +187,17 @@
         return { gravou: true, cancelamento: tentativa.cancelamento };
     }
 
-    function aplicarCce(tentativa, retorno, texto, agora) {
+    // nSeq: a sequencia que foi ENVIADA (senao retorno.nSeq, senao a proxima livre).
+    function aplicarCce(tentativa, retorno, texto, agora, nSeq) {
         const r = retorno || {};
         if (!tentativa) return recusa('nao_autorizada', 'Só é possível enviar carta de correção a uma NF-e autorizada.', r);
         if (tentativa.status === 'cancelada') return recusa('cancelada', 'Nota cancelada: não aceita carta de correção.', r);
         if (tentativa.status !== 'autorizada') return recusa('nao_autorizada', 'Só é possível enviar carta de correção a uma NF-e autorizada.', r);
-        const seq = proximaSeqCce(tentativa);
-        if (seq == null) return recusa('limite', 'Esta NF-e já tem 20 cartas de correção (o máximo).', r);
+        const dado = nSeq != null ? inteiro(nSeq) : r.nSeq != null ? inteiro(r.nSeq) : null;
+        const seq = dado != null ? dado : proximaSeqCce(tentativa);
+        if (seq == null || !(seq >= 1 && seq <= MAX_CCE)) return recusa('limite', 'Esta NF-e já tem 20 cartas de correção (o máximo).', r);
         if (r.resultado !== 'registrado') return recusa(r.resultado || 'desconhecido', null, r);
+        if ((tentativa.cces || []).some(c => Number(c.seq) === seq)) return recusa('duplicada', 'Esta carta de correção já está registrada.', r);
         const cce = { seq, texto: txt(texto), protocolo: t(r.protocolo), dh: t(r.dhRegEvento) || iso(agora), xml_proc: r.xml_proc || '' };
         tentativa.cces = (tentativa.cces || []).concat([cce]);
         return { gravou: true, seq, cce };
