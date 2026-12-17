@@ -197,3 +197,22 @@ test('nova emissao reserva o numero depois da faixa inutilizada', async ({ page 
     expect(e.nfe.proximo_numero).toBe(5);
     expect(e.nfe.inutilizacoes).toHaveLength(1);
 });
+
+test('563 (ja inutilizada): incerto -> tenta de novo -> grava sem protocolo/XML, sem Baixar XML, e a proxima emissao pula a faixa', async ({ page }) => {
+    const ja = () => ({ json: { ok: true, resultado: 'ja_inutilizada', cStat: '563', xMotivo: 'Rejeicao: Ja existe pedido de Inutilizacao com a mesma faixa', protocolo: '', xml_proc: null, mensagem: 'A SEFAZ já tem esta faixa inutilizada (cStat 563).' } });
+    const sefaz = await sefazFalsa(page, { inutilizar: [desconhecido, ja] });
+    await abrirNfe(page, EMPRESA('SC', { proximo_numero: 1 }));
+    await preencher(page, 1, 3);
+    await page.locator('#inut-enviar').click();
+    await expect(resultado(page)).toContainText('tente de novo mais tarde');
+    await expect(page.locator('#inut-lista .inut-linha')).toHaveCount(0);
+    await page.locator('#inut-enviar').click();
+    await expect(resultado(page)).toContainText('já estava inutilizada');
+    expect(sefaz.inutilizar()).toHaveLength(2);
+    const linha = page.locator('#inut-lista .inut-linha');
+    await expect(linha).toHaveCount(1);
+    await expect(linha).toContainText('já inutilizada na SEFAZ (sem o XML aqui)');
+    await expect(linha.locator('.inut-baixar')).toHaveCount(0);
+    const g = (await lerLS(page, 'sc_empresa')).nfe.inutilizacoes;
+    expect(g[0]).toMatchObject({ serie: 1, inicio: 1, fim: 3, protocolo: '', xml_proc: '', confirmada_por_duplicidade: true, ambiente: 'homologacao' });
+});

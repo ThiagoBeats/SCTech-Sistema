@@ -148,7 +148,7 @@
         if (!l.length) { box.innerHTML = '<div class="nf-dica">Nenhuma faixa inutilizada por aqui ainda.</div>'; return; }
         box.innerHTML = '<table class="tabela" id="inut-tabela" style="width:100%;font-size:13px"><thead><tr><th>Série</th><th>Faixa</th><th>Data</th><th>Protocolo</th><th></th></tr></thead><tbody>'
             + l.map((i, k) => '<tr class="inut-linha"><td>' + esc(i.serie) + '</td><td>' + esc(i.inicio) + ' a ' + esc(i.fim) + '</td><td>' + esc(String(i.dh || '').slice(0, 10).split('-').reverse().join('/'))
-                + '</td><td>' + esc(i.protocolo) + '</td><td>' + (i.xml_proc ? '<button type="button" class="btn btn-outline btn-sm inut-baixar" data-i="' + k + '">Baixar XML</button>' : '') + '</td></tr>').join('')
+                + '</td><td>' + esc(i.protocolo) + '</td><td>' + (i.confirmada_por_duplicidade ? '<span class="nf-dica">já inutilizada na SEFAZ (sem o XML aqui)</span>' : i.xml_proc ? '<button type="button" class="btn btn-outline btn-sm inut-baixar" data-i="' + k + '">Baixar XML</button>' : '') + '</td></tr>').join('')
             + '</tbody></table>';
     }
     function baixarInutilizacao(k) {
@@ -201,17 +201,19 @@
                 break;
             }
             if (!j) { mostrar('erro', 'O servidor perdeu o certificado (foi reiniciado). Clique de novo para informar a senha.'); return; }
-            if (j.resultado === 'homologada') {
+            if (j.resultado === 'homologada' || j.resultado === 'ja_inutilizada') {
+                const dup = j.resultado === 'ja_inutilizada';
                 const emp = lerEmpresa();
                 const nfe = emp.nfe && typeof emp.nfe === 'object' ? emp.nfe : {};
                 const lista = Array.isArray(nfe.inutilizacoes) ? nfe.inutilizacoes.slice() : [];
-                lista.push({ serie: Number(faixa.serie), inicio: Number(faixa.inicio), fim: Number(faixa.fim), justificativa: val('inut-just').trim(), protocolo: j.protocolo || '',
-                    dh: j.dhRecbto || new Date().toISOString(), xml_proc: j.xml_proc || '', ambiente: 'homologacao' });
+                lista.push(Object.assign({ serie: Number(faixa.serie), inicio: Number(faixa.inicio), fim: Number(faixa.fim), justificativa: val('inut-just').trim(), protocolo: dup ? '' : (j.protocolo || ''),
+                    dh: (!dup && j.dhRecbto) || new Date().toISOString(), xml_proc: dup ? '' : (j.xml_proc || ''), ambiente: 'homologacao' }, dup ? { confirmada_por_duplicidade: true } : {}));
                 try { localStorage.setItem('sc_empresa', JSON.stringify({ ...emp, nfe: { ...nfe, inutilizacoes: lista } })); }
                 catch (e) { mostrar('erro', 'A SEFAZ inutilizou a faixa (protocolo ' + (j.protocolo || '') + '), mas não foi possível gravar: o armazenamento do navegador está cheio.'); return; }
                 renderInutilizacoes();
                 setv('inut-ini', ''); setv('inut-fim', ''); setv('inut-just', '');
-                mostrar('ok', 'Faixa ' + faixa.inicio + ' a ' + faixa.fim + ' (série ' + faixa.serie + ') inutilizada na SEFAZ (homologação). Protocolo ' + (j.protocolo || '') + '.');
+                mostrar('ok', dup ? 'Faixa ' + faixa.inicio + ' a ' + faixa.fim + ' (série ' + faixa.serie + ') já estava inutilizada na SEFAZ (homologação); registrada aqui.'
+                    : 'Faixa ' + faixa.inicio + ' a ' + faixa.fim + ' (série ' + faixa.serie + ') inutilizada na SEFAZ (homologação). Protocolo ' + (j.protocolo || '') + '.');
             } else if (j.resultado === 'desconhecido') {
                 mostrar('aviso', (j.mensagem || 'Não deu para saber se a SEFAZ inutilizou a faixa.') + ' Nada foi gravado: tente de novo mais tarde (enviar a mesma faixa outra vez é seguro: se já estiver inutilizada, a SEFAZ avisa).');
             } else if (j.resultado === 'rejeitada') {

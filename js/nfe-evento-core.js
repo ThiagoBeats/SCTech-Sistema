@@ -257,13 +257,13 @@
     // 'sctech_nfe') e faixas inutilizadas (homologadas, mesmo ambiente; limitadas a 10.000 numeros cada).
     function numerosUsados(o) {
         o = o || {};
-        const s = new Set(), serie = String(o.serie), amb = o.ambiente || 'homologacao';
+        const s = new Set(), serie = Number(o.serie), amb = o.ambiente || 'homologacao';
         (o.pedidos || []).forEach(p => (Array.isArray(p && p.nfe_tentativas) ? p.nfe_tentativas : []).forEach(x => {
-            if (x && typeof x === 'object' && x.id && String(x.serie) === serie && x.ambiente === amb) s.add(Number(x.numero));
+            if (x && typeof x === 'object' && x.id && Number(x.serie) === serie && x.ambiente === amb) s.add(Number(x.numero));
         }));
-        (o.notas || []).forEach(n => { if (n && n.tipo === 'nfe' && n.origem === 'sctech_nfe' && String(n.serie) === serie && n.ambiente === amb) s.add(Number(n.numero)); });
+        (o.notas || []).forEach(n => { if (n && n.tipo === 'nfe' && n.origem === 'sctech_nfe' && Number(n.serie) === serie && n.ambiente === amb) s.add(Number(n.numero)); });
         (o.inutilizacoes || []).forEach(i => {
-            if (!i || String(i.serie) !== serie || (i.ambiente || 'homologacao') !== amb) return;
+            if (!i || Number(i.serie) !== serie || (i.ambiente || 'homologacao') !== amb) return;
             const ini = Number(i.inicio), fim = Math.min(Number(i.fim), ini + 9999);
             for (let n = ini; n <= fim; n++) s.add(n);
         });

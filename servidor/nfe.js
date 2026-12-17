@@ -10,7 +10,7 @@
 // POST /api/nfe/evento     { uf, ambiente, xml }                  -> { ok, resultado, tpEvento, chave, nSeq, cStat, xMotivo, protocolo, dhRegEvento, xml_proc }
 //     xml = <evento> SEM assinatura (cancelamento 110111 ou carta de correcao 110110); resultado: registrado|rejeitado|duplicidade|desconhecido|nao_enviado
 // POST /api/nfe/inutilizar { uf, ambiente, xml }                  -> { ok, resultado, cStat, xMotivo, protocolo, dhRecbto, xml_proc, mensagem? }
-//     xml = <inutNFe> SEM assinatura; resultado: homologada|rejeitada|indisponivel (AC/BA/SP, HTTP 404, cStat 998)|desconhecido|nao_enviada
+//     xml = <inutNFe> SEM assinatura; resultado: homologada|ja_inutilizada (563, mesma faixa)|rejeitada|indisponivel (AC/BA/SP, HTTP 404, cStat 998)|desconhecido|nao_enviada
 // (opcional em todas: sha256 do certificado; sem ele vale o ultimo certificado carregado)
 // Respostas de negocio vem com HTTP 200; erro de uso (JSON ruim, campo faltando, producao, XML fora do XSD) vem 400/409.
 
@@ -401,6 +401,8 @@ function criarRotas(opcoes) {
         const outro = () => incerto('O retorno da SEFAZ é de outro evento (chave, tipo ou sequência diferentes); verifique na SEFAZ antes de reenviar.');
         if ((chRet && chRet !== base.chave) || (tpRet && tpRet !== base.tpEvento) || (seqRet && Number(seqRet) !== base.nSeq)) return outro();
         if (cStat === '573') return Object.assign(base, { resultado: 'duplicidade', mensagem: 'A SEFAZ já tem este evento registrado (cStat 573); verifique na SEFAZ.' });
+        // 218 = NF-e ja cancelada (talvez fora do SCTech): tratada como duplicidade, a tela oferece "Verificar na SEFAZ"
+        if (cStat === '218' && base.tpEvento === '110111') return Object.assign(base, { resultado: 'duplicidade', mensagem: 'A SEFAZ informa que esta NF-e já está cancelada (cStat 218); verifique na SEFAZ.' });
         const SUCESSO = { '110111': ['135', '155'], '110110': ['135', '136'] };
         const eSucesso = ['135', '136', '155'].indexOf(cStat) >= 0;
         if (!eSucesso) return Object.assign(base, { resultado: 'rejeitado' });
@@ -460,11 +462,13 @@ function criarRotas(opcoes) {
         Object.assign(base, { cStat, xMotivo, protocolo: texto(inf, 'nProt'), dhRecbto: texto(inf, 'dhRecbto') });
         if (!cStat) return incerto('O retorno da SEFAZ não trouxe o código de resultado; verifique na SEFAZ antes de reenviar.');
         if (cStat === '998') return indisp();
-        if (cStat !== '102') return Object.assign(base, { resultado: 'rejeitada' });
+        if (cStat !== '102' && cStat !== '563') return Object.assign(base, { resultado: 'rejeitada' });
         const ini = texto(inf, 'nNFIni'), fim = texto(inf, 'nNFFin'), serie = texto(inf, 'serie');
         if ((ini && Number(ini) !== conf.ini) || (fim && Number(fim) !== conf.fim) || (serie && Number(serie) !== conf.serie)) {
             return incerto('O retorno da SEFAZ é de outra faixa de numeração; verifique na SEFAZ antes de reenviar.');
         }
+        // 563 com a mesma serie/faixa: ja inutilizada na SEFAZ (sem protocolo nem XML aqui)
+        if (cStat === '563') return Object.assign(base, { resultado: 'ja_inutilizada', mensagem: 'A SEFAZ já tem esta faixa inutilizada (cStat 563).', xml_proc: null });
         if (!base.protocolo) return incerto('A SEFAZ informou a homologação sem o protocolo; verifique na SEFAZ antes de reenviar.');
         base.resultado = 'homologada';
         base.xml_proc = '<?xml version="1.0" encoding="UTF-8"?><procInutNFe versao="4.00" xmlns="' + NS_NFE + '">' + semDeclaracao(assinado) + ret + '</procInutNFe>';

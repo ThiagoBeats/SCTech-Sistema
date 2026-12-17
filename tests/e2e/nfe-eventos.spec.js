@@ -488,3 +488,17 @@ test('justificativa com acento, & e < sai escapada no XML do evento', async ({ p
     expect(xml).toContain('&lt;teste&gt;');
     expect(xml).not.toContain('<teste>');
 });
+
+test('218 (NF-e ja cancelada fora do SCTech): vira pendencia; "Verificar na SEFAZ" confirma e marca Cancelada', async ({ page }) => {
+    const ja = () => ({ json: { ok: true, resultado: 'duplicidade', tpEvento: '110111', chave: CHAVE, nSeq: 1, cStat: '218', xMotivo: 'Rejeicao: NF-e ja esta cancelada na base de dados da SEFAZ', protocolo: '', dhRegEvento: '', xml_proc: null } });
+    const sefaz = await sefazFalsa(page, { evento: [ja], consultar: [consulta('cancelada')] });
+    await abrirAutorizada(page);
+    await janelaNotas(page);
+    await cancelarComJustificativa(page);
+    await expect(linha(page)).toHaveAttribute('data-status', 'autorizada');
+    await expect(linha(page).locator('.nfe-verificar-canc')).toHaveText('Verificar na SEFAZ');
+    await linha(page).locator('.nfe-verificar-canc').click();
+    await expect(linha(page)).toHaveAttribute('data-status', 'cancelada');
+    expect(sefaz.eventos()).toHaveLength(1);
+    expect((await tentativaLS(page)).status).toBe('cancelada');
+});

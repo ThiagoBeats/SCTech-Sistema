@@ -282,10 +282,10 @@ test('inutilizar: rejeicao -> rejeitada; faixa diferente no retorno ou sem retor
     const A = await subir();
     try {
         await A.certificado();
-        A.F.cStatInut = '563';
+        A.F.cStatInut = '215';
         let r = await inutilizar(A, 'SC', inut('SC'));
         assert.strictEqual(r.json.resultado, 'rejeitada');
-        assert.strictEqual(r.json.cStat, '563');
+        assert.strictEqual(r.json.cStat, '215');
         assert.strictEqual(r.json.xml_proc, null);
         A.F.cStatInut = '102'; A.F.iniRetorno = '50';
         r = await inutilizar(A, 'SC', inut('SC'));
@@ -339,5 +339,30 @@ test('inutilizar: dois envios iguais ao mesmo tempo -> exatamente um chega a SEF
         assert.strictEqual(rs.filter(r => r.status === 409 && r.json.erro === 'em_andamento').length, 1, rs.map(r => r.texto).join(' | '));
         assert.strictEqual(rs.filter(r => r.json.resultado === 'homologada').length, 1);
         assert.strictEqual(A.F.inutilizacoes, 1);
+    } finally { await A.fechar(); }
+});
+
+test('inutilizar: 563 com a mesma faixa -> ja_inutilizada (sem protocolo/xml); faixa diferente no retorno -> desconhecido', async () => {
+    const A = await subir();
+    try {
+        await A.certificado();
+        A.F.cStatInut = '563';
+        let r = await inutilizar(A, 'SC', inut('SC'));
+        assert.strictEqual(r.json.resultado, 'ja_inutilizada', r.texto);
+        assert.strictEqual(r.json.cStat, '563');
+        assert.strictEqual(r.json.xml_proc, null);
+        A.F.iniRetorno = '50';
+        assert.strictEqual((await inutilizar(A, 'SC', inut('SC'))).json.resultado, 'desconhecido');
+    } finally { await A.fechar(); }
+});
+test('evento: 218 (NF-e ja cancelada) no cancelamento -> duplicidade', async () => {
+    const A = await subir();
+    try {
+        await A.certificado();
+        A.F.cStatEvento = '218';
+        let r = await evento(A, 'SC', cancelar('SC', 1));
+        assert.strictEqual(r.json.resultado, 'duplicidade');
+        assert.strictEqual(r.json.cStat, '218');
+        assert.strictEqual(r.json.xml_proc, null);
     } finally { await A.fechar(); }
 });

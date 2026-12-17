@@ -298,3 +298,10 @@ test('numerosUsados: tentativas, notas do SCTech e faixas inutilizadas da mesma 
     });
     assert.deepStrictEqual([...s].sort((a, b) => a - b), [3, 6, 10, 11, 12]);
 });
+
+test('numerosUsados e conflitoFaixa: serie "01" e 1 sao a mesma', () => {
+    const s = E.numerosUsados({ serie: '01', ambiente: 'homologacao', pedidos: [{ nfe_tentativas: [{ id: 'a', serie: '1', numero: 3, ambiente: 'homologacao' }] }],
+        inutilizacoes: [{ serie: '1', inicio: 10, fim: 11 }] });
+    assert.deepStrictEqual([...s].sort((a, b) => a - b), [3, 10, 11]);
+    assert.ok(E.conflitoFaixa({ serie: '01', inicio: 10, fim: 12 }, new Set(), [{ serie: 1, inicio: 11, fim: 12 }]));
+});
