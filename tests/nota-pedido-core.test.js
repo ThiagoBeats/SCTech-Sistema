@@ -196,3 +196,14 @@ test('dividir: desconto da mao de obra nunca passa dela (servico.valor >= 0)', (
     const r = N.dividir({ valor: 0, maoObra: 100, desconto_valor: 500, ambientes: [] }, ESTADO);
     assert.deepStrictEqual(r.servico, { bruto: 10000, desconto: 10000, valor: 0 });
 });
+
+test('dividir: pedido antigo de um ambiente (sem ambientes) entra na divisao', () => {
+    const d = N.dividir({ valor: 1100, tecidoId: 5, largura: 2, altura: 2, total_material: 1000, maoObra: 200, desconto_valor: 100 }, ESTADO);
+    assert.deepStrictEqual(d.erros, []);
+    assert.strictEqual(d.servico.valor, 18333);
+    assert.strictEqual(d.produtos.valor, 91667);
+    assert.strictEqual(d.linhas.length, 1);
+    const ac = N.dividir({ valor: 1150, tecidoId: 5, largura: 2, altura: 2, total_material: 1000, maoObra: 200, total_acessorios: 50, desconto_valor: 100 }, ESTADO);
+    assert.ok(!ac.erros.some(e => e.startsWith('Há acessórios sem nenhuma peça')));
+    assert.strictEqual(ac.linhas[0].valor, 105000);
+});

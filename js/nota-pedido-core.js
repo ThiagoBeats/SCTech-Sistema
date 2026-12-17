@@ -81,8 +81,16 @@
         return itemFiscal(estado, 'cortina');
     }
 
+    // Mesmo criterio de NfseDpsCore: usa o normalizador do sistema (app.js) quando existe; senao a copia da regra do pedido antigo de um ambiente.
     function ambientesDoPedido(ped) {
-        return ped && Array.isArray(ped.ambientes) ? ped.ambientes.filter(Boolean) : [];
+        ped = ped || {};
+        if (typeof normalizarAmbientes === 'function') { try { return (normalizarAmbientes(ped) || []).filter(Boolean); } catch (e) { /* cai na copia */ } }
+        if (Array.isArray(ped.ambientes) && ped.ambientes.length) return ped.ambientes.filter(Boolean);
+        if (ped.tecidoId || ped.largura) {
+            return [{ amb: ped.amb || '', largura: ped.largura || 0, altura: ped.altura || 0,
+                tecidos: [{ total_material: ped.total_material || Math.max(0, (ped.valor || 0) - (ped.maoObra || 0)) }] }];
+        }
+        return [];
     }
 
     function emiteNfe(emp) { return !!(emp && emp.nfe && emp.nfe.emite === true); }
