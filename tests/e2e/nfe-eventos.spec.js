@@ -407,6 +407,31 @@ test('CC-e sem resposta: fica pendente e a proxima tentativa reusa o mesmo numer
     expect(t.cces).toHaveLength(1);
 });
 
+test('CC-e pendente reenviada e rejeitada: a pendencia sai, o texto volta a ser editavel e a proxima usa o mesmo numero livre', async ({ page }) => {
+    const sefaz = await sefazFalsa(page, { evento: [desconhecido, rejeitado, registrado] });
+    await abrirAutorizada(page);
+    await janelaNotas(page);
+    await linha(page).locator('.nfe-cce').click();
+    await page.locator('#nfe-cce-texto').fill(CORRECAO);
+    await page.locator('#nfe-cce-ok').click();
+    await expect(linha(page).locator('.nfe-cce-pendente')).toBeVisible();
+    await linha(page).locator('.nfe-cce').click();
+    await expect(page.locator('#nfe-cce-texto')).toHaveJSProperty('readOnly', true);
+    await page.locator('#nfe-cce-ok').click();
+    await expect(page.locator('#nfe-aviso')).toContainText('215');
+    await expect(linha(page).locator('.nfe-cce-pendente')).toHaveCount(0);
+    expect((await tentativaLS(page)).cce_pendente).toBeUndefined();
+    await linha(page).locator('.nfe-cce').click();
+    await expect(page.locator('#nfe-cce-seq')).toContainText('Carta nº 1');
+    await expect(page.locator('#nfe-cce-retentativa')).toHaveCount(0);
+    await expect(page.locator('#nfe-cce-texto')).toHaveJSProperty('readOnly', false);
+    await page.locator('#nfe-cce-texto').fill('Texto novo e corrigido da carta de correcao');
+    await page.locator('#nfe-cce-ok').click();
+    await expect(linha(page).locator('.nfe-carta-item')).toHaveCount(1);
+    expect(sefaz.eventos()[2].corpo.xml).toContain('<nSeqEvento>1</nSeqEvento>');
+    expect(sefaz.eventos()[2].corpo.xml).toContain('Texto novo e corrigido');
+});
+
 test('carta de correcao: 20 cartas ja registradas recusa a 21a sem enviar', async ({ page }) => {
     const sefaz = await sefazFalsa(page);
     const cces = Array.from({ length: 20 }, (_, i) => ({ seq: i + 1, texto: 'Correcao numero ' + (i + 1) + ' do cadastro', protocolo: '1352600000008' + String(i).padStart(2, '0'), dh: '2026-12-17T10:05:00-03:00', xml_proc: '<x/>' }));

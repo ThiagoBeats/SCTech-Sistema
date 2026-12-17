@@ -276,3 +276,15 @@ test('CC-e pendente: proximaCce reusa sequencia e texto; 573 grava sem XML e a p
     // limite
     assert.strictEqual(E.proximaCce({ status: 'autorizada', cces: Array.from({ length: 20 }, (_, i) => ({ seq: i + 1 })) }), null);
 });
+
+test('aplicarCce: rejeicao final limpa a CC-e pendente da mesma sequencia; desconhecido e outra sequencia mantem', () => {
+    const t = { status: 'autorizada' };
+    E.marcarCcePendente(t, 1, 'texto pendente que a sefaz rejeita', DH);
+    assert.strictEqual(E.aplicarCce(t, { resultado: 'desconhecido' }, 'x', DH, 1).motivo, 'desconhecido');
+    assert.ok(t.cce_pendente);
+    assert.strictEqual(E.aplicarCce(t, { resultado: 'rejeitado', cStat: '215' }, 'x', DH, 2).motivo, 'rejeitado');
+    assert.ok(t.cce_pendente);
+    assert.strictEqual(E.aplicarCce(t, { resultado: 'rejeitado', cStat: '215' }, 'x', DH, 1).motivo, 'rejeitado');
+    assert.strictEqual(t.cce_pendente, undefined);
+    assert.deepStrictEqual(E.proximaCce(t), { seq: 1, texto: '', retentativa: false });
+});

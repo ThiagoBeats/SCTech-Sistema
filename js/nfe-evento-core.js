@@ -196,7 +196,11 @@
         const dado = nSeq != null ? inteiro(nSeq) : r.nSeq != null ? inteiro(r.nSeq) : null;
         const seq = dado != null ? dado : proximaSeqCce(tentativa);
         if (seq == null || !(seq >= 1 && seq <= MAX_CCE)) return recusa('limite', 'Esta NF-e já tem 20 cartas de correção (o máximo).', r);
-        if (r.resultado !== 'registrado') return recusa(r.resultado || 'desconhecido', null, r);
+        if (r.resultado !== 'registrado') {
+            // recusa final da SEFAZ: a pendencia dessa sequencia sai e o usuario pode digitar outro texto (a sequencia continua livre)
+            if (r.resultado === 'rejeitado' && tentativa.cce_pendente && Number(tentativa.cce_pendente.seq) === seq) delete tentativa.cce_pendente;
+            return recusa(r.resultado || 'desconhecido', null, r);
+        }
         if ((tentativa.cces || []).some(c => Number(c.seq) === seq)) return recusa('duplicada', 'Esta carta de correção já está registrada.', r);
         const cce = { seq, texto: txt(texto), protocolo: t(r.protocolo), dh: t(r.dhRegEvento) || iso(agora), xml_proc: r.xml_proc || '' };
         tentativa.cces = (tentativa.cces || []).concat([cce]);

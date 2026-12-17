@@ -824,8 +824,9 @@ const NfeEnvio = (() => {
                 concluir(pedidoId, { tipo: 'aviso', texto: 'A SEFAZ registrou o cancelamento, mas não foi possível guardá-lo neste navegador. Clique em "Verificar na SEFAZ".' });
                 return;
             }
-            sincronizarNotaCancelada(ped, t);
+            const sincronizada = sincronizarNotaCancelada(ped, t);
             _nfFechar(ID_CANC);
+            if (!sincronizada) { concluir(pedidoId, { tipo: 'erro', texto: 'A nota foi cancelada na SEFAZ, mas não deu para atualizar o Financeiro. Abra as notas do pedido para sincronizar.' }); return; }
             concluir(pedidoId, { tipo: 'ok', texto: 'NF-e nº ' + t.numero + ' cancelada na SEFAZ (homologação). ' + MSG_FINANCEIRO });
         } catch (e) { erro('Não foi possível cancelar agora. Tente de novo em instantes.'); }
         finally { emVoo = false; const b = document.getElementById('nfe-canc-ok'); if (b) b.disabled = false; }
@@ -916,7 +917,9 @@ const NfeEnvio = (() => {
                     concluir(pedidoId, { tipo: 'aviso', texto: 'Não foi possível saber se a SEFAZ registrou a carta nº ' + seq + '. Clique em "Carta de correção" de novo: o mesmo número e o mesmo texto serão reenviados.' });
                     return;
                 }
+                if (copia !== JSON.stringify(t)) gravarPedido();   // rejeitada: a pendencia (se havia) saiu
                 erro(textoRecusa(ap));
+                if (pc.retentativa) { _nfFechar(ID_CCE); concluir(pedidoId, { tipo: 'aviso', texto: 'A SEFAZ recusou a carta nº ' + seq + ': ' + textoRecusa(ap) + ' Escreva uma nova carta.' }); }
                 return;
             }
             if (!gravarPedido()) {
