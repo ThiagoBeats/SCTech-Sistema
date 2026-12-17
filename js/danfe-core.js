@@ -15,9 +15,10 @@
         '4': '4 - Transporte próprio por conta do destinatário',
         '9': '9 - Sem ocorrência de transporte'
     };
+    // (Orcamento reduzido p/ 40/58 apos conferir a impressao real pelo #doc-print-root do doc-modal: folha cheia de itens de 1 linha estourava 6px.)
     // Orcamento de LINHAS de texto da tabela de produtos por folha (1a: com canhoto, destinatario, impostos e transportador; demais: so cabecalho).
     // Calibrado no Chromium (impressao A4, miolo 285 mm): linha de 3,2 mm; fixo da 1a folha ~122 mm, das demais ~50 mm; dados adicionais ~19 mm. RESERVA_ADICIONAIS = linhas reservadas na ultima folha p/ dados adicionais.
-    const ITENS_PRIMEIRA = 42, ITENS_DEMAIS = 60, RESERVA_ADICIONAIS = 6;
+    const ITENS_PRIMEIRA = 40, ITENS_DEMAIS = 58, RESERVA_ADICIONAIS = 6;
     // conferido tambem com descricoes TODAS EM MAIUSCULAS de 3 linhas (Chromium, A4): toda folha cabe na altura impressa
     const CHARS_DESC = 30, CHARS_COD = 10;   // caracteres que cabem por linha na coluna da descricao e na do codigo
 
@@ -88,7 +89,8 @@
             const icmsG = bloco(bloco(det, 'imposto'), 'ICMS');
             const g = icmsG.replace(/^\s*<(ICMS[A-Z0-9]+)[^>]*>([\s\S]*)<\/\1>\s*$/, '$2');   // conteudo de ICMS00/ICMSSN102/...
             const csosn = valor(g, 'CSOSN');
-            const cst = csosn || (valor(g, 'CST') ? valor(g, 'orig') + valor(g, 'CST') : '');
+            const cstCod = csosn || valor(g, 'CST');
+            const cst = cstCod ? valor(g, 'orig') + cstCod : '';   // O/CST: origem + CST (Normal, ex. 000) ou origem + CSOSN (Simples, ex. 0102)
             const ipi = bloco(bloco(det, 'imposto'), 'IPI');
             return {
                 cProd: valor(prod, 'cProd'), xProd: valor(prod, 'xProd'), NCM: valor(prod, 'NCM'), cst, CFOP: valor(prod, 'CFOP'),
@@ -98,6 +100,7 @@
         });
         const transp = bloco(infNFe, 'transp');
         const transporta = bloco(transp, 'transporta');
+        const vol = bloco(transp, 'vol');
         return {
             chave, tpAmb: valor(prot, 'tpAmb') || valor(ide, 'tpAmb'), tpNF: valor(ide, 'tpNF'), numero: valor(ide, 'nNF'), serie: valor(ide, 'serie'),
             dhEmi: valor(ide, 'dhEmi') || valor(ide, 'dEmi'), dhSaiEnt: valor(ide, 'dhSaiEnt'), natOp: valor(ide, 'natOp'),
@@ -112,7 +115,8 @@
             },
             transp: {
                 modFrete: valor(transp, 'modFrete'), xNome: valor(transporta, 'xNome'), doc: valor(transporta, 'CNPJ') || valor(transporta, 'CPF'),
-                xEnder: valor(transporta, 'xEnder'), xMun: valor(transporta, 'xMun'), UF: valor(transporta, 'UF'), IE: valor(transporta, 'IE')
+                xEnder: valor(transporta, 'xEnder'), xMun: valor(transporta, 'xMun'), UF: valor(transporta, 'UF'), IE: valor(transporta, 'IE'),
+                vol: { qVol: valor(vol, 'qVol'), esp: valor(vol, 'esp'), pesoB: valor(vol, 'pesoB'), pesoL: valor(vol, 'pesoL') }
             },
             infCpl: valor(bloco(infNFe, 'infAdic'), 'infCpl')
         };
@@ -211,6 +215,11 @@
         const m = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}:\d{2}))?/.exec(String(s || ''));
         return m ? m[3] + '/' + m[2] + '/' + m[1] + (m[4] ? ' ' + m[4] : '') : '';
     }
+    // protocolo (MOC): dd/mm/aaaa hh:mm:ss
+    function dataHoraSeg(s) {
+        const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}:\d{2})(?::(\d{2}))?/.exec(String(s || ''));
+        return m ? m[3] + '/' + m[2] + '/' + m[1] + ' ' + m[4] + ':' + (m[5] || '00') : dataHora(s);
+    }
     const dia = s => dataHora(s).slice(0, 10);
     const numeroNf = n => String(dig(n)).padStart(9, '0').replace(/(\d{3})(\d{3})(\d{3})/, '$1.$2.$3');
     const chaveGrupos = c => dig(c).replace(/(\d{4})(?=\d)/g, '$1 ');
@@ -266,13 +275,14 @@
             + '<div style="font-size:6.5px;text-transform:uppercase;margin-top:3px">Chave de acesso</div><div style="font-size:9px;font-weight:bold;word-spacing:2px">' + esc(chaveGrupos(d.chave)) + '</div>'
             + '<div style="font-size:7px;margin-top:3px;line-height:1.2">' + esc(FRASE_CONSULTA) + '</div></td></tr></table>';
         const bloco2 = tabela([
-            campo('Natureza da operação', d.natOp, '50%') + campo('Protocolo de autorização de uso', [d.protocolo.nProt, dataHora(d.protocolo.dhRecbto)].filter(Boolean).join(' - '), '')
+            campo('Natureza da operação', d.natOp, '50%') + campo('Protocolo de autorização de uso', [d.protocolo.nProt, dataHoraSeg(d.protocolo.dhRecbto)].filter(Boolean).join(' - '), '')
         ]) + tabela([
             campo('Inscrição estadual', e.IE, '33%') + campo('Inscrição estadual do substituto tributário', '', '33%') + campo('CNPJ', docMasc(e.CNPJ), '')
         ]);
         return tarja + canhoto + bloco1 + bloco2;
     }
 
+    const volTxt = v => !v ? '' : [v.qVol ? v.qVol + (v.esp ? ' ' + v.esp : '') : v.esp, v.pesoB ? 'Bruto ' + num(v.pesoB, 3) + ' kg' : '', v.pesoL ? 'Líq. ' + num(v.pesoL, 3) + ' kg' : ''].filter(Boolean).join(' · ');
     function blocoDestTotal(d) {
         const x = d.dest, t = d.total, tr = d.transp;
         const dest = secao('Destinatário / Remetente') + tabela([
@@ -290,12 +300,12 @@
         ]);
         const transp = secao('Transportador / Volumes transportados') + tabela([
             campo('Nome / Razão social', tr.xNome, '34%') + campo('Frete', ROT_FRETE[tr.modFrete] || tr.modFrete, '30%') + campo('CNPJ / CPF', docMasc(tr.doc), '18%') + campo('Inscrição estadual', tr.IE, ''),
-            campo('Endereço', tr.xEnder, '34%') + campo('Município', tr.xMun, '30%') + campo('UF', tr.UF, '8%') + campo('Quantidade / Espécie / Peso', '', '')
+            campo('Endereço', tr.xEnder, '34%') + campo('Município', tr.xMun, '30%') + campo('UF', tr.UF, '8%') + campo('Quantidade / Espécie / Peso', volTxt(tr.vol), '')
         ]);
         return dest + imp + transp;
     }
 
-    const COLS = [['Cód.', '7%'], ['Descrição do produto / serviço', ''], ['NCM', '7%'], ['CST', '4.5%'], ['CFOP', '4.5%'], ['Un.', '3.5%'], ['Qtd.', '6.5%'],
+    const COLS = [['Cód.', '7%'], ['Descrição do produto / serviço', ''], ['NCM', '7%'], ['O/CST', '4.5%'], ['CFOP', '4.5%'], ['Un.', '3.5%'], ['Qtd.', '6.5%'],
         ['V. unit.', '6.5%'], ['V. total', '6.5%'], ['Desc.', '5%'], ['BC ICMS', '6%'], ['V. ICMS', '5.5%'], ['V. IPI', '5%'], ['% ICMS', '4%'], ['% IPI', '4%']];
     function tabelaItens(itens) {
         const th = COLS.map(c => '<th style="' + (c[1] ? 'width:' + c[1] + ';' : '') + 'border:' + BORDA + ';font-size:6.5px;padding:1px 2px;background:#eee;text-transform:uppercase">' + esc(c[0]) + '</th>').join('');
@@ -322,7 +332,7 @@
         const paginas = folhasDoDanfe(d);
         const total = paginas.length;
         const css = '<style>@page{size:A4 portrait;margin:6mm}.danfe-folha{box-sizing:border-box;width:198mm;margin:0 auto;padding:0;background:#fff;color:#000;font-family:Arial,Helvetica,sans-serif;page-break-after:always;break-after:page}'
-            + '.danfe-folha:last-child{page-break-after:auto;break-after:auto}.danfe-folha td,.danfe-folha th{overflow:hidden}@media print{.danfe-folha{width:auto}}</style>';
+            + '.danfe-folha:last-child{page-break-after:auto;break-after:auto}.danfe-folha td,.danfe-folha th{overflow:hidden}.danfe-folha,.danfe-folha th{-webkit-print-color-adjust:exact;print-color-adjust:exact}@media print{.danfe-folha{width:auto}#doc-print-root:has(.danfe){padding:0 !important}#doc-print-root #doc-modal-paper:has(.danfe){padding:0 !important;margin:0 !important;max-width:none !important;box-shadow:none !important;border-radius:0 !important}}</style>';
         const folhas = paginas.map((itens, k) => {
             const n = k + 1;
             return '<section class="danfe-folha">' + cabecalho(d, opts, n, total)

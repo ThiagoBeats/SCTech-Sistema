@@ -113,7 +113,7 @@ test('lerNfeProc: dados da NF-e Simples autorizada', () => {
     assert.strictEqual(d.dest.doc, '52998224725');
     assert.ok(d.itens.length >= 1);
     const i = d.itens[0];
-    assert.strictEqual(i.cst, '102');
+    assert.strictEqual(i.cst, '0102');
     assert.match(i.CFOP, /^5\d{3}$/);
     assert.strictEqual(i.NCM, '63039200');
     assert.ok(Number(i.vProd) > 0 && Number(i.qCom) > 0);
@@ -167,7 +167,10 @@ test('danfeHtml: textos, chave agrupada, folha, tarja de homologacao e CSOSN', (
     assert.ok(h.includes('RECEBEMOS DE Cortinas LTDA'));
     assert.ok(h.includes('135260000000001'));
     assert.ok(h.includes('17/12/2026'));
-    assert.ok(/<td[^>]*>102<\/td>/.test(h), 'CSOSN na coluna CST');
+    assert.ok(/<td[^>]*>0102<\/td>/.test(h), 'origem+CSOSN na coluna O/CST');
+    assert.ok(h.includes('>O/CST<'));
+    assert.ok(h.includes('135260000000001 - 17/12/2026 10:00:05'), 'protocolo com segundos');
+    assert.ok(h.includes('print-color-adjust:exact') && h.includes('#doc-print-root:has(.danfe)'));
     assert.ok(h.includes('<svg'));
     const prod = D.danfeHtml(proc('simples', base(), { tpAmb: '1' }).xml);
     assert.ok(!prod.includes('SEM VALOR FISCAL'));
@@ -266,4 +269,13 @@ test('entidades sao decodificadas uma vez so (&#38;lt; vira o texto &lt;, nao <)
     xml = xml.replace(/<xProd>[^<]*<\/xProd>/, '<xProd>A&#38;lt;B &amp;amp; C &amp;#65; D&#x26;gt;E &lt;F&gt;</xProd>');
     const d = D.lerNfeProc(xml);
     assert.strictEqual(d.itens[0].xProd, 'A&lt;B &amp; C &#65; D&gt;E <F>');
+});
+
+test('lerNfeProc/danfeHtml: volumes do transporte aparecem em Quantidade / Especie / Peso (vazio sem vol)', () => {
+    const { xml } = proc('simples', base());
+    assert.deepStrictEqual(D.lerNfeProc(xml).transp.vol, { qVol: '', esp: '', pesoB: '', pesoL: '' });
+    const comVol = xml.replace('</transp>', '<vol><qVol>3</qVol><esp>CAIXA</esp><pesoL>12.500</pesoL><pesoB>14.000</pesoB></vol></transp>');
+    const d = D.lerNfeProc(comVol);
+    assert.deepStrictEqual(d.transp.vol, { qVol: '3', esp: 'CAIXA', pesoB: '14.000', pesoL: '12.500' });
+    assert.ok(D.danfeHtml(comVol).includes('3 CAIXA · Bruto 14,000 kg · Líq. 12,500 kg'));
 });
