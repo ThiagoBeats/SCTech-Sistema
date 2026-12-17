@@ -18,15 +18,16 @@
     // Orcamento de LINHAS de texto da tabela de produtos por folha (1a: com canhoto, destinatario, impostos e transportador; demais: so cabecalho).
     // Calibrado no Chromium (impressao A4, miolo 285 mm): linha de 3,2 mm; fixo da 1a folha ~122 mm, das demais ~50 mm; dados adicionais ~19 mm. RESERVA_ADICIONAIS = linhas reservadas na ultima folha p/ dados adicionais.
     const ITENS_PRIMEIRA = 42, ITENS_DEMAIS = 60, RESERVA_ADICIONAIS = 6;
+    // conferido tambem com descricoes TODAS EM MAIUSCULAS de 3 linhas (Chromium, A4): toda folha cabe na altura impressa
     const CHARS_DESC = 30, CHARS_COD = 10;   // caracteres que cabem por linha na coluna da descricao e na do codigo
 
     const esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     const dig = s => String(s == null ? '' : s).replace(/\D/g, '');
     const cp = (m, n) => (n >= 0 && n <= 0x10FFFF && !(n >= 0xD800 && n <= 0xDFFF) ? String.fromCodePoint(n) : m);   // ponto de codigo invalido: deixa a entidade como esta
-    const unesc = s => String(s == null ? '' : s)
-        .replace(/&#x([0-9a-fA-F]+);/g, (m, h) => cp(m, parseInt(h, 16)))
-        .replace(/&#(\d+);/g, (m, d) => cp(m, Number(d)))
-        .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
+    // Decodifica cada entidade exatamente uma vez (uma passada so): "&#38;lt;" vira "&lt;" (texto), nunca "<".
+    const ENT = { lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' };
+    const unesc = s => String(s == null ? '' : s).replace(/&(?:#x([0-9a-fA-F]+)|#(\d+)|(lt|gt|quot|apos|amp));/g,
+        (m, h, d, n) => n ? ENT[n] : cp(m, h ? parseInt(h, 16) : Number(d)));
 
     // ---------- leitura do XML por texto ----------
     // Conteudo interno do primeiro <tag ...>...</tag> de "xml" (nome exato: <IPI> nao casa com <IPITrib>). '' se nao houver.

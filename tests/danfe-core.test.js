@@ -260,3 +260,10 @@ test('entidades numericas invalidas no XML nao estouram', () => {
     assert.ok(d.itens[0].xProd.endsWith('A'));
     assert.doesNotThrow(() => D.danfeHtml(xml));
 });
+
+test('entidades sao decodificadas uma vez so (&#38;lt; vira o texto &lt;, nao <)', () => {
+    let { xml } = proc('simples', base());
+    xml = xml.replace(/<xProd>[^<]*<\/xProd>/, '<xProd>A&#38;lt;B &amp;amp; C &amp;#65; D&#x26;gt;E &lt;F&gt;</xProd>');
+    const d = D.lerNfeProc(xml);
+    assert.strictEqual(d.itens[0].xProd, 'A&lt;B &amp; C &#65; D&gt;E <F>');
+});
