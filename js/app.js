@@ -579,8 +579,9 @@ function salvarEmpresaConfigs() {
     // O Salvar da pagina tambem grava os feriados da cidade (linhas novas nao se perdem).
     const fer = _lerFeriadosCidadeDaTela();
     if (fer && fer.invalido) { showAlert('Informe o dia (válido para o mês) e o nome de cada feriado da cidade (aba Preferências).', '⚠️'); return; }
+    const empAntes = getEmpresa();
     const emp = {
-        ...getEmpresa(),
+        ...empAntes,
         razao_social:  razao,
         nome_fantasia: (document.getElementById('emp-fantasia')?.value || '').trim().toLocaleUpperCase('pt-BR'),
         cnpj:          (document.getElementById('emp-cnpj')?.value     || '').trim(),
@@ -595,10 +596,20 @@ function salvarEmpresaConfigs() {
     // regime_tributario, aliquota_estimada e nota_tipo_padrao nao tem mais campo nesta tela (o regime e o % ficam em
     // Fiscal e NFS-e): os valores antigos seguem gravados porque o `...getEmpresa()` acima os preserva.
     if (fer) { emp.feriados_municipais = fer.lista; emp.corpus_municipal = fer.corpus; }
+    // Cidade ou UF mudou: o codigo IBGE guardado era da cidade antiga. Zera (no topo e no fiscal) para a NFS-e/NF-e
+    // acusarem a pendencia em vez de emitir com o codigo errado; a pessoa confirma em Configuracao Fiscal.
+    const _nm = v => String(v || '').trim().toLocaleUpperCase('pt-BR');
+    const _fAnt = empAntes.fiscal || {};
+    const ibgeInvalidado = (_nm(emp.cidade) !== _nm(empAntes.cidade || _fAnt.municipio_nome) || _nm(emp.uf) !== _nm(empAntes.uf || _fAnt.uf))
+        && !!(empAntes.municipio_ibge || _fAnt.municipio_ibge);
+    if (ibgeInvalidado) {
+        emp.municipio_ibge = '';
+        if (emp.fiscal && typeof emp.fiscal === 'object') emp.fiscal = { ...emp.fiscal, municipio_ibge: '', municipio_nome: emp.cidade, uf: emp.uf };
+    }
     localStorage.setItem('sc_empresa', JSON.stringify(emp));
     if (fer) renderFeriadosCidade(emp);
     atualizarTopbar();
-    toast('Configurações da empresa salvas!', 'success');
+    toast(ibgeInvalidado ? 'Configurações salvas. A cidade/UF mudou: confirme o código IBGE em Configuração Fiscal.' : 'Configurações da empresa salvas!', ibgeInvalidado ? 'warning' : 'success');
     if (typeof atualizarPreviewCabecalho === 'function') atualizarPreviewCabecalho();
     if (typeof CertificadoA1 !== 'undefined') CertificadoA1.atualizarAviso();   // o aviso de CNPJ diferente depende do CNPJ salvo
     if (typeof FiscalEmpresa !== 'undefined') FiscalEmpresa.recarregar();   // a aba Configuração Fiscal mostra os mesmos dados

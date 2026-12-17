@@ -169,3 +169,32 @@ test('BrasilAPI nao traz IBGE: o campo fica vazio e editavel', async ({ page }) 
     await expect(page.locator('#fis-ibge')).toHaveValue('');
     await expect(page.locator('#fis-ibge')).toBeEditable();
 });
+
+test('mudar cidade/UF em Dados da Empresa zera o IBGE (topo e fiscal), atualiza o fiscal e avisa', async ({ page }) => {
+    await abrir(page, { sc_empresa: { ...EMPRESA_ANTIGA(), cidade: 'CURITIBA', uf: 'PR', municipio_ibge: '4106902' } });
+    await page.locator('.emp-tab-btn[data-tab="dados"]').click();
+    await page.locator('#emp-cidade').fill('Londrina');
+    await page.getByRole('button', { name: /Salvar Configurações/ }).click();
+    await expect(page.locator('.sc-toast').first()).toContainText('Configuração Fiscal');
+    const e = await empresa(page);
+    expect(e.municipio_ibge).toBe('');
+    expect(e.fiscal.municipio_ibge).toBe('');
+    expect(e.fiscal.municipio_nome).toBe('Londrina');
+    expect(e.fiscal.dps.proximo_numero).toBe(9);
+    await page.locator('.emp-tab-btn[data-tab="fiscal"]').click();
+    await expect(page.locator('#fis-ibge')).toHaveValue('');
+    await page.locator('#fis-abrir-nfse').click();
+    await expect(page.locator('#nf-situacao')).toContainText('IBGE');
+    await page.locator('#fis-ir-certificado').click();
+    await expect(page.locator('#fis-dados')).toBeVisible();
+});
+
+test('salvar Dados da Empresa sem mudar cidade/UF mantem o IBGE', async ({ page }) => {
+    await abrir(page, { sc_empresa: { ...EMPRESA_ANTIGA(), cidade: 'Curitiba', uf: 'PR', municipio_ibge: '4106902' } });
+    await page.locator('.emp-tab-btn[data-tab="dados"]').click();
+    await page.locator('#emp-fantasia').fill('Loja');
+    await page.getByRole('button', { name: /Salvar Configurações/ }).click();
+    const e = await empresa(page);
+    expect(e.municipio_ibge).toBe('4106902');
+    expect(e.fiscal.municipio_ibge).toBe('4106902');
+});

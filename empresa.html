@@ -135,7 +135,7 @@
         <div id="fis-dados">
         <div class="card" style="max-width:860px">
             <h3 style="margin-bottom:6px;color:var(--primary)">Dados fiscais da empresa</h3>
-            <p style="font-size:12px;color:#8F8F8F;margin-bottom:14px">Valem para a NFS-e e para a NF-e: informe uma vez só. Razão social, fantasia e endereço são os mesmos da aba Dados da Empresa.</p>
+            <p style="font-size:12px;color:#8F8F8F;margin-bottom:14px">Valem para a NFS-e e para a NF-e: informe uma vez só. CNPJ, razão social, nome fantasia, município e UF são os mesmos da aba Dados da Empresa. O endereço completo daquela aba só é montado aqui quando ainda estiver vazio.</p>
             <div class="grid" style="margin-bottom:0">
                 <div class="form-group">
                     <label for="fis-cnpj">CNPJ <span class="info-tag">preenche o resto sozinho</span></label>
@@ -409,6 +409,7 @@
         <div class="card" style="max-width:860px" id="nf-situacao-card">
             <h4 class="nf-titulo">Situação da configuração</h4>
             <div id="nf-situacao" role="status" aria-live="polite"></div>
+            <div class="nf-dica" style="margin-top:8px">O certificado digital A1 fica em <button type="button" class="btn btn-outline btn-sm" id="fis-ir-certificado" onclick="mostrarAreaFiscal('inicio');document.getElementById('emp-cert-card').scrollIntoView()">Dados fiscais da empresa</button></div>
             <div style="margin-top:12px;display:flex;gap:10px;align-items:center">
                 <button class="btn btn-success" id="nf-salvar" onclick="NfseConfig.salvar()">💾 Salvar configuração fiscal</button>
                 <span id="nf-salvo-msg" style="font-size:12px;color:#8F8F8F"></span>
