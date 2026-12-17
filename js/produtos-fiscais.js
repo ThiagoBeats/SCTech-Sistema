@@ -125,6 +125,10 @@
             if (tab === 'cst' && ICMS_ALIQ.includes(i.icms_cod)) h += campo('pf-icms-aliq', '% de ICMS', i.icms_aliq, 'inputmode="decimal"');
             if (tab === 'cst' && ICMS_RED.includes(i.icms_cod)) h += campo('pf-icms-red', '% de redução da base de cálculo', i.icms_red_bc, 'inputmode="decimal"');
             h += '</div>';
+            if (tab === 'csosn') {
+                h += '<div class="form-row">' + seletor('pf-cativ-sn', 'Código de atividade do Simples Nacional (cAtivSN)', PC.CATIV_SN, i.cativ_sn, 'Escolha…') + '</div>'
+                    + '<div class="nf-dica" id="pf-dica-cativ">A NF-e do Simples Nacional leva este código em cada item. Produtos já conferidos antes dele existir precisam escolher o código e ser conferidos de novo.</div>';
+            }
             if (PC.temST(i, regime())) h += '<div class="nf-dica" id="pf-aviso-st">Os valores da substituição tributária são informados na emissão.</div>';
         }
 
@@ -202,6 +206,7 @@
             pis_cst: v('pf-pis-cst'), pis_aliq: t(v('pf-pis-aliq')), cofins_cst: v('pf-cofins-cst'), cofins_aliq: t(v('pf-cofins-aliq')),
             ibscbs_cst: dig('pf-ibs-cst'), cclasstrib: dig('pf-cclasstrib')
         });
+        if (el('pf-cativ-sn')) base.cativ_sn = v('pf-cativ-sn');
         // o que a tela escondeu (porque o codigo escolhido nao pede) nao fica guardado
         const tab = PC.tabelaIcms(regime());
         if (!(tab === 'csosn' && ['101', '201'].includes(base.icms_cod))) base.cred_sn = '';

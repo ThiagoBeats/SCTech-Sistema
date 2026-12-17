@@ -2943,7 +2943,13 @@ Configuração Fiscal (aba "🧾 Configuração Fiscal" de Configurar Empresa, a
     próximo número 1–999999999 (padrão 1), ambiente (Homologação padrão / Produção), finalidade
     (1 Normal, 2 Complementar, 3 Ajuste, 4 Devolução) e natureza da operação (até 60 caracteres).
     O cartão NF-e só fica ✔ com os dados fiscais completos e a natureza da operação preenchida.
-    Impostos, transporte, pagamento e envio à SEFAZ serão tratados nas próximas etapas
+    A forma de pagamento e o frete são escolhidos na emissão, no pedido
+  - Configurar NF-e › Configuração tributária (sc_empresa.nfe.trib): presença do comprador (indPres, lista do XSD oficial) e, no
+    Regime Normal, as alíquotas de CBS, IBS estadual e IBS municipal em % (0 a 100, até 4 casas). Nenhum valor vem preenchido: quem
+    define é o contador. Com "A empresa emite NF-e" ligada tudo isso é obrigatório ao salvar; desligada, só se confere o que foi
+    preenchido. Salvar os dados da emissão não apaga a configuração tributária
+  - Configurar NF-e › "Testar conexão com a SEFAZ": pede a senha do certificado A1 (a mesma da NFS-e, uma vez), consulta o status do
+    serviço da SEFAZ do estado da empresa (homologação) e mostra a resposta (107 = em operação) ou o erro. Não emite nada
   - Configurar NF-e › Produtos fiscais (sc_empresa.produtos_fiscais): resumo ("3 produtos · 2 pendentes") e
     botão "Gerenciar produtos fiscais" (área própria, com "← Voltar"). A lista traz Cortina sob medida (sempre),
     uma "Persiana <Modelo>" para cada modelo do cadastro de persianas (criada sozinha ao abrir Configurar NF-e ou
@@ -2975,7 +2981,22 @@ Configuração Fiscal (aba "🧾 Configuração Fiscal" de Configurar Empresa, a
       é a da empresa, senão 6xxx. Tudo recalcula a cada mudança no destinatário.
     * Bloqueios em lista: dados fiscais/da emissão com pendência, regime ausente, ambiente sem produto fiscal, produto não
       conferido, substituição tributária ou diferimento (não suportados), destinatário incompleto, acessórios sem peça, valores
-      do pedido que não fecham. "Enviar NF-e à SEFAZ" fica sempre desligado: "O envio da NF-e à SEFAZ entra na próxima etapa."
+      do pedido que não fecham, forma de pagamento não escolhida e configuração tributária incompleta.
+    * Forma de pagamento (lista da tabela oficial; "Outros" pede a descrição) e prazo (à vista/a prazo), e Frete (padrão "9 — Sem
+      frete"). Sem forma de pagamento o envio fica bloqueado.
+    * "Enviar NF-e à SEFAZ" (só homologação; ambiente Produção deixa o botão desligado com "A emissão em produção é liberada depois do
+      teste em homologação."): o SCTech monta o XML, valida no esquema oficial, assina com o certificado A1 e envia à SEFAZ do estado.
+      Sem duplicidade: a tentativa e o próximo número (sc_empresa.nfe.proximo_numero, que só avança ao reservar um número NOVO) são
+      gravados antes do envio; clique duplo/duas abas enviam uma nota só; rejeitada reenvia com o MESMO número; resposta desconhecida
+      (queda, tempo esgotado, duplicidade) faz o próximo clique consultar a chave na SEFAZ antes de qualquer reenvio (se já estiver
+      autorizada, só registra); denegada consome o número. Autorizada: mostra número, série, chave de acesso e protocolo, grava a nota em
+      sc_nf (tipo NF-e, com o nfeProc) e "Baixar XML" baixa NFe<chave>-procNFe.xml; autorizada por consulta sem o XML busca-o de novo
+      ("XML ainda não disponível" com nova tentativa se a SEFAZ não devolver)
+    * Janela Notas fiscais do pedido: bloco "NF-e (produtos)" com número, série, chave, protocolo, ambiente, valor e selo (Autorizada,
+      Pendente, Rejeitada, Não enviada, Conflito, Denegada, Resolvida manualmente), Baixar XML, Verificar agora (só consulta),
+      Corrigir e tentar de novo e Detalhes. Número já usado em outra NF-e = Conflito; só o Administrador "Resolve manualmente" (com motivo)
+    * Formulário do produto fiscal (Simples/MEI): "Código de atividade do Simples Nacional (cAtivSN)" (lista do XSD). Produtos já
+      conferidos antes dele existir precisam escolher o código e ser conferidos de novo
     * NFS-e: mostra o valor do serviço e "Abrir emissão da NFS-e" (fecha a conferência e abre a emissão, que usa só o serviço e a
       discriminação do serviço). Sem mão de obra: "Este pedido não tem mão de obra/instalação: não há NFS-e."; pedido só de
       serviço: "Este pedido não tem produtos: não há NF-e."

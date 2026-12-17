@@ -29,14 +29,15 @@ const CERT = { titular: 'EMPRESA TESTE LTDA', cnpj: '12345678000195', valido_ate
 function cortina(conferida) {
     const regime = 'simples';
     let it = PF.normalizarItem({ id: 'cortina', tipo: 'cortina', nome: 'Cortina sob medida', descricao: 'Cortina sob medida', unidade: 'UN', ncm: '63039200', origem: '0',
-        cfop_interno: '5102', cfop_externo: '6102', icms_cod: '102', pis_cst: '49', cofins_cst: '49', ibscbs_cst: '000', cclasstrib: '000001' });
+        cfop_interno: '5102', cfop_externo: '6102', icms_cod: '102', pis_cst: '49', cofins_cst: '49', ibscbs_cst: '000', cclasstrib: '000001', cativ_sn: '01' });
     if (conferida) it = PF.conferir(it, 'Contador', new Date(2026, 11, 17), { itens: [it] }, regime);
     return { itens: [it] };
 }
 const EMPRESA = (extra, conferida) => Object.assign({ razao_social: 'CORTINAS EXEMPLO LTDA', nome_fantasia: 'Cortinas Exemplo', cnpj: '12.345.678/0001-95',
     cep: '80020310', logradouro: 'RUA XV', numero: '100', bairro: 'CENTRO', cidade: 'Curitiba', uf: 'PR', municipio_ibge: '4106902', inscricao_estadual: 'ISENTO', regime: 'simples',
     fiscal: FISCAL(), certificado: CERT, produtos_fiscais: cortina(conferida !== false),
-    nfe: { modelo: '55', serie: 1, proximo_numero: 1, ambiente: 'homologacao', finalidade: '1', natureza_operacao: 'Venda de mercadoria', emite: true } }, extra || {});
+    nfe: { modelo: '55', serie: 1, proximo_numero: 1, ambiente: 'homologacao', finalidade: '1', natureza_operacao: 'Venda de mercadoria', emite: true,
+        trib: { ind_pres: '1', p_cbs: '', p_ibs_uf: '', p_ibs_mun: '' } } }, extra || {});
 
 const IBGE = { '13000000': '3509502', '80020310': '4106902' };
 async function abrir(page, empresa, extras) {
@@ -70,6 +71,9 @@ test('a caixa "A empresa emite NF-e" aparece em Configurar NF-e e grava sc_empre
     await expect(page.locator('label[for], label', { hasText: 'A empresa emite NF-e' }).first()).toBeVisible();
     await expect(page.locator('#nfe-emite')).not.toBeChecked();
     await page.locator('#nfe-emite').check();
+    await page.locator('#nfe-salvar').click();
+    await expect(page.locator('#fis-nfe-pendencias')).toContainText('presença do comprador');
+    await page.locator('#nfe-ind-pres').selectOption('1');
     await page.locator('#nfe-salvar').click();
     expect((await page.evaluate(() => JSON.parse(localStorage.getItem('sc_empresa')))).nfe.emite).toBe(true);
     await page.reload();
@@ -105,9 +109,12 @@ test('cliente de outra UF: CFOP 6xxx, descricao com ambiente e medidas, totais, 
     await expect(l).toContainText('000 / 000001');
     await expect(page.locator('#np-totais')).toContainText('Valor R$ 3.000,00 · Desconto R$ 300,00');
     await expect(page.locator('#np-d-ibge')).toHaveValue('3509502');
-    await expect(page.locator('#np-bloqueios-ok')).toBeVisible();
+    await expect(page.locator('#np-bloqueios')).toContainText('Forma de pagamento: escolha uma opção.');
     await expect(page.locator('#np-enviar-nfe')).toBeDisabled();
-    await expect(page.locator('#np-aviso-envio')).toHaveText('O envio da NF-e à SEFAZ entra na próxima etapa.');
+    await page.locator('#np-tpag').selectOption('17');
+    await expect(page.locator('#np-bloqueios-ok')).toBeVisible();
+    await expect(page.locator('#np-enviar-nfe')).toBeEnabled();
+    await expect(page.locator('#np-aviso-envio')).toContainText('Homologação');
 });
 
 test('cliente da mesma UF da empresa: CFOP 5xxx; editar a UF do destinatario recalcula', async ({ page }) => {

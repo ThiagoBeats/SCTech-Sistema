@@ -92,6 +92,38 @@ na memoria) e envia por conexao segura (TLS mutuo) a SEFAZ do estado da empresa.
  - Os passos aparecem na janela preta e em servidor\logs (o XML assinado e a
    resposta da SEFAZ tambem; nunca a senha, a chave privada ou o .pfx).
 
+Como testar a NF-e em homologacao (passo a passo)
+-------------------------------------------------
+ 1) Faca antes os passos da NFS-e acima ate anexar o certificado A1 (o mesmo
+    certificado serve para a NF-e) e preencha os "Dados fiscais da empresa"
+    (CNPJ, endereco, inscricao estadual e regime).
+ 2) Configurar Empresa > Configuracao Fiscal > Configurar NF-e:
+    - "Dados da emissao": serie, proximo numero, natureza da operacao e
+      deixe o ambiente em "Homologacao". Ligue "A empresa emite NF-e".
+    - "Configuracao tributaria": escolha a presenca do comprador (indPres) e,
+      no Regime Normal, as aliquotas do IBS e da CBS. Quem define e o contador;
+      o sistema nao sugere nenhum valor. Clique em "Salvar dados da emissao".
+    - Clique em "Testar conexao com a SEFAZ": o sistema pede a senha do
+      certificado (uma vez) e mostra a resposta da SEFAZ do seu estado
+      (107 = servico em operacao). Nada e emitido.
+ 3) "Gerenciar produtos fiscais": preencha e confira cada produto. No Simples
+    Nacional/MEI escolha tambem o "Codigo de atividade do Simples Nacional"
+    (cAtivSN); produtos ja conferidos antes precisam deste codigo e de uma nova
+    conferencia.
+ 4) Abra um pedido de TESTE: Acoes > Notas fiscais > Emitir nota fiscal. Confira
+    o destinatario, escolha a "Forma de pagamento" e o "Frete" e clique em
+    "Enviar NF-e a SEFAZ". A nota de homologacao sai com o nome do destinatario
+    trocado por "NF-E EMITIDA EM AMBIENTE DE HOMOLOGACAO - SEM VALOR FISCAL".
+ 5) Autorizada, a nota aparece em Acoes > Notas fiscais (numero, serie, chave e
+    protocolo) com o botao "Baixar XML" (arquivo NFe<chave>-procNFe.xml).
+ 6) Se a SEFAZ rejeitar, o motivo aparece na tela; corrija e envie de novo (o
+    mesmo numero e usado). Se nao houver resposta, o sistema consulta a SEFAZ
+    antes de reenviar, para nunca duplicar a nota. Se a SEFAZ disser que o
+    numero ja foi usado por outra NF-e, so o Administrador pode resolver
+    manualmente (com motivo).
+ 7) O ambiente "Producao" fica bloqueado nesta etapa ("A emissao em producao e
+    liberada depois do teste em homologacao.").
+
 SE DER ERRO:
  a) Na mensagem de erro, clique em "Copiar detalhes para o suporte" e cole na
     conversa com o suporte; OU

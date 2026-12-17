@@ -217,7 +217,8 @@ test('NF-e: abre com os padroes, salva em sc_empresa.nfe sem tocar em fiscal', a
     await expect(page.locator('#nfe-proximo')).toHaveValue('1');
     await expect(page.locator('#nfe-ambiente option:checked')).toHaveText('Homologação');
     await expect(page.locator('#nfe-finalidade option:checked')).toHaveText('1 — Normal');
-    await expect(page.locator('#fis-nfe')).toContainText('nas próximas etapas');
+    await expect(page.locator('#fis-nfe')).toContainText('A forma de pagamento e o frete são escolhidos na hora de emitir');
+    await expect(page.locator('#nfe-ind-pres')).toHaveValue('');
     expect((await empresa(page)).nfe).toBeUndefined();   // abrir nao grava
     await page.locator('#nfe-serie').fill('2');
     await page.locator('#nfe-proximo').fill('15');
@@ -226,7 +227,8 @@ test('NF-e: abre com os padroes, salva em sc_empresa.nfe sem tocar em fiscal', a
     await page.locator('#nfe-natureza').fill('Venda de mercadoria');
     await page.locator('#nfe-salvar').click();
     const e = await empresa(page);
-    expect(e.nfe).toEqual({ modelo: '55', serie: 2, proximo_numero: 15, ambiente: 'producao', finalidade: '4', natureza_operacao: 'Venda de mercadoria', emite: false });
+    expect(e.nfe).toEqual({ modelo: '55', serie: 2, proximo_numero: 15, ambiente: 'producao', finalidade: '4', natureza_operacao: 'Venda de mercadoria', emite: false,
+        trib: { ind_pres: '', p_cbs: '', p_ibs_uf: '', p_ibs_mun: '' } });
     expect(e.fiscal).toEqual(antes);
     await page.locator('#fis-voltar-nfe').click();
     await page.locator('#fis-abrir-nfe').click();

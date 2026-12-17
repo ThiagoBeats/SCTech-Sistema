@@ -46,6 +46,7 @@ async function preencherCortina(page) {
     await page.locator('#pf-icms-cod').selectOption('102');
     await page.locator('#pf-pis-cst').selectOption('49');
     await page.locator('#pf-cofins-cst').selectOption('49');
+    if (await page.locator('#pf-cativ-sn').count()) await page.locator('#pf-cativ-sn').selectOption('01');   // so no Simples/MEI
 }
 
 test('resumo, lista automatica, preencher, conferir, mudar NCM volta, sem duplicar e sem apagar o resto da empresa', async ({ page }) => {
@@ -53,7 +54,7 @@ test('resumo, lista automatica, preencher, conferir, mudar NCM volta, sem duplic
     const antes = await empresa(page);
     await page.locator('#fis-abrir-nfe').click();
     await expect(page.locator('#nfe-produtos-resumo')).toContainText('3 produtos · 3 pendentes');
-    await expect(page.locator('#fis-nfe')).toContainText('Transportadora e pagamento, o cálculo dos impostos e o envio à SEFAZ serão tratados nas próximas etapas.');
+    await expect(page.locator('#fis-nfe')).toContainText('A forma de pagamento e o frete são escolhidos na hora de emitir, no pedido.');
     await page.locator('#nfe-gerenciar-produtos').click();
     const nomes = await page.locator('#pf-lista tbody tr td:first-child strong').allTextContents();
     expect(nomes).toEqual(['Cortina sob medida', 'Persiana Double Vision', 'Persiana Rolô']);
