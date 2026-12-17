@@ -1,0 +1,137 @@
+'use strict';
+// Nucleo dos dados fiscais compartilhados da empresa (NFS-e e NF-e) e dos dados de emissao da NF-e.
+// So funcoes puras — sem DOM, sem db, sem rede. Autonomo: nao depende de outros nucleos.
+(function (raiz) {
+
+    const t = v => String(v == null ? '' : v).trim();
+    const soDig = v => String(v == null ? '' : v).replace(/\D/g, '');
+    const maius = v => t(v).toLocaleUpperCase('pt-BR');
+    const COD_UF = { RO: '11', AC: '12', AM: '13', RR: '14', PA: '15', AP: '16', TO: '17', MA: '21', PI: '22', CE: '23', RN: '24', PB: '25',
+        PE: '26', AL: '27', SE: '28', BA: '29', MG: '31', ES: '32', RJ: '33', SP: '35', PR: '41', SC: '42', RS: '43', MS: '50', MT: '51', GO: '52', DF: '53' };
+
+    const REGIMES = [
+        { v: 'mei', l: 'MEI' },
+        { v: 'simples', l: 'Simples Nacional (ME/EPP)' },
+        { v: 'simples_excesso', l: 'Simples Nacional — excesso de sublimite' },
+        { v: 'normal', l: 'Regime Normal (Lucro Presumido ou Real)' }
+    ];
+    const FINALIDADES = [
+        { v: '1', l: '1 — Normal' }, { v: '2', l: '2 — Complementar' }, { v: '3', l: '3 — Ajuste' }, { v: '4', l: '4 — Devolução' }
+    ];
+    const OP = { mei: '2', simples: '3', simples_excesso: '3', normal: '1' };
+    const REG_DO_OP = { '1': 'normal', '2': 'mei', '3': 'simples' };
+    const CRT = { simples: 1, simples_excesso: 2, normal: 3, mei: 4 };
+
+    const opSimplesDoRegime = r => OP[t(r)] || '';
+    const regimeDoOpSimples = o => REG_DO_OP[t(o)] || '';
+    const crtDoRegime = r => CRT[t(r)] || null;
+
+    const CAMPOS = ['cnpj', 'razao_social', 'nome_fantasia', 'cep', 'logradouro', 'numero', 'complemento', 'bairro', 'municipio', 'uf',
+        'municipio_ibge', 'inscricao_estadual', 'inscricao_municipal', 'regime'];
+
+    function dadosFiscais(emp) {
+        emp = emp && typeof emp === 'object' ? emp : {};
+        const f = emp.fiscal && typeof emp.fiscal === 'object' ? emp.fiscal : {};
+        const pick = (a, b) => t(a) !== '' ? t(a) : t(b);
+        return {
+            cnpj: t(emp.cnpj), razao_social: t(emp.razao_social), nome_fantasia: t(emp.nome_fantasia),
+            cep: pick(emp.cep, f.cep), logradouro: t(emp.logradouro), numero: t(emp.numero), complemento: t(emp.complemento), bairro: t(emp.bairro),
+            municipio: pick(emp.cidade, f.municipio_nome), uf: pick(emp.uf, f.uf),
+            municipio_ibge: pick(emp.municipio_ibge, f.municipio_ibge),
+            inscricao_estadual: t(emp.inscricao_estadual),
+            inscricao_municipal: pick(emp.inscricao_municipal, f.inscricao_municipal),
+            regime: pick(emp.regime, regimeDoOpSimples(f.op_simples))
+        };
+    }
+
+    function normalizarDados(d) {
+        d = d && typeof d === 'object' ? d : {};
+        const ie = t(d.inscricao_estadual);
+        return {
+            cnpj: soDig(d.cnpj), razao_social: maius(d.razao_social), nome_fantasia: maius(d.nome_fantasia),
+            cep: soDig(d.cep), logradouro: maius(d.logradouro), numero: t(d.numero), complemento: t(d.complemento), bairro: maius(d.bairro),
+            municipio: maius(d.municipio), uf: t(d.uf).toUpperCase(), municipio_ibge: soDig(d.municipio_ibge),
+            inscricao_estadual: ie.toLowerCase() === 'isento' ? 'ISENTO' : soDig(ie),
+            inscricao_municipal: t(d.inscricao_municipal), regime: t(d.regime)
+        };
+    }
+
+    function cnpjValido(c) {
+        if (!/^\d{14}$/.test(c) || /^(\d)\1{13}$/.test(c)) return false;
+        const dv = (base, pesos) => {
+            const s = pesos.reduce((a, p, i) => a + Number(base[i]) * p, 0) % 11;
+            return s < 2 ? 0 : 11 - s;
+        };
+        const d1 = dv(c.slice(0, 12), [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]);
+        const d2 = dv(c.slice(0, 12) + d1, [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]);
+        return Number(c[12]) === d1 && Number(c[13]) === d2;
+    }
+
+    function validarDados(d) {
+        const n = normalizarDados(d);
+        const p = [];
+        if (n.cnpj.length !== 14) p.push('CNPJ deve ter 14 dígitos.');
+        else if (!cnpjValido(n.cnpj)) p.push('CNPJ inválido (dígitos verificadores não conferem).');
+        if (!n.razao_social) p.push('Informe a razão social.');
+        if (n.cep.length !== 8) p.push('CEP deve ter 8 dígitos.');
+        if (!n.logradouro) p.push('Informe o logradouro.');
+        if (!n.numero) p.push('Informe o número do endereço.');
+        if (!n.bairro) p.push('Informe o bairro.');
+        if (!n.municipio) p.push('Informe o município.');
+        if (!COD_UF[n.uf]) p.push('UF inválida.');
+        if (!/^\d{7}$/.test(n.municipio_ibge)) p.push('Código IBGE do município deve ter 7 dígitos.');
+        else if (COD_UF[n.uf] && n.municipio_ibge.slice(0, 2) !== COD_UF[n.uf]) p.push('Código IBGE do município não pertence à UF informada.');
+        if (!OP[n.regime]) p.push('Escolha o regime tributário.');
+        if (!n.inscricao_estadual) p.push('Informe a inscrição estadual (ou ISENTO).');
+        return p;
+    }
+
+    function montarEndereco(n) {
+        const cep = n.cep.length === 8 ? n.cep.slice(0, 5) + '-' + n.cep.slice(5) : n.cep;
+        return n.logradouro + ', ' + n.numero + (n.complemento ? ' - ' + n.complemento : '') + ' - ' + n.bairro + ', ' + n.municipio + ' - ' + n.uf + ', CEP ' + cep;
+    }
+
+    function aplicarNaEmpresa(emp, d) {
+        const n = normalizarDados(d);
+        const r = Object.assign({}, emp && typeof emp === 'object' ? emp : {});
+        ['cnpj', 'razao_social', 'nome_fantasia', 'cep', 'logradouro', 'numero', 'complemento', 'bairro', 'uf',
+            'municipio_ibge', 'inscricao_estadual', 'inscricao_municipal', 'regime'].forEach(k => { r[k] = n[k]; });
+        r.cidade = n.municipio;
+        if (!t(r.endereco) && n.logradouro && n.numero) r.endereco = montarEndereco(n);
+        const derivado = { cep: n.cep, municipio_ibge: n.municipio_ibge, municipio_nome: n.municipio, uf: n.uf, inscricao_municipal: n.inscricao_municipal, op_simples: opSimplesDoRegime(n.regime) };
+        const temDados = Object.keys(derivado).some(k => derivado[k] !== '');
+        if (r.fiscal && typeof r.fiscal === 'object') r.fiscal = Object.assign({}, r.fiscal, derivado);
+        else if (temDados) r.fiscal = derivado;
+        return r;
+    }
+
+    // --- NF-e: dados da emissao ---
+    function inteiro(v, padrao) {
+        if (v == null || t(v) === '') return padrao;
+        const s = t(v);
+        return /^\d{1,15}$/.test(s) ? Number(s) : NaN;
+    }
+    function normalizarNfe(x) {
+        x = x && typeof x === 'object' ? x : {};
+        return {
+            modelo: '55',
+            serie: inteiro(x.serie, 1),
+            proximo_numero: inteiro(x.proximo_numero, 1),
+            ambiente: x.ambiente === 'producao' ? 'producao' : 'homologacao',
+            finalidade: FINALIDADES.some(f => f.v === t(x.finalidade)) ? t(x.finalidade) : '1',
+            natureza_operacao: t(x.natureza_operacao)
+        };
+    }
+    function validarNfe(n) {
+        n = n && typeof n === 'object' ? n : {};
+        const p = [];
+        if (!Number.isInteger(n.serie) || n.serie < 0 || n.serie > 999) p.push('Série deve ser um número inteiro de 0 a 999.');
+        if (!Number.isInteger(n.proximo_numero) || n.proximo_numero < 1 || n.proximo_numero > 999999999) p.push('Próximo número deve ser um inteiro de 1 a 999999999.');
+        if (t(n.natureza_operacao).length > 60) p.push('Natureza da operação deve ter no máximo 60 caracteres.');
+        return p;
+    }
+
+    const api = { REGIMES, FINALIDADES, opSimplesDoRegime, regimeDoOpSimples, crtDoRegime, dadosFiscais, normalizarDados, validarDados, aplicarNaEmpresa, normalizarNfe, validarNfe };
+    if (typeof module !== 'undefined' && module.exports) module.exports = api;
+    raiz.FiscalEmpresaCore = api;
+})(typeof window !== 'undefined' ? window : globalThis);

@@ -1,0 +1,117 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert');
+const F = require('../js/fiscal-empresa-core.js');
+
+const CNPJ_OK = '11222333000181';
+const dadosOk = (extra) => Object.assign({
+    cnpj: CNPJ_OK, razao_social: 'EMPRESA TESTE LTDA', nome_fantasia: 'TESTE', cep: '88010000', logradouro: 'RUA A', numero: '10',
+    complemento: '', bairro: 'CENTRO', municipio: 'FLORIANOPOLIS', uf: 'SC', municipio_ibge: '4205407',
+    inscricao_estadual: 'ISENTO', inscricao_municipal: '123', regime: 'simples'
+}, extra);
+
+test('regimes: lista e mapeamentos', () => {
+    assert.deepStrictEqual(F.REGIMES.map(r => r.v), ['mei', 'simples', 'simples_excesso', 'normal']);
+    assert.strictEqual(F.REGIMES[1].l, 'Simples Nacional (ME/EPP)');
+    assert.strictEqual(F.opSimplesDoRegime('mei'), '2');
+    assert.strictEqual(F.opSimplesDoRegime('simples'), '3');
+    assert.strictEqual(F.opSimplesDoRegime('simples_excesso'), '3');
+    assert.strictEqual(F.opSimplesDoRegime('normal'), '1');
+    assert.strictEqual(F.opSimplesDoRegime(''), '');
+    assert.strictEqual(F.regimeDoOpSimples('1'), 'normal');
+    assert.strictEqual(F.regimeDoOpSimples('2'), 'mei');
+    assert.strictEqual(F.regimeDoOpSimples('3'), 'simples');
+    assert.strictEqual(F.regimeDoOpSimples(''), '');
+    assert.strictEqual(F.crtDoRegime('simples'), 1);
+    assert.strictEqual(F.crtDoRegime('simples_excesso'), 2);
+    assert.strictEqual(F.crtDoRegime('normal'), 3);
+    assert.strictEqual(F.crtDoRegime('mei'), 4);
+    assert.strictEqual(F.crtDoRegime('x'), null);
+    assert.deepStrictEqual(F.FINALIDADES.map(f => f.l), ['1 — Normal', '2 — Complementar', '3 — Ajuste', '4 — Devolução']);
+});
+
+test('dadosFiscais: herda do fiscal quando o topo esta vazio', () => {
+    const d = F.dadosFiscais({ cnpj: '11.222.333/0001-81', razao_social: 'X', fiscal: { cep: '88010000', municipio_ibge: '4205407', municipio_nome: 'Florianopolis', uf: 'SC', inscricao_municipal: '55', op_simples: '3' } });
+    assert.strictEqual(d.cep, '88010000');
+    assert.strictEqual(d.municipio_ibge, '4205407');
+    assert.strictEqual(d.municipio, 'Florianopolis');
+    assert.strictEqual(d.uf, 'SC');
+    assert.strictEqual(d.inscricao_municipal, '55');
+    assert.strictEqual(d.regime, 'simples');
+    assert.strictEqual(d.razao_social, 'X');
+});
+
+test('dadosFiscais: topo vence fiscal; municipio vem de cidade', () => {
+    const d = F.dadosFiscais({ cidade: 'Joinville', uf: 'SC', cep: '89200000', regime: 'normal', fiscal: { cep: '1', municipio_nome: 'Outra', uf: 'PR', op_simples: '3' } });
+    assert.strictEqual(d.cep, '89200000');
+    assert.strictEqual(d.municipio, 'Joinville');
+    assert.strictEqual(d.uf, 'SC');
+    assert.strictEqual(d.regime, 'normal');
+    assert.deepStrictEqual(Object.keys(F.dadosFiscais(null)).length, 14);
+});
+
+test('normalizarDados', () => {
+    const n = F.normalizarDados({ cnpj: '11.222.333/0001-81', razao_social: ' empresa ltda ', cep: '88010-000', logradouro: 'rua ação', bairro: 'centro', municipio: 'são josé', uf: 'sc', municipio_ibge: '42.05407', inscricao_estadual: ' isento ', inscricao_municipal: ' 12 ', regime: 'simples', numero: ' 5 ' });
+    assert.strictEqual(n.cnpj, CNPJ_OK);
+    assert.strictEqual(n.razao_social, 'EMPRESA LTDA');
+    assert.strictEqual(n.cep, '88010000');
+    assert.strictEqual(n.logradouro, 'RUA AÇÃO');
+    assert.strictEqual(n.municipio, 'SÃO JOSÉ');
+    assert.strictEqual(n.uf, 'SC');
+    assert.strictEqual(n.municipio_ibge, '4205407');
+    assert.strictEqual(n.inscricao_estadual, 'ISENTO');
+    assert.strictEqual(n.inscricao_municipal, '12');
+    assert.strictEqual(n.numero, '5');
+    assert.strictEqual(F.normalizarDados({ inscricao_estadual: '12.345-6' }).inscricao_estadual, '123456');
+});
+
+test('validarDados: ok e pendencias', () => {
+    assert.deepStrictEqual(F.validarDados(dadosOk()), []);
+    assert.ok(F.validarDados(dadosOk({ cnpj: '11222333000180' })).some(m => /CNPJ/.test(m)));
+    assert.ok(F.validarDados(dadosOk({ cnpj: '11111111111111' })).some(m => /CNPJ/.test(m)));
+    assert.ok(F.validarDados(dadosOk({ cnpj: '123' })).some(m => /CNPJ/.test(m)));
+    assert.ok(F.validarDados(dadosOk({ municipio_ibge: '3550308' })).some(m => /IBGE/.test(m)));
+    assert.ok(F.validarDados(dadosOk({ inscricao_estadual: '' })).some(m => /ISENTO/.test(m)));
+    assert.ok(F.validarDados(dadosOk({ razao_social: '' })).some(m => /[Rr]azão/.test(m)));
+    assert.ok(F.validarDados(dadosOk({ cep: '123' })).some(m => /CEP/.test(m)));
+    assert.ok(F.validarDados(dadosOk({ uf: 'XX' })).some(m => /UF/.test(m)));
+    assert.ok(F.validarDados(dadosOk({ regime: '' })).some(m => /[Rr]egime/.test(m)));
+    assert.ok(F.validarDados(dadosOk({ logradouro: '', numero: '', bairro: '', municipio: '' })).length >= 4);
+});
+
+test('aplicarNaEmpresa: preserva o resto e deriva o fiscal', () => {
+    const emp = { logo_base64: 'LOGO', feriados_municipais: ['x'], telefone: '1', fiscal: { servico: { c_trib_nac: '1.01' }, dps: { serie: '1', proximo_numero: 7 } } };
+    const r = F.aplicarNaEmpresa(emp, dadosOk({ regime: 'simples_excesso', complemento: 'SALA 2' }));
+    assert.strictEqual(r.logo_base64, 'LOGO');
+    assert.deepStrictEqual(r.feriados_municipais, ['x']);
+    assert.strictEqual(r.telefone, '1');
+    assert.strictEqual(r.cidade, 'FLORIANOPOLIS');
+    assert.strictEqual(r.cnpj, CNPJ_OK);
+    assert.strictEqual(r.fiscal.op_simples, '3');
+    assert.strictEqual(r.fiscal.cep, '88010000');
+    assert.strictEqual(r.fiscal.municipio_nome, 'FLORIANOPOLIS');
+    assert.strictEqual(r.fiscal.inscricao_municipal, '123');
+    assert.deepStrictEqual(r.fiscal.servico, { c_trib_nac: '1.01' });
+    assert.deepStrictEqual(r.fiscal.dps, { serie: '1', proximo_numero: 7 });
+    assert.strictEqual(emp.cidade, undefined); // nao muta
+    assert.strictEqual(r.endereco, 'RUA A, 10 - SALA 2 - CENTRO, FLORIANOPOLIS - SC, CEP 88010-000');
+    assert.strictEqual(F.dadosFiscais(r).regime, 'simples_excesso'); // topo preserva o excesso; fiscal fica '3'
+});
+
+test('aplicarNaEmpresa: endereco so quando vazio; fiscal criado se ha dados', () => {
+    const r = F.aplicarNaEmpresa({ endereco: 'Meu endereco' }, dadosOk());
+    assert.strictEqual(r.endereco, 'Meu endereco');
+    assert.ok(r.fiscal && r.fiscal.cep === '88010000');
+    assert.strictEqual(F.aplicarNaEmpresa({}, dadosOk()).endereco, 'RUA A, 10 - CENTRO, FLORIANOPOLIS - SC, CEP 88010-000');
+});
+
+test('normalizarNfe / validarNfe', () => {
+    assert.deepStrictEqual(F.normalizarNfe({}), { modelo: '55', serie: 1, proximo_numero: 1, ambiente: 'homologacao', finalidade: '1', natureza_operacao: '' });
+    assert.deepStrictEqual(F.validarNfe(F.normalizarNfe({ natureza_operacao: 'Venda' })), []);
+    assert.ok(F.validarNfe(F.normalizarNfe({ serie: '1000' })).length >= 1);
+    assert.ok(F.validarNfe(F.normalizarNfe({ serie: 'abc' })).length >= 1);
+    assert.ok(F.validarNfe(F.normalizarNfe({ proximo_numero: 0 })).length >= 1);
+    assert.ok(F.validarNfe(F.normalizarNfe({ natureza_operacao: 'a'.repeat(61) })).length >= 1);
+    assert.deepStrictEqual(F.validarNfe(F.normalizarNfe({ serie: '0', proximo_numero: '999999999', natureza_operacao: 'a'.repeat(60), ambiente: 'producao', finalidade: '4' })), []);
+    assert.strictEqual(F.normalizarNfe({ ambiente: 'x', finalidade: '9' }).ambiente, 'homologacao');
+});
