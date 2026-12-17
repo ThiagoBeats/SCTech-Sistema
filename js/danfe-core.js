@@ -15,13 +15,17 @@
         '4': '4 - Transporte próprio por conta do destinatário',
         '9': '9 - Sem ocorrência de transporte'
     };
-    const ITENS_PRIMEIRA = 14, ITENS_DEMAIS = 32;   // linhas da tabela de produtos na 1a folha (com canhoto/cabecalho completo) e nas seguintes
+    // Orcamento de LINHAS de texto da tabela de produtos por folha (1a: com canhoto, destinatario, impostos e transportador; demais: so cabecalho).
+    // Calibrado no Chromium (impressao A4, miolo 285 mm): linha de 3,2 mm; fixo da 1a folha ~122 mm, das demais ~50 mm; dados adicionais ~19 mm. RESERVA_ADICIONAIS = linhas reservadas na ultima folha p/ dados adicionais.
+    const ITENS_PRIMEIRA = 42, ITENS_DEMAIS = 60, RESERVA_ADICIONAIS = 6;
+    const CHARS_DESC = 30, CHARS_COD = 10;   // caracteres que cabem por linha na coluna da descricao e na do codigo
 
     const esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     const dig = s => String(s == null ? '' : s).replace(/\D/g, '');
+    const cp = (m, n) => (n >= 0 && n <= 0x10FFFF && !(n >= 0xD800 && n <= 0xDFFF) ? String.fromCodePoint(n) : m);   // ponto de codigo invalido: deixa a entidade como esta
     const unesc = s => String(s == null ? '' : s)
-        .replace(/&#x([0-9a-fA-F]+);/g, (m, h) => String.fromCodePoint(parseInt(h, 16)))
-        .replace(/&#(\d+);/g, (m, d) => String.fromCodePoint(Number(d)))
+        .replace(/&#x([0-9a-fA-F]+);/g, (m, h) => cp(m, parseInt(h, 16)))
+        .replace(/&#(\d+);/g, (m, d) => cp(m, Number(d)))
         .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
 
     // ---------- leitura do XML por texto ----------
@@ -75,6 +79,7 @@
         const ide = bloco(infNFe, 'ide');
         const emitX = bloco(infNFe, 'emit'), destX = bloco(infNFe, 'dest');
         const chave = dig(valor(prot, 'chNFe')) || dig(atributo(limpo, 'infNFe', 'Id'));
+        if (chave.length !== 44) return null;   // sem chave valida nao ha codigo de barras: nada de DANFE inventado
         const tot = bloco(bloco(infNFe, 'total'), 'ICMSTot');
         const T = k => valor(tot, k);
         const itens = blocos(infNFe, 'det').map(det => {
@@ -158,11 +163,35 @@
     }
 
     // ---------- paginacao ----------
+    // Linhas de texto que o item ocupa na tabela (descricao e codigo quebram em colunas estreitas). Minimo 1.
+    function linhasDoItem(i) {
+        if (!i || typeof i !== 'object') return 1;
+        const n = (t, c) => Math.max(1, Math.ceil(String(t || '').length / c));
+        return Math.max(n(i.xProd, CHARS_DESC), n(i.cProd, CHARS_COD));
+    }
+    // Divide em folhas pelo ORCAMENTO DE LINHAS (nao pela contagem de itens): opts.primeira / opts.demais = linhas da 1a folha / das demais.
+    // Todo item entra inteiro (uma folha leva ao menos 1 item, mesmo que sozinho passe do orcamento); sem itens: [[]].
     function paginar(itens, opts) {
         const lista = Array.isArray(itens) ? itens : [];
         const primeira = Math.max(1, (opts && opts.primeira) || ITENS_PRIMEIRA), demais = Math.max(1, (opts && opts.demais) || ITENS_DEMAIS);
-        const paginas = [lista.slice(0, primeira)];
-        for (let i = primeira; i < lista.length; i += demais) paginas.push(lista.slice(i, i + demais));
+        const paginas = [[]];
+        let uso = 0;
+        lista.forEach(i => {
+            const l = linhasDoItem(i), orc = paginas.length === 1 ? primeira : demais, atual = paginas[paginas.length - 1];
+            if (atual.length && uso + l > orc) { paginas.push([]); uso = 0; }
+            paginas[paginas.length - 1].push(i);
+            uso += l;
+        });
+        return paginas;
+    }
+    // Folhas do DANFE: paginar + sobra para os dados adicionais na ultima folha (se nao couber, uma folha final so com eles).
+    function folhasDoDanfe(d) {
+        const paginas = paginar(d.itens);
+        const ultima = paginas[paginas.length - 1];
+        const orc = paginas.length === 1 ? ITENS_PRIMEIRA : ITENS_DEMAIS;
+        const uso = ultima.reduce((s, i) => s + linhasDoItem(i), 0);
+        const adic = RESERVA_ADICIONAIS + Math.ceil(String(d.infCpl || '').length / 90);
+        if (ultima.length && uso + adic > orc) paginas.push([]);
         return paginas;
     }
 
@@ -289,7 +318,7 @@
         const d = lerNfeProc(xml);
         if (!d) return '';
         opts = opts || {};
-        const paginas = paginar(d.itens);
+        const paginas = folhasDoDanfe(d);
         const total = paginas.length;
         const css = '<style>@page{size:A4 portrait;margin:6mm}.danfe-folha{box-sizing:border-box;width:198mm;margin:0 auto;padding:0;background:#fff;color:#000;font-family:Arial,Helvetica,sans-serif;page-break-after:always;break-after:page}'
             + '.danfe-folha:last-child{page-break-after:auto;break-after:auto}.danfe-folha td,.danfe-folha th{overflow:hidden}@media print{.danfe-folha{width:auto}}</style>';
@@ -297,13 +326,13 @@
             const n = k + 1;
             return '<section class="danfe-folha">' + cabecalho(d, opts, n, total)
                 + (n === 1 ? blocoDestTotal(d) : '')
-                + tabelaItens(itens)
+                + (itens.length || n === 1 ? tabelaItens(itens) : '')
                 + (n === total ? blocoAdicional(d) : '') + '</section>';
         }).join('');
         return '<div class="danfe">' + css + folhas + '</div>';
     }
 
-    const api = { lerNfeProc, code128c, barrasSvg, paginar, danfeHtml, PADROES, TARJA_HOMOLOG, FRASE_CONSULTA, ROT_FRETE, ITENS_PRIMEIRA, ITENS_DEMAIS, numeroNf, chaveGrupos };
+    const api = { lerNfeProc, code128c, barrasSvg, paginar, danfeHtml, PADROES, TARJA_HOMOLOG, FRASE_CONSULTA, ROT_FRETE, ITENS_PRIMEIRA, ITENS_DEMAIS, RESERVA_ADICIONAIS, linhasDoItem, folhasDoDanfe, numeroNf, chaveGrupos };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     if (raiz) raiz.DanfeCore = api;
 })(typeof window !== 'undefined' ? window : null);

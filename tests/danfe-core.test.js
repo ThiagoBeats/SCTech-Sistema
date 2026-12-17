@@ -191,17 +191,72 @@ test('danfeHtml: descricao com & < e acento sai escapada e correta; logo so se f
     assert.ok(D.danfeHtml(xml, { logo: 'data:image/png;base64,iVBORw0KGgo=' }).includes('<img src="data:image/png;base64,iVBORw0KGgo="'));
 });
 
-test('danfeHtml: 60 itens -> 3 folhas, cabecalho repetido, nenhuma linha perdida', () => {
+test('danfeHtml: 120 itens curtos -> 3 folhas, cabecalho repetido, nenhuma linha perdida', () => {
     let { xml } = proc('simples', base());
     const det = /<det nItem="1">[\s\S]*?<\/det>/.exec(xml)[0];
-    const muitos = Array.from({ length: 60 }, (_, i) => det.replace('nItem="1"', 'nItem="' + (i + 1) + '"').replace(/<cProd>[^<]*<\/cProd>/, '<cProd>P' + String(i + 1).padStart(3, '0') + '</cProd>')).join('');
-    xml = xml.replace(/<det nItem=[\s\S]*<\/det>/, muitos);   // troca todos os itens originais pelos 60
-    assert.strictEqual(D.lerNfeProc(xml).itens.length, 60);
+    const muitos = Array.from({ length: 120 }, (_, i) => det.replace('nItem="1"', 'nItem="' + (i + 1) + '"').replace(/<cProd>[^<]*<\/cProd>/, '<cProd>P' + String(i + 1).padStart(3, '0') + '</cProd>')).join('');
+    xml = xml.replace(/<det nItem=[\s\S]*<\/det>/, muitos);   // troca todos os itens originais pelos 120
+    assert.strictEqual(D.lerNfeProc(xml).itens.length, 120);
     const h = D.danfeHtml(xml);
     assert.strictEqual((h.match(/<section class="danfe-folha"/g) || []).length, 3);
     ['Folha 1/3', 'Folha 2/3', 'Folha 3/3'].forEach(t => assert.strictEqual(h.split(t).length - 1, 1, t));
     assert.strictEqual(h.split('>DANFE<').length - 1, 3);                      // cabecalho repetido
     assert.strictEqual(h.split('SEM VALOR FISCAL — AMBIENTE').length - 1, 4);   // tarja nas 3 folhas + aviso em dados adicionais
-    for (let i = 1; i <= 60; i++) assert.strictEqual(h.split('>P' + String(i).padStart(3, '0') + '<').length - 1, 1, 'item ' + i);
+    for (let i = 1; i <= 120; i++) assert.strictEqual(h.split('>P' + String(i).padStart(3, '0') + '<').length - 1, 1, 'item ' + i);
     assert.strictEqual(h.split('RECEBEMOS DE').length - 1, 1);                 // canhoto so na 1a folha
+});
+
+test('paginar: descricoes longas pesam mais (linhas), geram mais folhas e nada se perde nem repete', () => {
+    const mk = (n, desc) => Array.from({ length: n }, (_, i) => ({ cProd: 'P' + i, xProd: desc + ' ' + i }));
+    const curtos = mk(60, 'Cortina');
+    const longos = mk(60, 'Cortina sob medida - Sala 2,00x2,50 Tecido Linho Branco Forro Blackout');   // 3 linhas cada
+    const pc = D.paginar(curtos, { primeira: 20, demais: 40 }), pl = D.paginar(longos, { primeira: 20, demais: 40 });
+    assert.strictEqual(pc.length, 2);
+    assert.ok(pl.length > pc.length);
+    assert.deepStrictEqual([].concat(...pl), longos);
+    pl.forEach((p, k) => assert.ok(p.reduce((s, i) => s + D.linhasDoItem(i), 0) <= (k ? 40 : 20)));
+    assert.strictEqual(D.linhasDoItem({ xProd: 'Cortina' }), 1);
+    assert.ok(D.linhasDoItem({ xProd: 'x'.repeat(100) }) >= 3);
+    // item maior que o orcamento da folha vai sozinho (nao some, nao entra em loop)
+    const gigante = D.paginar([{ xProd: 'y'.repeat(500) }, { xProd: 'a' }], { primeira: 5, demais: 5 });
+    assert.deepStrictEqual(gigante.map(p => p.length), [1, 1]);
+});
+
+test('danfeHtml: itens de 3 linhas usam mais folhas, Folha n/N coerente; dados adicionais sem espaco ganham folha propria', () => {
+    let { xml } = proc('simples', base());
+    const det = /<det nItem="1">[\s\S]*?<\/det>/.exec(xml)[0];
+    const longa = 'Cortina sob medida - Sala 2,00x2,50 Tecido Linho Branco Forro Blackout';
+    const mk = n => Array.from({ length: n }, (_, i) => det.replace(/<xProd>[^<]*<\/xProd>/, '<xProd>' + longa + '</xProd>').replace(/<cProd>[^<]*<\/cProd>/, '<cProd>L' + String(i + 1).padStart(3, '0') + '</cProd>')).join('');
+    const doc = n => xml.replace(/<det nItem=[\s\S]*<\/det>/, mk(n));
+    const h = D.danfeHtml(doc(60));
+    const folhas = (h.match(/<section class="danfe-folha"/g) || []).length;
+    assert.ok(folhas >= 3);
+    for (let k = 1; k <= folhas; k++) assert.strictEqual(h.split('Folha ' + k + '/' + folhas).length - 1, 1);
+    for (let i = 1; i <= 60; i++) assert.strictEqual(h.split('>L' + String(i).padStart(3, '0') + '<').length - 1, 1);
+    // ultima folha cheia: os dados adicionais vao para uma folha so deles
+    const cheio = D.paginar(D.lerNfeProc(doc(60)).itens);
+    const d = D.lerNfeProc(doc(60));
+    const usoUltima = cheio[cheio.length - 1].reduce((s, i) => s + D.linhasDoItem(i), 0);
+    const orc = cheio.length === 1 ? D.ITENS_PRIMEIRA : D.ITENS_DEMAIS;
+    const esperado = cheio.length + (usoUltima + D.RESERVA_ADICIONAIS > orc ? 1 : 0);
+    assert.strictEqual(D.folhasDoDanfe(d).length, esperado);
+    assert.strictEqual(folhas, esperado);
+    assert.ok(h.includes('Informações complementares'));
+});
+
+test('lerNfeProc/danfeHtml: chave que nao tem 44 digitos -> null / vazio (sem estourar)', () => {
+    const { xml, chave } = proc('simples', base());
+    const ruim = xml.split(chave).join(chave.slice(0, 40));
+    assert.strictEqual(D.lerNfeProc(ruim), null);
+    assert.strictEqual(D.danfeHtml(ruim), '');
+    assert.strictEqual(D.danfeHtml(xml.replace(/<chNFe>[^<]*<\/chNFe>/, '').split(chave).join('')), '');
+});
+
+test('entidades numericas invalidas no XML nao estouram', () => {
+    let { xml } = proc('simples', base());
+    xml = xml.replace(/<xProd>[^<]*<\/xProd>/, '<xProd>A&#xFFFFFFFF;B&#99999999999;C&#xD800;D&#65;</xProd>');
+    const d = D.lerNfeProc(xml);
+    assert.ok(d);
+    assert.ok(d.itens[0].xProd.endsWith('A'));
+    assert.doesNotThrow(() => D.danfeHtml(xml));
 });
