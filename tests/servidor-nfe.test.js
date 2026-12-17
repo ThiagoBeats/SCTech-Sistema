@@ -20,11 +20,11 @@ const CNPJ = '12345678000195';
 const NS = 'http://www.portalfiscal.inf.br/nfe';
 
 // ---------- NF-e de teste (assinatura so e anexada pelo servidor) ----------
-function chaveDe(uf, n) { return NfeWs.codigoUf(uf) + '2612' + CNPJ + '55' + '001' + String(n).padStart(9, '0') + '1' + '12345678' + '0'; }
+function chaveDe(uf, n, tpEmis) { return NfeWs.codigoUf(uf) + '2612' + CNPJ + '55' + '001' + String(n).padStart(9, '0') + (tpEmis || 1) + '12345678' + '0'; }
 function nfeXml(uf, n, o) {
     o = o || {};
     const cuf = o.cUF || NfeWs.codigoUf(uf);
-    const chave = o.chave || chaveDe(uf, n);
+    const chave = o.chave || chaveDe(uf, n, o.tpEmis);
     const emit = o.semEmit ? '' : '<emit><CNPJ>' + (o.cnpj || CNPJ) + '</CNPJ><xNome>Cortinas Teste LTDA</xNome><enderEmit><xLgr>Rua A</xLgr><nro>10</nro>'
         + '<xBairro>Centro</xBairro><cMun>4205407</cMun><xMun>Florianopolis</xMun><UF>SC</UF><CEP>88010000</CEP></enderEmit>'
         + '<IE>123456789</IE><CRT>1</CRT></emit>';
@@ -32,8 +32,8 @@ function nfeXml(uf, n, o) {
     return '<?xml version="1.0" encoding="UTF-8"?><NFe xmlns="' + NS + '"><infNFe Id="NFe' + chave + '" versao="4.00">'
         + '<ide><cUF>' + cuf + '</cUF><cNF>12345678</cNF><natOp>Venda</natOp><mod>55</mod><serie>1</serie><nNF>' + n + '</nNF>'
         + '<dhEmi>2026-12-17T10:00:00-03:00</dhEmi><tpNF>1</tpNF><idDest>1</idDest><cMunFG>4205407</cMunFG><tpImp>1</tpImp>'
-        + '<tpEmis>1</tpEmis><cDV>0</cDV><tpAmb>' + (o.tpAmb || '2') + '</tpAmb><finNFe>1</finNFe><indFinal>1</indFinal><indPres>1</indPres>'
-        + '<procEmi>0</procEmi><verProc>SCTech 1.0.0</verProc></ide>' + emit
+        + '<tpEmis>' + (o.tpEmis || 1) + '</tpEmis><cDV>0</cDV><tpAmb>' + (o.tpAmb || '2') + '</tpAmb><finNFe>1</finNFe><indFinal>1</indFinal><indPres>1</indPres>'
+        + '<procEmi>0</procEmi><verProc>SCTech 1.0.0</verProc>' + (o.dhCont ? '<dhCont>' + o.dhCont + '</dhCont>' : '') + (o.xJust ? '<xJust>' + o.xJust + '</xJust>' : '') + '</ide>' + emit
         + '<dest><CNPJ>98765432000110</CNPJ><xNome>' + xNomeDest + '</xNome><enderDest><xLgr>Rua B</xLgr><nro>20</nro>'
         + '<xBairro>Centro</xBairro><cMun>4205407</cMun><xMun>Florianopolis</xMun><UF>SC</UF><CEP>88010000</CEP></enderDest>'
         + '<indIEDest>9</indIEDest></dest>'
@@ -496,5 +496,101 @@ test('xmldsig: assinarNfe/assinar sobre NFe e infNFe; adulterar o XML invalida a
         assert.strictEqual(xmldsig.verificar(a.replace('<vNF>100.00</vNF>', '<vNF>999.00</vNF>')).ok, false);
         assert.throws(() => xmldsig.assinar(a, { chavePem: 'x', certDerB64: 'x', raizNome: 'NFe', infNome: 'infNFe' }), /ja esta assinado/);
         assert.throws(() => xmldsig.assinarNfe('<DPS><infDPS Id="a"/></DPS>', { chavePem: 'x', certDerB64: 'x' }), /raiz precisa ser <NFe>/);
+    } finally { await A.fechar(); }
+});
+
+// ---------- contingencia SVC (tpEmis 6 = SVC-AN, 7 = SVC-RS) ----------
+const DH_CONT = '2026-12-17T09:30:00-03:00', X_JUST = 'SEFAZ do estado fora do ar desde as 09h';
+const nfeSvc = (uf, n, tpEmis, o) => nfeXml(uf, n, Object.assign({ tpEmis, dhCont: DH_CONT, xJust: X_JUST }, o || {}));
+const HOST_SVAN = 'https://hom.sefazvirtual.fazenda.gov.br/NFeAutorizacao4/NFeAutorizacao4.asmx';
+const HOST_SVRS = 'https://nfe-homologacao.svrs.rs.gov.br/ws/NfeAutorizacao/NFeAutorizacao4.asmx';
+
+test('tabela SVC: contingencia(uf), url com tpEmis (SVAN/SVRS), sem inutilizacao e so o SVC da propria UF; 3 argumentos nao mudam', () => {
+    ['AM', 'BA', 'GO', 'MA', 'MS', 'MT', 'PE', 'PR'].forEach(uf => assert.strictEqual(NfeWs.contingencia(uf), 'SVC-RS', uf));
+    const ufs = Object.keys(NfeWs.CUF);
+    assert.strictEqual(ufs.filter(u => NfeWs.contingencia(u) === 'SVC-AN').length, 19);
+    assert.strictEqual(NfeWs.contingencia('XX'), null);
+    assert.strictEqual(NfeWs.url('SC', 'autorizacao', 'testes', { tpEmis: 6 }), HOST_SVAN);
+    assert.strictEqual(NfeWs.url('PR', 'autorizacao', 'testes', { tpEmis: 7 }), HOST_SVRS);
+    assert.strictEqual(NfeWs.url('MA', 'consulta', 'testes', { tpEmis: 7 }), NfeWs.url('SC', 'consulta', 'testes'));
+    assert.strictEqual(NfeWs.url('SC', 'status', 'testes', { tpEmis: 1 }), NfeWs.url('SC', 'status', 'testes'));
+    assert.strictEqual(NfeWs.url('PR', 'status', 'testes', {}), 'https://homologacao.nfe.sefa.pr.gov.br/nfe/NFeStatusServico4');
+    assert.throws(() => NfeWs.url('SC', 'inutilizacao', 'testes', { tpEmis: 6 }), /inutiliza/);
+    assert.throws(() => NfeWs.url('SC', 'autorizacao', 'testes', { tpEmis: 7 }), /SVC-AN/);
+    assert.throws(() => NfeWs.url('PR', 'autorizacao', 'testes', { tpEmis: 6 }), /SVC-RS/);
+    assert.throws(() => NfeWs.url('SC', 'autorizacao', 'testes', { tpEmis: 5 }));
+});
+test('autorizar SVC: SC com tpEmis 6 vai ao host do SVAN; PR com tpEmis 7 ao do SVRS; a SEFAZ falsa recebe o XML assinado', async () => {
+    const A = await subir();
+    try {
+        await A.certificado();
+        let r = await A.api('autorizar', { uf: 'SC', ambiente: 'testes', xml: nfeSvc('SC', 21, 6) });
+        assert.strictEqual(r.status, 200, r.texto);
+        assert.strictEqual(r.json.resultado, 'autorizada', r.texto);
+        assert.strictEqual(r.json.chave[34], '6');
+        assert.deepStrictEqual(A.vistas, [HOST_SVAN]);
+        assert.strictEqual(A.F.ultimaAutorizacao.verificacao.ok, true);
+        assert.match(A.F.ultimaAutorizacao.nfe, /<tpEmis>6<\/tpEmis>.*<dhCont>2026-12-17T09:30:00-03:00<\/dhCont><xJust>/);
+        r = await A.api('autorizar', { uf: 'PR', ambiente: 'testes', xml: nfeSvc('PR', 22, 7) });
+        assert.strictEqual(r.json.resultado, 'autorizada', r.texto);
+        assert.deepStrictEqual(A.vistas, [HOST_SVAN, HOST_SVRS]);
+        assert.strictEqual(A.F.autorizacoes, 2);
+        // tpEmis 1 continua no autorizador normal
+        r = await autorizar(A, 'SC', 23);
+        assert.strictEqual(r.json.resultado, 'autorizada');
+        assert.strictEqual(A.vistas[2], NfeWs.url('SC', 'autorizacao', 'testes'));
+    } finally { await A.fechar(); }
+});
+test('autorizar SVC: tpEmis que nao e o SVC da UF, sem dhCont/xJust, chave que nao confere ou tpEmis nao suportado -> 400 e nada sai', async () => {
+    const A = await subir();
+    try {
+        await A.certificado();
+        const ruim = async (uf, xml, re) => {
+            const r = await A.api('autorizar', { uf, ambiente: 'testes', xml });
+            assert.strictEqual(r.status, 400, r.texto);
+            assert.strictEqual(r.json.ok, false);
+            assert.strictEqual(r.json.erro, 'xml_invalido', r.texto);
+            assert.match(r.json.mensagem, re, r.texto);
+        };
+        await ruim('SC', nfeSvc('SC', 31, 7), /^Este estado usa a contingência SVC-AN\.$/);
+        await ruim('PR', nfeSvc('PR', 32, 6), /^Este estado usa a contingência SVC-RS\.$/);
+        await ruim('SC', nfeXml('SC', 33, { tpEmis: 6, xJust: X_JUST }), /dhCont/);
+        await ruim('SC', nfeXml('SC', 34, { tpEmis: 6, dhCont: DH_CONT }), /xJust/);
+        await ruim('SC', nfeSvc('SC', 35, 2), /tpEmis|tipo de emissão/i);
+        await ruim('SC', nfeSvc('SC', 36, 6, { chave: chaveDe('SC', 36, 1) }), /chave/i);
+        assert.deepStrictEqual(A.vistas, []);
+        assert.strictEqual(A.F.registros.length, 0);
+        assert.strictEqual(A.F.autorizacoes, 0);
+    } finally { await A.fechar(); }
+});
+test('status SVC: svc:true consulta o SVC da UF e devolve o tipo; sem svc nada muda', async () => {
+    const A = await subir();
+    try {
+        await A.certificado();
+        let r = await A.api('status', { uf: 'SC', ambiente: 'testes', svc: true });
+        assert.deepStrictEqual(r.json, { ok: true, cStat: '107', xMotivo: 'Servico em Operacao', tipo: 'SVC-AN' });
+        r = await A.api('status', { uf: 'PR', ambiente: 'testes', svc: true });
+        assert.strictEqual(r.json.tipo, 'SVC-RS');
+        r = await A.api('status', { uf: 'SC', ambiente: 'testes' });
+        assert.deepStrictEqual(r.json, { ok: true, cStat: '107', xMotivo: 'Servico em Operacao' });
+        assert.deepStrictEqual(A.vistas, [NfeWs.url('SC', 'status', 'testes', { tpEmis: 6 }), NfeWs.url('PR', 'status', 'testes', { tpEmis: 7 }), NfeWs.url('SC', 'status', 'testes')]);
+        A.F.cStatStatus = '108';
+        r = await A.api('status', { uf: 'SC', ambiente: 'testes', svc: true });
+        assert.strictEqual(r.json.ok, false);
+        assert.strictEqual(r.json.tipo, 'SVC-AN');
+    } finally { await A.fechar(); }
+});
+test('consultar SVC: so vai ao SVC com svc:true E chave de tpEmis 6/7; senao, autorizador normal', async () => {
+    const A = await subir();
+    try {
+        await A.certificado();
+        const svc = NfeWs.url('SC', 'consulta', 'testes', { tpEmis: 6 }), normal = NfeWs.url('SC', 'consulta', 'testes');
+        await consultar(A, 'SC', chaveDe('SC', 41, 6), { svc: true });
+        await consultar(A, 'SC', chaveDe('SC', 42, 6));                    // modo desligado: normal
+        await consultar(A, 'SC', chaveDe('SC', 43, 1), { svc: true });     // chave normal: normal
+        await consultar(A, 'SC', chaveDe('SC', 44, 7), { svc: true });     // 7 nao e o SVC de SC: normal
+        await consultar(A, 'PR', chaveDe('PR', 45, 7), { svc: true });
+        assert.deepStrictEqual(A.vistas, [svc, normal, normal, normal, NfeWs.url('PR', 'consulta', 'testes', { tpEmis: 7 })]);
+        assert.notStrictEqual(svc, normal);
     } finally { await A.fechar(); }
 });

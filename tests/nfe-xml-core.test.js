@@ -410,3 +410,53 @@ test('texto fora do Latin-1 (aspas curvas, travessao, euro, emoji) vira equivale
     assert.ok(g.r.xml.includes("<xNome>Zé 'Silva'</xNome>"));
     await noXsd(g.r.xml, g.r.chave);
 });
+
+// ---------- contingencia SVC (tpEmis 6/7, dhCont, xJust) ----------
+test('tipoSvc: SVC-RS para AM BA GO MA MS MT PE PR; SVC-AN para as outras; TPEMIS_SVC', () => {
+    ['AM', 'BA', 'GO', 'MA', 'MS', 'MT', 'PE', 'PR'].forEach(uf => assert.strictEqual(X.tipoSvc(uf), 'SVC-RS', uf));
+    ['SC', 'SP', 'RS', 'MG', 'AC', 'TO', 'DF'].forEach(uf => assert.strictEqual(X.tipoSvc(uf), 'SVC-AN', uf));
+    assert.strictEqual(X.tipoSvc('pr'), 'SVC-RS');
+    assert.strictEqual(X.tipoSvc('XX'), null);
+    assert.deepStrictEqual(X.TPEMIS_SVC, { 'SVC-AN': 6, 'SVC-RS': 7 });
+});
+
+test('contingencia SVC-AN (SP): tpEmis 6, dhCont e xJust apos verProc, chave com tpEmis no digito 35; passa no XSD', async () => {
+    const emp = empresa('simples', base());
+    const { r } = gerar(emp, { contingencia: { tpEmis: 6, dhCont: DH, xJust: 'SEFAZ do estado fora do ar desde as 09h' } });
+    assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
+    await noXsd(r.xml, r.chave);
+    assert.strictEqual(r.chave[34], '6');
+    assert.strictEqual(Number(r.chave[43]), X.dv(r.chave.slice(0, 43)));
+    assert.strictEqual(val(r.xml, 'tpEmis'), '6');
+    assert.strictEqual(val(r.xml, 'cDV'), r.chave[43]);
+    assert.strictEqual(val(r.xml, 'dhCont'), '2026-12-17T09:58:00-03:00');
+    assert.strictEqual(val(r.xml, 'xJust'), 'SEFAZ do estado fora do ar desde as 09h');
+    assert.match(r.xml, /<verProc>[^<]*<\/verProc><dhCont>[^<]+<\/dhCont><xJust>[^<]+<\/xJust><\/ide>/);
+});
+
+test('contingencia SVC-RS (PR): tpEmis 7, dhCont como texto, xJust sanitizado Latin-1; passa no XSD', async () => {
+    const emp = empresa('simples', base(), { uf: 'PR', municipio_ibge: '4106902' });
+    const { r } = gerar(emp, { destinatario: Object.assign({}, DEST, { uf: 'PR', ibge: '4106902' }),
+        contingencia: { tpEmis: 7, dhCont: '2026-12-17T08:30:00-03:00', xJust: ' Falha — SEFAZ “fora” do ar hoje … ' } });
+    assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
+    await noXsd(r.xml, r.chave);
+    assert.strictEqual(r.chave[34], '7');
+    assert.strictEqual(val(r.xml, 'dhCont'), '2026-12-17T08:30:00-03:00');
+    assert.strictEqual(val(r.xml, 'xJust'), 'Falha - SEFAZ &quot;fora&quot; do ar hoje ...');
+});
+
+test('contingencia: tpEmis que nao e o SVC da UF, justificativa curta/longa e dhCont invalido viram erro; sem contingencia nada muda', () => {
+    const emp = empresa('simples', base());
+    const J = 'Justificativa com mais de quinze';
+    const erros = c => { const { r } = gerar(emp, { contingencia: c }); assert.strictEqual(r.ok, false); return r.erros.join(' | '); };
+    assert.match(erros({ tpEmis: 7, dhCont: DH, xJust: J }), /SVC-AN/);
+    assert.match(erros({ tpEmis: 1, dhCont: DH, xJust: J }), /contingência/i);
+    assert.match(erros({ tpEmis: 6, dhCont: DH, xJust: 'curta' }), /15 a 256/);
+    assert.match(erros({ tpEmis: 6, dhCont: DH, xJust: 'x'.repeat(257) }), /15 a 256/);
+    assert.match(erros({ tpEmis: 6, dhCont: 'ontem', xJust: J }), /entrada na contingência/);
+    assert.match(erros({ tpEmis: 6, dhCont: new Date('x'), xJust: J }), /entrada na contingência/);
+    const a = gerar(emp).r, b = gerar(emp, { contingencia: null }).r;
+    assert.strictEqual(a.xml, b.xml);
+    assert.strictEqual(a.chave[34], '1');
+    assert.ok(!/dhCont|xJust/.test(a.xml));
+});
