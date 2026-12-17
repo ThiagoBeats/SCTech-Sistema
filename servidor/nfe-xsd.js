@@ -1,41 +1,50 @@
 'use strict';
-// Validacao offline do XML da NF-e 4.00 contra os XSD oficiais (servidor/schemas/nfe), usando o xmllint-wasm
+// Validacao offline do XML da NF-e 4.00 e dos eventos contra os XSD oficiais (servidor/schemas/*), usando o xmllint-wasm
 // COPIADO em servidor/vendor/xmllint-wasm (nada de node_modules, nada de rede).
 //
 //   const { validar } = require('./nfe-xsd');
-//   const r = await validar(xml, 'nfe');   // 'nfe' | 'enviNFe' | 'consSitNFe' | 'consStatServ'
+//   const r = await validar(xml, 'nfe');   // 'nfe' | 'enviNFe' | 'consSitNFe' | 'consStatServ' | 'inutNFe'
+//                                          // | 'eventoCancNFe' | 'envEventoCancNFe' | 'CCe' | 'envCCe'
 //   r = { ok: true|false, erros: [{ linha, mensagem }] }
 //
-// Erro de XSD/execucao (nao de validacao) rejeita a Promise. Os XSD sao lidos uma vez e reaproveitados.
+// Cada esquema le SO a sua pasta (os pacotes de evento trazem tiposBasico_v1.03.xsd diferentes entre si).
+// Erro de XSD/execucao (nao de validacao) rejeita a Promise. Os XSD de cada pasta sao lidos uma vez e reaproveitados.
 
 const fs = require('node:fs');
 const path = require('node:path');
 const { validateXML } = require('./vendor/xmllint-wasm/index-node.js');
 
-const PASTA = path.join(__dirname, 'schemas', 'nfe');
+const RAIZ = path.join(__dirname, 'schemas');
 const ESQUEMAS = {
-    nfe: 'nfe_v4.00.xsd',
-    enviNFe: 'enviNFe_v4.00.xsd',
-    consSitNFe: 'consSitNFe_v4.00.xsd',
-    consStatServ: 'consStatServ_v4.00.xsd',
+    nfe: { pasta: 'nfe', arquivo: 'nfe_v4.00.xsd' },
+    enviNFe: { pasta: 'nfe', arquivo: 'enviNFe_v4.00.xsd' },
+    consSitNFe: { pasta: 'nfe', arquivo: 'consSitNFe_v4.00.xsd' },
+    consStatServ: { pasta: 'nfe', arquivo: 'consStatServ_v4.00.xsd' },
+    inutNFe: { pasta: 'nfe', arquivo: 'inutNFe_v4.00.xsd' },
+    eventoCancNFe: { pasta: 'nfe-evento-canc', arquivo: 'eventoCancNFe_v1.00.xsd' },
+    envEventoCancNFe: { pasta: 'nfe-evento-canc', arquivo: 'envEventoCancNFe_v1.00.xsd' },
+    CCe: { pasta: 'nfe-evento-cce', arquivo: 'CCe_v1.00.xsd' },
+    envCCe: { pasta: 'nfe-evento-cce', arquivo: 'envCCe_v1.00.xsd' },
 };
 
-let cache = null; // { arquivos: { nome: conteudo } }
-function carregar() {
-    if (cache) return cache;
+const cache = {}; // pasta -> { nome: conteudo }
+function carregar(pasta) {
+    if (cache[pasta]) return cache[pasta];
+    const dir = path.join(RAIZ, pasta);
     const arquivos = {};
-    for (const nome of fs.readdirSync(PASTA)) {
-        if (nome.toLowerCase().endsWith('.xsd')) arquivos[nome] = fs.readFileSync(path.join(PASTA, nome), 'utf8');
+    for (const nome of fs.readdirSync(dir)) {
+        if (nome.toLowerCase().endsWith('.xsd')) arquivos[nome] = fs.readFileSync(path.join(dir, nome), 'utf8');
     }
-    cache = arquivos;
-    return cache;
+    cache[pasta] = arquivos;
+    return arquivos;
 }
 
 async function validar(xml, esquema) {
-    const principal = ESQUEMAS[esquema];
-    if (!principal) throw new Error('Esquema desconhecido: ' + esquema);
-    const arquivos = carregar();
-    if (!arquivos[principal]) throw new Error('XSD ausente em servidor/schemas/nfe: ' + principal);
+    const def = ESQUEMAS[esquema];
+    if (!def) throw new Error('Esquema desconhecido: ' + esquema);
+    const principal = def.arquivo;
+    const arquivos = carregar(def.pasta);
+    if (!arquivos[principal]) throw new Error('XSD ausente em servidor/schemas/' + def.pasta + ': ' + principal);
     const preload = Object.keys(arquivos)
         .filter((nome) => nome !== principal)
         .map((nome) => ({ fileName: nome, contents: arquivos[nome] }));

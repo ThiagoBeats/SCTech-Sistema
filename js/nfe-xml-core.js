@@ -281,7 +281,7 @@
         return { ok: true, xml, chave: ch };
     }
 
-    const api = { dv, chave, novoCnf, dataHora, montar, TPAG, MOD_FRETE, IND_PRES, HOMOLOG_XNOME };
+    const api = { dv, chave, novoCnf, dataHora, montar, TPAG, MOD_FRETE, IND_PRES, HOMOLOG_XNOME, esc, txt };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     raiz.NfeXmlCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);

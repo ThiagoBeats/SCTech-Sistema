@@ -1,0 +1,4 @@
+Esquemas XML oficiais da NF-e (Portal Nacional da NF-e > Documentos > Esquemas XML).
+Pacote: "Pacote de Liberação Evento CCe v1.01 (30/05/2014)"
+Baixado em 17/12/2026. Arquivos SEM alteracao.
+Usados por servidor/nfe-xsd.js (validacao offline antes de enviar a SEFAZ).

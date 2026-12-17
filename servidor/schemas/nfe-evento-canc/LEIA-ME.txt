@@ -1,0 +1,4 @@
+Esquemas XML oficiais da NF-e (Portal Nacional da NF-e > Documentos > Esquemas XML).
+Pacote: "Esquemas XML NF-e / NFC-e - Evento Cancelamento (Atualizado em 21/12/2018)"
+Baixado em 17/12/2026. Arquivos SEM alteracao.
+Usados por servidor/nfe-xsd.js (validacao offline antes de enviar a SEFAZ).
