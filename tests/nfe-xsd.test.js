@@ -1,0 +1,103 @@
+'use strict';
+// Validacao do XML contra os XSD oficiais da NF-e 4.00 (xmllint-wasm copiado em servidor/vendor). Tudo offline.
+
+const test = require('node:test');
+const assert = require('node:assert');
+const { validar } = require('../servidor/nfe-xsd');
+
+const CHAVE = '35261212345678000195550010000000011123456780';
+// Assinatura FICTICIA: so respeita a estrutura do XSD (digest 20 bytes, assinatura 128 bytes, certificado qualquer base64).
+const B64_20 = Buffer.alloc(20, 1).toString('base64');
+const B64_128 = Buffer.alloc(128, 2).toString('base64');
+const B64_CERT = Buffer.alloc(300, 3).toString('base64');
+const ASSINATURA = '<Signature xmlns="http://www.w3.org/2000/09/xmldsig#"><SignedInfo>'
+    + '<CanonicalizationMethod Algorithm="http://www.w3.org/TR/2001/REC-xml-c14n-20010315"/>'
+    + '<SignatureMethod Algorithm="http://www.w3.org/2000/09/xmldsig#rsa-sha1"/>'
+    + '<Reference URI="#NFe' + CHAVE + '"><Transforms>'
+    + '<Transform Algorithm="http://www.w3.org/2000/09/xmldsig#enveloped-signature"/>'
+    + '<Transform Algorithm="http://www.w3.org/TR/2001/REC-xml-c14n-20010315"/></Transforms>'
+    + '<DigestMethod Algorithm="http://www.w3.org/2000/09/xmldsig#sha1"/><DigestValue>' + B64_20 + '</DigestValue></Reference>'
+    + '</SignedInfo><SignatureValue>' + B64_128 + '</SignatureValue>'
+    + '<KeyInfo><X509Data><X509Certificate>' + B64_CERT + '</X509Certificate></X509Data></KeyInfo></Signature>';
+
+function nfe({ comEmit = true, xNomeCliente = 'NF-E EMITIDA EM AMBIENTE DE HOMOLOGACAO - SEM VALOR FISCAL' } = {}) {
+    const emit = comEmit
+        ? '<emit><CNPJ>12345678000195</CNPJ><xNome>Cortinas Teste LTDA</xNome><enderEmit><xLgr>Rua A</xLgr><nro>10</nro>'
+        + '<xBairro>Centro</xBairro><cMun>4205407</cMun><xMun>Florianopolis</xMun><UF>SC</UF><CEP>88010000</CEP></enderEmit>'
+        + '<IE>123456789</IE><CRT>1</CRT></emit>'
+        : '';
+    return '<?xml version="1.0" encoding="UTF-8"?>'
+        + '<NFe xmlns="http://www.portalfiscal.inf.br/nfe"><infNFe Id="NFe' + CHAVE + '" versao="4.00">'
+        + '<ide><cUF>35</cUF><cNF>12345678</cNF><natOp>Venda</natOp><mod>55</mod><serie>1</serie><nNF>1</nNF>'
+        + '<dhEmi>2026-12-17T10:00:00-03:00</dhEmi><tpNF>1</tpNF><idDest>1</idDest><cMunFG>4205407</cMunFG><tpImp>1</tpImp>'
+        + '<tpEmis>1</tpEmis><cDV>0</cDV><tpAmb>2</tpAmb><finNFe>1</finNFe><indFinal>1</indFinal><indPres>1</indPres>'
+        + '<procEmi>0</procEmi><verProc>SCTech 1.0.0</verProc></ide>'
+        + emit
+        + '<dest><CNPJ>98765432000110</CNPJ><xNome>' + xNomeCliente + '</xNome><enderDest><xLgr>Rua B</xLgr><nro>20</nro>'
+        + '<xBairro>Centro</xBairro><cMun>4205407</cMun><xMun>Florianopolis</xMun><UF>SC</UF><CEP>88010000</CEP></enderDest>'
+        + '<indIEDest>9</indIEDest></dest>'
+        + '<det nItem="1"><prod><cProd>1</cProd><cEAN>SEM GTIN</cEAN><xProd>Cortina</xProd><NCM>63039100</NCM><CFOP>5102</CFOP>'
+        + '<uCom>UN</uCom><qCom>1.0000</qCom><vUnCom>100.0000000000</vUnCom><vProd>100.00</vProd><cEANTrib>SEM GTIN</cEANTrib>'
+        + '<uTrib>UN</uTrib><qTrib>1.0000</qTrib><vUnTrib>100.0000000000</vUnTrib><indTot>1</indTot></prod>'
+        + '<imposto><ICMS><ICMSSN102><orig>0</orig><CSOSN>102</CSOSN></ICMSSN102></ICMS>'
+        + '<PIS><PISNT><CST>07</CST></PISNT></PIS><COFINS><COFINSNT><CST>07</CST></COFINSNT></COFINS></imposto></det>'
+        + '<total><ICMSTot><vBC>0.00</vBC><vICMS>0.00</vICMS><vICMSDeson>0.00</vICMSDeson><vFCP>0.00</vFCP><vBCST>0.00</vBCST>'
+        + '<vST>0.00</vST><vFCPST>0.00</vFCPST><vFCPSTRet>0.00</vFCPSTRet><vProd>100.00</vProd><vFrete>0.00</vFrete>'
+        + '<vSeg>0.00</vSeg><vDesc>0.00</vDesc><vII>0.00</vII><vIPI>0.00</vIPI><vIPIDevol>0.00</vIPIDevol><vPIS>0.00</vPIS>'
+        + '<vCOFINS>0.00</vCOFINS><vOutro>0.00</vOutro><vNF>100.00</vNF></ICMSTot></total>'
+        + '<transp><modFrete>9</modFrete></transp>'
+        + '<pag><detPag><tPag>01</tPag><vPag>100.00</vPag></detPag></pag>'
+        + '</infNFe>' + ASSINATURA + '</NFe>';
+}
+
+test('NF-e minima valida passa no XSD oficial, em menos de 5 s', async () => {
+    const t0 = Date.now();
+    const r = await validar(nfe(), 'nfe');
+    const ms = Date.now() - t0;
+    assert.deepStrictEqual(r.erros, []);
+    assert.strictEqual(r.ok, true);
+    assert.ok(ms < 5000, 'demorou ' + ms + ' ms');
+});
+
+test('NF-e com caractere especial e acento no nome do cliente continua valida', async () => {
+    const r = await validar(nfe({ xNomeCliente: 'Jo&#227;o &amp; Cia &lt;Cortinas&gt;' }), 'nfe');
+    assert.deepStrictEqual(r.erros, []);
+    assert.strictEqual(r.ok, true);
+});
+
+test('NF-e sem <emit> e recusada, com linha e mensagem', async () => {
+    const r = await validar(nfe({ comEmit: false }), 'nfe');
+    assert.strictEqual(r.ok, false);
+    assert.ok(r.erros.length >= 1);
+    assert.match(r.erros[0].mensagem, /emit|dest/);
+    assert.ok(typeof r.erros[0].mensagem === 'string' && r.erros[0].mensagem.length > 0);
+    assert.ok('linha' in r.erros[0]);
+});
+
+test('XML que nao e bem formado e recusado sem lancar', async () => {
+    const r = await validar('<NFe xmlns="http://www.portalfiscal.inf.br/nfe"><infNFe></NFe>', 'nfe');
+    assert.strictEqual(r.ok, false);
+    assert.ok(r.erros.length >= 1);
+});
+
+test('consStatServ valido passa; versao errada e recusada', async () => {
+    const ok = await validar('<consStatServ xmlns="http://www.portalfiscal.inf.br/nfe" versao="4.00"><tpAmb>2</tpAmb><cUF>42</cUF><xServ>STATUS</xServ></consStatServ>', 'consStatServ');
+    assert.deepStrictEqual(ok.erros, []);
+    assert.strictEqual(ok.ok, true);
+    const ruim = await validar('<consStatServ xmlns="http://www.portalfiscal.inf.br/nfe" versao="3.10"><tpAmb>2</tpAmb><cUF>42</cUF><xServ>STATUS</xServ></consStatServ>', 'consStatServ');
+    assert.strictEqual(ruim.ok, false);
+});
+
+test('consSitNFe valido passa e enviNFe com a NF-e dentro passa (lote de 1, indSinc=1)', async () => {
+    const sit = await validar('<consSitNFe xmlns="http://www.portalfiscal.inf.br/nfe" versao="4.00"><tpAmb>2</tpAmb><xServ>CONSULTAR</xServ><chNFe>' + CHAVE + '</chNFe></consSitNFe>', 'consSitNFe');
+    assert.deepStrictEqual(sit.erros, []);
+    const corpo = nfe().replace('<?xml version="1.0" encoding="UTF-8"?>', '').replace('<NFe xmlns="http://www.portalfiscal.inf.br/nfe">', '<NFe>');
+    const lote = '<enviNFe xmlns="http://www.portalfiscal.inf.br/nfe" versao="4.00"><idLote>1</idLote><indSinc>1</indSinc>' + corpo + '</enviNFe>';
+    const r = await validar(lote, 'enviNFe');
+    assert.deepStrictEqual(r.erros, []);
+    assert.strictEqual(r.ok, true);
+});
+
+test('esquema desconhecido rejeita', async () => {
+    await assert.rejects(() => validar('<a/>', 'xyz'), /desconhecido/);
+});

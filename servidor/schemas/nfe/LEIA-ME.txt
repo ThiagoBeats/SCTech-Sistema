@@ -1,0 +1,22 @@
+SCHEMAS XSD DA NF-e 4.00 (uso interno do servidor local do SCTech)
+===================================================================
+
+Origem: Portal Nacional da NF-e (Documentos > Esquemas XML)
+  https://www.nfe.fazenda.gov.br/portal/listaConteudo.aspx?tipoConteudo=BMPFMBoln3w=
+Baixado em: 17/12/2026, direto do site oficial (nenhum arquivo foi alterado).
+
+Conjunto montado a partir de dois pacotes oficiais:
+  1) PL_009q (NT 2025.001 v1.00, publicado em 19/05/2025), pasta PL_009q_NT2025_001_v1.00:
+     fornece os schemas de servico (enviNFe, retEnviNFe, consSitNFe, retConsSitNFe, consStatServ,
+     retConsStatServ, consReciNFe, retConsReciNFe, inutNFe, retInutNFe, proc*, leiaute*).
+     (O pacote "PL_009_V4" citado no plano e a familia PL_009x; o 9q e o completo mais recente.)
+  2) PL_010i v1.02 (NT 2025.002 v1.60 + NT 2026.011 v1.00, publicado em 07/12/2026), pasta NFe:
+     DFeTiposBasicos_v1.00, leiauteNFe_v4.00, nfe_v4.00, tiposBasico_v4.00, xmldsig-core-schema_v1.01.
+     Esses arquivos SOBRESCREVEM os de mesmo nome do PL_009q (o 010i e incremental).
+  A pasta Evento do 010i nao foi copiada (nao usada nesta etapa).
+
+Uso: servidor/nfe-xsd.js le todos os .xsd desta pasta uma vez e valida o XML sem rede
+(xmllint-wasm copiado em servidor/vendor/xmllint-wasm).
+
+Para atualizar: baixe o pacote novo no link acima e copie os .xsd por cima, mantendo os nomes;
+rode "npm test". Nao edite estes arquivos a mao.
