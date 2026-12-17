@@ -3014,6 +3014,14 @@ Configuração Fiscal (aba "🧾 Configuração Fiscal" de Configurar Empresa, a
         (cStat 102): a faixa fica em sc_empresa.nfe.inutilizacoes (lista com série, faixa, data, protocolo e Baixar XML) e a reserva do
         próximo número da NF-e pula os números inutilizados. Resposta incerta da SEFAZ: nada é gravado; tente de novo mais tarde
         (reenviar a mesma faixa é seguro). Salvar a Configuração Fiscal não apaga as inutilizações
+    * Contingência SVC da NF-e (só homologação; Configuração Fiscal > "Contingência da NF-e"): "Entrar em contingência (SVC)" pede a
+      justificativa (15 a 256) e só liga se a SEFAZ normal do estado estiver fora e o SVC (SVC-AN ou SVC-RS, conforme a UF) responder.
+      Ligada, a janela da NF-e mostra a faixa "Emitindo em contingência (SVC-AN)" e a nota sai com tipo de emissão 6/7, data/hora de
+      entrada e justificativa; a chave muda. Nota que ficou sem resposta da SEFAZ normal não vai para o SVC: "Esta NF-e ficou sem
+      resposta da SEFAZ normal. Verifique antes de emitir em contingência." (nada é enviado). Nota não enviada/rejeitada reaproveita o
+      mesmo número (nova chave). Sem conexão com a SEFAZ, o aviso sugere a contingência, mas ela nunca liga sozinha. A consulta de nota
+      SVC vai ao SVC só enquanto o modo está ligado; cancelamento e carta de correção seguem pela SEFAZ normal. "Sair da contingência"
+      desliga; o histórico de entradas e saídas fica guardado
     * Formulário do produto fiscal (Simples/MEI): "Código de atividade do Simples Nacional (cAtivSN)" (lista do XSD). Produtos já
       conferidos antes dele existir precisam escolher o código e ser conferidos de novo
     * NFS-e: mostra o valor do serviço e "Abrir emissão da NFS-e" (fecha a conferência e abre a emissão, que usa só o serviço e a

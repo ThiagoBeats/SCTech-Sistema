@@ -145,3 +145,42 @@ test('normalizarNfe preserva as inutilizacoes gravadas e ignora lixo', () => {
     assert.deepStrictEqual(n.inutilizacoes, [i]);
     assert.strictEqual('inutilizacoes' in F.normalizarNfe({}), false);
 });
+
+test('contingencia: entrar exige justificativa 15-256, define o tipo pela UF, grava dh_entrada e historico', () => {
+    const agora = new Date('2026-12-17T13:00:00Z');
+    const J = 'SEFAZ do estado fora do ar';
+    assert.match(F.entrarContingencia({}, { uf: 'SC', justificativa: 'curta', agora }).erros[0], /15 a 256/);
+    assert.match(F.entrarContingencia({}, { uf: 'SC', justificativa: 'x'.repeat(257), agora }).erros[0], /15 a 256/);
+    assert.match(F.entrarContingencia({}, { uf: 'SC', justificativa: '   ' + 'a'.repeat(10) + '   ', agora }).erros[0], /15 a 256/);
+    assert.ok(F.entrarContingencia({}, { uf: 'XX', justificativa: J, agora }).erros);
+    const r = F.entrarContingencia({ serie: 1 }, { uf: 'SC', justificativa: '  ' + J + ' ', usuario: 'Ana', agora });
+    assert.strictEqual(r.ok, true);
+    assert.deepStrictEqual(r.nfe.contingencia, { ativa: true, tipo: 'SVC-AN', dh_entrada: '2026-12-17T13:00:00.000Z', justificativa: J, usuario: 'Ana',
+        historico: [{ acao: 'entrada', dh: '2026-12-17T13:00:00.000Z', usuario: 'Ana', justificativa: J }] });
+    assert.strictEqual(F.entrarContingencia({}, { uf: 'PR', justificativa: J, agora }).nfe.contingencia.tipo, 'SVC-RS');
+    assert.ok(F.entrarContingencia(r.nfe, { uf: 'SC', justificativa: J, agora }).erros);
+});
+test('contingencia: sair grava historico e desliga; normalizar preserva', () => {
+    const J = 'SEFAZ do estado fora do ar';
+    const e = F.entrarContingencia({}, { uf: 'SC', justificativa: J, usuario: 'Ana', agora: new Date('2026-12-17T13:00:00Z') }).nfe;
+    assert.deepStrictEqual(F.normalizarNfe(e).contingencia, e.contingencia);
+    assert.ok(F.sairContingencia({}, {}).erros);
+    const s = F.sairContingencia(e, { usuario: 'Bia', agora: new Date('2026-12-17T14:00:00Z') });
+    assert.strictEqual(s.ok, true);
+    assert.strictEqual(s.nfe.contingencia.ativa, false);
+    assert.deepStrictEqual(s.nfe.contingencia.historico.map(h => h.acao), ['entrada', 'saida']);
+    assert.deepStrictEqual(F.normalizarNfe(s.nfe).contingencia, s.nfe.contingencia);
+    assert.ok(F.sairContingencia(s.nfe, {}).erros);
+    assert.strictEqual('contingencia' in F.normalizarNfe({}), false);
+    assert.strictEqual('contingencia' in F.normalizarNfe({ contingencia: { ativa: true, tipo: 'X' } }), false);
+    let n = {}; for (let i = 0; i < 40; i++) { n = F.entrarContingencia(n, { uf: 'SC', justificativa: J, agora: new Date(2026, 0, 1 + i) }).nfe; n = F.sairContingencia(n, {}).nfe; }
+    assert.strictEqual(n.contingencia.historico.length, 50);
+});
+test('contingencia: entrar de novo depois de sair grava um dh_entrada novo', () => {
+    const J = 'SEFAZ do estado fora do ar';
+    let n = F.entrarContingencia({}, { uf: 'SC', justificativa: J, agora: new Date('2026-12-17T13:00:00Z') }).nfe;
+    n = F.sairContingencia(n, { agora: new Date('2026-12-17T14:00:00Z') }).nfe;
+    n = F.entrarContingencia(n, { uf: 'SC', justificativa: J, agora: new Date('2026-12-17T15:00:00Z') }).nfe;
+    assert.strictEqual(n.contingencia.dh_entrada, '2026-12-17T15:00:00.000Z');
+    assert.deepStrictEqual(n.contingencia.historico.map(h => h.acao), ['entrada', 'saida', 'entrada']);
+});

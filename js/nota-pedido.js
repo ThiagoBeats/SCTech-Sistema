@@ -33,13 +33,24 @@ const NotaPedido = (() => {
     const opcoes = (lista, atual, vazio) => (vazio ? '<option value="">' + esc(vazio) + '</option>' : '')
         + lista.map(o => '<option value="' + esc(o.v) + '"' + (o.v === atual ? ' selected' : '') + '>' + esc(o.l) + '</option>').join('');
     // Confere o que a NF-e exigiria agora (XML de ensaio, nada e gravado nem enviado): devolve as pendencias.
+    // Modo contingencia SVC ligado na Configuracao Fiscal -> { tpEmis, tipo, c } | null
+    function contingenciaDaEmpresa(emp) {
+        const c = FiscalEmpresaCore.normalizarNfe(emp.nfe).contingencia;
+        const tp = c && c.ativa === true ? NfeXmlCore.TPEMIS_SVC[c.tipo] : 0;
+        return tp ? { tpEmis: tp, tipo: c.tipo, c } : null;
+    }
+    function contingenciaPrevia(emp) {
+        const sv = contingenciaDaEmpresa(emp);
+        return sv ? { tpEmis: sv.tpEmis, dhCont: new Date(sv.c.dh_entrada), xJust: sv.c.justificativa } : undefined;
+    }
     function previa(m, ped) {
         const emp = getEmpresa();
         const nfe = FiscalEmpresaCore.normalizarNfe(emp.nfe);
         const numero = Number.isInteger(nfe.proximo_numero) && nfe.proximo_numero > 0 ? nfe.proximo_numero : 1;
         try {
             const r = NfeXmlCore.montar({ montagem: m, empresa: emp, destinatario: destinatarioDaTela(), pedidoId: ped.id, numero, serie: nfe.serie,
-                cnf: NfeXmlCore.novoCnf(numero, 0.5), dhEmi: new Date(), ambiente: 'homologacao', pagamento: pagamentoDaTela(), frete: freteDaTela(), versao: NfeEnvio.VERSAO });
+                cnf: NfeXmlCore.novoCnf(numero, 0.5), dhEmi: new Date(), ambiente: 'homologacao', pagamento: pagamentoDaTela(), frete: freteDaTela(), versao: NfeEnvio.VERSAO,
+                contingencia: contingenciaPrevia(emp) });
             return r.ok ? [] : r.erros;
         } catch (e) { return ['Não foi possível conferir a NF-e: ' + (e && e.message ? e.message : 'erro inesperado') + '.']; }
     }
@@ -93,6 +104,8 @@ const NotaPedido = (() => {
         const sem = typeof _nfPode === 'function' && !_nfPode();
         bt.disabled = !m.linhas.length || (est.erros || []).length > 0 || producao || sem || !!est.enviando;
         bt.title = producao ? MSG_PRODUCAO : sem ? 'Você não tem permissão para emitir notas.' : '';
+        const fx = document.getElementById('np-faixa-contingencia');
+        if (fx) { const sv = contingenciaDaEmpresa(getEmpresa()); fx.textContent = sv ? 'Emitindo em contingência (' + sv.tipo + ')' : ''; fx.style.display = sv ? '' : 'none'; }
         const av = document.getElementById('np-aviso-envio');
         if (av) av.textContent = producao ? MSG_PRODUCAO : sem ? 'Você não tem permissão para emitir notas.' : 'Homologação: a NF-e vai para a SEFAZ de testes e não tem valor fiscal.';
     }
@@ -143,6 +156,7 @@ const NotaPedido = (() => {
                 <div class="form-group"><label for="np-modfrete">Frete</label><select id="np-modfrete">${opcoes(NfeXmlCore.MOD_FRETE, '9')}</select></div>
             </div>` : ''}
             <div id="np-nfe-corpo"></div>
+            <div id="np-faixa-contingencia" role="status" style="display:none;margin-top:8px;padding:6px 10px;border-radius:6px;background:#fff3cd;color:#7a5200;font-weight:700;font-size:13px"></div>
             <div class="nf-rodape" style="margin-top:8px">
                 <button type="button" class="btn btn-success" id="np-enviar-nfe" onclick="NotaPedido.enviar()" disabled>Enviar NF-e à SEFAZ</button>
                 <span id="np-aviso-envio" style="font-size:13px"></span>
@@ -180,7 +194,7 @@ const NotaPedido = (() => {
         NfseEmissao.abrir(id);
     }
 
-    return { abrir, atualizar, abrirNfse, enviar };
+    return { abrir, atualizar, abrirNfse, enviar, contingenciaDaEmpresa, contingenciaPrevia };
 })();
 
 // ---------- Envio da NF-e a SEFAZ (homologacao) ----------
@@ -195,6 +209,7 @@ const NfeEnvio = (() => {
     const MSG_PEDIDO_MUDOU = 'O pedido mudou em outra janela. Atualize a tela.';
     const MSG_OUTRA_JANELA = 'Outra janela já está emitindo/emitiu a NF-e deste pedido. Atualize a tela.';
     const MSG_CONSULTAR_ANTES = 'Há uma NF-e deste pedido que ainda precisa ser conferida na SEFAZ. Clique em Enviar NF-e à SEFAZ de novo: ela é consultada antes de qualquer envio.';
+    const MSG_SUGERE_CONTINGENCIA = 'Se a SEFAZ do estado estiver fora do ar, você pode entrar em contingência na Configuração Fiscal.';
     const MSG_XML_INDISPONIVEL = 'XML ainda não disponível. Tente de novo em instantes.';
     const ID_DET = 'nfe-det', ID_RES = 'nfe-resolver';
     const esc = s => (typeof _nfEsc === 'function' ? _nfEsc(s) : escapeHtml(String(s == null ? '' : s)));
@@ -216,6 +231,9 @@ const NfeEnvio = (() => {
     const vNfDe = xml => { const m = /<vNF>\s*([\d.]+)\s*<\/vNF>/.exec(xml || ''); return m ? Number(m[1]) : 0; };
     const dataDe = xml => { const m = /<dhEmi>\s*(\d{4}-\d{2}-\d{2})/.exec(xml || ''); return m ? m[1] : ''; };
     const tentativaDe = (ped, id) => NfeEnvioCore.tentativas(ped).find(x => x.id === id);
+    const contingenciaDe = emp => NotaPedido.contingenciaDaEmpresa(emp);
+    const msgBloqueio = acao => acao === 'bloqueio_svc' ? NfeEnvioCore.MSG_INCERTA_SVC : NfeEnvioCore.MSG_INCERTA_CONTINGENCIA;
+    const ctxDecisao = (nfe, emp) => ({ serie: nfe.serie, ambiente: AMBIENTE, agora: Date.now(), tpEmis: (contingenciaDe(emp) || { tpEmis: 1 }).tpEmis });
     const chamar = async (rota, corpo, ms) => { try { return await NfseServidor.apiNfe(rota, corpo, ms); } catch (e) { return { semResposta: true, mensagem: e.mensagem }; } };
 
     // ---------- nota em db.notas_fiscais ----------
@@ -251,6 +269,7 @@ const NfeEnvio = (() => {
     async function consultarTentativa(t, uf, sha, pedidoId) {
         const corpo = { uf, ambiente: AMBIENTE, chave: t.id, sha256: sha };
         if (t.xml_assinado) corpo.xml_assinado = t.xml_assinado; else if (t.xml_nfe) corpo.xml = t.xml_nfe;
+        if (NfeEnvioCore.tpEmisDe(t) !== 1) corpo.svc = true;   // nota SVC (tpEmis 6/7) e SEMPRE consultada no SVC, com o modo ligado ou nao
         const resp = await chamar('consultar', corpo, 60000);
         if (resp.semResposta) { t.mensagem = resp.mensagem; return null; }
         const j = resp.json || {};
@@ -284,7 +303,7 @@ const NfeEnvio = (() => {
     function montarXml(ped, emp, dados, o) {
         const m = NotaPedidoCore.montar({ pedido: ped, empresa: emp, destinatario: dados.destinatario });
         return NfeXmlCore.montar({ montagem: m, empresa: emp, destinatario: dados.destinatario, pedidoId: ped.id, numero: o.numero, serie: o.serie, cnf: o.cnf,
-            dhEmi: o.dhEmi || new Date(), ambiente: AMBIENTE, pagamento: dados.pagamento, frete: dados.frete, versao: VERSAO });
+            dhEmi: o.dhEmi || new Date(), ambiente: AMBIENTE, pagamento: dados.pagamento, frete: dados.frete, versao: VERSAO, contingencia: o.contingencia });
     }
     // Em varias abas, a reserva roda dentro de um lock do navegador; sem ele, o bloco sincrono abaixo.
     function reservarComTrava(pedidoId, decisao, dados) {
@@ -302,7 +321,8 @@ const NfeEnvio = (() => {
         const { texto: empTexto, emp } = empresaCrua();
         const nfe = FiscalEmpresaCore.normalizarNfe(emp.nfe);
         if (nfe.ambiente === 'producao') return { erro: [MSG_PRODUCAO] };
-        const fresca = NfeEnvioCore.decidir(ped, { serie: nfe.serie, ambiente: AMBIENTE, agora: Date.now() });
+        const fresca = NfeEnvioCore.decidir(ped, ctxDecisao(nfe, emp));
+        if (fresca.acao === 'bloqueio_contingencia' || fresca.acao === 'bloqueio_svc') return { erro: [msgBloqueio(fresca.acao)], outra: true };
         if (['consultar', 'aguardar', 'conflito'].includes(fresca.acao)) return { erro: [fresca.acao === 'consultar' ? MSG_CONSULTAR_ANTES : MSG_OUTRA_JANELA], outra: true };
         const igual = ['novo', 'reusar'].includes(fresca.acao) && fresca.acao === decisao.acao && (fresca.acao !== 'reusar' || (decisao.tentativa && fresca.tentativa.id === decisao.tentativa.id));
         const confirmada = fresca.acao === 'ja_autorizada' && decisao.acao === 'novo' && decisao.confirmada && fresca.tentativa.id === decisao.confirmada;
@@ -317,19 +337,27 @@ const NfeEnvio = (() => {
             while (usados.has(numero)) numero++;
             if (numero > 999999999) return { erro: ['A numeração da NF-e acabou (999999999).'] };
         }
-        const cnf = reusar ? decisao.tentativa.cnf : NfeXmlCore.novoCnf(numero, Math.random());
-        // reenvio com o mesmo numero: reaproveita a dhEmi da tentativa para a chave (AAMM) nao mudar nem nascer uma 2a tentativa com o mesmo numero
-        const dhOriginal = reusar && /^\d{4}-\d{2}-\d{2}T/.test(decisao.tentativa.dh_emi || '') ? decisao.tentativa.dh_emi : '';
-        const r = montarXml(ped, emp, dados, { numero, serie: nfe.serie, cnf, dhEmi: dhOriginal });
+        // contingencia SVC: tpEmis 6/7 muda a chave. Reuso do numero com tpEmis diferente (ou dhCont depois da dhEmi guardada) = tentativa NOVA
+        // (nova chave, nova dhEmi e novo cNF); so o reenvio do MESMO tpEmis reaproveita chave, cNF e dhEmi.
+        const sv = contingenciaDe(emp);
+        const tpEmis = sv ? sv.tpEmis : 1;
+        const contingencia = NotaPedido.contingenciaPrevia(emp);
+        const dhOrig = reusar && /^\d{4}-\d{2}-\d{2}T/.test(decisao.tentativa.dh_emi || '') ? decisao.tentativa.dh_emi : '';
+        const mesma = !!reusar && NfeEnvioCore.tpEmisDe(decisao.tentativa) === tpEmis
+            && (!contingencia || (!!dhOrig && Date.parse(dhOrig) >= Date.parse(NfeXmlCore.dataHora(contingencia.dhCont))));
+        const cnf = mesma ? decisao.tentativa.cnf : NfeXmlCore.novoCnf(numero, Math.random());
+        // reenvio com o mesmo numero e tpEmis: reaproveita a dhEmi da tentativa para a chave (AAMM) nao mudar nem nascer uma 2a tentativa com o mesmo numero
+        const dhOriginal = mesma ? dhOrig : '';
+        const r = montarXml(ped, emp, dados, { numero, serie: nfe.serie, cnf, dhEmi: dhOriginal, contingencia });
         if (!r.ok) return { erro: r.erros };
-        if (reusar && r.chave !== decisao.tentativa.id) return { erro: ['A chave de acesso mudaria neste reenvio (dados da empresa ou data da nota mudaram). Peça ao administrador para resolver esta emissão manualmente.'] };
+        if (mesma && r.chave !== decisao.tentativa.id) return { erro: ['A chave de acesso mudaria neste reenvio (dados da empresa ou data da nota mudaram). Peça ao administrador para resolver esta emissão manualmente.'] };
         const antes = JSON.stringify(ped.nfe_tentativas === undefined ? null : ped.nfe_tentativas);
         const desfazer = () => {
             const v = JSON.parse(antes);
             if (v === null) delete ped.nfe_tentativas; else ped.nfe_tentativas = v;
             if (!reusar) { try { localStorage.setItem('sc_empresa', empTexto || '{}'); } catch (e) { /* melhor esforco */ } }
         };
-        const t = NfeEnvioCore.iniciar(ped, { chave: r.chave, numero, serie: nfe.serie, cnf, ambiente: AMBIENTE }, Date.now());
+        const t = NfeEnvioCore.iniciar(ped, { chave: r.chave, numero, serie: nfe.serie, cnf, ambiente: AMBIENTE, tpEmis }, Date.now());
         if (!t) return { erro: ['Esta NF-e já está concluída ou bloqueada neste pedido. Atualize a tela. Nada foi enviado.'], outra: true };
         t.xml_nfe = r.xml; t.v_nf = vNfDe(r.xml);
         t.dh_emi = (/<dhEmi>([^<]+)<\/dhEmi>/.exec(r.xml) || [])[1] || '';
@@ -359,7 +387,8 @@ const NfeEnvio = (() => {
                 `<div style="margin-top:8px"><button type="button" class="btn btn-outline btn-sm" id="np-baixar-xml" onclick="NfeEnvio.baixarXml(${esc(JSON.stringify(pedidoId))}, ${esc(JSON.stringify(t.id))})">Baixar XML</button></div>`);
         }
         if (t.status === 'rejeitada') return caixa('erro', t.mensagem || 'A SEFAZ rejeitou a NF-e', ['Nada foi gerado. Corrija o que foi apontado e clique em Enviar NF-e à SEFAZ de novo: o mesmo número (' + n + ') será usado.']);
-        if (t.status === 'nao_enviada') return caixa('aviso', 'A NF-e não foi enviada', [t.mensagem || '', 'Nada foi gerado. Resolva o problema e clique em Enviar NF-e à SEFAZ de novo: o mesmo número (' + n + ') será usado.'], listaXsd(t.erros_xsd));
+        if (t.status === 'nao_enviada') return caixa('aviso', 'A NF-e não foi enviada', [t.mensagem || '', 'Nada foi gerado. Resolva o problema e clique em Enviar NF-e à SEFAZ de novo: o mesmo número (' + n + ') será usado.',
+            t.sem_conexao && NfeEnvioCore.tpEmisDe(t) === 1 ? MSG_SUGERE_CONTINGENCIA : ''], listaXsd(t.erros_xsd));
         if (t.status === 'denegada') return caixa('erro', 'NF-e denegada pela SEFAZ', [t.mensagem || '', t.xmotivo ? t.cstat + ' - ' + t.xmotivo : '']);
         if (t.status === 'cancelada') return caixa('aviso', 'NF-e cancelada', [t.mensagem || '']);
         if (t.status === 'conflito') return caixa('erro', 'Número já usado em outra NF-e', [t.mensagem || NfeEnvioCore.MSG_CONFLITO]);
@@ -393,11 +422,15 @@ const NfeEnvio = (() => {
         }
 
         // 2) o que ja existe neste pedido manda: aguardar, consultar, reusar o numero ou pedir confirmacao
-        const decidir = () => NfeEnvioCore.decidir(pedidoDe(pedidoId), { serie: nfe.serie, ambiente: AMBIENTE, agora: Date.now() });
+        const decidir = () => NfeEnvioCore.decidir(pedidoDe(pedidoId), ctxDecisao(nfe, empresaCrua().emp));
         let decisao = null;
         const consultadas = new Set();
         for (;;) {
             decisao = decidir();
+            if (decisao.acao === 'bloqueio_contingencia' || decisao.acao === 'bloqueio_svc') {
+                mostrar(caixa('aviso', decisao.acao === 'bloqueio_svc' ? 'Emissão bloqueada' : 'Emissão em contingência bloqueada', [msgBloqueio(decisao.acao), 'Nada foi enviado.']));
+                return { ok: false, motivo: 'incerta_normal' };
+            }
             if (decisao.acao === 'conflito') { mostrarT(decisao.tentativa); return { ok: false, motivo: 'conflito' }; }
             if (decisao.acao === 'aguardar') {
                 mostrar(caixa('aviso', 'Já existe um envio em andamento neste pedido', ['Pode ser outra janela do SCTech enviando agora. Aguarde um instante e clique em Enviar NF-e à SEFAZ de novo: nada foi enviado.']));

@@ -4,13 +4,17 @@
 // Usa o MESMO certificado em memoria da NFS-e (cofre do nfse.js) e a mesma configuracao de TLS/prazos (sefin.requisitarUrl).
 // A senha do certificado nao passa por aqui. Todas as rotas recebem POST com JSON (a protecao de cabecalhos/Origem fica em servidor.js).
 //
-// POST /api/nfe/status     { uf, ambiente }                       -> { ok, cStat, xMotivo }
+// POST /api/nfe/status     { uf, ambiente, svc? }                 -> { ok, cStat, xMotivo, tipo? }   (svc:true = status do SVC da UF; tipo 'SVC-AN'|'SVC-RS')
 // POST /api/nfe/autorizar  { uf, ambiente, xml }                  -> { ok, resultado, cStat, xMotivo, protocolo, dhRecbto, chave, xml_proc, xml_assinado }
-// POST /api/nfe/consultar  { uf, ambiente, chave, xml?|xml_assinado? } -> { ok, situacao, cStat, xMotivo, protocolo, dhRecbto, xml_prot, xml_proc }
+//     O endereco vem do tpEmis do XML: 1 = autorizador normal da UF; 6 (SVC-AN) / 7 (SVC-RS) = contingencia, so o SVC da propria UF
+//     (senao 400 xml_invalido "Este estado usa a contingencia SVC-xx."), exigindo ide/dhCont e ide/xJust. Outro tpEmis = 400.
+// POST /api/nfe/consultar  { uf, ambiente, chave, svc?, xml?|xml_assinado? } -> { ok, situacao, cStat, xMotivo, protocolo, dhRecbto, xml_prot, xml_proc }
 // POST /api/nfe/evento     { uf, ambiente, xml }                  -> { ok, resultado, tpEvento, chave, nSeq, cStat, xMotivo, protocolo, dhRegEvento, xml_proc }
+//     svc:true + chave com tpEmis 6/7 (posicao 35, do SVC da UF) = consulta no SVC; senao, no autorizador normal.
 //     xml = <evento> SEM assinatura (cancelamento 110111 ou carta de correcao 110110); resultado: registrado|rejeitado|duplicidade|desconhecido|nao_enviado
 // POST /api/nfe/inutilizar { uf, ambiente, xml }                  -> { ok, resultado, cStat, xMotivo, protocolo, dhRecbto, xml_proc, mensagem? }
 //     xml = <inutNFe> SEM assinatura; resultado: homologada|ja_inutilizada (563, mesma faixa)|rejeitada|indisponivel (AC/BA/SP, HTTP 404, cStat 998)|desconhecido|nao_enviada
+// Eventos e inutilizacao vao SEMPRE ao autorizador normal (o SVC nao tem inutilizacao; notas de contingencia cancelam na SEFAZ normal).
 // (opcional em todas: sha256 do certificado; sem ele vale o ultimo certificado carregado)
 // Respostas de negocio vem com HTTP 200; erro de uso (JSON ruim, campo faltando, producao, XML fora do XSD) vem 400/409.
 
@@ -95,11 +99,13 @@ function criarRotas(opcoes) {
 
     // ---------- chamada SOAP ----------
     // -> { status, texto } ou lanca { rede, codigo, mensagem, enviou } (mensagem ja trocada para SEFAZ)
-    async function chamar(cred, uf, servico, mensagem, ctx) {
+    // tpEmis 6/7 = contingencia SVC da UF (omitido/1 = autorizador normal)
+    async function chamar(cred, uf, servico, mensagem, ctx, tpEmis) {
         const sv = nfeWs.SERVICOS[servico];
-        const urlOriginal = nfeWs.url(uf, servico, 'testes');
+        const urlOriginal = nfeWs.url(uf, servico, 'testes', { tpEmis });
         const alvo = mapearUrl(urlOriginal);
         const base = { uf, servico, chave: ctx.chave, metodo: 'POST' };
+        if (tpEmis === 6 || tpEmis === 7) base.tpEmis = tpEmis;
         let urlVista = urlOriginal;
         const observador = ev => {
             if (ev.fase === 'pedido') diag.registrar('http_pedido', Object.assign({}, base, { url: urlOriginal, tamanhoCorpo: ev.tamanhoCorpo, nfe: true }));
@@ -128,7 +134,7 @@ function criarRotas(opcoes) {
     }
 
     // ---------- NF-e: conferencias e assinatura ----------
-    // -> { erro: mensagem } | { chave, id, cnpj }
+    // -> { erro: mensagem, codigo? } | { chave, id, cnpj, tpEmis }
     function conferirNfe(xml, uf, cred) {
         if (typeof xml !== 'string' || !xml.trim()) return { erro: 'Falta o XML da NF-e.' };
         let raiz;
@@ -147,12 +153,20 @@ function criarRotas(opcoes) {
         if (txt(filho(ide, 'mod')) !== '55') return { erro: 'O modelo da NF-e precisa ser 55.' };
         const cUF = nfeWs.codigoUf(uf);
         if (txt(filho(ide, 'cUF')) !== cUF || m[1].slice(0, 2) !== cUF) return { erro: 'A UF da NF-e não confere com a UF da empresa (' + uf + ').' };
+        const tpEmis = Number(txt(filho(ide, 'tpEmis')));
+        if (tpEmis !== 1) {
+            const svc = nfeWs.contingencia(uf);
+            if (tpEmis !== 6 && tpEmis !== 7) return { erro: 'O tipo de emissão (tpEmis) da NF-e não é suportado; use 1 (normal) ou a contingência SVC do estado.' };
+            if (tpEmis !== nfeWs.TPEMIS_SVC[svc]) return { erro: 'Este estado usa a contingência ' + svc + '.' };
+            if (!txt(filho(ide, 'dhCont')) || !txt(filho(ide, 'xJust'))) return { erro: 'A NF-e em contingência precisa de data/hora de entrada (dhCont) e justificativa (xJust).' };
+        }
+        if (m[1][34] !== String(tpEmis)) return { erro: 'A chave de acesso não confere com o tipo de emissão (tpEmis) da NF-e.' };
         const emit = filho(inf, 'emit');
         const cnpj = txt(filho(emit, 'CNPJ'));
         if (cnpj && cred.cnpj && cnpj !== cred.cnpj) {
             return { erro: 'O CNPJ do certificado digital (' + cred.cnpj + ') é diferente do CNPJ do emitente da NF-e (' + cnpj + '). A SEFAZ exige o certificado do emitente.', codigo: 'cnpj_diferente' };
         }
-        return { chave: m[1], id, cnpj };
+        return { chave: m[1], id, cnpj, tpEmis };
     }
     function assinarNfe(xml, cred) {
         return xmldsig.assinarNfe(semDeclaracao(xml), { chavePem: cred.chavePem, certDerB64: cred.certDerB64, algoritmo: 'sha1' });
@@ -172,13 +186,15 @@ function criarRotas(opcoes) {
         const lc = lerCredencial(c); if (lc.erro) return lc.erro;
         const msg = '<consStatServ xmlns="' + NS_NFE + '" versao="4.00"><tpAmb>2</tpAmb><cUF>' + nfeWs.codigoUf(e.uf) + '</cUF><xServ>STATUS</xServ></consStatServ>';
         const inv = await validarXsd(msg, 'consStatServ'); if (inv) return inv;
+        const svc = c.svc === true ? nfeWs.contingencia(e.uf) : null;   // svc:true = status do SVC da UF
+        const tipo = svc ? { tipo: svc } : {};
         let res;
-        try { res = await chamar(lc.cred, e.uf, 'status', msg, d); }
-        catch (x) { return ok({ ok: false, erro: 'sem_conexao', mensagem: x.mensagem || 'Falha na comunicação com a SEFAZ.', cStat: '', xMotivo: '' }); }
+        try { res = await chamar(lc.cred, e.uf, 'status', msg, d, svc ? nfeWs.TPEMIS_SVC[svc] : 1); }
+        catch (x) { return ok(Object.assign({ ok: false, erro: 'sem_conexao', mensagem: x.mensagem || 'Falha na comunicação com a SEFAZ.', cStat: '', xMotivo: '' }, tipo)); }
         const ret = bloco(res.texto, 'retConsStatServ');
         const cStat = texto(ret, 'cStat'), xMotivo = texto(ret, 'xMotivo');
-        if (!ret || !cStat) return ok({ ok: false, erro: 'resposta_invalida', mensagem: 'A SEFAZ respondeu HTTP ' + res.status + ' sem um retorno de status legível.', cStat: '', xMotivo: '' });
-        return ok({ ok: cStat === '107', cStat, xMotivo });
+        if (!ret || !cStat) return ok(Object.assign({ ok: false, erro: 'resposta_invalida', mensagem: 'A SEFAZ respondeu HTTP ' + res.status + ' sem um retorno de status legível.', cStat: '', xMotivo: '' }, tipo));
+        return ok(Object.assign({ ok: cStat === '107', cStat, xMotivo }, tipo));
     }
     async function rotaStatus(c) {
         const t0 = Date.now(); const d = {};
@@ -196,6 +212,7 @@ function criarRotas(opcoes) {
         if (conf.erro) return erroUso(400, conf.codigo || 'xml_invalido', conf.erro);
         const chave = conf.chave;
         d.chave = chave;
+        d.tpEmis = conf.tpEmis;
         let assinado;
         try { assinado = assinarNfe(c.xml, lc.cred); } catch (x) { return erroUso(400, 'xml_invalido', x.message); }
         const idLote = String(Date.now()) + String(++seqLote % 100).padStart(2, '0');   // 15 digitos
@@ -206,7 +223,7 @@ function criarRotas(opcoes) {
         emAndamento.add(chave);
         try {
             let res;
-            try { res = await chamar(lc.cred, e.uf, 'autorizacao', lote, d); }
+            try { res = await chamar(lc.cred, e.uf, 'autorizacao', lote, d, conf.tpEmis); }
             catch (x) {
                 // conexao que nem subiu: nada saiu; qualquer outra falha pode ter chegado a SEFAZ -> consultar a chave antes de reenviar
                 if (x && x.rede && !x.enviou) return ok({ resultado: 'nao_enviada', mensagem: x.mensagem, chave, xml_assinado: assinado });
@@ -270,8 +287,11 @@ function criarRotas(opcoes) {
         }
         const msg = '<consSitNFe xmlns="' + NS_NFE + '" versao="4.00"><tpAmb>2</tpAmb><xServ>CONSULTAR</xServ><chNFe>' + chave + '</chNFe></consSitNFe>';
         const inv = await validarXsd(msg, 'consSitNFe'); if (inv) return inv;
+        // SVC so com svc:true E chave emitida em contingencia da UF (tpEmis da chave = SVC da UF); senao, autorizador normal
+        const tpChave = Number(chave[34]);
+        const tpConsulta = c.svc === true && tpChave === nfeWs.TPEMIS_SVC[nfeWs.contingencia(e.uf)] ? tpChave : 1;
         let res;
-        try { res = await chamar(lc.cred, e.uf, 'consulta', msg, d); }
+        try { res = await chamar(lc.cred, e.uf, 'consulta', msg, d, tpConsulta); }
         catch (x) { return ok({ situacao: 'desconhecido', mensagem: x.mensagem || 'Falha na comunicação com a SEFAZ.', chave, cStat: '', xMotivo: '', protocolo: '', dhRecbto: '', xml_prot: null, xml_proc: null }); }
         const ret = bloco(res.texto, 'retConsSitNFe');
         const sai = { chave, cStat: '', xMotivo: '', protocolo: '', dhRecbto: '', xml_prot: null, xml_proc: null };

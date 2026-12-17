@@ -119,12 +119,48 @@
         const s = t(v);
         return /^\d{1,15}$/.test(s) ? Number(s) : NaN;
     }
+    // Modo contingencia SVC (homologacao): { ativa, tipo, dh_entrada, justificativa, usuario, historico:[{ acao, dh, usuario, justificativa? }] }.
+    // So entra no objeto quando ligado ou com historico; salvar a configuracao preserva.
+    const HIST_MAX = 50;
+    function normalizarContingencia(c) {
+        if (!c || typeof c !== 'object') return null;
+        const hist = (Array.isArray(c.historico) ? c.historico : []).filter(h => h && typeof h === 'object' && (h.acao === 'entrada' || h.acao === 'saida')).slice(-HIST_MAX);
+        const ativa = c.ativa === true && (c.tipo === 'SVC-AN' || c.tipo === 'SVC-RS');
+        if (!ativa && !hist.length) return null;
+        if (!ativa) return { ativa: false, historico: hist };
+        return { ativa: true, tipo: c.tipo, dh_entrada: t(c.dh_entrada), justificativa: t(c.justificativa), usuario: t(c.usuario), historico: hist };
+    }
+    function isoDe(agora) { const d = agora instanceof Date ? agora : new Date(agora == null ? Date.now() : agora); return d.toISOString(); }
+    function tipoSvcDaUf(uf) {
+        const X = raiz.NfeXmlCore || (typeof require === 'function' ? require('./nfe-xml-core.js') : null);
+        return X && X.tipoSvc ? X.tipoSvc(uf) : null;
+    }
+    function entrarContingencia(nfe, o) {
+        o = o || {};
+        const n = normalizarNfe(nfe);
+        if (n.contingencia && n.contingencia.ativa) return { erros: ['A contingência já está ligada.'] };
+        const tipo = tipoSvcDaUf(t(o.uf).toUpperCase());
+        if (!tipo) return { erros: ['Não há contingência SVC para o estado da empresa.'] };
+        const just = t(o.justificativa);
+        if (just.length < 15 || just.length > 256) return { erros: ['A justificativa deve ter de 15 a 256 caracteres.'] };
+        const dh = isoDe(o.agora), usuario = t(o.usuario);
+        const hist = ((n.contingencia && n.contingencia.historico) || []).concat([{ acao: 'entrada', dh, usuario, justificativa: just }]).slice(-HIST_MAX);
+        return { ok: true, nfe: Object.assign({}, n, { contingencia: { ativa: true, tipo, dh_entrada: dh, justificativa: just, usuario, historico: hist } }) };
+    }
+    function sairContingencia(nfe, o) {
+        o = o || {};
+        const n = normalizarNfe(nfe);
+        if (!n.contingencia || !n.contingencia.ativa) return { erros: ['A contingência não está ligada.'] };
+        const hist = n.contingencia.historico.concat([{ acao: 'saida', dh: isoDe(o.agora), usuario: t(o.usuario) }]).slice(-HIST_MAX);
+        return { ok: true, nfe: Object.assign({}, n, { contingencia: { ativa: false, historico: hist } }) };
+    }
     function normalizarNfe(x) {
         x = x && typeof x === 'object' ? x : {};
         const tr = x.trib && typeof x.trib === 'object' ? x.trib : {};
         // faixas ja inutilizadas na SEFAZ (NfeEventoCore): preservadas ao salvar a configuracao; so entram quando ha alguma
         const inut = (Array.isArray(x.inutilizacoes) ? x.inutilizacoes : []).filter(i => i && typeof i === 'object'
             && Number.isInteger(Number(i.inicio)) && Number.isInteger(Number(i.fim)) && i.serie !== '' && i.serie != null && Number.isInteger(Number(i.serie)));
+        const cont = normalizarContingencia(x.contingencia);
         return Object.assign({
             modelo: '55',
             serie: inteiro(x.serie, 1),
@@ -137,7 +173,7 @@
             trib: {
                 ind_pres: t(tr.ind_pres), p_cbs: t(tr.p_cbs), p_ibs_uf: t(tr.p_ibs_uf), p_ibs_mun: t(tr.p_ibs_mun)
             }
-        }, inut.length ? { inutilizacoes: inut } : {});
+        }, inut.length ? { inutilizacoes: inut } : {}, cont ? { contingencia: cont } : {});
     }
     // regime (opcional): com ele, exige a configuracao tributaria (indPres sempre; aliquotas do IBS/CBS no Regime Normal).
     function validarNfe(n, regime) {
@@ -158,7 +194,7 @@
         return p;
     }
 
-    const api = { REGIMES, FINALIDADES, IND_PRES, opSimplesDoRegime, regimeDoOpSimples, crtDoRegime, dadosFiscais, normalizarDados, validarDados, aplicarNaEmpresa, normalizarNfe, validarNfe };
+    const api = { REGIMES, FINALIDADES, IND_PRES, opSimplesDoRegime, regimeDoOpSimples, crtDoRegime, dadosFiscais, normalizarDados, validarDados, aplicarNaEmpresa, normalizarNfe, validarNfe, entrarContingencia, sairContingencia };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     raiz.FiscalEmpresaCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);

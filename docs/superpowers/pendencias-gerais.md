@@ -70,3 +70,9 @@ Dúvidas que ficaram da montagem do XML da NF-e (homologação). Nada abaixo foi
 - Cancelamento confirmado por consulta guarda a data da consulta, não a do cancelamento real, e não tem o XML do evento.
 - Carta registrada por duplicidade (573) ainda mostra "Baixar XML da carta" (só avisa que não há XML).
 - Falha ao gravar o Financeiro depois de cancelar não tem teste.
+
+## NF-e: contingência (menores)
+- Conferir no teste real: SVC continua respondendo consulta das notas dele depois que a contingência é desligada pelo estado; DANFE de nota SVC não tem marca especial (conferir no MOC).
+- Verificar cancelamento de nota SVC consulta o SVC, que provavelmente não mostra o cancelamento feito na SEFAZ normal (a nova tentativa recebe 573 e confirma); cancelar antes de a SEFAZ normal receber a nota SVC devolve a rejeição 217 sem dica de esperar.
+- "SEFAZ normal fora" inclui resposta_invalida, que cobre também HTTP 403 (certificado recusado); a conferência do SVC limita o estrago.
+- Aviso ao sair da contingência lê sc_ped do armazenamento e não avisa para rejeitada incerta (a emissão normal bloqueia do mesmo jeito).

@@ -27,6 +27,12 @@
     const pct4 = v => numero(v).toFixed(4);                 // TDec_0302a04: 0 ou 2 a 4 casas
     const arred = x => Math.round(x + 1e-9);
 
+    // Contingencia SVC: SVC-RS (tpEmis 7) para estas UF; as outras 19 usam SVC-AN (tpEmis 6). Mesma tabela de servidor/nfe-ws.js.
+    const UF_SVC_RS = ['AM', 'BA', 'GO', 'MA', 'MS', 'MT', 'PE', 'PR'];
+    const TPEMIS_SVC = { 'SVC-AN': 6, 'SVC-RS': 7 };
+    const UF_TODAS = 'AC AL AM AP BA CE DF ES GO MA MG MS MT PA PB PE PI PR RJ RN RO RR RS SC SE SP TO'.split(' ');
+    const tipoSvc = uf => { const u = t(uf).toUpperCase(); return UF_TODAS.includes(u) ? (UF_SVC_RS.includes(u) ? 'SVC-RS' : 'SVC-AN') : null; };
+
     const HOMOLOG_XNOME = 'NF-E EMITIDA EM AMBIENTE DE HOMOLOGACAO - SEM VALOR FISCAL';
     const NS = 'http://www.portalfiscal.inf.br/nfe';
 
@@ -148,7 +154,8 @@
 
     // ---------- montagem ----------
     // arg: { montagem (resultado de NotaPedidoCore.montar), destinatario, pedidoId, empresa, numero, serie, cnf, dhEmi (Date ou texto),
-    //        ambiente ('homologacao'|'producao'), pagamento: { tPag, indPag, xPag }, frete: { modFrete }, versao }
+    //        ambiente ('homologacao'|'producao'), pagamento: { tPag, indPag, xPag }, frete: { modFrete }, versao,
+    //        contingencia?: { tpEmis: 6|7, dhCont (Date ou texto), xJust } -> tpEmis na chave e no ide + dhCont/xJust apos verProc; sem ela, tpEmis 1 }
     function montar(arg) {
         arg = arg || {};
         const m = arg.montagem || {};
@@ -180,6 +187,21 @@
         const dhEmi = typeof arg.dhEmi === 'string' ? t(arg.dhEmi) : dataHora(arg.dhEmi);
         if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[-+]\d{2}:\d{2}$/.test(dhEmi)) add('Data/hora de emissão inválida.');
         const homolog = arg.ambiente !== 'producao';
+
+        // contingencia SVC (opcional): o tpEmis precisa ser o SVC da UF do emitente
+        const ct0 = arg.contingencia && typeof arg.contingencia === 'object' ? arg.contingencia : null;
+        let tpEmis = 1, dhCont = '', xJust = '';
+        if (ct0) {
+            const svc = tipoSvc(dados.uf);
+            tpEmis = Number(ct0.tpEmis);
+            if (tpEmis !== 6 && tpEmis !== 7) { add('Contingência: o tipo de emissão precisa ser 6 (SVC-AN) ou 7 (SVC-RS).'); tpEmis = 1; }
+            else if (svc && tpEmis !== TPEMIS_SVC[svc]) { add('Este estado usa a contingência ' + svc + '.'); }
+            dhCont = typeof ct0.dhCont === 'string' ? t(ct0.dhCont) : (ct0.dhCont instanceof Date && !isNaN(ct0.dhCont) ? dataHora(ct0.dhCont) : '');
+            if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[-+]\d{2}:\d{2}$/.test(dhCont)) add('Contingência: data/hora de entrada na contingência inválida.');
+            xJust = txt(ct0.xJust);
+            if (Date.parse(dhCont) > Date.parse(dhEmi)) add('Contingência: a data/hora de entrada na contingência não pode ser posterior à emissão.');
+            if (xJust.length < 15 || xJust.length > 256) add('Contingência: a justificativa precisa ter de 15 a 256 caracteres.');
+        }
 
         const pag = arg.pagamento || {};
         if (!TPAG.some(o => o.v === t(pag.tPag))) add('Forma de pagamento: escolha uma opção.');
@@ -237,7 +259,7 @@
         const vProd = ct.valor, vDesc = ct.desconto;
         const vNF = vProd - vDesc + ct.ipi;                  // vNF = vProd - vDesc + vIPI (sem ST, frete, seguro, outros)
         const cUF = ibge.slice(0, 2);
-        const ch = chave({ cUF, aamm: dhEmi.slice(2, 4) + dhEmi.slice(5, 7), cnpj, mod: '55', serie: serieN, nNF: numeroNf, tpEmis: 1, cNF: cnf });
+        const ch = chave({ cUF, aamm: dhEmi.slice(2, 4) + dhEmi.slice(5, 7), cnpj, mod: '55', serie: serieN, nNF: numeroNf, tpEmis, cNF: cnf });
         const cDV = ch.slice(43);
 
         const endereco = (tg, d, ibgeX, ufX, cep) => tag(tg, el('xLgr', txt(d.rua || d.logradouro).slice(0, 60).trim()), el('nro', txt(d.numero).slice(0, 60).trim()),
@@ -246,8 +268,9 @@
 
         const ide = tag('ide', el('cUF', cUF), el('cNF', cnf), el('natOp', txt(nfe.natureza_operacao)), el('mod', '55'), el('serie', String(serieN)),
             el('nNF', String(numeroNf)), el('dhEmi', dhEmi), el('tpNF', '1'), el('idDest', ufDest === ufEmp ? '1' : '2'), el('cMunFG', ibge),
-            el('tpImp', '1'), el('tpEmis', '1'), el('cDV', cDV), el('tpAmb', homolog ? '2' : '1'), el('finNFe', '1'), el('indFinal', '1'),
-            el('indPres', trib.ind_pres), el('procEmi', '0'), el('verProc', ('SCTech ' + t(arg.versao)).trim().slice(0, 20)));
+            el('tpImp', '1'), el('tpEmis', String(tpEmis)), el('cDV', cDV), el('tpAmb', homolog ? '2' : '1'), el('finNFe', '1'), el('indFinal', '1'),
+            el('indPres', trib.ind_pres), el('procEmi', '0'), el('verProc', ('SCTech ' + t(arg.versao)).trim().slice(0, 20)),
+            ct0 ? el('dhCont', dhCont) + el('xJust', xJust) : '');
 
         const emit = tag('emit', el('CNPJ', cnpj), el('xNome', txt(dados.razao_social).slice(0, 60).trim()),
             dados.nome_fantasia ? el('xFant', txt(dados.nome_fantasia).slice(0, 60).trim()) : '',
@@ -281,7 +304,7 @@
         return { ok: true, xml, chave: ch };
     }
 
-    const api = { dv, chave, novoCnf, dataHora, montar, TPAG, MOD_FRETE, IND_PRES, HOMOLOG_XNOME, esc, txt };
+    const api = { dv, chave, novoCnf, dataHora, montar, tipoSvc, TPEMIS_SVC, TPAG, MOD_FRETE, IND_PRES, HOMOLOG_XNOME, esc, txt };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     raiz.NfeXmlCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -7,6 +7,10 @@
 //   NfeWs.autorizador('SC')                 -> 'SVRS'
 //   NfeWs.url('SC', 'autorizacao', 'testes') -> 'https://nfe-homologacao.svrs.rs.gov.br/ws/NfeAutorizacao/NFeAutorizacao4.asmx'
 // ambiente: 'testes' (= homologacao) ou 'producao'. servico: 'autorizacao' | 'retAutorizacao' | 'consulta' | 'status' | 'evento' | 'inutilizacao'.
+//
+// Contingencia SVC (tpEmis 6 = SVC-AN, 7 = SVC-RS): cada UF tem UM servidor de contingencia (NfeWs.contingencia('PR') -> 'SVC-RS').
+//   NfeWs.url('PR', 'autorizacao', 'testes', { tpEmis: 7 }) -> endereco do SVRS (SVC-RS = mesmas URLs do SVRS; SVC-AN = mesmas do SVAN).
+// O SVC nao tem inutilizacao e so atende o seu tpEmis: qualquer outra combinacao lanca Error.
 
 const NS_WSDL = 'http://www.portalfiscal.inf.br/nfe/wsdl/';
 
@@ -92,19 +96,35 @@ const AUTORIZADORES = {
     },
 };
 
+// Contingencia SVC: SVC-RS (tpEmis 7) para estas 8 UF; SVC-AN (tpEmis 6) para as outras 19. SVC-AN usa os hosts do SVAN, SVC-RS os do SVRS.
+const UF_SVC_RS = ['AM', 'BA', 'GO', 'MA', 'MS', 'MT', 'PE', 'PR'];
+const TPEMIS_SVC = { 'SVC-AN': 6, 'SVC-RS': 7 };
+const AUTORIZADOR_SVC = { 'SVC-AN': 'SVAN', 'SVC-RS': 'SVRS' };
+
 const normalizarUf = uf => String(uf == null ? '' : uf).trim().toUpperCase();
 const ufValida = uf => Object.prototype.hasOwnProperty.call(AUTORIZADOR, normalizarUf(uf));
 const autorizador = uf => (ufValida(uf) ? AUTORIZADOR[normalizarUf(uf)] : null);
 const codigoUf = uf => (ufValida(uf) ? CUF[normalizarUf(uf)] : null);
 
+// 'SVC-AN' | 'SVC-RS' (ou null se a UF for invalida)
+const contingencia = uf => (ufValida(uf) ? (UF_SVC_RS.includes(normalizarUf(uf)) ? 'SVC-RS' : 'SVC-AN') : null);
+
 // Endereco do servico da UF. Lanca Error se a UF, o servico ou o ambiente forem invalidos.
-function url(uf, servico, ambiente) {
-    const aut = autorizador(uf);
+// opcoes.tpEmis 6/7 -> endereco do SVC da UF (erro para 'inutilizacao' ou se esse tpEmis nao e o SVC da UF); 1/ausente -> autorizador normal.
+function url(uf, servico, ambiente, opcoes) {
+    let aut = autorizador(uf);
     if (!aut) throw new Error('UF inválida: ' + uf);
+    const tpEmis = opcoes && opcoes.tpEmis != null ? Number(opcoes.tpEmis) : 1;
+    if (tpEmis !== 1) {
+        const svc = contingencia(uf);
+        if (tpEmis !== TPEMIS_SVC[svc]) throw new Error('tpEmis ' + opcoes.tpEmis + ' não é a contingência da UF ' + normalizarUf(uf) + ' (' + svc + ').');
+        if (servico === 'inutilizacao') throw new Error('A contingência SVC não tem o serviço de inutilização.');
+        aut = AUTORIZADOR_SVC[svc];
+    }
     if (!Object.prototype.hasOwnProperty.call(SERVICOS, servico)) throw new Error('Serviço desconhecido: ' + servico);
     if (ambiente !== 'testes' && ambiente !== 'homologacao' && ambiente !== 'producao') throw new Error('Ambiente inválido: ' + ambiente);
     const a = AUTORIZADORES[aut];
     return (ambiente === 'producao' ? a.p : a.h) + a.c[servico];
 }
 
-module.exports = { url, autorizador, codigoUf, ufValida, normalizarUf, SERVICOS, CUF, AUTORIZADOR, AUTORIZADORES, NS_WSDL };
+module.exports = { url, autorizador, contingencia, TPEMIS_SVC, UF_SVC_RS, codigoUf, ufValida, normalizarUf, SERVICOS, CUF, AUTORIZADOR, AUTORIZADORES, NS_WSDL };
