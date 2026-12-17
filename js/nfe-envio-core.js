@@ -53,6 +53,7 @@
     const guarda = t => { t.historico = (t.historico || []).concat([cabeca(t, Date.parse(t.atualizada_em))]).slice(-20); };
 
     const tpEmisDe = t => (t && Number(t.tpEmis)) || 1;
+    const MSG_INCERTA_SVC = 'Esta NF-e ficou sem resposta da contingência SVC. Verifique antes de emitir de novo.';
     const MSG_INCERTA_CONTINGENCIA = 'Esta NF-e ficou sem resposta da SEFAZ normal. Verifique antes de emitir em contingência.';
 
     function jaIncerta(t) {
@@ -75,7 +76,8 @@
             }
         }
         const emSvc = Number(ctx.tpEmis) === 6 || Number(ctx.tpEmis) === 7;
-        const bloq = t => emSvc && tpEmisDe(t) === 1 ? { acao: 'bloqueio_contingencia', tentativa: t } : null;
+        // normal incerta + modo ligado -> bloqueio_contingencia; SVC incerta (6/7) + emissao normal -> bloqueio_svc (a nota pode existir no SVC)
+        const bloq = t => emSvc ? (tpEmisDe(t) === 1 ? { acao: 'bloqueio_contingencia', tentativa: t } : null) : (tpEmisDe(t) !== 1 ? { acao: 'bloqueio_svc', tentativa: t } : null);
         const conf = lista.find(t => t.status === 'conflito');
         if (conf) return bloq(conf) || { acao: 'conflito', tentativa: conf };
         const pend = lista.find(t => (t.status === 'enviando' || t.status === 'desconhecido') && bloq(t)) || lista.find(t => t.status === 'enviando' || t.status === 'desconhecido');
@@ -212,7 +214,7 @@
         return { ok: true };
     }
 
-    const api = { podeResolver, resolverManual, MSG_CONFLITO, MSG_AGUARDE_5, BLOQUEADAS, decidir, iniciar, aplicarRetorno, aplicarConsulta, jaIncerta, tentativas, ENVIANDO_RECENTE_MS, DESCONHECIDO_MIN_MS, FINAIS, MSG_AINDA_NAO, MSG_DENEGADA, MSG_DUPLICIDADE, MSG_SEM_RESPOSTA, MSG_CANCELADA, MSG_INCERTA_CONTINGENCIA, tpEmisDe };
+    const api = { podeResolver, resolverManual, MSG_CONFLITO, MSG_AGUARDE_5, BLOQUEADAS, decidir, iniciar, aplicarRetorno, aplicarConsulta, jaIncerta, tentativas, ENVIANDO_RECENTE_MS, DESCONHECIDO_MIN_MS, FINAIS, MSG_AINDA_NAO, MSG_DENEGADA, MSG_DUPLICIDADE, MSG_SEM_RESPOSTA, MSG_CANCELADA, MSG_INCERTA_CONTINGENCIA, MSG_INCERTA_SVC, tpEmisDe };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     if (raiz) raiz.NfeEnvioCore = api;
 })(typeof window !== 'undefined' ? window : null);

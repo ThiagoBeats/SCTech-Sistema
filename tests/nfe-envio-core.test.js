@@ -349,3 +349,22 @@ test('sem_conexao so em nao_enviada vindo da rede; some em outros retornos', () 
     E.aplicarRetorno(t, { erro: 'certificado_nao_carregado' }, T0 + 3);
     assert.strictEqual(t.sem_conexao, false);
 });
+
+test('SVC incerta (6/7) bloqueia emissao normal (bloqueio_svc); com o modo ligado consulta; normal incerta continua consultando', () => {
+    const ped = {};
+    const t = E.iniciar(ped, dados(20, { chave: chaveN(20, 7), tpEmis: 7 }), T0);
+    const agora = T0 + MIN5 + 10;
+    assert.strictEqual(E.decidir(ped, ctx({ agora })).acao, 'bloqueio_svc');
+    assert.strictEqual(E.decidir(ped, ctx({ agora, tpEmis: 1 })).acao, 'bloqueio_svc');
+    assert.strictEqual(E.decidir(ped, ctx({ agora, tpEmis: 7 })).acao, 'consultar');
+    E.aplicarRetorno(t, { resultado: 'desconhecido', mensagem: 'x' }, T0 + 1);
+    assert.strictEqual(E.decidir(ped, ctx({ agora })).acao, 'bloqueio_svc');
+    t.status = 'conflito';
+    assert.strictEqual(E.decidir(ped, ctx({ agora })).acao, 'bloqueio_svc');
+    const p2 = {}; const r = E.iniciar(p2, dados(21, { chave: chaveN(21, 6), tpEmis: 6 }), T0);
+    E.aplicarRetorno(r, { resultado: 'rejeitada', cStat: 225 }, T0 + 1); r.incerta = true;
+    assert.strictEqual(E.decidir(p2, ctx()).acao, 'bloqueio_svc');
+    const p3 = {}; E.iniciar(p3, dados(22, { chave: chaveN(22, 1) }), T0);
+    assert.strictEqual(E.decidir(p3, ctx({ agora })).acao, 'consultar');
+    assert.strictEqual(E.MSG_INCERTA_SVC, 'Esta NF-e ficou sem resposta da contingência SVC. Verifique antes de emitir de novo.');
+});

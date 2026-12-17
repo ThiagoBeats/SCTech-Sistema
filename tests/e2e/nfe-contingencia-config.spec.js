@@ -205,3 +205,18 @@ test('sem permissao de emitir nota: recusa sem consultar a SEFAZ', async ({ page
     expect(sefaz.status()).toHaveLength(0);
     expect((await lerLS(page, 'sc_empresa')).nfe.contingencia).toBeUndefined();
 });
+
+test('Sair com NF-e SVC sem resposta pergunta antes (nao bloqueia): cancelar mantem o modo; confirmar desliga', async ({ page }) => {
+    await sefazFalsa(page, { normal: 'fora', svc: 'ok' });
+    const ped = Object.assign(PEDIDOS()[0], { nfe_tentativas: [{ id: '4'.repeat(43) + '7', numero: 3, serie: '1', cnf: '12345678', ambiente: 'homologacao', tpEmis: 7, status: 'desconhecido', criada_em: '2026-12-17T12:00:00.000Z', atualizada_em: '2026-12-17T12:00:00.000Z', envios: 1, historico: [] }] });
+    await abrirNfe(page, EMPRESA('SC', { contingencia: CONT }), { sc_ped: [ped] });
+    await page.evaluate(() => { window.__msgs = []; window.__resp = false; window.showConfirm = (m) => { window.__msgs.push(m); return Promise.resolve(window.__resp); }; });
+    await page.locator('#cont-sair').click();
+    await expect.poll(() => page.evaluate(() => window.__msgs.length)).toBe(1);
+    expect(await page.evaluate(() => window.__msgs[0])).toBe('Há NF-e emitida em contingência ainda sem resposta. Ela continuará sendo verificada no SVC. Sair mesmo assim?');
+    expect((await lerLS(page, 'sc_empresa')).nfe.contingencia.ativa).toBe(true);
+    await page.evaluate(() => { window.__resp = true; });
+    await page.locator('#cont-sair').click();
+    await expect(page.locator('#cont-entrar')).toBeVisible();
+    expect((await lerLS(page, 'sc_empresa')).nfe.contingencia.ativa).toBe(false);
+});

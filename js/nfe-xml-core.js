@@ -199,7 +199,7 @@
             dhCont = typeof ct0.dhCont === 'string' ? t(ct0.dhCont) : (ct0.dhCont instanceof Date && !isNaN(ct0.dhCont) ? dataHora(ct0.dhCont) : '');
             if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[-+]\d{2}:\d{2}$/.test(dhCont)) add('Contingência: data/hora de entrada na contingência inválida.');
             xJust = txt(ct0.xJust);
-            if (/^\d{4}-/.test(dhCont) && /^\d{4}-/.test(dhEmi) && dhCont.slice(0, 19) > dhEmi.slice(0, 19)) add('Contingência: a data/hora de entrada na contingência não pode ser posterior à emissão.');
+            if (Date.parse(dhCont) > Date.parse(dhEmi)) add('Contingência: a data/hora de entrada na contingência não pode ser posterior à emissão.');
             if (xJust.length < 15 || xJust.length > 256) add('Contingência: a justificativa precisa ter de 15 a 256 caracteres.');
         }
 

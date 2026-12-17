@@ -304,8 +304,15 @@
             mostrarContingencia('ok', 'Contingência ligada (' + r.nfe.contingencia.tipo + '). As próximas NF-e saem por ela.');
         } finally { _contingenciando = false; const b = el('cont-entrar'); if (b) b.disabled = false; }
     }
-    function sairContingencia() {
+    async function sairContingencia() {
         if (!podeEmitirNota()) { mostrarContingencia('erro', 'Você não tem permissão para alterar a contingência da NF-e.'); return; }
+        let peds = [];
+        try { peds = JSON.parse(localStorage.getItem('sc_ped') || '[]'); } catch (e) { peds = []; }
+        const incerta = (Array.isArray(peds) ? peds : []).some(p => Array.isArray(p && p.nfe_tentativas) && p.nfe_tentativas.some(t => t && (Number(t.tpEmis) === 6 || Number(t.tpEmis) === 7) && ['enviando', 'desconhecido', 'conflito'].includes(t.status)));
+        if (incerta) {
+            const ok = typeof showConfirm === 'function' ? await showConfirm('Há NF-e emitida em contingência ainda sem resposta. Ela continuará sendo verificada no SVC. Sair mesmo assim?', '⚠️', 'Sair mesmo assim', 'Cancelar') : true;
+            if (!ok) return;
+        }
         const r = FC.sairContingencia(lerEmpresa().nfe, { usuario: nomeUsuario() });
         if (r.erros) { mostrarContingencia('erro', r.erros[0]); return; }
         if (!gravarNfe(r.nfe)) return;

@@ -232,6 +232,7 @@ const NfeEnvio = (() => {
     const dataDe = xml => { const m = /<dhEmi>\s*(\d{4}-\d{2}-\d{2})/.exec(xml || ''); return m ? m[1] : ''; };
     const tentativaDe = (ped, id) => NfeEnvioCore.tentativas(ped).find(x => x.id === id);
     const contingenciaDe = emp => NotaPedido.contingenciaDaEmpresa(emp);
+    const msgBloqueio = acao => acao === 'bloqueio_svc' ? NfeEnvioCore.MSG_INCERTA_SVC : NfeEnvioCore.MSG_INCERTA_CONTINGENCIA;
     const ctxDecisao = (nfe, emp) => ({ serie: nfe.serie, ambiente: AMBIENTE, agora: Date.now(), tpEmis: (contingenciaDe(emp) || { tpEmis: 1 }).tpEmis });
     const chamar = async (rota, corpo, ms) => { try { return await NfseServidor.apiNfe(rota, corpo, ms); } catch (e) { return { semResposta: true, mensagem: e.mensagem }; } };
 
@@ -268,7 +269,7 @@ const NfeEnvio = (() => {
     async function consultarTentativa(t, uf, sha, pedidoId) {
         const corpo = { uf, ambiente: AMBIENTE, chave: t.id, sha256: sha };
         if (t.xml_assinado) corpo.xml_assinado = t.xml_assinado; else if (t.xml_nfe) corpo.xml = t.xml_nfe;
-        if (NfeEnvioCore.tpEmisDe(t) !== 1 && contingenciaDe(empresaCrua().emp)) corpo.svc = true;   // nota SVC: o servidor SVC so enquanto o modo esta ligado
+        if (NfeEnvioCore.tpEmisDe(t) !== 1) corpo.svc = true;   // nota SVC (tpEmis 6/7) e SEMPRE consultada no SVC, com o modo ligado ou nao
         const resp = await chamar('consultar', corpo, 60000);
         if (resp.semResposta) { t.mensagem = resp.mensagem; return null; }
         const j = resp.json || {};
@@ -321,7 +322,7 @@ const NfeEnvio = (() => {
         const nfe = FiscalEmpresaCore.normalizarNfe(emp.nfe);
         if (nfe.ambiente === 'producao') return { erro: [MSG_PRODUCAO] };
         const fresca = NfeEnvioCore.decidir(ped, ctxDecisao(nfe, emp));
-        if (fresca.acao === 'bloqueio_contingencia') return { erro: [NfeEnvioCore.MSG_INCERTA_CONTINGENCIA], outra: true };
+        if (fresca.acao === 'bloqueio_contingencia' || fresca.acao === 'bloqueio_svc') return { erro: [msgBloqueio(fresca.acao)], outra: true };
         if (['consultar', 'aguardar', 'conflito'].includes(fresca.acao)) return { erro: [fresca.acao === 'consultar' ? MSG_CONSULTAR_ANTES : MSG_OUTRA_JANELA], outra: true };
         const igual = ['novo', 'reusar'].includes(fresca.acao) && fresca.acao === decisao.acao && (fresca.acao !== 'reusar' || (decisao.tentativa && fresca.tentativa.id === decisao.tentativa.id));
         const confirmada = fresca.acao === 'ja_autorizada' && decisao.acao === 'novo' && decisao.confirmada && fresca.tentativa.id === decisao.confirmada;
@@ -426,8 +427,8 @@ const NfeEnvio = (() => {
         const consultadas = new Set();
         for (;;) {
             decisao = decidir();
-            if (decisao.acao === 'bloqueio_contingencia') {
-                mostrar(caixa('aviso', 'Emissão em contingência bloqueada', [NfeEnvioCore.MSG_INCERTA_CONTINGENCIA, 'Nada foi enviado.']));
+            if (decisao.acao === 'bloqueio_contingencia' || decisao.acao === 'bloqueio_svc') {
+                mostrar(caixa('aviso', decisao.acao === 'bloqueio_svc' ? 'Emissão bloqueada' : 'Emissão em contingência bloqueada', [msgBloqueio(decisao.acao), 'Nada foi enviado.']));
                 return { ok: false, motivo: 'incerta_normal' };
             }
             if (decisao.acao === 'conflito') { mostrarT(decisao.tentativa); return { ok: false, motivo: 'conflito' }; }

@@ -203,8 +203,9 @@ test('a falha de outro tipo (XSD) nao sugere contingencia', async ({ page }) => 
     await expect(page.locator('#np-resultado-aviso')).not.toContainText('contingência');
 });
 
-test('consulta de nota SVC manda svc:true so com o modo ligado', async ({ page }) => {
-    const sefaz = await sefazFalsa(page, { autorizar: [desconhecida] });
+test('nota SVC sem resposta: sair do modo bloqueia emissao normal; consulta sempre com svc:true e autorizada vira Autorizada', async ({ page }) => {
+    const inexistente = c => ({ json: { ok: true, situacao: 'inexistente', cStat: '217', xMotivo: 'Rejeicao: NF-e nao consta na base', chave: c.chave } });
+    const sefaz = await sefazFalsa(page, { autorizar: [desconhecida], consultar: [inexistente, consultaAutorizada] });
     await abrirPedidos(page, empresaCont());
     await conferencia(page);
     await enviar(page);
@@ -216,8 +217,14 @@ test('consulta de nota SVC manda svc:true so com o modo ligado', async ({ page }
     expect(sefaz.consultar()[0].corpo.svc).toBe(true);
     await ligar(page, null);
     await page.locator('#np-enviar-nfe').click();
-    await expect(page.locator('#np-resultado-aviso')).toContainText('Por segurança nada foi reenviado');
-    expect(sefaz.consultar()).toHaveLength(2);
-    expect(sefaz.consultar()[1].corpo.svc).toBeUndefined();
+    await expect(page.locator('#np-resultado-aviso')).toContainText('Esta NF-e ficou sem resposta da contingência SVC. Verifique antes de emitir de novo.');
     expect(sefaz.autorizar()).toHaveLength(1);
+    expect(sefaz.consultar()).toHaveLength(1);
+    await page.locator('#nota-pedido .modal-close').click();
+    await janelaNotas(page, 26601);
+    await page.locator('#nfse-hist .nfe-linha[data-status="pendente"] .nfe-verificar').click();
+    await expect(page.locator('#nfse-hist .nfe-linha[data-status="autorizada"]')).toHaveCount(1);
+    expect(sefaz.consultar()).toHaveLength(2);
+    expect(sefaz.consultar()[1].corpo.svc).toBe(true);
+    expect((await tentativas(page))[0].status).toBe('autorizada');
 });
