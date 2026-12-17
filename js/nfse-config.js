@@ -1,5 +1,5 @@
 'use strict';
-// Tela "Configuracoes fiscais e emissao de NFS-e" (Configurar Empresa > Fiscal e NFS-e). Global: NfseConfig.
+// Tela "Configuracoes fiscais e emissao de NFS-e" (Configurar Empresa > Configuracao Fiscal > Configurar NFS-e). Global: NfseConfig.
 // Os dados ficam em sc_empresa.fiscal; as regras da Receita e a validacao vem de NfseConfigCore (js/nfse-config-core.js).
 // Nada e preenchido com aliquota: o que a regra do regime proibe fica desabilitado e vazio.
 (function (raiz) {
@@ -17,6 +17,23 @@
     let _notaRegEsp = false;   // aviso: regime especial anulou retencao/aliquota (ME-EPP pagando ISS pelo Simples)
 
     const lerEmpresa = () => (typeof getEmpresa === 'function' ? getEmpresa() : JSON.parse(localStorage.getItem('sc_empresa') || '{}'));
+    // CEP, municipio, UF, IBGE, inscricao municipal e regime sao dados fiscais compartilhados (NFS-e e NF-e):
+    // vem de FiscalEmpresaCore.dadosFiscais(empresa) e nao tem mais campo nesta area.
+    function compartilhados(emp) {
+        const FC = raiz.FiscalEmpresaCore;
+        if (!FC) { const f = (emp && emp.fiscal) || {}; return { cep: f.cep, municipio_nome: f.municipio_nome, uf: f.uf, municipio_ibge: f.municipio_ibge, inscricao_municipal: f.inscricao_municipal, op_simples: f.op_simples }; }
+        const d = FC.dadosFiscais(emp);
+        return { cep: EnderecoCore.soDigitosCep(d.cep), municipio_nome: d.municipio, uf: d.uf, municipio_ibge: d.municipio_ibge,
+            inscricao_municipal: d.inscricao_municipal, op_simples: FC.opSimplesDoRegime(d.regime) };
+    }
+    const REGIME_TXT = { '1': 'Regime Normal (não optante do Simples)', '2': 'MEI', '3': 'Simples Nacional (ME/EPP)' };
+    function resumo(c) {
+        const e = el('nfse-resumo');
+        if (!e) return;
+        const dado = (r, v) => r + ': ' + (v ? esc(v) : '<em>não informado</em>');
+        e.innerHTML = 'Dados fiscais da empresa (alterar no início da aba): ' + [dado('CEP', EnderecoCore.mascaraCep(c.cep)), dado('Município', c.municipio_nome), dado('UF', c.uf),
+            dado('IBGE', c.municipio_ibge), dado('Inscrição municipal', c.inscricao_municipal), dado('Regime', REGIME_TXT[c.op_simples] || '')].join(' · ');
+    }
 
     // ---------- tela <-> dados ----------
     function lerMunicipios() {
@@ -28,10 +45,8 @@
     function lerForm() {
         return {
             ambiente: val('nf-ambiente'),
-            cep: EnderecoCore.soDigitosCep(val('nfse-cep')),
-            municipio_nome: val('nfse-cidade'), uf: val('nfse-uf'), municipio_ibge: val('nfse-ibge'),
-            inscricao_municipal: val('nf-im'),
-            op_simples: val('nf-op'), reg_ap_trib_sn: val('nf-regap'), reg_esp_trib: val('nf-regesp'),
+            ...compartilhados(lerEmpresa()),
+            reg_ap_trib_sn: val('nf-regap'), reg_esp_trib: val('nf-regesp'),
             servico: { c_trib_nac: val('nf-ctribnac'), c_trib_mun: val('nf-ctribmun'), c_nbs: val('nf-nbs'), descricao_padrao: val('nf-desc') },
             iss: { trib_issqn: '1', tp_ret: val('nf-tpret'), aliquota: val('nf-aliq') },
             local_prestacao: val('nf-local'),
@@ -76,15 +91,8 @@
         _ambiente = f.ambiente;
         setv('nf-ambiente', f.ambiente);
         setv('nf-convenio', f.municipio_convenio_ativo ? 'sim' : 'nao'); setv('nf-assinatura', f.assinatura); setv('nf-caminho', f.caminho_testes);
-        // CEP, cidade e UF: se a empresa ainda nao informou aqui, sugere o que ja consta em "Dados da Empresa" (nao o IBGE)
-        let cep = f.cep;
-        if (!cep) { const m = /(\d{5})-?(\d{3})/.exec(String((emp && emp.endereco) || '')); if (m) cep = m[1] + m[2]; }
-        setv('nfse-cep', EnderecoCore.mascaraCep(cep));
-        setv('nfse-cidade', f.municipio_nome || (emp && emp.cidade) || '');
-        setv('nfse-uf', f.uf || String((emp && emp.uf) || '').toUpperCase());
-        setv('nfse-ibge', f.municipio_ibge);
-        setv('nf-im', f.inscricao_municipal);
-        setv('nf-op', f.op_simples); setv('nf-regap', f.reg_ap_trib_sn); setv('nf-regesp', f.reg_esp_trib);
+        resumo(compartilhados(emp));
+        setv('nf-regap', f.reg_ap_trib_sn); setv('nf-regesp', f.reg_esp_trib);
         setv('nf-ctribnac', f.servico.c_trib_nac); setv('nf-ctribmun', f.servico.c_trib_mun); setv('nf-nbs', f.servico.c_nbs);
         setv('nf-desc', f.servico.descricao_padrao);
         setv('nf-tpret', f.iss.tp_ret); setv('nf-aliq', numTxt(f.iss.aliquota));
@@ -150,6 +158,7 @@
     function atualizar() {
         if (!el('nf-situacao')) return;
         const bruto = lerForm();
+        resumo(bruto);
         const n = NC.normalizar(bruto);
         const meEpp1 = n.op_simples === '3' && n.reg_ap_trib_sn === '1';
         if (meEpp1 && bruto.reg_esp_trib !== '0') _notaRegEsp = true;   // o regime especial foi zerado: avisa (nao e silencioso)
@@ -244,19 +253,24 @@
         if (typeof toast === 'function') toast('Configuração fiscal salva!', 'success');
     }
 
+    const salvoDe = emp => NC.normalizar(Object.assign({}, emp.fiscal || {}, compartilhados(emp)));
+    // Os dados fiscais compartilhados mudaram (salvos pela area de Dados fiscais): a configuracao salva e a tela acompanham.
+    function recarregar() {
+        if (!NC || !el('nf-situacao')) return;
+        const emp = lerEmpresa();
+        _salvo = salvoDe(emp);
+        resumo(compartilhados(emp));
+        atualizar();
+    }
+
     function iniciar() {
         const painel = el('tab-emp-fiscal');
         if (!painel || !NC) return;
         const emp = lerEmpresa();
-        _salvo = NC.normalizar(emp.fiscal);
+        _salvo = salvoDe(emp);
         const bf = emp.fiscal || {};
         _notaRegEsp = String(bf.op_simples) === '3' && String(bf.reg_ap_trib_sn) === '1' && String(bf.reg_esp_trib || '0') !== '0';
         preencher(_salvo, emp);
-        if (typeof enderecoAnexar === 'function') enderecoAnexar('nfse');
-        // municipio ou UF mudados a mao: o IBGE antigo nao vale mais e precisa ser refeito (pelo CEP ou digitado)
-        const limparIbge = () => setv('nfse-ibge', '');
-        if (el('nfse-cidade')) el('nfse-cidade').addEventListener('input', limparIbge);
-        if (el('nfse-uf')) el('nfse-uf').addEventListener('change', limparIbge);
         painel.addEventListener('input', atualizar);
         painel.addEventListener('change', e => { if (e.target && e.target.id === 'nf-ambiente') trocouAmbiente(); else atualizar(); });
         // o cartao do certificado se redesenha sozinho: a situacao acompanha
@@ -265,7 +279,7 @@
         atualizar();
     }
 
-    const api = { salvar, addMunicipio, removerMunicipio, atualizar, testarConexao, esquecerSenha, pronto: () => _pronto };
+    const api = { salvar, addMunicipio, removerMunicipio, atualizar, recarregar, testarConexao, esquecerSenha, pronto: () => _pronto };
     raiz.NfseConfig = api;
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar();
 })(window);

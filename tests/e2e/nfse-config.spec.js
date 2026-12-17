@@ -1,4 +1,4 @@
-// Entrega 1 da NFS-e: Configurar Empresa > Fiscal e NFS-e (configuracao fiscal + certificado A1 movido para la).
+// Entrega 1 da NFS-e: Configurar Empresa > Configuracao Fiscal > Configurar NFS-e (configuracao fiscal + certificado A1 movido para la).
 // Relogio fixo: 01/12/2026. Sem rede real: ViaCEP e BrasilAPI sao interceptados.
 const { test, expect } = require('@playwright/test');
 const path = require('path');
@@ -13,15 +13,26 @@ async function abrir(page, extras) {
     await entrar(page, BASE, extras || {});
     await page.goto(BASE + '/empresa.html#fiscal');
     await expect(page.locator('#tab-emp-fiscal')).toBeVisible();
+    await page.locator('#fis-abrir-nfse').click();   // a configuracao da NFS-e fica atras do cartao "Configurar NFS-e"
+    await expect(page.locator('#fis-nfse')).toBeVisible();
 }
+// CEP, municipio, UF, IBGE, inscricao municipal e regime sao dados fiscais compartilhados (tela Dados fiscais): aqui simulados direto nos dados.
+const OP_REGIME = { '1': 'normal', '2': 'mei', '3': 'simples', '': '' };
+const compart = (page, d) => page.evaluate(d => {
+    const e = JSON.parse(localStorage.getItem('sc_empresa') || '{}'); const f = e.fiscal = e.fiscal || {};
+    if ('op' in d) { f.op_simples = d.op; e.regime = d.op === '1' ? 'normal' : d.op === '2' ? 'mei' : d.op === '3' ? 'simples' : ''; }
+    ['uf', 'municipio_ibge', 'inscricao_municipal', 'cep'].forEach(k => { if (k in d) { e[k] = d[k]; f[k] = d[k]; } });
+    if ('cidade' in d) { e.cidade = d.cidade; f.municipio_nome = d.cidade; }
+    localStorage.setItem('sc_empresa', JSON.stringify(e)); NfseConfig.recarregar();
+}, d);
 const fiscalSalvo = page => page.evaluate(() => (JSON.parse(localStorage.getItem('sc_empresa') || '{}')).fiscal || null);
 
-test('a aba nova abre e o certificado A1 aparece nela e nao em Dados da Empresa', async ({ page }) => {
+test('a area NFS-e abre, o certificado A1 fica nos dados fiscais e nao em Dados da Empresa', async ({ page }) => {
     await abrir(page);
-    await expect(page.locator('.emp-tab-btn[data-tab="fiscal"]')).toHaveText(/Fiscal e NFS-e/);
-    await expect(page.locator('#tab-emp-fiscal #emp-cert-card')).toBeVisible();
+    await expect(page.locator('.emp-tab-btn[data-tab="fiscal"]')).toHaveText(/Configuração Fiscal/);
+    await expect(page.locator('#fis-dados #emp-cert-card')).toHaveCount(1);
     await expect(page.locator('#tab-emp-dados #emp-cert-card')).toHaveCount(0);
-    await expect(page.locator('#tab-emp-fiscal h3').first()).toContainText('Configurações fiscais e emissão de NFS-e');
+    await expect(page.locator('#fis-nfse h3').first()).toContainText('Configurações fiscais e emissão de NFS-e');
     // nada vem preenchido com aliquota
     for (const id of ['nf-aliq', 'nf-psn', 'nf-fed', 'nf-est', 'nf-mun']) await expect(page.locator('#' + id)).toHaveValue('');
     await expect(page.locator('#nf-ambiente')).toHaveValue('testes');
@@ -34,7 +45,7 @@ test('a aba nova abre e o certificado A1 aparece nela e nao em Dados da Empresa'
 
 test('MEI desabilita aliquota e retencao; ME-EPP: aliquota so com retencao', async ({ page }) => {
     await abrir(page);
-    await page.locator('#nf-op').selectOption('2');
+    await compart(page, { op: '2' });
     await expect(page.locator('#nf-aliq')).toBeDisabled();
     await expect(page.locator('#nf-tpret')).toBeDisabled();
     await expect(page.locator('#nf-regap-grupo')).toBeHidden();
@@ -43,7 +54,7 @@ test('MEI desabilita aliquota e retencao; ME-EPP: aliquota so com retencao', asy
     await expect(page.locator('#nf-tot-psn')).toBeHidden();
     await expect(page.locator('#nf-pc-card')).toBeHidden();
 
-    await page.locator('#nf-op').selectOption('3');
+    await compart(page, { op: '3' });
     await expect(page.locator('#nf-regap-grupo')).toBeVisible();
     await expect(page.locator('#nf-tot-psn')).toBeVisible();
     await page.locator('#nf-regap').selectOption('1');
@@ -57,7 +68,7 @@ test('MEI desabilita aliquota e retencao; ME-EPP: aliquota so com retencao', asy
     await page.locator('#nf-aliq').fill('2,5');
     await expect(page.locator('#nf-situacao')).not.toContainText('Alíquota do ISS');
 
-    await page.locator('#nf-op').selectOption('1');
+    await compart(page, { op: '1' });
     await expect(page.locator('#nf-regap-grupo')).toBeHidden();
     await expect(page.locator('#nf-aliq')).toBeDisabled();           // nao optante: convenio ativo
     await expect(page.locator('#nf-aliq')).toHaveValue('');
@@ -71,11 +82,7 @@ test('MEI desabilita aliquota e retencao; ME-EPP: aliquota so com retencao', asy
 test('salvar e recarregar mantem tudo; salvar a aba Dados nao apaga o fiscal e vice-versa', async ({ page }) => {
     await abrir(page, { sc_empresa: { razao_social: 'EMPRESA TESTE LTDA', cnpj: '12.345.678/0001-95' } });
     await page.locator('#nf-ambiente').selectOption('testes');
-    await page.locator('#nfse-cidade').fill('Curitiba');
-    await page.locator('#nfse-uf').selectOption('PR');
-    await page.locator('#nfse-ibge').fill('4106902');
-    await page.locator('#nf-im').fill('123456');
-    await page.locator('#nf-op').selectOption('3');
+    await compart(page, { cidade: 'Curitiba', uf: 'PR', municipio_ibge: '4106902', inscricao_municipal: '123456', op: '3' });
     await page.locator('#nf-regap').selectOption('1');
     await page.locator('#nf-ctribnac').fill('140101');
     await page.locator('#nf-ctribmun').fill('001');
@@ -103,8 +110,9 @@ test('salvar e recarregar mantem tudo; salvar a aba Dados nao apaga o fiscal e v
 
     await page.reload();
     await expect(page.locator('#tab-emp-fiscal')).toBeVisible();
-    await expect(page.locator('#nfse-ibge')).toHaveValue('4106902');
-    await expect(page.locator('#nf-op')).toHaveValue('3');
+    await page.locator('#fis-abrir-nfse').click();
+    await expect(page.locator('#nfse-resumo')).toContainText('IBGE: 4106902');
+    await expect(page.locator('#nfse-resumo')).toContainText('Simples Nacional (ME/EPP)');
     await expect(page.locator('#nf-regap')).toHaveValue('1');
     await expect(page.locator('#nf-aliq')).toHaveValue('2,5');
     await expect(page.locator('#nf-psn')).toHaveValue('6,5');
@@ -123,7 +131,7 @@ test('salvar e recarregar mantem tudo; salvar a aba Dados nao apaga o fiscal e v
 
     // salvar o fiscal preserva os dados da empresa
     await page.locator('.emp-tab-btn[data-tab="fiscal"]').click();
-    await page.locator('#nf-im').fill('999');
+    await compart(page, { inscricao_municipal: '999' });
     await page.locator('#nf-salvar').click();
     const emp2 = await page.evaluate(() => JSON.parse(localStorage.getItem('sc_empresa')));
     expect(emp2.nome_fantasia).toBe('MINHA LOJA');
@@ -164,69 +172,34 @@ test('situacao lista o que falta e vira "Pronta para emitir" quando completa (ce
     await expect(page.locator('#nf-situacao')).toContainText('Escolha a situação no Simples');
     await expect(page.locator('#nf-situacao')).toContainText('código de tributação nacional tem 6 dígitos');
     await expect(page.locator('#nf-situacao')).toContainText('Anexe o certificado digital A1');
-    await page.locator('#nf-op').selectOption('2');
-    await page.locator('#nfse-uf').selectOption('PR');
-    await page.locator('#nfse-ibge').fill('3550308');
+    await compart(page, { op: '2', uf: 'PR', municipio_ibge: '3550308' });
     await expect(page.locator('#nf-situacao')).toContainText('código IBGE não é da UF informada');
-    await page.locator('#nfse-ibge').fill('4106902');
+    await compart(page, { municipio_ibge: '4106902' });
     await page.locator('#nf-ctribnac').fill('140101');
     await expect(page.locator('#nf-situacao')).not.toContainText('IBGE');
     await expect(page.locator('#nf-situacao')).toContainText('Anexe o certificado digital A1');
+    await page.locator('#fis-voltar-nfse').click();   // o certificado fica nos dados fiscais
     await page.locator('#emp-cert-arquivo').setInputFiles(fx('teste-aes.pfx'));
     await page.locator('#emp-cert-senha').fill('teste123');
     await page.locator('#emp-cert-conferir').click();
     await expect(page.locator('#emp-cert-titular')).toHaveText('EMPRESA TESTE LTDA');
+    await page.locator('#fis-abrir-nfse').click();
     await expect(page.locator('#nf-situacao-ok')).toHaveText(/Pronta para emitir/);
     // tirar o regime volta a faltar
-    await page.locator('#nf-op').selectOption('');
+    await compart(page, { op: '' });
     await expect(page.locator('#nf-situacao-falta')).toBeVisible();
 });
 
-test('CEP da empresa preenche cidade, UF e o IBGE (ViaCEP)', async ({ page }) => {
-    await page.route('https://viacep.com.br/**', r => r.fulfill({ json: { cep: '80020-310', logradouro: 'Rua XV de Novembro', bairro: 'Centro', localidade: 'Curitiba', uf: 'PR', ibge: '4106902' } }));
+test('regime especial em ME-EPP mostra aviso', async ({ page }) => {
     await abrir(page);
-    await page.locator('#nfse-cep').fill('80020310');
-    await page.locator('#nfse-buscar-cep').click();
-    await expect(page.locator('#nfse-ibge')).toHaveValue('4106902');
-    await expect(page.locator('#nfse-cidade')).toHaveValue('Curitiba');
-    await expect(page.locator('#nfse-uf')).toHaveValue('PR');
-    await expect(page.locator('#nf-situacao')).not.toContainText('IBGE');
-    await page.locator('#nf-salvar').click();
-    const f = await fiscalSalvo(page);
-    expect(f.municipio_ibge).toBe('4106902');
-    expect(f.cep).toBe('80020310');
-});
-
-test('BrasilAPI nao traz IBGE: o campo fica vazio e editavel', async ({ page }) => {
-    await page.route('https://viacep.com.br/**', r => r.fulfill({ status: 500, body: 'erro' }));
-    await page.route('https://brasilapi.com.br/**', r => r.fulfill({ json: { cep: '80020310', state: 'PR', city: 'Curitiba', neighborhood: 'Centro', street: 'Rua XV de Novembro' } }));
-    await abrir(page);
-    await page.locator('#nfse-ibge').fill('1234567');   // codigo de outro CEP: nao vale para a cidade nova
-    await page.locator('#nfse-cep').fill('80020310');
-    await page.locator('#nfse-buscar-cep').click();
-    await expect(page.locator('#nfse-cidade')).toHaveValue('Curitiba');
-    await expect(page.locator('#nfse-ibge')).toHaveValue('');
-    await expect(page.locator('#nfse-ibge')).toBeEditable();
-    await page.locator('#nfse-ibge').fill('4106902');
-    await expect(page.locator('#nf-situacao')).not.toContainText('código IBGE');
-});
-
-test('editar cidade ou UF a mao limpa o IBGE; regime especial em ME-EPP mostra aviso', async ({ page }) => {
-    await abrir(page);
-    await page.locator('#nfse-ibge').fill('4106902');
-    await page.locator('#nfse-cidade').fill('Curitiba');
-    await expect(page.locator('#nfse-ibge')).toHaveValue('');
-    await page.locator('#nfse-ibge').fill('4106902');
-    await page.locator('#nfse-uf').selectOption('SC');
-    await expect(page.locator('#nfse-ibge')).toHaveValue('');
-    await page.locator('#nf-op').selectOption('3');
+    await compart(page, { op: '3' });
     await page.locator('#nf-regap').selectOption('2');
     await page.locator('#nf-regesp').selectOption('5');
     await page.locator('#nf-regap').selectOption('1');
     await expect(page.locator('#nf-regesp')).toHaveValue('0');
     await expect(page.locator('#nf-regesp-nota')).toBeVisible();
     await expect(page.locator('#nf-regesp-nota')).toContainText('Com regime especial, a retenção e a alíquota não são informadas.');
-    await page.locator('#nf-op').selectOption('2');
+    await compart(page, { op: '2' });
     await expect(page.locator('#nf-regesp-nota')).toBeHidden();
 });
 

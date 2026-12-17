@@ -601,6 +601,7 @@ function salvarEmpresaConfigs() {
     toast('Configurações da empresa salvas!', 'success');
     if (typeof atualizarPreviewCabecalho === 'function') atualizarPreviewCabecalho();
     if (typeof CertificadoA1 !== 'undefined') CertificadoA1.atualizarAviso();   // o aviso de CNPJ diferente depende do CNPJ salvo
+    if (typeof FiscalEmpresa !== 'undefined') FiscalEmpresa.recarregar();   // a aba Configuração Fiscal mostra os mesmos dados
 }
 
 // --- FORMAS DE PAGAMENTO ---

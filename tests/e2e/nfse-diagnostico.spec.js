@@ -72,7 +72,9 @@ async function abrir(page, fiscal, pagina) {
     await entrar(page, BASE, { sc_ped: PEDIDOS(), sc_cli: CLIENTES, sc_empresa: EMPRESA(fiscal) });
     await semearCertificado(page);
     await page.goto(BASE + (pagina || '/pedidos.html'));
+    if (/empresa\.html#fiscal/.test(pagina || '')) await page.locator('#fis-abrir-nfse').click();   // a configuracao da NFS-e fica atras do cartao
 }
+const ibgeEmpresa = (page, v) => page.evaluate(v => { const e = JSON.parse(localStorage.getItem('sc_empresa')); e.municipio_ibge = v; e.fiscal.municipio_ibge = v; localStorage.setItem('sc_empresa', JSON.stringify(e)); NfseConfig.recarregar(); }, v);
 const menuPed = (page, id) => page.locator(`button[aria-label="Ações do pedido #${id}"]`);
 async function abrirTela(page, id) {
     await menuPed(page, id || 26401).click();
@@ -211,7 +213,7 @@ test('Testar conexao com falha: botao "Copiar detalhes para o suporte" no result
     await senha(page);
     await expect(page.locator('#nf-teste-titulo')).toHaveText('Conexão com a Receita funcionando');
     await expect(page.locator('#nf-teste-suporte')).toHaveCount(0);   // funcionou: sem o botao
-    await page.locator('#nfse-ibge').fill('0000000');
+    await ibgeEmpresa(page, '0000000');
     await page.locator('#nf-testar-conexao').click();
     await expect(page.locator('#nf-teste-titulo')).toHaveText('A conexão com a Receita não está pronta');
     await limparClipboard(page);
