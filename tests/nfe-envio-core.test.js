@@ -1,0 +1,222 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert');
+const E = require('../js/nfe-envio-core.js');
+
+const T0 = Date.UTC(2026, 11, 1, 13, 0, 0);
+const MIN5 = E.DESCONHECIDO_MIN_MS;
+const ctx = (extra) => Object.assign({ serie: '1', ambiente: 'homologacao', agora: T0 }, extra || {});
+const dados = (n, extra) => Object.assign({ chave: String(n).padStart(44, '0'), numero: n, serie: '1', cnf: '12345678', ambiente: 'homologacao' }, extra || {});
+
+test('sem tentativas: numero novo', () => {
+    assert.deepStrictEqual(E.decidir({}, ctx()), { acao: 'novo' });
+    assert.deepStrictEqual(E.decidir({ nfe_tentativas: 'lixo' }, ctx()), { acao: 'novo' });
+    assert.deepStrictEqual(E.decidir(null, ctx()), { acao: 'novo' });
+});
+
+test('iniciar grava a tentativa como enviando ANTES do envio (id = chave, guarda cnf); reabrir a mesma chave conta mais um envio', () => {
+    const ped = {};
+    const t = E.iniciar(ped, dados(5), T0);
+    assert.strictEqual(ped.nfe_tentativas.length, 1);
+    assert.deepStrictEqual([t.id, t.numero, t.serie, t.cnf, t.ambiente, t.status, t.envios], [dados(5).chave, 5, '1', '12345678', 'homologacao', 'enviando', 1]);
+    E.aplicarRetorno(t, { resultado: 'rejeitada', cStat: 225, xMotivo: 'Falha no Schema XML' }, T0 + 1000);
+    const t2 = E.iniciar(ped, dados(5), T0 + 5000);
+    assert.strictEqual(t2, t);
+    assert.strictEqual(ped.nfe_tentativas.length, 1);
+    assert.deepStrictEqual([t.status, t.envios], ['enviando', 2]);
+});
+
+test('enviando recente (clique duplo / outra aba): aguardar; antigo: consultar a chave', () => {
+    const ped = {};
+    E.iniciar(ped, dados(1), T0);
+    assert.strictEqual(E.decidir(ped, ctx({ agora: T0 + 30 * 1000 })).acao, 'aguardar');
+    const d = E.decidir(ped, ctx({ agora: T0 + E.ENVIANDO_RECENTE_MS + 1 }));
+    assert.deepStrictEqual([d.acao, d.tentativa.id], ['consultar', dados(1).chave]);
+});
+
+test('autorizada: guarda protocolo, xml_proc, cStat; nova emissao no mesmo ambiente pede confirmacao; outro ambiente segue', () => {
+    const ped = {};
+    const t = E.iniciar(ped, dados(3), T0);
+    E.aplicarRetorno(t, { ok: true, resultado: 'autorizada', cStat: 100, xMotivo: 'Autorizado o uso da NF-e', protocolo: '135260000000001', dhRecbto: '2026-12-01T10:00:00-03:00', xml_proc: '<nfeProc/>' }, T0 + 5);
+    assert.deepStrictEqual([t.status, t.cstat, t.protocolo, t.xml_proc, t.dh_recbto], ['autorizada', '100', '135260000000001', '<nfeProc/>', '2026-12-01T10:00:00-03:00']);
+    assert.strictEqual(t.historico.length, 1);
+    assert.strictEqual(E.decidir(ped, ctx()).acao, 'ja_autorizada');
+    assert.strictEqual(E.decidir(ped, ctx({ ambiente: 'producao' })).acao, 'novo');
+    assert.strictEqual(E.iniciar(ped, dados(3), T0 + 9), null);   // nunca reabre
+});
+
+test('rejeitada: reaproveita o MESMO numero e cNF (mesma serie/ambiente); outra serie ou ambiente pede numero novo', () => {
+    const ped = {};
+    const t = E.iniciar(ped, dados(9), T0);
+    E.aplicarRetorno(t, { resultado: 'rejeitada', cStat: 539, xMotivo: 'x' }, T0);
+    assert.strictEqual(t.status, 'rejeitada');
+    assert.match(t.mensagem, /539/);
+    const d = E.decidir(ped, ctx());
+    assert.deepStrictEqual([d.acao, d.tentativa.numero, d.tentativa.cnf], ['reusar', 9, '12345678']);
+    assert.strictEqual(E.decidir(ped, ctx({ serie: '2' })).acao, 'novo');
+    assert.strictEqual(E.decidir(ped, ctx({ ambiente: 'producao' })).acao, 'novo');
+});
+
+test('denegada consome o numero: proxima emissao e nova e a chave nao reabre', () => {
+    const ped = {};
+    const t = E.iniciar(ped, dados(4), T0);
+    E.aplicarRetorno(t, { resultado: 'denegada', cStat: 302, xMotivo: 'Irregularidade fiscal do destinatario' }, T0);
+    assert.strictEqual(t.status, 'denegada');
+    assert.strictEqual(E.decidir(ped, ctx()).acao, 'novo');
+    assert.strictEqual(E.iniciar(ped, dados(4), T0 + 1), null);
+});
+
+test('duplicidade (204/539) vira desconhecido incerto: so consulta, nunca numero novo', () => {
+    const ped = {};
+    const t = E.iniciar(ped, dados(6), T0);
+    E.aplicarRetorno(t, { resultado: 'duplicidade', cStat: 539, xMotivo: 'Duplicidade' }, T0 + 1);
+    assert.deepStrictEqual([t.status, t.incerta], ['desconhecido', true]);
+    assert.strictEqual(E.decidir(ped, ctx()).acao, 'consultar');
+    assert.strictEqual(E.decidir(ped, ctx({ serie: '9' })).acao, 'consultar');
+});
+
+test('desconhecido (queda) bloqueia: so consultar; resposta estranha tambem e desconhecida', () => {
+    const ped = {};
+    const a = E.iniciar(ped, dados(1), T0);
+    E.aplicarRetorno(a, { resultado: 'desconhecido' }, T0 + 1);
+    assert.strictEqual(a.status, 'desconhecido');
+    assert.strictEqual(E.decidir(ped, ctx()).acao, 'consultar');
+    const b = E.iniciar({}, dados(2), T0);
+    E.aplicarRetorno(b, { resultado: 'coisa-estranha' }, T0);
+    assert.strictEqual(b.status, 'desconhecido');
+    E.aplicarRetorno(b, undefined, T0);
+    assert.strictEqual(b.status, 'desconhecido');
+    const c = E.iniciar({}, dados(3), T0);
+    E.aplicarRetorno(c, { ok: false, erro: 'codigo_novo' }, T0);
+    assert.strictEqual(c.status, 'desconhecido');
+});
+
+test('erros sem contato com a SEFAZ viram nao_enviada com mensagem e o mesmo numero e reaproveitado', () => {
+    for (const erro of ['xml_invalido', 'cnpj_diferente', 'certificado_nao_carregado', 'producao_bloqueada']) {
+        const ped = {};
+        const t = E.iniciar(ped, dados(7), T0);
+        E.aplicarRetorno(t, { ok: false, erro, erros_xsd: [{ linha: 1, mensagem: 'x' }] }, T0 + 1);
+        assert.strictEqual(t.status, 'nao_enviada', erro);
+        assert.ok(t.mensagem.length > 5, erro);
+        const d = E.decidir(ped, ctx({ agora: T0 + 2 }));
+        assert.deepStrictEqual([d.acao, d.tentativa.numero], ['reusar', 7], erro);
+    }
+    const t = E.iniciar({}, dados(8), T0);
+    E.aplicarRetorno(t, { ok: false, erro: 'xml_invalido', erros_xsd: [{ linha: 3, mensagem: 'faltou emit' }] }, T0);
+    assert.deepStrictEqual(t.erros_xsd, [{ linha: 3, mensagem: 'faltou emit' }]);
+    const u = E.iniciar({}, dados(9), T0);
+    E.aplicarRetorno(u, { resultado: 'nao_enviada', mensagem: 'sem internet' }, T0);
+    assert.deepStrictEqual([u.status, u.mensagem], ['nao_enviada', 'sem internet']);
+});
+
+test('em_andamento: nada muda, continua enviando e aguardando', () => {
+    const ped = {};
+    const t = E.iniciar(ped, dados(10), T0);
+    E.aplicarRetorno(t, { ok: false, erro: 'em_andamento' }, T0 + 1000);
+    assert.strictEqual(t.status, 'enviando');
+    assert.strictEqual(t.atualizada_em, new Date(T0).toISOString());
+    assert.strictEqual(E.decidir(ped, ctx({ agora: T0 + 1000 })).acao, 'aguardar');
+});
+
+test('consulta autorizada: registra sem reenviar (protocolo/xml_proc); denegada consome numero; inconclusiva nao muda', () => {
+    const ped = {};
+    const t = E.iniciar(ped, dados(11), T0);
+    E.aplicarRetorno(t, { resultado: 'desconhecido' }, T0);
+    assert.deepStrictEqual(E.aplicarConsulta(t, { situacao: 'desconhecido' }, T0 + 10), { mudou: false, situacao: 'desconhecido' });
+    assert.deepStrictEqual(E.aplicarConsulta(t, undefined, T0 + 10), { mudou: false, situacao: 'desconhecido' });
+    assert.strictEqual(E.decidir(ped, ctx()).acao, 'consultar');
+    const r = E.aplicarConsulta(t, { situacao: 'autorizada', cStat: 100, xMotivo: 'Autorizado', protocolo: '1352600', xml_proc: '<nfeProc/>' }, T0 + 20);
+    assert.deepStrictEqual([r.mudou, t.status, t.protocolo, t.xml_proc], [true, 'autorizada', '1352600', '<nfeProc/>']);
+    assert.strictEqual(E.decidir(ped, ctx()).acao, 'ja_autorizada');
+    const p2 = {};
+    const u = E.iniciar(p2, dados(12), T0);
+    E.aplicarRetorno(u, { resultado: 'desconhecido' }, T0);
+    E.aplicarConsulta(u, { situacao: 'denegada', cStat: 301 }, T0 + 1);
+    assert.strictEqual(u.status, 'denegada');
+    assert.strictEqual(E.decidir(p2, ctx()).acao, 'novo');
+});
+
+test('consulta inexistente so libera reuso com 5 min ou mais; antes disso mensagem e nada muda', () => {
+    const ped = {};
+    const t = E.iniciar(ped, dados(13), T0);
+    E.aplicarRetorno(t, { resultado: 'desconhecido', mensagem: 'caiu' }, T0);
+    let r = E.aplicarConsulta(t, { situacao: 'inexistente' }, T0 + MIN5 - 1);
+    assert.deepStrictEqual([r.mudou, r.cedo, t.status, t.mensagem], [false, true, 'desconhecido', E.MSG_AINDA_NAO]);
+    assert.strictEqual(E.decidir(ped, ctx({ agora: T0 + MIN5 })).acao, 'consultar');
+    r = E.aplicarConsulta(t, { situacao: 'inexistente' }, T0 + MIN5);
+    assert.deepStrictEqual([r.mudou, t.status], [true, 'nao_enviada']);
+    const d = E.decidir(ped, ctx({ agora: T0 + MIN5 }));
+    assert.deepStrictEqual([d.acao, d.tentativa.numero], ['reusar', 13]);
+    // enviando antigo (sem resposta) tambem espera 5 min
+    const q = {};
+    const e = E.iniciar(q, dados(14), T0);
+    assert.strictEqual(E.aplicarConsulta(e, { situacao: 'inexistente' }, T0 + 3 * 60 * 1000).cedo, true);
+});
+
+test('rejeitada de chave que ja foi incerta: consulta antes (mesmo trocando serie/ambiente); a regra dos 5 min vale tambem para ela', () => {
+    const ped = {};
+    const t = E.iniciar(ped, dados(20), T0);
+    E.aplicarRetorno(t, { resultado: 'desconhecido' }, T0);
+    E.aplicarConsulta(t, { situacao: 'inexistente' }, T0 + MIN5);
+    E.iniciar(ped, dados(20), T0 + MIN5 + 1);
+    E.aplicarRetorno(t, { resultado: 'rejeitada', cStat: 539, xMotivo: 'dup' }, T0 + MIN5 + 2);
+    assert.strictEqual(E.jaIncerta(t), true);
+    assert.strictEqual(E.decidir(ped, ctx({ agora: T0 + MIN5 + 3 })).acao, 'consultar');
+    assert.strictEqual(E.decidir(ped, ctx({ agora: T0 + MIN5 + 3, serie: '2' })).acao, 'consultar');
+    assert.strictEqual(E.aplicarConsulta(t, { situacao: 'inexistente' }, T0 + MIN5 + 10).cedo, true);
+    // rejeitada comum continua reusando direto
+    const p2 = {};
+    E.aplicarRetorno(E.iniciar(p2, dados(21), T0), { resultado: 'rejeitada', cStat: 225 }, T0);
+    assert.strictEqual(E.decidir(p2, ctx()).acao, 'reusar');
+});
+
+test('consulta cancelada: autorizada vira cancelada (numero consumido, nova emissao pede confirmacao)', () => {
+    const ped = {};
+    const t = E.iniciar(ped, dados(30), T0);
+    E.aplicarRetorno(t, { resultado: 'autorizada', cStat: 100, protocolo: 'P1', xml_proc: '<nfeProc/>' }, T0);
+    const r = E.aplicarConsulta(t, { situacao: 'cancelada', cStat: 101, xMotivo: 'Cancelamento homologado' }, T0 + 1);
+    assert.deepStrictEqual([r.mudou, t.status, t.protocolo], [true, 'cancelada', 'P1']);
+    assert.strictEqual(E.decidir(ped, ctx()).acao, 'ja_autorizada');
+    assert.strictEqual(E.iniciar(ped, dados(30), T0 + 2), null);
+    // desconhecido -> cancelada tambem
+    const p2 = {};
+    const u = E.iniciar(p2, dados(31), T0);
+    E.aplicarRetorno(u, { resultado: 'desconhecido' }, T0);
+    E.aplicarConsulta(u, { situacao: 'cancelada', cStat: 101 }, T0 + 1);
+    assert.strictEqual(u.status, 'cancelada');
+    assert.strictEqual(E.decidir(p2, ctx()).acao, 'ja_autorizada');
+});
+
+test('consulta nunca rebaixa autorizada/denegada/cancelada (inexistente, desconhecido, outra situacao): nada muda', () => {
+    const ped = {};
+    const t = E.iniciar(ped, dados(40), T0);
+    E.aplicarRetorno(t, { resultado: 'autorizada', cStat: 100, protocolo: 'P', xml_proc: '<x/>' }, T0);
+    const antes = JSON.stringify(t);
+    for (const c of [{ situacao: 'inexistente' }, { situacao: 'desconhecido' }, { situacao: 'autorizada' }, { situacao: 'denegada' }, undefined]) {
+        assert.strictEqual(E.aplicarConsulta(t, c, T0 + 10 * MIN5).mudou, false);
+        assert.strictEqual(JSON.stringify(t), antes);
+    }
+    for (const st of ['denegada', 'cancelada']) {
+        const u = E.iniciar({}, dados(41), T0);
+        E.aplicarRetorno(u, { resultado: st === 'denegada' ? 'denegada' : 'autorizada' }, T0);
+        if (st === 'cancelada') E.aplicarConsulta(u, { situacao: 'cancelada' }, T0 + 1);
+        const a = JSON.stringify(u);
+        for (const sit of ['inexistente', 'autorizada', 'cancelada']) assert.strictEqual(E.aplicarConsulta(u, { situacao: sit }, T0 + 10 * MIN5).mudou, false);
+        assert.strictEqual(JSON.stringify(u), a);
+    }
+});
+
+test('autorizada em qualquer posicao pede confirmacao (nao so a ultima); a ultima tentativa nao_enviada de outra serie nao reusa', () => {
+    const ped = {};
+    E.aplicarRetorno(E.iniciar(ped, dados(1), T0), { resultado: 'autorizada' }, T0);
+    E.aplicarRetorno(E.iniciar(ped, dados(2), T0 + 1), { resultado: 'autorizada' }, T0 + 1);
+    E.aplicarRetorno(E.iniciar(ped, dados(3, { serie: '9' }), T0 + 2), { resultado: 'nao_enviada', mensagem: 'x' }, T0 + 2);
+    const d = E.decidir(ped, ctx({ agora: T0 + 3 }));
+    assert.deepStrictEqual([d.acao, d.tentativa.numero], ['ja_autorizada', 2]);
+});
+
+test('historico fica limitado a 20', () => {
+    const t = E.iniciar({}, dados(1), T0);
+    for (let i = 0; i < 40; i++) E.aplicarRetorno(t, { resultado: 'rejeitada', cStat: 225 }, T0 + i);
+    assert.strictEqual(t.historico.length, 20);
+});
