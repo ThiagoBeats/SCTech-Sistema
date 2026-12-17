@@ -7,7 +7,7 @@ const P = require('../js/produtos-fiscais-core.js');
 // valores de teste apenas (nao sao recomendacao fiscal)
 const base = (extra) => Object.assign({
     id: 'cortina', tipo: 'cortina', nome: 'Cortina sob medida', descricao: 'Cortina', unidade: 'UN', ncm: '63039200', origem: '0',
-    cfop_interno: '5102', cfop_externo: '6102', icms_cod: '102', pis_cst: '49', cofins_cst: '49'
+    cfop_interno: '5102', cfop_externo: '6102', icms_cod: '102', pis_cst: '49', cofins_cst: '49', cativ_sn: '01'
 }, extra);
 const estadoCom = (regime, ...itens) => {
     const todos = { itens: itens.map(P.normalizarItem) };

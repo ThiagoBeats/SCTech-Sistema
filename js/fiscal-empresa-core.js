@@ -106,6 +106,14 @@
     }
 
     // --- NF-e: dados da emissao ---
+    // indPres: enumeracao do XSD oficial (leiauteNFe_v4.00.xsd, ide/indPres), rotulos curtos.
+    const IND_PRES = [
+        { v: '0', l: '0 — Não se aplica' }, { v: '1', l: '1 — Presencial' }, { v: '2', l: '2 — Internet' },
+        { v: '3', l: '3 — Teleatendimento' }, { v: '4', l: '4 — NFC-e com entrega em domicílio' },
+        { v: '5', l: '5 — Presencial, fora do estabelecimento' }, { v: '9', l: '9 — Outros (não presencial)' }
+    ];
+    const TRIB_ALIQ = [['p_cbs', 'CBS'], ['p_ibs_uf', 'IBS estadual'], ['p_ibs_mun', 'IBS municipal']];
+    function aliqIbsCbs(v) { const s = t(v).replace(',', '.'); return /^\d{1,3}(\.\d{1,4})?$/.test(s) && Number(s) <= 100; }
     function inteiro(v, padrao) {
         if (v == null || t(v) === '') return padrao;
         const s = t(v);
@@ -113,6 +121,7 @@
     }
     function normalizarNfe(x) {
         x = x && typeof x === 'object' ? x : {};
+        const tr = x.trib && typeof x.trib === 'object' ? x.trib : {};
         return {
             modelo: '55',
             serie: inteiro(x.serie, 1),
@@ -120,19 +129,33 @@
             ambiente: x.ambiente === 'producao' ? 'producao' : 'homologacao',
             finalidade: FINALIDADES.some(f => f.v === t(x.finalidade)) ? t(x.finalidade) : '1',
             natureza_operacao: t(x.natureza_operacao),
-            emite: x.emite === true
+            emite: x.emite === true,
+            // configuracao tributaria (NF-e): sem valor sugerido; o contador informa
+            trib: {
+                ind_pres: t(tr.ind_pres), p_cbs: t(tr.p_cbs), p_ibs_uf: t(tr.p_ibs_uf), p_ibs_mun: t(tr.p_ibs_mun)
+            }
         };
     }
-    function validarNfe(n) {
+    // regime (opcional): com ele, exige a configuracao tributaria (indPres sempre; aliquotas do IBS/CBS no Regime Normal).
+    function validarNfe(n, regime) {
         n = n && typeof n === 'object' ? n : {};
         const p = [];
         if (!Number.isInteger(n.serie) || n.serie < 0 || n.serie > 999) p.push('Série deve ser um número inteiro de 0 a 999.');
         if (!Number.isInteger(n.proximo_numero) || n.proximo_numero < 1 || n.proximo_numero > 999999999) p.push('Próximo número deve ser um inteiro de 1 a 999999999.');
         if (t(n.natureza_operacao).length > 60) p.push('Natureza da operação deve ter no máximo 60 caracteres.');
+        if (regime !== undefined) {
+            const tr = n.trib && typeof n.trib === 'object' ? n.trib : {};
+            if (!IND_PRES.some(o => o.v === t(tr.ind_pres))) p.push('Configuração tributária: escolha a presença do comprador (indPres).');
+            if (t(regime) === 'normal') {
+                TRIB_ALIQ.forEach(([k, nome]) => {
+                    if (!aliqIbsCbs(tr[k])) p.push('Configuração tributária: informe a alíquota do ' + nome + ' em % (0 a 100, até 4 casas).');
+                });
+            }
+        }
         return p;
     }
 
-    const api = { REGIMES, FINALIDADES, opSimplesDoRegime, regimeDoOpSimples, crtDoRegime, dadosFiscais, normalizarDados, validarDados, aplicarNaEmpresa, normalizarNfe, validarNfe };
+    const api = { REGIMES, FINALIDADES, IND_PRES, opSimplesDoRegime, regimeDoOpSimples, crtDoRegime, dadosFiscais, normalizarDados, validarDados, aplicarNaEmpresa, normalizarNfe, validarNfe };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     raiz.FiscalEmpresaCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);

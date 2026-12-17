@@ -36,6 +36,14 @@
         ['52', '52 — Saída isenta'], ['53', '53 — Saída não tributada'], ['54', '54 — Saída imune'], ['55', '55 — Saída com suspensão'],
         ['99', '99 — Outras saídas']);
 
+    // cAtivSN (NT 2026.005, det/prod): enumeracao do XSD oficial; o contador escolhe, sem valor sugerido
+    const CATIV_SN = lista(
+        ['01', '01 — Revenda de mercadorias ou venda de mercadorias industrializadas pelo contribuinte (Anexo I)'],
+        ['02', '02 — Demais bens materiais, sem incidência de ICMS (Anexo I)'],
+        ['03', '03 — Mercadorias industrializadas com incentivo da Zona Franca de Manaus (Anexo II)'],
+        ['04', '04 — Demais bens materiais, com incentivo da Zona Franca de Manaus, sem incidência de ICMS (Anexo II)'],
+        ['90', '90 — Operações não tributáveis']);
+
     const MSG_REGIME = 'Escolha o regime tributário em Dados fiscais da empresa.';
     const MSG_MATERIAL = 'Este material já está ligado a outro produto fiscal.';
     const ICMS_CRED = ['101', '201'];
@@ -48,7 +56,7 @@
     // campos que entram na assinatura (tudo, menos id/tipo/chave/nome/material_id/conferido)
     const CAMPOS_ASSINATURA = ['descricao', 'unidade', 'unidade_trib', 'ncm', 'cest', 'origem', 'cfop_interno', 'cfop_externo', 'icms_cod',
         'icms_aliq', 'icms_red_bc', 'cred_sn', 'ipi.usa', 'ipi.cst', 'ipi.enq', 'ipi.aliq', 'pis_cst', 'pis_aliq', 'cofins_cst', 'cofins_aliq',
-        'ibscbs_cst', 'cclasstrib', 'usa_produto'];
+        'ibscbs_cst', 'cclasstrib', 'cativ_sn', 'usa_produto'];
 
     // --- modelos de persiana ---
     function chaveModelo(s) {
@@ -77,7 +85,7 @@
         ['id', 'tipo', 'chave', 'nome', 'descricao', 'unidade', 'unidade_trib', 'ncm', 'cest', 'origem', 'cfop_interno', 'cfop_externo',
             'icms_cod', 'icms_aliq', 'icms_red_bc', 'cred_sn'].forEach(k => { out[k] = t(x[k]); });
         out.ipi = { usa: ipi.usa === true, cst: t(ipi.cst), enq: t(ipi.enq), aliq: t(ipi.aliq) };
-        ['pis_cst', 'pis_aliq', 'cofins_cst', 'cofins_aliq', 'ibscbs_cst', 'cclasstrib', 'usa_produto', 'material_id'].forEach(k => { out[k] = t(x[k]); });
+        ['pis_cst', 'pis_aliq', 'cofins_cst', 'cofins_aliq', 'ibscbs_cst', 'cclasstrib', 'cativ_sn', 'usa_produto', 'material_id'].forEach(k => { out[k] = t(x[k]); });
         out.conferido = c ? { por: t(c.por), em: t(c.em), assinatura: t(c.assinatura) } : null;
         return out;
     }
@@ -174,6 +182,10 @@
             if (!/^\d{3}$/.test(ic)) p.push('CST do IBS/CBS deve ter 3 dígitos (preencha os dois campos ou nenhum).');
             if (!/^\d{6}$/.test(cc)) p.push('cClassTrib deve ter 6 dígitos (preencha os dois campos ou nenhum).');
         }
+
+        // cAtivSN: o Simples Nacional (CRT 1 e 2) informa a atividade em cada item (NT 2026.005)
+        if ((t(regime) === 'simples' || t(regime) === 'simples_excesso') && !naTabela(CATIV_SN, t(i.cativ_sn))) p.push('Escolha o código de atividade do Simples Nacional (cAtivSN).');
+        else if (t(i.cativ_sn) !== '' && !naTabela(CATIV_SN, t(i.cativ_sn))) p.push('O código de atividade do Simples Nacional não está na tabela oficial.');
 
         // material do avulso
         if (t(i.material_id) !== '') {
@@ -276,7 +288,7 @@
         return r;
     }
 
-    const api = { ORIGENS, CSOSN, CST_ICMS, CST_PIS_COFINS, CST_IPI, chaveModelo, nomeModelo, modelosDasPersianas, normalizarItem, normalizarEstado,
+    const api = { ORIGENS, CATIV_SN, CSOSN, CST_ICMS, CST_PIS_COFINS, CST_IPI, chaveModelo, nomeModelo, modelosDasPersianas, normalizarItem, normalizarEstado,
         sincronizar, tabelaIcms, temST, pendencias, assinatura, situacao, conferir, salvarItem, novoAvulso, excluir, ordenar,
         produtoDoAmbiente, produtoDoMaterial, resumo };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;

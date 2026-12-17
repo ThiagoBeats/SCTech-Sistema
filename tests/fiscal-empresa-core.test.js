@@ -106,7 +106,7 @@ test('aplicarNaEmpresa: endereco so quando vazio; fiscal criado se ha dados', ()
 });
 
 test('normalizarNfe / validarNfe', () => {
-    assert.deepStrictEqual(F.normalizarNfe({}), { modelo: '55', serie: 1, proximo_numero: 1, ambiente: 'homologacao', finalidade: '1', natureza_operacao: '', emite: false });
+    assert.deepStrictEqual(F.normalizarNfe({}), { modelo: '55', serie: 1, proximo_numero: 1, ambiente: 'homologacao', finalidade: '1', natureza_operacao: '', emite: false, trib: { ind_pres: '', p_cbs: '', p_ibs_uf: '', p_ibs_mun: '' } });
     assert.strictEqual(F.normalizarNfe({ emite: true }).emite, true);
     assert.strictEqual(F.normalizarNfe({ emite: 'true' }).emite, false);
     assert.deepStrictEqual(F.validarNfe(F.normalizarNfe({ natureza_operacao: 'Venda' })), []);
@@ -116,4 +116,25 @@ test('normalizarNfe / validarNfe', () => {
     assert.ok(F.validarNfe(F.normalizarNfe({ natureza_operacao: 'a'.repeat(61) })).length >= 1);
     assert.deepStrictEqual(F.validarNfe(F.normalizarNfe({ serie: '0', proximo_numero: '999999999', natureza_operacao: 'a'.repeat(60), ambiente: 'producao', finalidade: '4' })), []);
     assert.strictEqual(F.normalizarNfe({ ambiente: 'x', finalidade: '9' }).ambiente, 'homologacao');
+});
+
+test('trib: normaliza sem valores sugeridos e validarNfe(n, regime) exige indPres e, no Regime Normal, as aliquotas do IBS/CBS', () => {
+    assert.deepStrictEqual(F.normalizarNfe({ trib: { ind_pres: ' 1 ', p_cbs: '0,9', x: 'y' } }).trib, { ind_pres: '1', p_cbs: '0,9', p_ibs_uf: '', p_ibs_mun: '' });
+    assert.deepStrictEqual(F.normalizarNfe({ trib: 'x' }).trib, { ind_pres: '', p_cbs: '', p_ibs_uf: '', p_ibs_mun: '' });
+    // sem regime: so os dados da emissao (compatibilidade)
+    assert.deepStrictEqual(F.validarNfe(F.normalizarNfe({ natureza_operacao: 'Venda' })), []);
+    // com regime: indPres obrigatorio
+    assert.ok(F.validarNfe(F.normalizarNfe({}), 'simples').some(m => /indPres/.test(m)));
+    assert.ok(F.validarNfe(F.normalizarNfe({ trib: { ind_pres: '7' } }), 'simples').some(m => /indPres/.test(m)));
+    assert.deepStrictEqual(F.validarNfe(F.normalizarNfe({ trib: { ind_pres: '1' } }), 'simples'), []);
+    assert.deepStrictEqual(F.validarNfe(F.normalizarNfe({ trib: { ind_pres: '1' } }), 'mei'), []);
+    // Regime Normal: as tres aliquotas
+    const n = F.normalizarNfe({ trib: { ind_pres: '1' } });
+    const p = F.validarNfe(n, 'normal');
+    assert.strictEqual(p.length, 3);
+    assert.ok(p.some(m => /CBS/.test(m)) && p.some(m => /IBS estadual/.test(m)) && p.some(m => /IBS municipal/.test(m)));
+    assert.deepStrictEqual(F.validarNfe(F.normalizarNfe({ trib: { ind_pres: '2', p_cbs: '0,9', p_ibs_uf: '0,1', p_ibs_mun: '0' } }), 'normal'), []);
+    assert.ok(F.validarNfe(F.normalizarNfe({ trib: { ind_pres: '2', p_cbs: '101', p_ibs_uf: '0,1', p_ibs_mun: '0' } }), 'normal').length === 1);
+    assert.ok(F.validarNfe(F.normalizarNfe({ trib: { ind_pres: '2', p_cbs: '0,12345', p_ibs_uf: '0,1', p_ibs_mun: '0' } }), 'normal').length === 1);
+    assert.deepStrictEqual(F.IND_PRES.map(o => o.v), ['0', '1', '2', '3', '4', '5', '9']);
 });
