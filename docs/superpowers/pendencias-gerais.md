@@ -62,3 +62,11 @@ Dúvidas que ficaram da montagem do XML da NF-e (homologação). Nada abaixo foi
 - Destinatário estrangeiro (idEstrangeiro) sai sem documento; duplicatas (<cobr>) não são impressas; XML com prefixo de namespace (ns:) não abre o DANFE.
 - Descrição só com letras largas (W/M) pode passar da folha; texto de dados adicionais gigante pode passar da folha extra.
 - Conferir a impressão do DANFE no Firefox/Edge (calibrado no Chromium; usa :has()).
+
+## NF-e: eventos (menores)
+- Conferir no teste real em homologação: cStat 136 na carta de correção (registrado sem vínculo) é tratado como registrada; 218/573 no cancelamento e 563 na inutilização vêm como esperado.
+- Inutilização: o número usado é conferido só antes do envio (outra aba pode reservar um número da faixa durante a chamada); a conferência de sobreposição ignora o ambiente (hoje tudo é homologação).
+- Série em branco em nota antiga conta como série 0 em numerosUsados (Number vs inteiro).
+- Cancelamento confirmado por consulta guarda a data da consulta, não a do cancelamento real, e não tem o XML do evento.
+- Carta registrada por duplicidade (573) ainda mostra "Baixar XML da carta" (só avisa que não há XML).
+- Falha ao gravar o Financeiro depois de cancelar não tem teste.

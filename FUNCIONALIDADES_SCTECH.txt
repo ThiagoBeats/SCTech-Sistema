@@ -3000,6 +3000,20 @@ Configuração Fiscal (aba "🧾 Configuração Fiscal" de Configurar Empresa, a
       destinatário, valores, produtos (cabeçalho repetido nas folhas seguintes, "Folha n/N") e dados adicionais. Em homologação sai
       a tarja "SEM VALOR FISCAL — AMBIENTE DE HOMOLOGAÇÃO". Tem "Imprimir / PDF" e "📤 Enviar" (PDF). Nota sem XML autorizado
       guardado só mostra o aviso "Esta nota não tem XML autorizado guardado." (nada é inventado). Nada vai à SEFAZ para isto
+    * Cancelamento, carta de correção e inutilização da NF-e (só homologação, como a emissão; só quem pode emitir nota):
+      - "Cancelar na SEFAZ" (NF-e autorizada emitida pelo SCTech, na janela Notas fiscais e em Financeiro > Notas fiscais): justificativa
+        de 15 a 255 caracteres e aviso "O cancelamento normal vale até 24 horas depois da autorização." Registrado pela SEFAZ, a nota vira
+        Cancelada (protocolo, data e XML do evento guardados), o DANFE sai com a tarja "NF-e CANCELADA" e aparece "Confira o financeiro deste
+        pedido." (as contas a receber não mudam). Duplicidade de evento ou falha incerta: "Verificar na SEFAZ" confere a situação da chave
+      - "Carta de correção" (nota autorizada e não cancelada): texto de 15 a 1000 caracteres, até 20 por nota, a última vale; cada carta
+        registrada fica no histórico com "Ver carta" (documento imprimível) e o XML guardado. Não serve para valores, impostos ou dados
+        do destinatário que alterem o cálculo
+      - Configuração Fiscal > Configurar NF-e > "Inutilizar números da NF-e": série, número inicial, número final e justificativa (15 a 255).
+        Recusa faixa invertida, com mais de 10.000 números, que cruze outra inutilização ou que inclua número já usado por nota/tentativa
+        do SCTech. Em AC, BA e SP: "Este estado não tem mais o serviço de inutilização (desde 11/11/2026)." e nada é enviado. Homologada
+        (cStat 102): a faixa fica em sc_empresa.nfe.inutilizacoes (lista com série, faixa, data, protocolo e Baixar XML) e a reserva do
+        próximo número da NF-e pula os números inutilizados. Resposta incerta da SEFAZ: nada é gravado; tente de novo mais tarde
+        (reenviar a mesma faixa é seguro). Salvar a Configuração Fiscal não apaga as inutilizações
     * Formulário do produto fiscal (Simples/MEI): "Código de atividade do Simples Nacional (cAtivSN)" (lista do XSD). Produtos já
       conferidos antes dele existir precisam escolher o código e ser conferidos de novo
     * NFS-e: mostra o valor do serviço e "Abrir emissão da NFS-e" (fecha a conferência e abre a emissão, que usa só o serviço e a

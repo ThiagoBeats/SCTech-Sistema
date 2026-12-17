@@ -7,6 +7,10 @@
 // POST /api/nfe/status     { uf, ambiente }                       -> { ok, cStat, xMotivo }
 // POST /api/nfe/autorizar  { uf, ambiente, xml }                  -> { ok, resultado, cStat, xMotivo, protocolo, dhRecbto, chave, xml_proc, xml_assinado }
 // POST /api/nfe/consultar  { uf, ambiente, chave, xml?|xml_assinado? } -> { ok, situacao, cStat, xMotivo, protocolo, dhRecbto, xml_prot, xml_proc }
+// POST /api/nfe/evento     { uf, ambiente, xml }                  -> { ok, resultado, tpEvento, chave, nSeq, cStat, xMotivo, protocolo, dhRegEvento, xml_proc }
+//     xml = <evento> SEM assinatura (cancelamento 110111 ou carta de correcao 110110); resultado: registrado|rejeitado|duplicidade|desconhecido|nao_enviado
+// POST /api/nfe/inutilizar { uf, ambiente, xml }                  -> { ok, resultado, cStat, xMotivo, protocolo, dhRecbto, xml_proc, mensagem? }
+//     xml = <inutNFe> SEM assinatura; resultado: homologada|ja_inutilizada (563, mesma faixa)|rejeitada|indisponivel (AC/BA/SP, HTTP 404, cStat 998)|desconhecido|nao_enviada
 // (opcional em todas: sha256 do certificado; sem ele vale o ultimo certificado carregado)
 // Respostas de negocio vem com HTTP 200; erro de uso (JSON ruim, campo faltando, producao, XML fora do XSD) vem 400/409.
 
@@ -14,6 +18,7 @@ const xmldsig = require('./xmldsig.js');
 const sefin = require('./sefin.js');
 const nfeWs = require('./nfe-ws.js');
 const nfeXsd = require('./nfe-xsd.js');
+const NfeEventoCore = require('../js/nfe-evento-core.js');   // nucleo UMD (puro): so envolverLote, ufSemInutilizacao e MSG_SEM_INUT
 
 const NS_NFE = 'http://www.portalfiscal.inf.br/nfe';
 const ID_NFE = /^NFe(\d{6}[0-9A-Z]{12}\d{26})$/;
@@ -288,7 +293,196 @@ function criarRotas(opcoes) {
         return r;
     }
 
-    const rotas = { 'status': rotaStatus, 'autorizar': rotaAutorizar, 'consultar': rotaConsultar };
+    // ---------- eventos (cancelamento 110111 / carta de correcao 110110) e inutilizacao ----------
+    const filhoDe = (no, nome) => (no && no.filhos || []).find(f => typeof f !== 'string' && f.nome === nome);
+    const txtDe = no => (no && no.filhos || []).filter(f => typeof f === 'string').join('').trim();
+    const campo = (no, nome) => txtDe(filhoDe(no, nome));
+    const ESQUEMA_EVENTO = { '110111': 'envEventoCancNFe', '110110': 'envCCe' };
+
+    // -> { erro, codigo? } | { chave, tpEvento, nSeq, id, cnpj }
+    function conferirEvento(xml, uf, cred) {
+        if (typeof xml !== 'string' || !xml.trim()) return { erro: 'Falta o XML do evento.' };
+        let raiz;
+        try { raiz = xmldsig.analisar(xml); } catch (e) { return { erro: 'O XML do evento não pôde ser lido: ' + e.message }; }
+        if (raiz.nome !== 'evento') return { erro: 'O XML enviado não é um evento da NF-e (a raiz precisa ser <evento>).' };
+        if (raiz.ns.get('') !== NS_NFE) return { erro: 'O evento precisa declarar o namespace ' + NS_NFE + ' na própria tag <evento>.' };
+        const inf = filhoDe(raiz, 'infEvento');
+        if (!inf) return { erro: 'O XML do evento não tem <infEvento>.' };
+        const id = (inf.attrs.find(a => a.nome === 'Id') || {}).valor || '';
+        const chave = campo(inf, 'chNFe'), tpEvento = campo(inf, 'tpEvento'), nSeq = campo(inf, 'nSeqEvento');
+        if (!ESQUEMA_EVENTO[tpEvento]) return { erro: 'Tipo de evento não suportado (use 110111 cancelamento ou 110110 carta de correção).' };
+        if (!CHAVE.test(chave)) return { erro: 'A chave de acesso do evento é inválida.' };
+        if (!/^\d{1,2}$/.test(nSeq)) return { erro: 'A sequência do evento (nSeqEvento) é inválida.' };
+        if (id !== 'ID' + tpEvento + chave + nSeq.padStart(2, '0')) return { erro: 'O identificador do evento (Id) não confere com o tipo, a chave e a sequência.' };
+        if (campo(inf, 'tpAmb') !== '2') return { erro: 'O ambiente do evento não é homologação (tpAmb 2); nada foi enviado.' };
+        const cUF = nfeWs.codigoUf(uf);
+        if (campo(inf, 'cOrgao') !== cUF || chave.slice(0, 2) !== cUF) return { erro: 'A UF do evento não confere com a UF da empresa (' + uf + ').' };
+        const cnpj = campo(inf, 'CNPJ');
+        if (cnpj && cred.cnpj && cnpj !== cred.cnpj) {
+            return { erro: 'O CNPJ do certificado digital (' + cred.cnpj + ') é diferente do CNPJ do evento (' + cnpj + '). A SEFAZ exige o certificado do emitente.', codigo: 'cnpj_diferente' };
+        }
+        return { chave, tpEvento, nSeq: Number(nSeq), id, cnpj };
+    }
+    // -> { erro, codigo? } | { id, cnpj, serie, ini, fim }
+    function conferirInut(xml, uf, cred) {
+        if (typeof xml !== 'string' || !xml.trim()) return { erro: 'Falta o XML da inutilização.' };
+        let raiz;
+        try { raiz = xmldsig.analisar(xml); } catch (e) { return { erro: 'O XML da inutilização não pôde ser lido: ' + e.message }; }
+        if (raiz.nome !== 'inutNFe') return { erro: 'O XML enviado não é uma inutilização (a raiz precisa ser <inutNFe>).' };
+        if (raiz.ns.get('') !== NS_NFE) return { erro: 'A inutilização precisa declarar o namespace ' + NS_NFE + ' na própria tag <inutNFe>.' };
+        const inf = filhoDe(raiz, 'infInut');
+        if (!inf) return { erro: 'O XML da inutilização não tem <infInut>.' };
+        const id = (inf.attrs.find(a => a.nome === 'Id') || {}).valor || '';
+        if (!/^ID\d{41}$/.test(id)) return { erro: 'O identificador da inutilização (Id) é inválido.' };
+        if (campo(inf, 'tpAmb') !== '2') return { erro: 'O ambiente da inutilização não é homologação (tpAmb 2); nada foi enviado.' };
+        if (campo(inf, 'mod') !== '55') return { erro: 'O modelo da inutilização precisa ser 55.' };
+        const cUF = nfeWs.codigoUf(uf);
+        if (campo(inf, 'cUF') !== cUF) return { erro: 'A UF da inutilização não confere com a UF da empresa (' + uf + ').' };
+        const cnpj = campo(inf, 'CNPJ');
+        if (cnpj && cred.cnpj && cnpj !== cred.cnpj) {
+            return { erro: 'O CNPJ do certificado digital (' + cred.cnpj + ') é diferente do CNPJ da inutilização (' + cnpj + '). A SEFAZ exige o certificado do emitente.', codigo: 'cnpj_diferente' };
+        }
+        const esperado = 'ID' + cUF + campo(inf, 'ano').padStart(2, '0') + cnpj + '55' + campo(inf, 'serie').padStart(3, '0') + campo(inf, 'nNFIni').padStart(9, '0') + campo(inf, 'nNFFin').padStart(9, '0');
+        if (id !== esperado) return { erro: 'O identificador da inutilização (Id) não confere com a UF, o ano, o CNPJ, a série e a faixa informados.' };
+        return { id, cnpj, serie: Number(campo(inf, 'serie')), ini: Number(campo(inf, 'nNFIni')), fim: Number(campo(inf, 'nNFFin')) };
+    }
+    const assinarGeral = (xml, cred, raizNome, infNome) =>
+        xmldsig.assinar(semDeclaracao(xml), { chavePem: cred.chavePem, certDerB64: cred.certDerB64, algoritmo: 'sha1', raizNome, infNome });
+    const novoIdLote = () => String(Date.now()) + String(++seqLote % 100).padStart(2, '0');   // 15 digitos
+
+    // ---------- evento ----------
+    async function eventoInterno(c, d) {
+        const e = lerEntrada(c); if (e.erro) return e.erro;
+        const lc = lerCredencial(c); if (lc.erro) return lc.erro;
+        const conf = conferirEvento(c.xml, e.uf, lc.cred);
+        if (conf.erro) return erroUso(400, conf.codigo || 'xml_invalido', conf.erro);
+        const { chave, tpEvento, nSeq } = conf;
+        Object.assign(d, { chave, tpEvento, nSeq });
+        let assinado;
+        try { assinado = assinarGeral(c.xml, lc.cred, 'evento', 'infEvento'); } catch (x) { return erroUso(400, 'xml_invalido', x.message); }
+        const lote = NfeEventoCore.envolverLote(assinado, novoIdLote());
+        const inv = await validarXsd(lote, ESQUEMA_EVENTO[tpEvento], { mensagem: 'O evento não está de acordo com o esquema oficial da NF-e. Nada foi enviado à SEFAZ.' }); if (inv) return inv;
+        diag.registrar('nfe_evento_assinado', { uf: e.uf, chave, tpEvento, nSeq, algoritmo: 'sha1', tamanhoXml: Buffer.byteLength(assinado, 'utf8'), xml: assinado });
+        const guarda = 'evento:' + chave + ':' + tpEvento + ':' + nSeq;
+        if (emAndamento.has(guarda)) return erroUso(409, 'em_andamento', 'Este evento já está sendo enviado. Aguarde o resultado.');
+        emAndamento.add(guarda);
+        try {
+            const base = { tpEvento, chave, nSeq, cStat: '', xMotivo: '', protocolo: '', dhRegEvento: '', xml_proc: null };
+            let res;
+            try { res = await chamar(lc.cred, e.uf, 'evento', lote, d); }
+            catch (x) {
+                if (x && x.rede && !x.enviou) return ok(Object.assign(base, { resultado: 'nao_enviado', mensagem: x.mensagem }));
+                return ok(Object.assign(base, { resultado: 'desconhecido', mensagem: (x && x.mensagem) || 'Falha na comunicação com a SEFAZ.' }));
+            }
+            return ok(interpretarEvento(res, base, assinado));
+        } finally { emAndamento.delete(guarda); }
+    }
+    function interpretarEvento(res, base, assinado) {
+        const incerto = mensagem => Object.assign(base, { resultado: 'desconhecido', mensagem });
+        const ret = bloco(res.texto, 'retEnvEvento');
+        if (!ret) {
+            if (res.status === 403) return Object.assign(base, { resultado: 'rejeitado', xMotivo: 'Certificado recusado pela SEFAZ (TLS). Confira se o certificado A1 é ICP-Brasil, está válido e é o da empresa emitente.' });
+            return incerto('A SEFAZ respondeu HTTP ' + res.status + ' sem um retorno de evento legível; verifique na SEFAZ antes de reenviar.');
+        }
+        const retEv = bloco(ret, 'retEvento');
+        if (!retEv) {
+            // sem resultado por evento: so o lote. 128 sem retEvento e incerto; outro codigo de lote e rejeicao do lote inteiro.
+            const lote = semBlocos(ret, ['retEvento']);
+            const cl = texto(lote, 'cStat'), xl = texto(lote, 'xMotivo');
+            Object.assign(base, { cStat: cl, xMotivo: xl });
+            if (!cl || cl === '128') return incerto('A SEFAZ processou o lote sem devolver o resultado do evento; verifique na SEFAZ antes de reenviar.');
+            return Object.assign(base, { resultado: 'rejeitado' });
+        }
+        const inf = bloco(retEv, 'infEvento') || retEv;
+        const cStat = texto(inf, 'cStat'), xMotivo = texto(inf, 'xMotivo');
+        Object.assign(base, { cStat, xMotivo, protocolo: texto(inf, 'nProt'), dhRegEvento: texto(inf, 'dhRegEvento') });
+        if (!cStat) return incerto('O retorno da SEFAZ não trouxe o código de resultado do evento; verifique na SEFAZ antes de reenviar.');
+        const chRet = texto(inf, 'chNFe'), tpRet = texto(inf, 'tpEvento'), seqRet = texto(inf, 'nSeqEvento');
+        const outro = () => incerto('O retorno da SEFAZ é de outro evento (chave, tipo ou sequência diferentes); verifique na SEFAZ antes de reenviar.');
+        if ((chRet && chRet !== base.chave) || (tpRet && tpRet !== base.tpEvento) || (seqRet && Number(seqRet) !== base.nSeq)) return outro();
+        if (cStat === '573') return Object.assign(base, { resultado: 'duplicidade', mensagem: 'A SEFAZ já tem este evento registrado (cStat 573); verifique na SEFAZ.' });
+        // 218 = NF-e ja cancelada (talvez fora do SCTech): tratada como duplicidade, a tela oferece "Verificar na SEFAZ"
+        if (cStat === '218' && base.tpEvento === '110111') return Object.assign(base, { resultado: 'duplicidade', mensagem: 'A SEFAZ informa que esta NF-e já está cancelada (cStat 218); verifique na SEFAZ.' });
+        const SUCESSO = { '110111': ['135', '155'], '110110': ['135', '136'] };
+        const eSucesso = ['135', '136', '155'].indexOf(cStat) >= 0;
+        if (!eSucesso) return Object.assign(base, { resultado: 'rejeitado' });
+        if (SUCESSO[base.tpEvento].indexOf(cStat) < 0) return incerto('A SEFAZ devolveu o código ' + cStat + ', que não confirma este tipo de evento; verifique na SEFAZ antes de reenviar.');
+        if (!chRet || !tpRet || !seqRet) return incerto('O retorno da SEFAZ não identifica a chave, o tipo e a sequência do evento; verifique na SEFAZ antes de reenviar.');
+        if (!base.protocolo) return incerto('A SEFAZ informou o registro sem o protocolo; verifique na SEFAZ antes de reenviar.');
+        base.resultado = 'registrado';
+        base.xml_proc = '<?xml version="1.0" encoding="UTF-8"?><procEventoNFe xmlns="' + NS_NFE + '" versao="1.00">' + semDeclaracao(assinado) + retEv + '</procEventoNFe>';
+        return base;
+    }
+    async function rotaEvento(c) {
+        const t0 = Date.now(); const d = {};
+        const r = await eventoInterno(c, d); const j = r.json || {};
+        diag.registrar('nfe_evento', { ambiente: String(c.ambiente || ''), uf: String(c.uf || ''), chave: j.chave || d.chave, tpEvento: j.tpEvento || d.tpEvento, nSeq: j.nSeq || d.nSeq,
+            ms: Date.now() - t0, httpStatus: d.http && d.http.status, httpErro: d.http && d.http.erro, statusLocal: r.status, resultado: j.resultado, cStat: j.cStat, xMotivo: j.xMotivo,
+            protocolo: j.protocolo, erro: j.ok === false ? j.erro : undefined, mensagem: j.mensagem, erros: j.erros_xsd });
+        return r;
+    }
+
+    // ---------- inutilizacao ----------
+    async function inutilizarInterno(c, d) {
+        const e = lerEntrada(c); if (e.erro) return e.erro;
+        if (NfeEventoCore.ufSemInutilizacao(e.uf)) return ok({ resultado: 'indisponivel', mensagem: NfeEventoCore.MSG_SEM_INUT, cStat: '', xMotivo: '', protocolo: '', dhRecbto: '', xml_proc: null });
+        const lc = lerCredencial(c); if (lc.erro) return lc.erro;
+        const conf = conferirInut(c.xml, e.uf, lc.cred);
+        if (conf.erro) return erroUso(400, conf.codigo || 'xml_invalido', conf.erro);
+        d.id = conf.id;
+        let assinado;
+        try { assinado = assinarGeral(c.xml, lc.cred, 'inutNFe', 'infInut'); } catch (x) { return erroUso(400, 'xml_invalido', x.message); }
+        const inv = await validarXsd(assinado, 'inutNFe', { mensagem: 'A inutilização não está de acordo com o esquema oficial da NF-e. Nada foi enviado à SEFAZ.' }); if (inv) return inv;
+        diag.registrar('nfe_inut_assinada', { uf: e.uf, id: conf.id, algoritmo: 'sha1', tamanhoXml: Buffer.byteLength(assinado, 'utf8'), xml: assinado });
+        const guarda = 'inut:' + conf.id;
+        if (emAndamento.has(guarda)) return erroUso(409, 'em_andamento', 'Esta inutilização já está sendo enviada. Aguarde o resultado.');
+        emAndamento.add(guarda);
+        try {
+            const base = { cStat: '', xMotivo: '', protocolo: '', dhRecbto: '', xml_proc: null };
+            let res;
+            try { res = await chamar(lc.cred, e.uf, 'inutilizacao', assinado, d); }
+            catch (x) {
+                if (x && x.rede && !x.enviou) return ok(Object.assign(base, { resultado: 'nao_enviada', mensagem: x.mensagem }));
+                return ok(Object.assign(base, { resultado: 'desconhecido', mensagem: (x && x.mensagem) || 'Falha na comunicação com a SEFAZ.' }));
+            }
+            return ok(interpretarInut(res, base, assinado, conf));
+        } finally { emAndamento.delete(guarda); }
+    }
+    function interpretarInut(res, base, assinado, conf) {
+        const incerto = mensagem => Object.assign(base, { resultado: 'desconhecido', mensagem });
+        const indisp = () => Object.assign(base, { resultado: 'indisponivel', mensagem: 'A SEFAZ deste estado não oferece mais o serviço de inutilização.' });
+        const ret = bloco(res.texto, 'retInutNFe');
+        if (!ret) {
+            if (res.status === 404) return indisp();
+            if (res.status === 403) return Object.assign(base, { resultado: 'rejeitada', xMotivo: 'Certificado recusado pela SEFAZ (TLS). Confira se o certificado A1 é ICP-Brasil, está válido e é o da empresa emitente.' });
+            return incerto('A SEFAZ respondeu HTTP ' + res.status + ' sem um retorno de inutilização legível; verifique na SEFAZ antes de reenviar.');
+        }
+        const inf = bloco(ret, 'infInut') || ret;
+        const cStat = texto(inf, 'cStat'), xMotivo = texto(inf, 'xMotivo');
+        Object.assign(base, { cStat, xMotivo, protocolo: texto(inf, 'nProt'), dhRecbto: texto(inf, 'dhRecbto') });
+        if (!cStat) return incerto('O retorno da SEFAZ não trouxe o código de resultado; verifique na SEFAZ antes de reenviar.');
+        if (cStat === '998') return indisp();
+        if (cStat !== '102' && cStat !== '563') return Object.assign(base, { resultado: 'rejeitada' });
+        const ini = texto(inf, 'nNFIni'), fim = texto(inf, 'nNFFin'), serie = texto(inf, 'serie');
+        if ((ini && Number(ini) !== conf.ini) || (fim && Number(fim) !== conf.fim) || (serie && Number(serie) !== conf.serie)) {
+            return incerto('O retorno da SEFAZ é de outra faixa de numeração; verifique na SEFAZ antes de reenviar.');
+        }
+        // 563 com a mesma serie/faixa: ja inutilizada na SEFAZ (sem protocolo nem XML aqui)
+        if (cStat === '563') return Object.assign(base, { resultado: 'ja_inutilizada', mensagem: 'A SEFAZ já tem esta faixa inutilizada (cStat 563).', xml_proc: null });
+        if (!base.protocolo) return incerto('A SEFAZ informou a homologação sem o protocolo; verifique na SEFAZ antes de reenviar.');
+        base.resultado = 'homologada';
+        base.xml_proc = '<?xml version="1.0" encoding="UTF-8"?><procInutNFe versao="4.00" xmlns="' + NS_NFE + '">' + semDeclaracao(assinado) + ret + '</procInutNFe>';
+        return base;
+    }
+    async function rotaInutilizar(c) {
+        const t0 = Date.now(); const d = {};
+        const r = await inutilizarInterno(c, d); const j = r.json || {};
+        diag.registrar('nfe_inutilizacao', { ambiente: String(c.ambiente || ''), uf: String(c.uf || ''), id: d.id, ms: Date.now() - t0, httpStatus: d.http && d.http.status, httpErro: d.http && d.http.erro,
+            statusLocal: r.status, resultado: j.resultado, cStat: j.cStat, xMotivo: j.xMotivo, protocolo: j.protocolo, erro: j.ok === false ? j.erro : undefined, mensagem: j.mensagem, erros: j.erros_xsd });
+        return r;
+    }
+
+    const rotas = { 'status': rotaStatus, 'autorizar': rotaAutorizar, 'consultar': rotaConsultar, 'evento': rotaEvento, 'inutilizar': rotaInutilizar };
 
     // rota: texto depois de /api/nfe/. corpo: objeto JSON ja lido.
     async function tratar(rota, corpo) {

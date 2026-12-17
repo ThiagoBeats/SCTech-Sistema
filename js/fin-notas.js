@@ -27,6 +27,14 @@ const _nfBrl = v => (Number(v) || 0).toLocaleString('pt-BR', { minimumFractionDi
 const _nfDataBr = d => /^\d{4}-\d{2}-\d{2}/.test(String(d || '')) ? String(d).slice(8, 10) + '/' + String(d).slice(5, 7) + '/' + String(d).slice(0, 4) : '';
 const _nfDataHora = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }); };
 const _nfRotuloTipo = t => t === 'nfe' ? 'NF-e' : 'NFS-e';
+// NF-e emitida pelo SCTech (js/nota-pedido.js): o cancelamento e feito na SEFAZ (NfeEnvio.cancelar), nao o "Cancelar nota" manual.
+const _nfEhNfeSctech = n => !!n && n.tipo === 'nfe' && n.origem === 'sctech_nfe';
+// Cancelamento enviado sem confirmacao da SEFAZ (duplicidade/resposta incerta): guardado na tentativa da NF-e, no pedido.
+const _nfCancelPendente = n => {
+    const ped = (db.pedidos || []).find(p => String(p.id) === String(n.pedido_id));
+    const t = ped && typeof NfeEnvioCore !== 'undefined' ? NfeEnvioCore.tentativas(ped).find(x => x.id === n.chave) : null;
+    return !!(t && t.cancel_pendente);
+};
 const _nfPode = () => temAcesso('financeiro.receber', 'completo') || temAcesso('pedidos', 'completo');
 const _nfPodeVer = () => temAcesso('pedidos', 'visualizar') || temAcesso('financeiro.receber', 'visualizar');
 const _nfNotas = () => {
@@ -181,7 +189,10 @@ function _nfRenderLista(pedidoId) {
                 ${pode && _nfTemPdf(n) ? `<button type="button" class="btn btn-outline btn-sm nf-remover-pdf" onclick="removerPdfNota(${_nfEsc(JSON.stringify(n.id))})">Remover PDF</button>` : ''}
                 <button type="button" class="btn btn-outline btn-sm" onclick="baixarXmlNota(${_nfEsc(JSON.stringify(n.id))})">Baixar XML</button>
                 <button type="button" class="btn btn-outline btn-sm" onclick="abrirHistoricoNota(${_nfEsc(JSON.stringify(n.id))})">Histórico</button>
-                ${pode && n.status !== 'cancelada' ? `<button type="button" class="btn btn-outline btn-sm nf-cancelar" onclick="cancelarNota(${_nfEsc(JSON.stringify(n.id))})">Cancelar nota</button>` : ''}
+                ${pode && _nfEhNfeSctech(n) && n.status === 'autorizada' && typeof NfeEnvio !== 'undefined' && !_nfCancelPendente(n) ? `<button type="button" class="btn btn-outline btn-sm nf-carta" onclick="NfeEnvio.carta(${_nfEsc(JSON.stringify(n.pedido_id))}, ${_nfEsc(JSON.stringify(n.chave))})">Carta de correção</button>
+                <button type="button" class="btn btn-outline btn-sm nf-cancelar-sefaz" onclick="NfeEnvio.cancelar(${_nfEsc(JSON.stringify(n.pedido_id))}, ${_nfEsc(JSON.stringify(n.chave))})">Cancelar na SEFAZ</button>` : ''}
+                ${pode && _nfEhNfeSctech(n) && n.status === 'autorizada' && _nfCancelPendente(n) ? `<button type="button" class="btn btn-outline btn-sm nf-verificar-canc nfe-verificar-canc" onclick="NfeEnvio.verificarCancelamento(${_nfEsc(JSON.stringify(n.pedido_id))}, ${_nfEsc(JSON.stringify(n.chave))})">Verificar na SEFAZ</button>` : ''}
+                ${pode && n.status !== 'cancelada' && !_nfEhNfeSctech(n) ? `<button type="button" class="btn btn-outline btn-sm nf-cancelar" onclick="cancelarNota(${_nfEsc(JSON.stringify(n.id))})">Cancelar nota</button>` : ''}
                 ${pode && n.status === 'cancelada' && n.cancelamento_manual ? `<button type="button" class="btn btn-outline btn-sm nf-desfazer" onclick="desfazerCancelamentoNota(${_nfEsc(JSON.stringify(n.id))})">Desfazer cancelamento</button>` : ''}
             </div>
         </div>`;
@@ -611,8 +622,8 @@ function baixarXmlNota(notaId) {
 
 // ---------- Ver DANFE (NF-e autorizada: o documento e gerado do nfeProc guardado) ----------
 const _MSG_SEM_XML_DANFE = 'Esta nota não tem XML autorizado guardado.';
-function verDanfeXml(xml) {
-    const html = typeof DanfeCore !== 'undefined' && xml ? DanfeCore.danfeHtml(xml, { empresa: getEmpresa() }) : '';
+function verDanfeXml(xml, opcoes) {
+    const html = typeof DanfeCore !== 'undefined' && xml ? DanfeCore.danfeHtml(xml, Object.assign({ empresa: getEmpresa() }, opcoes || {})) : '';
     if (!html) { toast(_MSG_SEM_XML_DANFE, 'warning'); return; }
     const d = DanfeCore.lerNfeProc(xml);
     const n = (d && d.numero) || '';
@@ -623,9 +634,10 @@ function verDanfeXml(xml) {
 }
 function verDanfeNota(notaId) {
     const n = _nfPorId(notaId);
-    verDanfeXml(n ? _nfXmlTexto(n) : '');
+    verDanfeXml(n ? _nfXmlTexto(n) : '', { cancelada: !!n && n.status === 'cancelada' });
 }
-const _nfBotaoDanfe = n => n && n.tipo === 'nfe' && n.status === 'autorizada'
+// NF-e autorizada; a emitida pelo SCTech e depois cancelada na SEFAZ continua com o DANFE (com a tarja NF-e CANCELADA).
+const _nfBotaoDanfe = n => n && n.tipo === 'nfe' && (n.status === 'autorizada' || (n.status === 'cancelada' && _nfEhNfeSctech(n)))
     ? `<button type="button" class="btn btn-outline btn-sm nf-ver-danfe" onclick="event.stopPropagation();verDanfeNota(${_nfEsc(JSON.stringify(n.id))})">Ver DANFE</button>` : '';
 
 // ---------- anexar PDF a uma nota ja guardada ----------

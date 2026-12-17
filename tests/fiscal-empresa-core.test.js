@@ -138,3 +138,10 @@ test('trib: normaliza sem valores sugeridos e validarNfe(n, regime) exige indPre
     assert.ok(F.validarNfe(F.normalizarNfe({ trib: { ind_pres: '2', p_cbs: '0,12345', p_ibs_uf: '0,1', p_ibs_mun: '0' } }), 'normal').length === 1);
     assert.deepStrictEqual(F.IND_PRES.map(o => o.v), ['0', '1', '2', '3', '4', '5', '9']);
 });
+
+test('normalizarNfe preserva as inutilizacoes gravadas e ignora lixo', () => {
+    const i = { serie: 1, inicio: 5, fim: 7, justificativa: 'Numeracao pulada por engano', protocolo: '1', dh: '2026-12-17T10:00:00-03:00', xml_proc: '<x/>', ambiente: 'homologacao' };
+    const n = F.normalizarNfe({ serie: 1, inutilizacoes: [i, null, 'x', { serie: 'a', inicio: 1, fim: 2 }] });
+    assert.deepStrictEqual(n.inutilizacoes, [i]);
+    assert.strictEqual('inutilizacoes' in F.normalizarNfe({}), false);
+});

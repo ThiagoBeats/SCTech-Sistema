@@ -122,7 +122,10 @@
     function normalizarNfe(x) {
         x = x && typeof x === 'object' ? x : {};
         const tr = x.trib && typeof x.trib === 'object' ? x.trib : {};
-        return {
+        // faixas ja inutilizadas na SEFAZ (NfeEventoCore): preservadas ao salvar a configuracao; so entram quando ha alguma
+        const inut = (Array.isArray(x.inutilizacoes) ? x.inutilizacoes : []).filter(i => i && typeof i === 'object'
+            && Number.isInteger(Number(i.inicio)) && Number.isInteger(Number(i.fim)) && i.serie !== '' && i.serie != null && Number.isInteger(Number(i.serie)));
+        return Object.assign({
             modelo: '55',
             serie: inteiro(x.serie, 1),
             proximo_numero: inteiro(x.proximo_numero, 1),
@@ -134,7 +137,7 @@
             trib: {
                 ind_pres: t(tr.ind_pres), p_cbs: t(tr.p_cbs), p_ibs_uf: t(tr.p_ibs_uf), p_ibs_mun: t(tr.p_ibs_mun)
             }
-        };
+        }, inut.length ? { inutilizacoes: inut } : {});
     }
     // regime (opcional): com ele, exige a configuracao tributaria (indPres sempre; aliquotas do IBS/CBS no Regime Normal).
     function validarNfe(n, regime) {
