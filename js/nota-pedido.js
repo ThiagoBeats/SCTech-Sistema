@@ -500,6 +500,12 @@ const NfeEnvio = (() => {
         }
         baixarArquivo(xml, 'NFe' + chave + '-procNFe.xml');
     }
+    // Ver DANFE: gerado do nfeProc guardado (so o que a SEFAZ autorizou); sem XML guardado, so o aviso.
+    function verDanfe(pedidoId, chave) {
+        recarregarPedidos();
+        if (typeof _dbRecarregarChave === 'function') _dbRecarregarChave('sc_nf');
+        verDanfeXml(xmlDe(pedidoDe(pedidoId), chave));
+    }
     function refrescar() { if (typeof NfseHistorico !== 'undefined') NfseHistorico.atualizar(); }
 
     // ---------- bloco "NF-e" da janela Notas fiscais ----------
@@ -523,6 +529,7 @@ const NfeEnvio = (() => {
         const pid = JSON.stringify(ped.id), ch = JSON.stringify(chave);
         const bt = (cl, txt, fn) => `<button type="button" class="btn btn-outline btn-sm ${cl}" onclick="${esc(fn)}">${txt}</button>`;
         const acoes = [];
+        if (st === 'autorizada') acoes.push(bt('nfe-danfe', 'Ver DANFE', `NfeEnvio.verDanfe(${pid}, ${ch})`));
         if (st === 'autorizada') acoes.push(bt('nfe-xml', 'Baixar XML', `NfeEnvio.baixarXml(${pid}, ${ch})`));
         if (t && (st === 'pendente' || (st === 'rejeitada' && NfeEnvioCore.jaIncerta(t))) && pode) acoes.push(bt('nfe-verificar', 'Verificar agora', `NfeEnvio.verificar(${pid}, ${ch})`));
         if ((st === 'rejeitada' || st === 'nao_enviada') && pode) acoes.push('<button type="button" class="btn btn-success btn-sm nfe-corrigir" onclick="NfseHistorico.emitirNota()">Corrigir e tentar de novo</button>');
@@ -637,5 +644,5 @@ const NfeEnvio = (() => {
         refrescar();
     }
 
-    return { emitir, htmlTentativa, buscarXml, baixarXml, registrarAutorizada, conciliar, bloco, ehNota, limparAviso, verificar, detalhes, resolver, confirmarResolver, MSG_PRODUCAO, VERSAO };
+    return { emitir, htmlTentativa, buscarXml, baixarXml, verDanfe, registrarAutorizada, conciliar, bloco, ehNota, limparAviso, verificar, detalhes, resolver, confirmarResolver, MSG_PRODUCAO, VERSAO };
 })();
