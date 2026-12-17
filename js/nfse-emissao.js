@@ -624,7 +624,7 @@ const NfseHistorico = (() => {
         o.querySelector('.modal-body').innerHTML = `
             <div class="nf-topo">
                 <span class="nf-resumo">${esc(ped.clienteNome || '')} · R$ ${_nfBrl(ped.valor)}</span>
-                ${pode ? '<button type="button" class="btn btn-success" id="nh-emitir" onclick="NfseHistorico.emitir()">Emitir NFS-e</button>' : ''}
+                ${pode ? (typeof NotaPedidoCore !== 'undefined' && NotaPedidoCore.emiteNfe(getEmpresa()) ? '<button type="button" class="btn btn-success" id="nh-emitir-nota" onclick="NfseHistorico.emitirNota()">Emitir nota fiscal</button>' : '<button type="button" class="btn btn-success" id="nh-emitir" onclick="NfseHistorico.emitir()">Emitir NFS-e</button>') : ''}
             </div>${aviso}
             <div class="nf-lista" id="nh-lista">${ls.length ? ls.map(l => renderLinha(l, pode, ped)).join('') : '<p class="nf-vazio" id="nh-vazio">Nenhuma NFS-e emitida neste pedido.</p>'}</div>
             ${outras ? `<p style="margin-top:12px"><button type="button" class="btn btn-outline btn-sm" id="nh-outras" onclick="abrirNotasDoPedido(${esc(JSON.stringify(ped.id))}, 'pedido')">Outras notas registradas neste pedido (${outras})</button></p>` : ''}`;
@@ -648,6 +648,12 @@ const NfseHistorico = (() => {
         _nfFechar(ID);
         NfseEmissao.abrir(id);
     }
+    function emitirNota() {
+        if (typeof _nfPode === 'function' && !_nfPode()) return;
+        const id = pedidoId;
+        _nfFechar(ID);
+        if (typeof NotaPedido !== 'undefined') NotaPedido.abrir(id);
+    }
 
     // ---------- Ver (DANFSe) e Baixar XML ----------
     let _qrPromessa = null;
@@ -656,7 +662,7 @@ const NfseHistorico = (() => {
         if (!_qrPromessa) {
             _qrPromessa = new Promise(ok => {
                 const s = document.createElement('script');
-                s.src = 'js/vendor/qrcode-generator.js?v=20261240a';
+                s.src = 'js/vendor/qrcode-generator.js?v=20261241a';
                 s.onload = () => ok(typeof qrcode === 'function');
                 s.onerror = () => { if (s.parentNode) s.parentNode.removeChild(s); ok(false); };
                 document.head.appendChild(s);
@@ -790,7 +796,7 @@ const NfseHistorico = (() => {
         atualizar();
     }
 
-    return { abrir, atualizar, emitir, ver, baixarXml, verificar, detalhes, resolver, confirmarResolver };
+    return { abrir, atualizar, emitir, emitirNota, ver, baixarXml, verificar, detalhes, resolver, confirmarResolver };
 })();
 
 function abrirNfseDoPedido(pedidoId) { NfseHistorico.abrir(pedidoId); }

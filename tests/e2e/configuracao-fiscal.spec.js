@@ -226,7 +226,7 @@ test('NF-e: abre com os padroes, salva em sc_empresa.nfe sem tocar em fiscal', a
     await page.locator('#nfe-natureza').fill('Venda de mercadoria');
     await page.locator('#nfe-salvar').click();
     const e = await empresa(page);
-    expect(e.nfe).toEqual({ modelo: '55', serie: 2, proximo_numero: 15, ambiente: 'producao', finalidade: '4', natureza_operacao: 'Venda de mercadoria' });
+    expect(e.nfe).toEqual({ modelo: '55', serie: 2, proximo_numero: 15, ambiente: 'producao', finalidade: '4', natureza_operacao: 'Venda de mercadoria', emite: false });
     expect(e.fiscal).toEqual(antes);
     await page.locator('#fis-voltar-nfe').click();
     await page.locator('#fis-abrir-nfe').click();

@@ -33,7 +33,12 @@ async function abrirTela(page, id) {
     await page.locator(`button[aria-label="Ações do pedido #${id}"]`).click();
     await page.locator('#menu-acoes-flutuante .menu-acoes-item', { hasText: 'Notas fiscais' }).click();
     await expect(page.locator('#nfse-hist')).toBeVisible();
-    await page.locator('#nh-emitir').click();
+    if (await page.locator('#nh-emitir-nota').count()) {
+        await page.locator('#nh-emitir-nota').click();
+        await expect(page.locator('#nota-pedido')).toBeVisible();
+        if (await page.locator('#np-abrir-nfse').count()) await page.locator('#np-abrir-nfse').click();
+        else await page.evaluate(id => { _nfFechar('nota-pedido'); NfseEmissao.abrir(id); }, id);   // sem mao de obra a conferencia nao tem o botao
+    } else await page.locator('#nh-emitir').click();
     await expect(page.locator('#nfse-emissao')).toBeVisible();
 }
 
