@@ -88,7 +88,7 @@
             finalidade: val('nfe-finalidade'), natureza_operacao: val('nfe-natureza'), emite: !!(el('nfe-emite') && el('nfe-emite').checked),
             trib: { ind_pres: val('nfe-ind-pres'), p_cbs: val('nfe-p-cbs'), p_ibs_uf: val('nfe-p-ibs-uf'), p_ibs_mun: val('nfe-p-ibs-mun') },
             inutilizacoes: (lerEmpresa().nfe || {}).inutilizacoes,
-            contingencia: (lerEmpresa().nfe || {}).contingencia });   // o modo contingencia (SVC) tambem nao e do formulario: preservado   // as faixas ja inutilizadas nao saem do formulario: preservadas
+            contingencia: (lerEmpresa().nfe || {}).contingencia });   // faixas inutilizadas e modo contingencia (SVC) nao saem do formulario: preservados
         const m = el('fis-nfe-msg');
         const p = pendenciasTrib(n);
         if (p.length) {
@@ -276,11 +276,15 @@
                 const cert = await raiz.NfseServidor.garantirCertificado();
                 if (!cert.ok) { mostrarContingencia(cert.motivo === 'cancelado' ? 'aviso' : 'erro', cert.mensagem); return; }
                 let perdeu = false;
-                // falha de rede na SEFAZ normal = "normal fora" (e o cenario); na do SVC = recusa
-                try { const r = await raiz.NfseServidor.apiNfe('status', { uf, ambiente: 'homologacao', sha256: cert.sha256 }, 60000); normal = r.json || {}; } catch (e) { normal = { ok: false }; }
+                // "normal fora" so quando a SEFAZ do estado nao respondeu bem: sem conexao, resposta ilegivel ou cStat diferente de 107.
+                // Problema local (servidor do SCTech fora, UF/ambiente invalidos, erro interno) aborta: nao prova nada sobre a SEFAZ.
+                try { const r = await raiz.NfseServidor.apiNfe('status', { uf, ambiente: 'homologacao', sha256: cert.sha256 }, 60000); normal = r.json || {}; }
+                catch (e) { mostrarContingencia('erro', (e && e.mensagem) || 'Não foi possível falar com o servidor do SCTech.'); return; }
                 if (normal.erro === 'certificado_nao_carregado') perdeu = true;
                 else if (normal.ok === true) { mostrarContingencia('erro', 'A SEFAZ normal está funcionando; não é preciso contingência.'); return; }
                 else {
+                    const foraDoAr = normal.erro === 'sem_conexao' || normal.erro === 'resposta_invalida' || (!normal.erro && !!normal.cStat && normal.cStat !== '107');
+                    if (!foraDoAr) { mostrarContingencia('erro', normal.mensagem || 'Não foi possível conferir a SEFAZ normal agora; nada foi alterado.'); return; }
                     try { const r = await raiz.NfseServidor.apiNfe('status', { uf, ambiente: 'homologacao', sha256: cert.sha256, svc: true }, 60000); svc = r.json || {}; } catch (e) { svc = { ok: false }; }
                     if (svc.erro === 'certificado_nao_carregado') perdeu = true;
                 }

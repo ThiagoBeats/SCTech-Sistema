@@ -34,6 +34,7 @@ const FAIXA_ANTES = { serie: 1, inicio: 1, fim: 3, justificativa: 'Numeracao pul
 const ST = {
     ok: () => ({ json: { ok: true, cStat: '107', xMotivo: 'Servico em Operacao', tipo: 'normal' } }),
     fora: () => ({ json: { ok: false, cStat: '108', xMotivo: 'Servico Paralisado Momentaneamente' } }),
+    interno: () => ({ json: { ok: false, erro: 'interno', mensagem: 'Erro interno do servidor do SCTech.' }, status: 500 }),
     rede: () => ({ json: { ok: false, erro: 'sem_conexao', mensagem: 'Sem conexao.' }, status: 502 }),
 };
 async function sefazFalsa(page, { normal, svc }) {
@@ -171,4 +172,36 @@ test('Sair da contingencia desliga, mantem o historico e volta a pedir justifica
     const c = (await lerLS(page, 'sc_empresa')).nfe.contingencia;
     expect(c.ativa).toBe(false);
     expect(c.historico.map(h => h.acao)).toEqual(['entrada', 'saida']);
+});
+
+test('erro local (interno) no status normal: nao entra e nao consulta o SVC', async ({ page }) => {
+    const sefaz = await sefazFalsa(page, { normal: 'interno', svc: 'ok' });
+    await abrirNfe(page, EMPRESA('SC'));
+    await page.locator('#cont-just-in').fill(JUST);
+    await page.locator('#cont-entrar').click();
+    await expect(resultado(page)).toHaveText('Erro interno do servidor do SCTech.');
+    expect(sefaz.status()).toHaveLength(1);
+    expect((await lerLS(page, 'sc_empresa')).nfe.contingencia).toBeUndefined();
+});
+
+test('servidor do SCTech fora do ar: aborta com a mensagem de offline e nao liga', async ({ page }) => {
+    await page.route('**/api/nfe/*', route => route.abort());
+    await page.route('**/api/nfse/certificado**', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, carregado: true, sha256: SHA }) }));
+    await abrirNfe(page, EMPRESA('SC'));
+    await page.locator('#cont-just-in').fill(JUST);
+    await page.locator('#cont-entrar').click();
+    await expect(resultado(page)).toHaveAttribute('data-tipo', 'erro');
+    await expect(page.locator('#cont-estado')).toHaveCount(0);
+    expect((await lerLS(page, 'sc_empresa')).nfe.contingencia).toBeUndefined();
+});
+
+test('sem permissao de emitir nota: recusa sem consultar a SEFAZ', async ({ page }) => {
+    const sefaz = await sefazFalsa(page, { normal: 'fora', svc: 'ok' });
+    await abrirNfe(page, EMPRESA('SC'));
+    await page.locator('#cont-just-in').fill(JUST);
+    await page.evaluate(() => { window.temAcesso = () => false; });
+    await page.locator('#cont-entrar').click();
+    await expect(resultado(page)).toContainText('permissão');
+    expect(sefaz.status()).toHaveLength(0);
+    expect((await lerLS(page, 'sc_empresa')).nfe.contingencia).toBeUndefined();
 });

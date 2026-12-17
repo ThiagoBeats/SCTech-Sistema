@@ -176,3 +176,11 @@ test('contingencia: sair grava historico e desliga; normalizar preserva', () => 
     let n = {}; for (let i = 0; i < 40; i++) { n = F.entrarContingencia(n, { uf: 'SC', justificativa: J, agora: new Date(2026, 0, 1 + i) }).nfe; n = F.sairContingencia(n, {}).nfe; }
     assert.strictEqual(n.contingencia.historico.length, 50);
 });
+test('contingencia: entrar de novo depois de sair grava um dh_entrada novo', () => {
+    const J = 'SEFAZ do estado fora do ar';
+    let n = F.entrarContingencia({}, { uf: 'SC', justificativa: J, agora: new Date('2026-12-17T13:00:00Z') }).nfe;
+    n = F.sairContingencia(n, { agora: new Date('2026-12-17T14:00:00Z') }).nfe;
+    n = F.entrarContingencia(n, { uf: 'SC', justificativa: J, agora: new Date('2026-12-17T15:00:00Z') }).nfe;
+    assert.strictEqual(n.contingencia.dh_entrada, '2026-12-17T15:00:00.000Z');
+    assert.deepStrictEqual(n.contingencia.historico.map(h => h.acao), ['entrada', 'saida', 'entrada']);
+});
