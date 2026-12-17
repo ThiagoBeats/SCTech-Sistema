@@ -49,3 +49,10 @@ Dúvidas que ficaram da montagem do XML da NF-e (homologação). Nada abaixo foi
 - [ ] indFinal fixo em 1 (consumidor final), tpNF 1 (saída); PIS/COFINS com CST 49/99 saem zerados. Confirmar se é isso mesmo.
 - [ ] Produtos fiscais do Simples já conferidos perderam a conferência (novo campo cAtivSN): o contador precisa escolher o código de cada produto e conferir de novo.
 - [ ] Presença do comprador (indPres): qual usar para venda de cortina sob medida com medição/instalação na casa do cliente?
+
+## NF-e: antes de liberar produção
+- Teste real em homologação com o certificado (endereços de homologação vieram de fonte secundária, sped-nfe).
+- Tirar do diagnóstico o XML assinado (dados do cliente).
+- Teste garantindo que VERSAO do navegador (js/nota-pedido.js, verProc) é igual ao package.json.
+- Responder as perguntas para o contador (seção acima).
+- Menores: protNFe com prefixo no nfeProc; erro de verificação TLS conta como nao_enviada; SEM_CONTATO sem hasOwnProperty; filtro por texto em pendenciasTrib; tentativas antigas sem dh_emi recusam reenvio na virada do mês.
