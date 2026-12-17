@@ -1,4 +1,4 @@
-// Regime tributario e aliquota estimada: saíram de Dados da Empresa (ficam em Fiscal e NFS-e); os valores antigos continuam gravados.
+// Regime tributario e aliquota estimada: saíram de Dados da Empresa (ficam em Configuração Fiscal); os valores antigos continuam gravados.
 const { test, expect } = require('@playwright/test');
 const { entrar } = require('./ajuda.js');
 

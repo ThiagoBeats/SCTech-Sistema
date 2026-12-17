@@ -579,8 +579,9 @@ function salvarEmpresaConfigs() {
     // O Salvar da pagina tambem grava os feriados da cidade (linhas novas nao se perdem).
     const fer = _lerFeriadosCidadeDaTela();
     if (fer && fer.invalido) { showAlert('Informe o dia (válido para o mês) e o nome de cada feriado da cidade (aba Preferências).', '⚠️'); return; }
+    const empAntes = getEmpresa();
     const emp = {
-        ...getEmpresa(),
+        ...empAntes,
         razao_social:  razao,
         nome_fantasia: (document.getElementById('emp-fantasia')?.value || '').trim().toLocaleUpperCase('pt-BR'),
         cnpj:          (document.getElementById('emp-cnpj')?.value     || '').trim(),
@@ -593,14 +594,25 @@ function salvarEmpresaConfigs() {
         logo_base64:   document.getElementById('emp-logo-preview')?.dataset.base64 || ''
     };
     // regime_tributario, aliquota_estimada e nota_tipo_padrao nao tem mais campo nesta tela (o regime e o % ficam em
-    // Fiscal e NFS-e): os valores antigos seguem gravados porque o `...getEmpresa()` acima os preserva.
+    // Configuração Fiscal): os valores antigos seguem gravados porque o `...getEmpresa()` acima os preserva.
     if (fer) { emp.feriados_municipais = fer.lista; emp.corpus_municipal = fer.corpus; }
+    // Cidade ou UF mudou: o codigo IBGE guardado era da cidade antiga. Zera (no topo e no fiscal) para a NFS-e/NF-e
+    // acusarem a pendencia em vez de emitir com o codigo errado; a pessoa confirma em Configuracao Fiscal.
+    const _nm = v => String(v || '').trim().toLocaleUpperCase('pt-BR');
+    const _fAnt = empAntes.fiscal || {};
+    const ibgeInvalidado = (_nm(emp.cidade) !== _nm(empAntes.cidade || _fAnt.municipio_nome) || _nm(emp.uf) !== _nm(empAntes.uf || _fAnt.uf))
+        && !!(empAntes.municipio_ibge || _fAnt.municipio_ibge);
+    if (ibgeInvalidado) {
+        emp.municipio_ibge = '';
+        if (emp.fiscal && typeof emp.fiscal === 'object') emp.fiscal = { ...emp.fiscal, municipio_ibge: '', municipio_nome: emp.cidade, uf: emp.uf };
+    }
     localStorage.setItem('sc_empresa', JSON.stringify(emp));
     if (fer) renderFeriadosCidade(emp);
     atualizarTopbar();
-    toast('Configurações da empresa salvas!', 'success');
+    toast(ibgeInvalidado ? 'Configurações salvas. A cidade/UF mudou: confirme o código IBGE em Configuração Fiscal.' : 'Configurações da empresa salvas!', ibgeInvalidado ? 'warning' : 'success');
     if (typeof atualizarPreviewCabecalho === 'function') atualizarPreviewCabecalho();
     if (typeof CertificadoA1 !== 'undefined') CertificadoA1.atualizarAviso();   // o aviso de CNPJ diferente depende do CNPJ salvo
+    if (typeof FiscalEmpresa !== 'undefined') FiscalEmpresa.recarregar();   // a aba Configuração Fiscal mostra os mesmos dados
 }
 
 // --- FORMAS DE PAGAMENTO ---
@@ -15808,7 +15820,7 @@ function gravarMostruario(m) {
     localStorage.setItem('sc_mostruario', JSON.stringify(m));
 }
 
-// Configurar Empresa: abas Dados, Fiscal e NFS-e, Preferencias, Layout dos Documentos,
+// Configurar Empresa: abas Dados, Configuração Fiscal, Preferencias, Layout dos Documentos,
 // Etiquetas e Galeria e Mostruario. A aba aberta vai para o endereco (#layout), para o recarregar
 // e os atalhos voltarem nela.
 const ABAS_EMPRESA = ['dados', 'fiscal', 'preferencias', 'layout', 'etiquetas', 'galeria'];
@@ -19195,7 +19207,7 @@ function _resPedidosFallback() {
 
 // Dados de entrada do ResultadoCore (os mesmos para Resultado do mes, Visao Geral e Hoje).
 // `contas`: para o recebimento no cartao sem movimento cair nas datas de repasse da maquininha.
-// % de imposto estimado do Resultado: o da configuracao fiscal (Fiscal e NFS-e); sem ele, o valor antigo gravado em
+// % de imposto estimado do Resultado: o da configuracao fiscal (Configuração Fiscal); sem ele, o valor antigo gravado em
 // Dados da Empresa (quem ja tinha); senao 0. `origem` diz de onde veio (null = nenhum).
 function aliquotaEstimadaFinanceira() {
     const emp = getEmpresa() || {};
@@ -19205,9 +19217,9 @@ function aliquotaEstimadaFinanceira() {
     if (emp.aliquota_estimada != null && emp.aliquota_estimada !== '' && Number.isFinite(antigo) && antigo > 0) return { pct: antigo, origem: 'antigo' };
     return { pct: 0, origem: null };
 }
-// Sem % para estimar: MEI (fiscal com 0%) paga valor fixo mensal; os demais precisam informar em Fiscal e NFS-e.
+// Sem % para estimar: MEI (fiscal com 0%) paga valor fixo mensal; os demais precisam informar em Configuração Fiscal.
 function _textoSemAliquota(origem) {
-    return origem === 'fiscal' ? 'MEI: imposto fixo mensal (DAS-MEI), sem % sobre o faturamento' : 'Informe o % de tributos em Fiscal e NFS-e para estimar o imposto';
+    return origem === 'fiscal' ? 'MEI: imposto fixo mensal (DAS-MEI), sem % sobre o faturamento' : 'Informe o % de tributos em Configuração Fiscal para estimar o imposto';
 }
 function _textoOrigemAliquota(o) {
     const pct = String(o.pct).replace('.', ',') + '%';

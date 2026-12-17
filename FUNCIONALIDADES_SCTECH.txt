@@ -2165,7 +2165,7 @@ Nota fiscal já lançada:
 ── 10.12 REGIME TRIBUTÁRIO ─────────────────────────────────────────────────────
 
   - Regime tributário, alíquota estimada e tipo de nota mais usado SAÍRAM de Configurar Empresa > Dados da
-    Empresa (agora ficam em Fiscal e NFS-e). Salvar Dados da Empresa não apaga o que já estava gravado
+    Empresa (agora ficam em Configuração Fiscal). Salvar Dados da Empresa não apaga o que já estava gravado
     (regime, alíquota antiga, tipo de nota, configuração fiscal)
   - O % de imposto estimado do Resultado/Visão Geral vem das Configurações fiscais: ME-EPP = total do
     Simples (tributos aproximados); não optante = federal + estadual + municipal; MEI = 0. Sem configuração
@@ -2424,9 +2424,9 @@ Nova aba (8ª) que mostra se o mês fechou no azul. Escolha o mês no campo "Mê
   - Imposto: conta pelo mês de referência da guia (o mês a que ela se refere),
     não pela data do pagamento. Se há guia lançada para o mês, vale o valor
     dela (paga ou em aberto). Se não há, o sistema estima pela alíquota da
-    configuração fiscal (Fiscal e NFS-e) sobre o faturamento líquido e mostra
+    configuração fiscal (Configuração Fiscal) sobre o faturamento líquido e mostra
     "guia ainda não lançada — estimativa R$ X · Imposto estimado: Y% (Configurações fiscais)". Sem alíquota,
-    avisa "Informe o % de tributos em Fiscal e NFS-e para estimar o imposto"
+    avisa "Informe o % de tributos em Configuração Fiscal para estimar o imposto"
   - Resultado = entradas − saídas (saídas já incluem o imposto)
   - Meta: mostra o faturamento líquido, a meta do mês e "bateu a meta" ou
     "faltou R$ X". Sem meta: "sem meta definida"
@@ -2930,7 +2930,20 @@ Campos:
   - Botão "💾 Salvar Configurações"
   - Nota: "As informações serão aplicadas imediatamente em todos os documentos gerados"
 
-Fiscal e NFS-e (aba "🧾 Fiscal e NFS-e" de Configurar Empresa, ao lado de Dados da Empresa):
+Configuração Fiscal (aba "🧾 Configuração Fiscal" de Configurar Empresa, ao lado de Dados da Empresa):
+  - Dados fiscais da empresa (compartilhados pela NFS-e e pela NF-e): CNPJ (a consulta preenche o que
+    estiver vazio), razão social, nome fantasia, CEP/logradouro/número/complemento/bairro/município/UF/
+    código IBGE, inscrição estadual (ou ISENTO), inscrição municipal e regime (MEI, Simples Nacional
+    ME/EPP, Simples excesso de sublimite, Regime Normal). "Salvar dados fiscais" valida antes de gravar,
+    grava no topo de sc_empresa (a aba Dados da Empresa mostra os mesmos valores) e deriva o que a
+    NFS-e lê em sc_empresa.fiscal sem apagar o resto. O certificado digital fica dentro deste card
+  - Dois cartões: "Configurar NFS-e" (a configuração de sempre, sem os campos que passaram para os
+    dados fiscais) e "Configurar NF-e"; cada um mostra ✔ pronto ou ⚠ pendente, com "← Voltar"
+  - Configurar NF-e › Dados da emissão (sc_empresa.nfe): modelo 55 (fixo), série 0–999 (padrão 1),
+    próximo número 1–999999999 (padrão 1), ambiente (Homologação padrão / Produção), finalidade
+    (1 Normal, 2 Complementar, 3 Ajuste, 4 Devolução) e natureza da operação (até 60 caracteres).
+    O cartão NF-e só fica ✔ com os dados fiscais completos e a natureza da operação preenchida.
+    Impostos, produtos, transporte, pagamento e envio à SEFAZ serão tratados nas próximas etapas
   - "Configurações fiscais e emissão de NFS-e" pelo Emissor Nacional: configurada uma vez, usada
     por todas as emissões (a emissão em si vem nas próximas entregas). Fica em sc_empresa.fiscal
   - NADA vem preenchido com alíquota: campos numéricos começam vazios e o regime precisa ser escolhido
@@ -3010,7 +3023,7 @@ Notas fiscais do pedido: histórico de NFS-e, DANFSe e status (entrega 4) — Pe
     ainda não existe: cancele no Emissor Nacional)
   - O servidor só aceita como autorizada uma NFS-e que traga o Id da DPS enviada dentro dela (infDPS Id)
 
-Certificado digital (A1) (cartão na aba "Fiscal e NFS-e", antes do cartão de situação):
+Certificado digital (A1) (cartão na aba "Configuração Fiscal", antes do cartão de situação):
   - Anexar o arquivo .pfx/.p12 (até 1 MB) e digitar a senha; "Conferir e guardar"
     abre o arquivo no navegador (biblioteca node-forge, carregada só nesse
     momento) e mostra Titular, CNPJ, Válido de/até e o selo Válido / Vence em
@@ -3028,7 +3041,7 @@ Certificado digital (A1) (cartão na aba "Fiscal e NFS-e", antes do cartão de s
   - O arquivo é enviado ao servidor do SCTech só quando a senha é digitada na janela "Senha do certificado" (primeira emissão ou
     "Testar conexão com a Receita"); o servidor abre o certificado, guarda a chave só na memória e não grava nada em disco
 
-Comunicação com a Receita (cartão na aba "Fiscal e NFS-e", entrega 3):
+Comunicação com a Receita (cartão na aba "Configuração Fiscal", entrega 3):
   - "Testar conexão com a Receita": confere o certificado, a conexão segura (TLS mútuo com o A1 da empresa) e consulta os parâmetros
     do município da empresa (GET /parametros_municipais/{IBGE}/convenio) no ambiente escolhido; mostra cada passo com ✅/❌ e a causa.
     Não emite nota. Pede a senha do certificado se o servidor ainda não a tem
@@ -3048,7 +3061,7 @@ Servidor local da NFS-e (servidor/, só módulos do Node + js/vendor/forge.min.j
     servidor/ca/ (veja servidor/LEIA-ME.txt); a mensagem de erro diz isso
 
 Diagnóstico da NFS-e (entrega 5a, para o teste real com a Receita):
-  - Cartão "Diagnóstico da NFS-e" na aba "Fiscal e NFS-e": "Gerar relatório" abre o texto numa janela com Copiar, Baixar .txt
+  - Cartão "Diagnóstico da NFS-e" na aba "Configuração Fiscal": "Gerar relatório" abre o texto numa janela com Copiar, Baixar .txt
     (diagnostico-nfse-AAAA-MM-DD-HHMM.txt) e Limpar registros. O relatório tem a configuração fiscal resumida e sua validação,
     o certificado (titular, CNPJ, validade, sha256 — nunca senha/chave/arquivo), as tentativas do pedido, os últimos eventos do
     navegador (200 em localStorage sc_nfse_diag) e do servidor (500 em memória)

@@ -71,7 +71,7 @@ test.skip('imposto estimado com aviso e lancado quando ha guia de referencia', a
     await expect(page.locator('#res-saidas')).toHaveText('R$ 6.400,00');
 
     await abrir(page, { sc_cr: CR_M, sc_cp: CP_M, sc_empresa: {} });
-    await expect(page.locator('#res-imposto-aviso')).toHaveText('Informe o % de tributos em Fiscal e NFS-e para estimar o imposto');
+    await expect(page.locator('#res-imposto-aviso')).toHaveText('Informe o % de tributos em Configuração Fiscal para estimar o imposto');
 });
 
 // Desativado: ver FIN_RECURSOS_ANTIGOS

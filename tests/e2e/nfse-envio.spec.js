@@ -72,7 +72,9 @@ async function abrir(page, fiscal, pagina) {
     await entrar(page, BASE, { sc_ped: PEDIDOS(), sc_cli: CLIENTES, sc_empresa: EMPRESA(fiscal) });
     await semearCertificado(page);
     await page.goto(BASE + (pagina || '/pedidos.html'));
+    if (/empresa\.html#fiscal/.test(pagina || '')) await page.locator('#fis-abrir-nfse').click();   // a configuracao da NFS-e fica atras do cartao
 }
+const ibgeEmpresa = (page, v) => page.evaluate(v => { const e = JSON.parse(localStorage.getItem('sc_empresa')); e.municipio_ibge = v; e.fiscal.municipio_ibge = v; localStorage.setItem('sc_empresa', JSON.stringify(e)); NfseConfig.recarregar(); }, v);
 const menuPed = (page, id) => page.locator(`button[aria-label="Ações do pedido #${id}"]`);
 async function abrirTela(page, id) {
     await menuPed(page, id || 26401).click();
@@ -371,12 +373,12 @@ test('Testar conexao mostra os passos (certificado, TLS com o A1, parametros do 
     expect(S.registros[0].caminho).toBe('/API/SefinNacional/parametros_municipais/4106902/convenio');
     expect(S.registros[0].clienteCN).toContain('EMPRESA TESTE LTDA');
     // municipio sem parametros na Receita
-    await page.locator('#nfse-ibge').fill('0000000');
+    await ibgeEmpresa(page, '0000000');
     await page.locator('#nf-testar-conexao').click();
     await expect(page.locator('#nf-teste-titulo')).toHaveText('A conexão com a Receita não está pronta');
     await expect(page.locator('.nf-passo[data-passo="convenio"]')).toContainText('convênio');
     // caminho alternativo configurado: a Receita falsa responde nos dois
-    await page.locator('#nfse-ibge').fill('4106902');
+    await ibgeEmpresa(page, '4106902');
     await page.locator('#nf-avancado summary').click();
     await page.locator('#nf-caminho').selectOption('/SefinNacional');
     await page.locator('#nf-testar-conexao').click();
@@ -398,6 +400,7 @@ test('Avancado: assinatura, caminho de Testes e convenio do municipio sao salvos
     expect(f).toMatchObject({ assinatura: 'sha256', caminho_testes: '/API/SefinNacional', municipio_convenio_ativo: false });
     // convenio "nao" muda a regra da aliquota (ME/EPP regApTribSN=1 continua proibida) — so confere que a tela refletiu o salvo
     await page.reload();
+    await page.locator('#fis-abrir-nfse').click();
     await page.locator('#nf-avancado summary').click();
     await expect(page.locator('#nf-assinatura')).toHaveValue('sha256');
     await expect(page.locator('#nf-convenio')).toHaveValue('nao');

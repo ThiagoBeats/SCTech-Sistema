@@ -1,4 +1,4 @@
-// Entrega 6 (pacote dez): certificado digital A1 em Configurar Empresa > Fiscal e NFS-e.
+// Entrega 6 (pacote dez): certificado digital A1 em Configurar Empresa > Configuração Fiscal.
 // Relogio fixo: 01/12/2026 (alguns testes usam outra data). Certificados falsos em tests/fixtures/certificado (senha teste123).
 const { test, expect } = require('@playwright/test');
 const path = require('path');
