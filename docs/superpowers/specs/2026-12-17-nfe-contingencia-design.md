@@ -24,8 +24,7 @@ autoriza no lugar dela). Esta etapa deixa o SCTech emitir por lá enquanto durar
    contingência." Tentativa que comprovadamente não gerou nota (`nao_enviada`, `rejeitada`) reaproveita o mesmo número no SVC
    (nova chave), como já acontece no reenvio normal — assim não sobra buraco na numeração. Nenhum número com nota possivelmente
    gerada é reusado.
-5. **Depois** — a SEFAZ repassa as notas do SVC ao estado; nada a fazer. A consulta de uma nota SVC vai ao SVC enquanto o modo
-   estiver ligado e à SEFAZ normal depois (o servidor escolhe pela chave + modo informado). DANFE sai normal com o protocolo do
+5. **Depois** — a SEFAZ repassa as notas do SVC ao estado; nada a fazer. A consulta de uma nota SVC vai sempre ao SVC (com o modo ligado ou não): a SEFAZ normal pode ainda não conhecer a nota e dizer "inexistente", o que liberaria um número com nota gerada. Tentativa SVC incerta também bloqueia a emissão normal do pedido. DANFE sai normal com o protocolo do
    SVC. Cancelamento/CC-e de notas emitidas em contingência vão à SEFAZ normal (aviso se ela estiver fora: tente mais tarde).
 
 ## Regras
