@@ -77,6 +77,7 @@
             const notas = [];
             if (!modeloNoEstoque(i)) notas.push('nenhuma persiana com este modelo');
             if (i.usa_produto !== '') notas.push('usa a classificação de: ' + (usa && usa.nome ? usa.nome : '(produto removido)'));
+            if (PC.faltaCativSn(i, estado, rg)) notas.push('Falta o código de atividade do Simples (cAtivSN): escolha-o no produto e confira de novo.');
             const quem = s === 'conferido' && i.conferido && i.usa_produto === '' ? '<div class="nf-dica">por ' + esc(i.conferido.por) + ' em ' + esc(fmtData(i.conferido.em)) + '</div>' : '';
             const cfop = i.usa_produto !== '' ? '' : [i.cfop_interno, i.cfop_externo].filter(Boolean).join(' / ');
             return '<tr data-id="' + esc(i.id) + '">'
@@ -125,7 +126,7 @@
             if (tab === 'cst' && ICMS_ALIQ.includes(i.icms_cod)) h += campo('pf-icms-aliq', '% de ICMS', i.icms_aliq, 'inputmode="decimal"');
             if (tab === 'cst' && ICMS_RED.includes(i.icms_cod)) h += campo('pf-icms-red', '% de redução da base de cálculo', i.icms_red_bc, 'inputmode="decimal"');
             h += '</div>';
-            if (tab === 'csosn') {
+            if (PC.exigeCativSn(regime()) || regime() === 'mei') {
                 h += '<div class="form-row">' + seletor('pf-cativ-sn', 'Código de atividade do Simples Nacional (cAtivSN)', PC.CATIV_SN, i.cativ_sn, 'Escolha…') + '</div>'
                     + '<div class="nf-dica" id="pf-dica-cativ">A NF-e do Simples Nacional leva este código em cada item. Produtos já conferidos antes dele existir precisam escolher o código e ser conferidos de novo.</div>';
             }

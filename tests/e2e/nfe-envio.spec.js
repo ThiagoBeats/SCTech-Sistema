@@ -24,7 +24,7 @@ const CERT = { titular: 'EMPRESA TESTE LTDA', cnpj: '12345678000195', valido_ate
 
 function cortina(regime) {
     let it = PF.normalizarItem({ id: 'cortina', tipo: 'cortina', nome: 'Cortina sob medida', descricao: 'Cortina sob medida', unidade: 'UN', ncm: '63039200', origem: '0',
-        cfop_interno: '5102', cfop_externo: '6102', icms_cod: regime === 'normal' ? '00' : '102', icms_aliq: regime === 'normal' ? '18' : '', pis_cst: '49', cofins_cst: '49',
+        cfop_interno: '5102', cfop_externo: '6102', icms_cod: regime === 'normal' || regime === 'simples_excesso' ? '00' : '102', icms_aliq: regime === 'normal' || regime === 'simples_excesso' ? '18' : '', pis_cst: '49', cofins_cst: '49',
         ibscbs_cst: '000', cclasstrib: '000001', cativ_sn: '01' });
     it = PF.conferir(it, 'Contador', new Date(2026, 11, 17), { itens: [it] }, regime);
     return { itens: [it] };
@@ -447,4 +447,48 @@ test('texto do cliente com HTML nao vira HTML no resultado nem na janela de nota
     await page.locator('#nota-pedido .modal-close').click();
     await janelaNotas(page, 26601);
     await expect(page.locator('#nfse-hist img')).toHaveCount(0);
+});
+
+// ---------- fix round 1: cAtivSN visivel e explicado; chave estavel no reenvio ----------
+test('Simples com excesso de sublimite: o campo cAtivSN aparece (o core o exige) e nao some', async ({ page }) => {
+    await abrirPagina(page, '/empresa.html#fiscal', EMPRESA({ nfe: { natureza_operacao: 'Venda' } }, 'simples_excesso'));
+    await page.locator('#fis-abrir-nfe').click();
+    await page.locator('#nfe-gerenciar-produtos').click();
+    await page.locator('#pf-lista tbody tr', { hasText: 'Cortina sob medida' }).getByRole('button', { name: 'Editar' }).click();
+    await expect(page.locator('label[for="pf-icms-cod"]')).toHaveText('CST do ICMS');
+    await expect(page.locator('#pf-cativ-sn')).toHaveValue('01');
+    await page.locator('#pf-cativ-sn').selectOption('');
+    await expect(page.locator('#pf-pendencias')).toContainText('cAtivSN');
+});
+
+test('produto conferido ANTES do cAtivSN: a conferencia e a lista explicam o que falta', async ({ page }) => {
+    const it = PF.normalizarItem({ id: 'cortina', tipo: 'cortina', nome: 'Cortina sob medida', descricao: 'Cortina sob medida', unidade: 'UN', ncm: '63039200', origem: '0',
+        cfop_interno: '5102', cfop_externo: '6102', icms_cod: '102', pis_cst: '49', cofins_cst: '49', ibscbs_cst: '000', cclasstrib: '000001' });
+    const antigo = Object.assign({}, it, { conferido: { por: 'Contador', em: '2026-12-01T00:00:00.000Z', assinatura: PF.assinatura(it) } });
+    await abrirPedidos(page, EMPRESA({ produtos_fiscais: { itens: [antigo] } }));
+    await conferencia(page);
+    await page.locator('#np-tpag').selectOption('17');
+    await expect(page.locator('#np-bloqueios')).toContainText('Produto fiscal "Cortina sob medida": falta o código de atividade do Simples (cAtivSN). Preencha em Configurar NF-e > Produtos fiscais e confira de novo.');
+    await expect(page.locator('#np-bloqueios')).not.toContainText('não está conferido');
+    await expect(page.locator('#np-enviar-nfe')).toBeDisabled();
+    await page.goto(BASE + '/empresa.html#fiscal');
+    await page.locator('#fis-abrir-nfe').click();
+    await page.locator('#nfe-gerenciar-produtos').click();
+    await expect(page.locator('#pf-lista tbody tr', { hasText: 'Cortina sob medida' })).toContainText('Falta o código de atividade do Simples (cAtivSN)');
+});
+
+test('reenvio depois da virada do mes: mesma chave (dhEmi reaproveitada), uma so tentativa', async ({ page }) => {
+    const sefaz = await sefazFalsa(page, { autorizar: [rejeitada] });
+    await abrirPedidos(page, EMPRESA());
+    await conferencia(page);
+    await enviar(page);
+    await expect(page.locator('#np-res-titulo')).toContainText('225');
+    await page.clock.setFixedTime(new Date(2027, 0, 20, 10, 0, 0));
+    await page.locator('#np-enviar-nfe').click();
+    await expect(page.locator('#np-res-titulo')).toHaveText('NF-e autorizada');
+    const [a, b] = sefaz.autorizar().map(c => c.corpo.xml);
+    expect(chaveDe(b)).toBe(chaveDe(a));
+    expect(/<dhEmi>[^<]+/.exec(b)[0]).toBe(/<dhEmi>[^<]+/.exec(a)[0]);
+    expect((await lerLS(page, 'sc_ped')).find(p => p.id === 26601).nfe_tentativas).toHaveLength(1);
+    expect(await proximo(page)).toBe(2);
 });

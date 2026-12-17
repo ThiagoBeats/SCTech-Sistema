@@ -283,7 +283,7 @@ const NfeEnvio = (() => {
     function montarXml(ped, emp, dados, o) {
         const m = NotaPedidoCore.montar({ pedido: ped, empresa: emp, destinatario: dados.destinatario });
         return NfeXmlCore.montar({ montagem: m, empresa: emp, destinatario: dados.destinatario, pedidoId: ped.id, numero: o.numero, serie: o.serie, cnf: o.cnf,
-            dhEmi: new Date(), ambiente: AMBIENTE, pagamento: dados.pagamento, frete: dados.frete, versao: VERSAO });
+            dhEmi: o.dhEmi || new Date(), ambiente: AMBIENTE, pagamento: dados.pagamento, frete: dados.frete, versao: VERSAO });
     }
     // Em varias abas, a reserva roda dentro de um lock do navegador; sem ele, o bloco sincrono abaixo.
     function reservarComTrava(pedidoId, decisao, dados) {
@@ -317,8 +317,11 @@ const NfeEnvio = (() => {
             if (numero > 999999999) return { erro: ['A numeração da NF-e acabou (999999999).'] };
         }
         const cnf = reusar ? decisao.tentativa.cnf : NfeXmlCore.novoCnf(numero, Math.random());
-        const r = montarXml(ped, emp, dados, { numero, serie: nfe.serie, cnf });
+        // reenvio com o mesmo numero: reaproveita a dhEmi da tentativa para a chave (AAMM) nao mudar nem nascer uma 2a tentativa com o mesmo numero
+        const dhOriginal = reusar && /^\d{4}-\d{2}-\d{2}T/.test(decisao.tentativa.dh_emi || '') ? decisao.tentativa.dh_emi : '';
+        const r = montarXml(ped, emp, dados, { numero, serie: nfe.serie, cnf, dhEmi: dhOriginal });
         if (!r.ok) return { erro: r.erros };
+        if (reusar && r.chave !== decisao.tentativa.id) return { erro: ['A chave de acesso mudaria neste reenvio (dados da empresa ou data da nota mudaram). Peça ao administrador para resolver esta emissão manualmente.'] };
         const antes = JSON.stringify(ped.nfe_tentativas === undefined ? null : ped.nfe_tentativas);
         const desfazer = () => {
             const v = JSON.parse(antes);
@@ -328,6 +331,7 @@ const NfeEnvio = (() => {
         const t = NfeEnvioCore.iniciar(ped, { chave: r.chave, numero, serie: nfe.serie, cnf, ambiente: AMBIENTE }, Date.now());
         if (!t) return { erro: ['Esta NF-e já está concluída ou bloqueada neste pedido. Atualize a tela. Nada foi enviado.'], outra: true };
         t.xml_nfe = r.xml; t.v_nf = vNfDe(r.xml);
+        t.dh_emi = (/<dhEmi>([^<]+)<\/dhEmi>/.exec(r.xml) || [])[1] || '';
         if (!reusar) {
             emp.nfe = Object.assign({}, emp.nfe, { proximo_numero: numero + 1 });
             try { localStorage.setItem('sc_empresa', JSON.stringify(emp)); } catch (e) { desfazer(); return { erro: ['Não foi possível reservar o número da NF-e (espaço do navegador cheio).'] }; }

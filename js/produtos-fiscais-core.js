@@ -215,6 +215,18 @@
         }).join('|');
     }
 
+    // O regime exige cAtivSN no item (Simples e Simples com excesso de sublimite)?
+    const exigeCativSn = regime => t(regime) === 'simples' || t(regime) === 'simples_excesso';
+    // O produto esta bloqueado so (ou tambem) porque falta o cAtivSN: sem o codigo, ou conferido ANTES do campo existir (a conferencia nao o cobre).
+    function faltaCativSn(item, estado, regime) {
+        if (!exigeCativSn(regime)) return false;
+        const i = normalizarItem(item);
+        if (i.usa_produto !== '') return faltaCativSn(achar(estado, i.usa_produto), estado, regime);
+        if (!naTabela(CATIV_SN, t(i.cativ_sn))) return true;
+        return !!(i.conferido && situacao(i, estado, regime) === 'falta_conferir' && i.conferido.assinatura === assinatura(Object.assign({}, i, { cativ_sn: '' })));
+    }
+    const MSG_FALTA_CATIV = 'falta o código de atividade do Simples (cAtivSN). Preencha em Configurar NF-e > Produtos fiscais e confira de novo.';
+
     function situacao(item, estado, regime) {
         const i = normalizarItem(item);
         if (pendencias(i, estado, regime).length) return 'pendente';
@@ -288,7 +300,7 @@
         return r;
     }
 
-    const api = { ORIGENS, CATIV_SN, CSOSN, CST_ICMS, CST_PIS_COFINS, CST_IPI, chaveModelo, nomeModelo, modelosDasPersianas, normalizarItem, normalizarEstado,
+    const api = { exigeCativSn, faltaCativSn, MSG_FALTA_CATIV, ORIGENS, CATIV_SN, CSOSN, CST_ICMS, CST_PIS_COFINS, CST_IPI, chaveModelo, nomeModelo, modelosDasPersianas, normalizarItem, normalizarEstado,
         sincronizar, tabelaIcms, temST, pendencias, assinatura, situacao, conferir, salvarItem, novoAvulso, excluir, ordenar,
         produtoDoAmbiente, produtoDoMaterial, resumo };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
