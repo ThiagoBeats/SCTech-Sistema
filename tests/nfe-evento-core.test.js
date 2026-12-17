@@ -254,3 +254,25 @@ test('cceHtml: documento com dados da nota, correcao escapada e condicoes de uso
     assert.ok(!h.includes('<b>Silva'));
     assert.ok(h.includes(E.COND_USO));
 });
+
+test('CC-e pendente: proximaCce reusa sequencia e texto; 573 grava sem XML e a proxima e N+1; sucesso limpa a pendencia', () => {
+    const t = { status: 'autorizada', cces: [{ seq: 1, texto: 'primeira correcao ok', protocolo: 'p', dh: 'd', xml_proc: '<x/>' }] };
+    assert.deepStrictEqual(E.proximaCce(t), { seq: 2, texto: '', retentativa: false });
+    E.marcarCcePendente(t, 2, '  Texto  enviado   sem resposta ', DH);
+    const p = E.proximaCce(t);
+    assert.strictEqual(p.seq, 2); assert.strictEqual(p.retentativa, true); assert.strictEqual(p.texto, 'Texto enviado sem resposta');
+    const a = E.aplicarCceDuplicidade(t, p.texto, DH, 2);
+    assert.strictEqual(a.gravou, true);
+    assert.deepStrictEqual(t.cces[1], { seq: 2, texto: 'Texto enviado sem resposta', protocolo: '', dh: DH.toISOString(), xml_proc: '', confirmada_por_duplicidade: true });
+    assert.strictEqual(t.cce_pendente, undefined);
+    assert.strictEqual(E.proximaCce(t).seq, 3);
+    assert.strictEqual(E.aplicarCceDuplicidade(t, 'outra vez a mesma', DH, 2).motivo, 'duplicada');
+    assert.strictEqual(E.aplicarCceDuplicidade({ status: 'cancelada' }, 'texto qualquer aqui', DH, 1).motivo, 'cancelada');
+    // sucesso de uma retentativa limpa a pendencia
+    const u = { status: 'autorizada' };
+    E.marcarCcePendente(u, 1, 'correcao pendente texto', DH);
+    assert.strictEqual(E.aplicarCce(u, { resultado: 'registrado', protocolo: '1' }, 'correcao pendente texto', DH, 1).gravou, true);
+    assert.strictEqual(u.cce_pendente, undefined);
+    // limite
+    assert.strictEqual(E.proximaCce({ status: 'autorizada', cces: Array.from({ length: 20 }, (_, i) => ({ seq: i + 1 })) }), null);
+});

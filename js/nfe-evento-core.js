@@ -200,6 +200,34 @@
         if ((tentativa.cces || []).some(c => Number(c.seq) === seq)) return recusa('duplicada', 'Esta carta de correção já está registrada.', r);
         const cce = { seq, texto: txt(texto), protocolo: t(r.protocolo), dh: t(r.dhRegEvento) || iso(agora), xml_proc: r.xml_proc || '' };
         tentativa.cces = (tentativa.cces || []).concat([cce]);
+        delete tentativa.cce_pendente;
+        return { gravou: true, seq, cce };
+    }
+
+    // CC-e com resposta incerta (desconhecido): guarda { seq, texto } na tentativa para a proxima tentativa REUSAR a mesma sequencia e o mesmo texto.
+    function marcarCcePendente(tentativa, seq, texto, agora) {
+        if (!tentativa) return null;
+        tentativa.cce_pendente = { seq: Number(seq), texto: txt(texto), em: iso(agora) };
+        return tentativa.cce_pendente;
+    }
+    // Sequencia da CC-e a enviar: a pendente (mesma sequencia, mesmo texto) ou a proxima livre. null = limite (20).
+    function proximaCce(tentativa) {
+        const p = tentativa && tentativa.cce_pendente;
+        if (p && Number(p.seq) >= 1 && Number(p.seq) <= MAX_CCE && !((tentativa.cces || []).some(c => Number(c.seq) === Number(p.seq)))) return { seq: Number(p.seq), texto: p.texto, retentativa: true };
+        const seq = proximaSeqCce(tentativa);
+        return seq == null ? null : { seq, texto: '', retentativa: false };
+    }
+    // 573 em CC-e: a carta nº seq ja existe na SEFAZ. Guarda localmente (sem XML/protocolo) e limpa a pendencia; a proxima usa seq+1.
+    function aplicarCceDuplicidade(tentativa, texto, agora, nSeq) {
+        if (!tentativa) return recusa('nao_autorizada', 'Só é possível enviar carta de correção a uma NF-e autorizada.', {});
+        if (tentativa.status === 'cancelada') return recusa('cancelada', 'Nota cancelada: não aceita carta de correção.', {});
+        if (tentativa.status !== 'autorizada') return recusa('nao_autorizada', 'Só é possível enviar carta de correção a uma NF-e autorizada.', {});
+        const seq = inteiro(nSeq);
+        if (!(seq >= 1 && seq <= MAX_CCE)) return recusa('limite', 'Sequência da carta de correção inválida (1 a 20).', {});
+        if ((tentativa.cces || []).some(c => Number(c.seq) === seq)) { delete tentativa.cce_pendente; return recusa('duplicada', 'Esta carta de correção já está registrada.', {}); }
+        const cce = { seq, texto: txt(texto), protocolo: '', dh: iso(agora), xml_proc: '', confirmada_por_duplicidade: true };
+        tentativa.cces = (tentativa.cces || []).concat([cce]);
+        delete tentativa.cce_pendente;
         return { gravou: true, seq, cce };
     }
 
@@ -222,7 +250,7 @@
     }
 
     const api = { montarCancelamento, montarCce, montarInutilizacao, envolverLote, prazoCancelamento, proximaSeqCce, ufSemInutilizacao,
-        conflitoFaixa, aplicarCancelamento, aplicarCce, cceHtml, COND_USO, MSG_SEM_INUT, UF_COD };
+        conflitoFaixa, aplicarCancelamento, aplicarCce, marcarCcePendente, proximaCce, aplicarCceDuplicidade, cceHtml, COND_USO, MSG_SEM_INUT, UF_COD };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     raiz.NfeEventoCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);

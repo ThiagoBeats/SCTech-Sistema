@@ -547,8 +547,9 @@ const NfeEnvio = (() => {
         const caixaTxt = (cl, txt) => `<div class="${cl}" style="font-size:13px;margin-top:6px;overflow-wrap:anywhere">${esc(txt)}</div>`;
         const c = t && t.cancelamento;
         const infoCanc = st === 'cancelada' ? caixaTxt('nfe-cancel-info', 'Cancelada na SEFAZ' + (c && c.dh ? ' em ' + _nfDataHora(c.dh) : '') + (c && c.protocolo ? ' · Protocolo: ' + c.protocolo : '') + (c && c.justificativa ? ' · Justificativa: ' + c.justificativa : '') + (c && c.confirmada_por_consulta ? ' (confirmado por consulta)' : '')) : '';
+        const infoCce = st === 'autorizada' && t && t.cce_pendente ? caixaTxt('nfe-cce-pendente', 'Carta de correção nº ' + t.cce_pendente.seq + ' sem confirmação da SEFAZ. Clique em "Carta de correção" para reenviar o mesmo texto.') : '';
         const infoPend = st === 'autorizada' && pend ? caixaTxt('nfe-cancel-pendente', (pend.mensagem || 'Cancelamento sem confirmação.') + ' Use "Verificar na SEFAZ".') : '';
-        const cartas = t && (st === 'autorizada' || st === 'cancelada') ? (t.cces || []).map(cc => `<div class="nfe-carta-item" data-seq="${esc(cc.seq)}" style="font-size:13px;margin-top:6px;overflow-wrap:anywhere">Carta de correção nº ${esc(cc.seq)}${cc.dh ? ' · ' + esc(_nfDataHora(cc.dh)) : ''}${cc.protocolo ? ' · Protocolo: ' + esc(cc.protocolo) : ''}
+        const cartas = t && (st === 'autorizada' || st === 'cancelada') ? (t.cces || []).map(cc => `<div class="nfe-carta-item" data-seq="${esc(cc.seq)}" style="font-size:13px;margin-top:6px;overflow-wrap:anywhere">Carta de correção nº ${esc(cc.seq)}${cc.dh ? ' · ' + esc(_nfDataHora(cc.dh)) : ''}${cc.protocolo ? ' · Protocolo: ' + esc(cc.protocolo) : ''}${cc.confirmada_por_duplicidade ? ' · registrada na SEFAZ (sem o XML aqui)' : ''}
                 <button type="button" class="btn btn-outline btn-sm nfe-cce-ver" onclick="${esc('NfeEnvio.verCarta(' + pid + ', ' + ch + ', ' + cc.seq + ')')}">Ver carta</button>
                 <button type="button" class="btn btn-outline btn-sm nfe-cce-xml" onclick="${esc('NfeEnvio.baixarCarta(' + pid + ', ' + ch + ', ' + cc.seq + ')')}">Baixar XML da carta</button></div>`).join('') : '';
         return `<div class="nf-linha nfe-linha" data-nfe="${esc(chave)}" data-status="${esc(st)}">
@@ -559,7 +560,7 @@ const NfeEnvio = (() => {
                 <span class="nf-valor nfe-valor">R$ ${_nfBrl(valor)}</span>
                 <span class="fin-badge ${cls} nf-selo nfe-selo">${esc(rot)}</span>
             </div>
-            <div class="nfe-chave" style="font-size:12px;margin-top:4px;overflow-wrap:anywhere">Chave: ${esc(chave)}${protocolo ? ' · Protocolo: ' + esc(protocolo) : ''}</div>${msg}${infoCanc}${infoPend}${cartas}
+            <div class="nfe-chave" style="font-size:12px;margin-top:4px;overflow-wrap:anywhere">Chave: ${esc(chave)}${protocolo ? ' · Protocolo: ' + esc(protocolo) : ''}</div>${msg}${infoCanc}${infoPend}${infoCce}${cartas}
             <div class="nf-acoes">${acoes.join('')}</div>
         </div>`;
     }
@@ -678,7 +679,7 @@ const NfeEnvio = (() => {
         if (t.status === 'cancelada') return tipo === 'cce' ? 'Nota cancelada: não aceita carta de correção.' : 'Esta NF-e já está cancelada.';
         if (t.status !== 'autorizada') return tipo === 'cce' ? 'Só é possível enviar carta de correção a uma NF-e autorizada.' : 'Só é possível cancelar uma NF-e autorizada.';
         if (t.cancel_pendente) return MSG_PENDENTE;
-        if (tipo === 'cce' && NfeEventoCore.proximaSeqCce(t) == null) return 'Esta NF-e já tem 20 cartas de correção (o máximo).';
+        if (tipo === 'cce' && NfeEventoCore.proximaCce(t) == null) return 'Esta NF-e já tem 20 cartas de correção (o máximo).';
         return null;
     }
     const protocoloDe = (t, ped) => {
@@ -748,7 +749,11 @@ const NfeEnvio = (() => {
         n.status = 'cancelada';
         n.xml_cancelamento = c.xml_proc || ''; n.protocolo_cancelamento = c.protocolo || ''; n.cancelada_em = c.dh || ''; n.cancelamento_justificativa = c.justificativa || '';
         n.eventos.push(_nfEvento('cancelada', 'NF-e cancelada na SEFAZ (homologação)' + (c.protocolo ? '. Protocolo ' + c.protocolo : '') + (c.justificativa ? '. Justificativa: ' + c.justificativa : '') + (c.xml_proc ? '' : ' (confirmado por consulta)') + '.'));
-        _nfGravar(() => { n.status = antes.status; n.eventos.length = antes.ev; n.xml_cancelamento = antes.x; n.protocolo_cancelamento = antes.p; n.cancelada_em = antes.em; n.cancelamento_justificativa = antes.j; });
+        if (typeof _gravarChaves === 'function' && !_gravarChaves(['sc_nf'], { silencioso: true })) {
+            n.status = antes.status; n.eventos.length = antes.ev; n.xml_cancelamento = antes.x; n.protocolo_cancelamento = antes.p; n.cancelada_em = antes.em; n.cancelamento_justificativa = antes.j;
+            if (typeof showAlert === 'function') showAlert('A nota foi cancelada na SEFAZ, mas não deu para atualizar o Financeiro. Abra as notas do pedido para sincronizar.', '⚠️');
+            return null;
+        }
         return n;
     }
     // A consulta mostrou a nota cancelada (sem termos o evento): guarda o que sabemos.
@@ -851,11 +856,9 @@ const NfeEnvio = (() => {
         const f = tentativaDe(pedidoDe(pedidoId), chave);
         if (f && f.status === 'cancelada') return { tipo: 'ok', texto: 'A SEFAZ confirmou: a NF-e nº ' + f.numero + ' está cancelada. ' + MSG_FINANCEIRO };
         if (r === null || !f || f.status !== 'autorizada') return { tipo: 'aviso', texto: (t.mensagem || 'Não foi possível confirmar na SEFAZ agora. Tente de novo em instantes.') + ' Nada foi reenviado.' };
-        if (f.cancel_pendente && f.cancel_pendente.resultado === 'desconhecido') {
-            delete f.cancel_pendente; gravarPedido();
-            return { tipo: 'aviso', texto: 'A SEFAZ ainda mostra a NF-e nº ' + f.numero + ' como autorizada: o cancelamento não foi registrado. Você pode cancelar de novo.' };
-        }
-        return { tipo: 'aviso', texto: 'A SEFAZ ainda mostra a NF-e nº ' + f.numero + ' como autorizada. Tente verificar de novo em instantes.' };
+        // a SEFAZ ainda mostra autorizada: libera cancelar de novo (reenviar o evento 1 e seguro: se ele existir, a SEFAZ responde 573 outra vez)
+        delete f.cancel_pendente; gravarPedido();
+        return { tipo: 'aviso', texto: 'A SEFAZ ainda mostra a nota autorizada. Você pode tentar cancelar de novo.' };
     }
 
     // ---------- carta de correcao ----------
@@ -864,9 +867,10 @@ const NfeEnvio = (() => {
         const t = tentativaDe(pedidoDe(pedidoId), chave);
         const bl = bloqueioEvento(t, 'cce');
         if (bl) { showAlert(bl, '⚠️'); return; }
-        const seq = NfeEventoCore.proximaSeqCce(t);
+        const pc = NfeEventoCore.proximaCce(t);
+        const seq = pc.seq;
         _nfJanela(ID_CCE, 'Carta de correção — NF-e nº ' + esc(t.numero), `
-            <p id="nfe-cce-seq" style="font-size:13px"><strong>Carta nº ${seq}</strong> desta NF-e (até 20; a última enviada é a que vale).</p>
+            <p id="nfe-cce-seq" style="font-size:13px"><strong>Carta nº ${seq}</strong> desta NF-e (até 20; a última enviada é a que vale).${pc.retentativa ? ' <strong id="nfe-cce-retentativa">Nova tentativa: a SEFAZ não confirmou o envio anterior. O mesmo texto e o mesmo número são reenviados.</strong>' : ''}</p>
             <h4 class="nf-sub">Condições de uso</h4>
             <p id="nfe-cce-cond" style="font-size:12px;overflow-wrap:anywhere">${esc(NfeEventoCore.COND_USO)}</p>
             ${campoTexto('nfe-cce-texto', 'nfe-cce-cont', 'Correção (o que está errado e como deve ficar)', 5, 15, 1000)}
@@ -875,16 +879,19 @@ const NfeEnvio = (() => {
                 <button type="button" class="btn btn-outline" onclick="_nfFechar('${ID_CCE}')">Voltar</button>
                 <button type="button" class="btn btn-success" id="nfe-cce-ok" onclick="NfeEnvio.confirmarCarta(${esc(JSON.stringify(pedidoId))}, ${esc(JSON.stringify(chave))})">Enviar carta de correção</button>
             </div>`, 640);
+        if (pc.retentativa) { const ta = document.getElementById('nfe-cce-texto'); ta.value = pc.texto; ta.readOnly = true; contar('nfe-cce-texto', 'nfe-cce-cont', 15, 1000); }
     }
     async function confirmarCarta(pedidoId, chave) {
         if (emVoo) return;
         const erro = x => mostrarErro('nfe-cce-msg', x);
-        const texto = ((document.getElementById('nfe-cce-texto') || {}).value || '').trim();
+        const textoDigitado = ((document.getElementById('nfe-cce-texto') || {}).value || '').trim();
         recarregarPedidos();
         const t0 = tentativaDe(pedidoDe(pedidoId), chave);
         const bl = bloqueioEvento(t0, 'cce');
         if (bl) { erro(bl); return; }
-        const seq = NfeEventoCore.proximaSeqCce(t0);
+        const pc = NfeEventoCore.proximaCce(t0);
+        const seq = pc.seq;
+        const texto = pc.retentativa ? pc.texto : textoDigitado;
         const montado = NfeEventoCore.montarCce({ chave, cnpj: chave.slice(6, 20), correcao: texto, nSeq: seq, dhEvento: agoraData(), dhRecbto: t0.dh_recbto });
         if (montado.erros) { erro(montado.erros.join(' ')); return; }
         erro('');
@@ -899,8 +906,19 @@ const NfeEnvio = (() => {
             if (!t) { erro(MSG_PEDIDO_MUDOU); return; }
             if (t.status === 'autorizada') registrarAutorizada(ped, t);
             const copia = JSON.stringify(t);
-            const ap = NfeEventoCore.aplicarCce(t, env.retorno, texto, agoraData(), seq);
-            if (!ap.gravou) { erro(textoRecusa(ap)); return; }
+            const dup = env.retorno.resultado === 'duplicidade';
+            const ap = dup ? NfeEventoCore.aplicarCceDuplicidade(t, texto, agoraData(), seq) : NfeEventoCore.aplicarCce(t, env.retorno, texto, agoraData(), seq);
+            if (!ap.gravou) {
+                if (ap.motivo === 'desconhecido') {   // pode ter sido registrada: a proxima tentativa reusa o numero e o texto
+                    NfeEventoCore.marcarCcePendente(t, seq, texto, agoraData());
+                    gravarPedido();
+                    _nfFechar(ID_CCE);
+                    concluir(pedidoId, { tipo: 'aviso', texto: 'Não foi possível saber se a SEFAZ registrou a carta nº ' + seq + '. Clique em "Carta de correção" de novo: o mesmo número e o mesmo texto serão reenviados.' });
+                    return;
+                }
+                erro(textoRecusa(ap));
+                return;
+            }
             if (!gravarPedido()) {
                 Object.keys(t).forEach(k => delete t[k]); Object.assign(t, JSON.parse(copia));
                 erro('A SEFAZ registrou a carta nº ' + seq + ', mas não foi possível guardá-la neste navegador. Libere espaço e consulte o portal da SEFAZ.');
@@ -909,11 +927,11 @@ const NfeEnvio = (() => {
             const n = _nfNotas().find(x => ehNota(x) && x.chave === chave);
             if (n) {
                 const antes = n.eventos.length;
-                n.eventos.push(_nfEvento('carta', 'Carta de correção nº ' + seq + ' registrada na SEFAZ (homologação). Protocolo ' + (ap.cce.protocolo || '—') + '. Texto: ' + ap.cce.texto));
+                n.eventos.push(_nfEvento('carta', 'Carta de correção nº ' + seq + (dup ? ' registrada na SEFAZ (sem o XML aqui)' : ' registrada na SEFAZ (homologação). Protocolo ' + (ap.cce.protocolo || '—')) + '. Texto: ' + ap.cce.texto));
                 _nfGravar(() => { n.eventos.length = antes; });
             }
             _nfFechar(ID_CCE);
-            concluir(pedidoId, { tipo: 'ok', texto: 'Carta de correção nº ' + seq + ' registrada na SEFAZ (homologação).' });
+            concluir(pedidoId, { tipo: 'ok', texto: 'Carta de correção nº ' + seq + ' registrada na SEFAZ (homologação)' + (dup ? ', sem o XML aqui (a SEFAZ já a tinha)' : '') + '.' });
         } catch (e) { erro('Não foi possível enviar a carta agora. Tente de novo em instantes.'); }
         finally { emVoo = false; const b = document.getElementById('nfe-cce-ok'); if (b) b.disabled = false; }
     }

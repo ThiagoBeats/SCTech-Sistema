@@ -273,9 +273,24 @@ test('queda de rede no cancelamento: fica pendente; se a SEFAZ ainda mostra auto
     await expect(page.locator('#nfe-aviso')).toContainText('Verificar na SEFAZ');
     await expect(linha(page)).toHaveAttribute('data-status', 'autorizada');
     await linha(page).locator('.nfe-verificar-canc').click();
-    await expect(page.locator('#nfe-aviso')).toContainText('o cancelamento não foi registrado');
+    await expect(page.locator('#nfe-aviso')).toContainText('A SEFAZ ainda mostra a nota autorizada. Você pode tentar cancelar de novo.');
     await expect(linha(page)).toHaveAttribute('data-status', 'autorizada');
     await expect(linha(page).locator('.nfe-cancelar')).toBeVisible();
+    await cancelarComJustificativa(page);
+    await expect(linha(page)).toHaveAttribute('data-status', 'cancelada');
+    expect(sefaz.eventos()).toHaveLength(2);
+});
+
+test('573 e a SEFAZ ainda mostra autorizada: Verificar libera o Cancelar na SEFAZ de novo (reenvia nSeq 1)', async ({ page }) => {
+    const sefaz = await sefazFalsa(page, { evento: [duplicidade, registrado], consultar: [consulta('autorizada')] });
+    await abrirAutorizada(page);
+    await janelaNotas(page);
+    await cancelarComJustificativa(page);
+    await linha(page).locator('.nfe-verificar-canc').click();
+    await expect(page.locator('#nfe-aviso')).toContainText('A SEFAZ ainda mostra a nota autorizada. Você pode tentar cancelar de novo.');
+    await expect(linha(page).locator('.nfe-verificar-canc')).toHaveCount(0);
+    await expect(linha(page).locator('.nfe-cancelar')).toBeVisible();
+    expect((await tentativaLS(page)).cancel_pendente).toBeUndefined();
     await cancelarComJustificativa(page);
     await expect(linha(page)).toHaveAttribute('data-status', 'cancelada');
     expect(sefaz.eventos()).toHaveLength(2);
@@ -341,6 +356,55 @@ test('carta de correcao: texto curto bloqueia; rejeitada nao consome numero; reg
     await page.locator('#nfe-cce-ok').click();
     await expect(linha(page).locator('.nfe-carta-item')).toHaveCount(2);
     expect(sefaz.eventos()[2].corpo.xml).toContain('<nSeqEvento>2</nSeqEvento>');
+});
+
+test('CC-e 573: a carta ja existe na SEFAZ, fica registrada sem XML, Ver carta funciona e a proxima e a nº 2', async ({ page }) => {
+    const dupCce = () => ({ json: { ok: true, resultado: 'duplicidade', tpEvento: '110110', chave: CHAVE, nSeq: 1, cStat: '573', xMotivo: 'Rejeicao: Duplicidade de evento', protocolo: '', dhRegEvento: '', xml_proc: null } });
+    const sefaz = await sefazFalsa(page, { evento: [dupCce, registrado] });
+    await abrirAutorizada(page);
+    await janelaNotas(page);
+    await linha(page).locator('.nfe-cce').click();
+    await page.locator('#nfe-cce-texto').fill(CORRECAO);
+    await page.locator('#nfe-cce-ok').click();
+    await expect(page.locator('#nfe-carta')).toHaveCount(0);
+    await expect(linha(page).locator('.nfe-carta-item[data-seq="1"]')).toContainText('sem o XML aqui');
+    const t = await tentativaLS(page);
+    expect(t.cces[0]).toMatchObject({ seq: 1, texto: CORRECAO, protocolo: '', xml_proc: '', confirmada_por_duplicidade: true });
+    expect((await lerLS(page, 'sc_nf'))[0].eventos.find(e => e.tipo === 'carta').detalhe).toContain('sem o XML aqui');
+    await linha(page).locator('.nfe-cce-ver').click();
+    await expect(page.locator('#doc-modal-paper')).toContainText(CORRECAO);
+    await page.locator('#doc-modal-topbar-actions .doc-modal-btn-close').click();
+    await page.locator('#nfse-hist .nfe-linha > .nf-acoes .nfe-cce').click();
+    await expect(page.locator('#nfe-cce-seq')).toContainText('Carta nº 2');
+    await page.locator('#nfe-cce-texto').fill('Segunda correcao do cadastro do cliente');
+    await page.locator('#nfe-cce-ok').click();
+    await expect(linha(page).locator('.nfe-carta-item')).toHaveCount(2);
+    expect(sefaz.eventos()[1].corpo.xml).toContain('<nSeqEvento>2</nSeqEvento>');
+});
+
+test('CC-e sem resposta: fica pendente e a proxima tentativa reusa o mesmo numero e o mesmo texto (travado)', async ({ page }) => {
+    const sefaz = await sefazFalsa(page, { evento: [desconhecido, registrado] });
+    await abrirAutorizada(page);
+    await janelaNotas(page);
+    await linha(page).locator('.nfe-cce').click();
+    await page.locator('#nfe-cce-texto').fill(CORRECAO);
+    await page.locator('#nfe-cce-ok').click();
+    await expect(page.locator('#nfe-carta')).toHaveCount(0);
+    await expect(linha(page).locator('.nfe-cce-pendente')).toContainText('nº 1');
+    expect((await tentativaLS(page)).cces).toBeUndefined();
+    await linha(page).locator('.nfe-cce').click();
+    await expect(page.locator('#nfe-cce-seq')).toContainText('Carta nº 1');
+    await expect(page.locator('#nfe-cce-retentativa')).toContainText('Nova tentativa');
+    await expect(page.locator('#nfe-cce-texto')).toHaveValue(CORRECAO);
+    await expect(page.locator('#nfe-cce-texto')).toHaveJSProperty('readOnly', true);
+    await page.locator('#nfe-cce-ok').click();
+    await expect(linha(page).locator('.nfe-carta-item')).toHaveCount(1);
+    const [a, b] = sefaz.eventos().map(c => c.corpo.xml);
+    expect(b).toContain('<nSeqEvento>1</nSeqEvento>');
+    expect(/<xCorrecao>[^<]+/.exec(b)[0]).toBe(/<xCorrecao>[^<]+/.exec(a)[0]);
+    const t = await tentativaLS(page);
+    expect(t.cce_pendente).toBeUndefined();
+    expect(t.cces).toHaveLength(1);
 });
 
 test('carta de correcao: 20 cartas ja registradas recusa a 21a sem enviar', async ({ page }) => {
