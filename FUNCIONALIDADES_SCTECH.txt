@@ -2943,7 +2943,25 @@ Configuração Fiscal (aba "🧾 Configuração Fiscal" de Configurar Empresa, a
     próximo número 1–999999999 (padrão 1), ambiente (Homologação padrão / Produção), finalidade
     (1 Normal, 2 Complementar, 3 Ajuste, 4 Devolução) e natureza da operação (até 60 caracteres).
     O cartão NF-e só fica ✔ com os dados fiscais completos e a natureza da operação preenchida.
-    Impostos, produtos, transporte, pagamento e envio à SEFAZ serão tratados nas próximas etapas
+    Impostos, transporte, pagamento e envio à SEFAZ serão tratados nas próximas etapas
+  - Configurar NF-e › Produtos fiscais (sc_empresa.produtos_fiscais): resumo ("3 produtos · 2 pendentes") e
+    botão "Gerenciar produtos fiscais" (área própria, com "← Voltar"). A lista traz Cortina sob medida (sempre),
+    uma "Persiana <Modelo>" para cada modelo do cadastro de persianas (criada sozinha ao abrir Configurar NF-e ou
+    a área, sem duplicar; se o modelo some do estoque o produto fica com o aviso "nenhuma persiana com este
+    modelo") e os produtos avulsos ("+ Novo produto fiscal", opcionalmente ligado a um material do estoque; só
+    o avulso pode ser excluído). Colunas: produto, tipo, NCM, CFOP, situação
+  - Formulário do produto: descrição na nota (até 120), unidade comercial (até 6) e tributável, NCM (8 dígitos),
+    CEST (7, opcional), origem 0–8, CFOP dentro (5xxx) e fora do estado (6xxx), ICMS (CSOSN para MEI/Simples;
+    CST para Simples com excesso de sublimite/Regime Normal; sem regime escolhido o produto fica pendente),
+    IPI opcional, CST de PIS e COFINS e IBS/CBS opcional (CST 3 dígitos + cClassTrib 6, os dois ou nenhum).
+    Os campos de alíquota só aparecem quando o código escolhido pede; códigos com substituição tributária
+    mostram "Os valores da substituição tributária são informados na emissão."
+  - NENHUM código ou alíquota vem preenchido. Situações: "⚠ Pendente" (falta ou formato errado, a lista aparece
+    no formulário), "⏳ Falta conferir" e "✔ Conferido" (caixa "Classificação conferida pelo contador", só
+    disponível sem pendências; grava quem e quando). Mudar qualquer campo fiscal, ou o regime da empresa,
+    tira o ✔. A persiana pode "Usar a classificação de" outro produto (um nível só); a situação é a dele
+  - O cartão "Configurar NF-e" mostra "⚠ N produto(s) fiscal(is) sem conferência" quando a natureza da
+    operação está preenchida mas há produtos pendentes ou sem conferência
   - "Configurações fiscais e emissão de NFS-e" pelo Emissor Nacional: configurada uma vez, usada
     por todas as emissões (a emissão em si vem nas próximas entregas). Fica em sc_empresa.fiscal
   - NADA vem preenchido com alíquota: campos numéricos começam vazios e o regime precisa ser escolhido

@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Configurar Empresa - SCTech</title>
     <link rel="icon" href="images/logo.png">
-    <link rel="stylesheet" href="css/style.css?v=20261239a">
+    <link rel="stylesheet" href="css/style.css?v=20261240a">
     <style>
         .logo-upload-area {
             border: 2px dashed var(--border);
@@ -439,7 +439,25 @@
             <div style="display:flex;gap:10px;align-items:center;margin-top:10px">
                 <button type="button" class="btn btn-primary" id="nfe-salvar" onclick="FiscalEmpresa.salvarNfe()">Salvar dados da emissão</button>
             </div>
-            <div class="nf-dica" style="margin-top:14px">Impostos e códigos fiscais dos produtos, transportadora e pagamento, e o envio à SEFAZ serão tratados nas próximas etapas.</div>
+            <h4 style="margin:18px 0 8px">Produtos fiscais</h4>
+            <div class="nf-dica" style="margin-bottom:8px">A classificação fiscal (NCM, CFOP, ICMS, PIS, COFINS...) de cada produto que sai na nota. Quem define os códigos é o contador.</div>
+            <div id="nfe-produtos-resumo" style="font-size:14px;margin-bottom:8px"></div>
+            <button type="button" class="btn btn-outline" id="nfe-gerenciar-produtos" onclick="mostrarAreaFiscal('nfe-produtos')">Gerenciar produtos fiscais</button>
+            <div class="nf-dica" style="margin-top:14px">Transportadora e pagamento, o cálculo dos impostos e o envio à SEFAZ serão tratados nas próximas etapas.</div>
+        </div>
+        </div>
+
+        <!-- NF-e: produtos fiscais (sc_empresa.produtos_fiscais) -->
+        <div id="fis-nfe-produtos" style="display:none">
+        <div class="card" style="max-width:960px">
+            <button type="button" class="btn btn-outline btn-sm" id="fis-voltar-produtos" onclick="mostrarAreaFiscal('nfe')">← Voltar</button>
+            <h3 style="margin:12px 0 6px;color:var(--primary)">Gerenciar produtos fiscais</h3>
+            <div class="nf-dica" style="margin-bottom:10px">A cortina sob medida e cada modelo de persiana do estoque aparecem aqui sozinhos. Nenhum código vem preenchido: o produto só fica ✔ depois de conferido pelo contador.</div>
+            <div id="pf-lista"></div>
+            <button type="button" class="btn btn-primary" id="pf-novo" style="margin-top:12px" onclick="ProdutosFiscais.novo()">+ Novo produto fiscal</button>
+        </div>
+        <div class="card" style="max-width:960px;display:none" id="pf-form-card">
+            <div id="pf-form"></div>
         </div>
         </div>
         </div>
@@ -602,53 +620,55 @@
         </div>
 
     </main>
-    <script src="js/etiquetas-core.js?v=20261239a"></script>
-    <script src="js/etiquetas-render.js?v=20261239a"></script>
-    <script src="js/cortina-desenho.js?v=20261239a"></script>
-    <script src="js/docs-layout-core.js?v=20261239a"></script>
-    <script src="js/galeria-core.js?v=20261239a"></script>
-    <script src="js/galeria-imagens.js?v=20261239a"></script>
-    <script src="js/financeiro-core.js?v=20261239a"></script>
-    <script src="js/caixa-core.js?v=20261239a"></script>
-    <script src="js/carrinho-core.js?v=20261239a"></script>
-    <script src="js/resultado-core.js?v=20261239a"></script>
-    <script src="js/fechamento-core.js?v=20261239a"></script>
-    <script src="js/simulador-core.js?v=20261239a"></script>
-    <script src="js/rotas-core.js?v=20261239a"></script>
-    <script src="js/endereco-core.js?v=20261239a"></script>
-    <script src="js/agenda-core.js?v=20261239a"></script>
-    <script src="js/notificacoes.js?v=20261239a"></script>
-    <script src="js/feriados-core.js?v=20261239a"></script>
-    <script src="js/fin-cat-core.js?v=20261239a"></script>
-    <script src="js/dre-core.js?v=20261239a"></script>
-    <script src="js/fluxo-core.js?v=20261239a"></script>
-    <script src="js/conciliacao-core.js?v=20261239a"></script>
-    <script src="js/fiscal-core.js?v=20261239a"></script>
-    <script src="js/fiscal.js?v=20261239a"></script>
-    <script src="js/mascaras-core.js?v=20261239a"></script>
-    <script src="js/mascaras.js?v=20261239a"></script>
-    <script src="js/bancos-base.js?v=20261239a"></script>
-    <script src="js/bancos-core.js?v=20261239a"></script>
-    <script src="js/boleto-core.js?v=20261239a"></script>
-    <script src="js/cliente-sync-core.js?v=20261239a"></script>
-    <script src="js/certificado-core.js?v=20261239a"></script>
-    <script src="js/certificado.js?v=20261239a"></script>
-    <script src="js/diag-core.js?v=20261239a"></script>
-    <script src="js/nfse-diagnostico.js?v=20261239a"></script>
-    <script src="js/nfse-envio-core.js?v=20261239a"></script>
-    <script src="js/nfse-servidor.js?v=20261239a"></script>
-    <script src="js/nfse-config-core.js?v=20261239a"></script>
-    <script src="js/fiscal-empresa-core.js?v=20261239a"></script>
-    <script src="js/nfse-config.js?v=20261239a"></script>
-    <script src="js/fiscal-empresa.js?v=20261239a"></script>
-    <script src="js/persianas-core.js?v=20261239a"></script>
-    <script src="js/app.js?v=20261239a"></script>
-    <script src="js/agenda.js?v=20261239a"></script>
-    <script src="js/rotas.js?v=20261239a"></script>
-    <script src="js/compartilhar-doc.js?v=20261239a"></script>
-    <script src="js/etiquetas-editor.js?v=20261239a"></script>
-    <script src="js/docs-layout-editor.js?v=20261239a"></script>
-    <script src="js/galeria-mostruario.js?v=20261239a"></script>
+    <script src="js/etiquetas-core.js?v=20261240a"></script>
+    <script src="js/etiquetas-render.js?v=20261240a"></script>
+    <script src="js/cortina-desenho.js?v=20261240a"></script>
+    <script src="js/docs-layout-core.js?v=20261240a"></script>
+    <script src="js/galeria-core.js?v=20261240a"></script>
+    <script src="js/galeria-imagens.js?v=20261240a"></script>
+    <script src="js/financeiro-core.js?v=20261240a"></script>
+    <script src="js/caixa-core.js?v=20261240a"></script>
+    <script src="js/carrinho-core.js?v=20261240a"></script>
+    <script src="js/resultado-core.js?v=20261240a"></script>
+    <script src="js/fechamento-core.js?v=20261240a"></script>
+    <script src="js/simulador-core.js?v=20261240a"></script>
+    <script src="js/rotas-core.js?v=20261240a"></script>
+    <script src="js/endereco-core.js?v=20261240a"></script>
+    <script src="js/agenda-core.js?v=20261240a"></script>
+    <script src="js/notificacoes.js?v=20261240a"></script>
+    <script src="js/feriados-core.js?v=20261240a"></script>
+    <script src="js/fin-cat-core.js?v=20261240a"></script>
+    <script src="js/dre-core.js?v=20261240a"></script>
+    <script src="js/fluxo-core.js?v=20261240a"></script>
+    <script src="js/conciliacao-core.js?v=20261240a"></script>
+    <script src="js/fiscal-core.js?v=20261240a"></script>
+    <script src="js/fiscal.js?v=20261240a"></script>
+    <script src="js/mascaras-core.js?v=20261240a"></script>
+    <script src="js/mascaras.js?v=20261240a"></script>
+    <script src="js/bancos-base.js?v=20261240a"></script>
+    <script src="js/bancos-core.js?v=20261240a"></script>
+    <script src="js/boleto-core.js?v=20261240a"></script>
+    <script src="js/cliente-sync-core.js?v=20261240a"></script>
+    <script src="js/certificado-core.js?v=20261240a"></script>
+    <script src="js/certificado.js?v=20261240a"></script>
+    <script src="js/diag-core.js?v=20261240a"></script>
+    <script src="js/nfse-diagnostico.js?v=20261240a"></script>
+    <script src="js/nfse-envio-core.js?v=20261240a"></script>
+    <script src="js/nfse-servidor.js?v=20261240a"></script>
+    <script src="js/nfse-config-core.js?v=20261240a"></script>
+    <script src="js/fiscal-empresa-core.js?v=20261240a"></script>
+    <script src="js/nfse-config.js?v=20261240a"></script>
+    <script src="js/fiscal-empresa.js?v=20261240a"></script>
+    <script src="js/produtos-fiscais-core.js?v=20261240a"></script>
+    <script src="js/produtos-fiscais.js?v=20261240a"></script>
+    <script src="js/persianas-core.js?v=20261240a"></script>
+    <script src="js/app.js?v=20261240a"></script>
+    <script src="js/agenda.js?v=20261240a"></script>
+    <script src="js/rotas.js?v=20261240a"></script>
+    <script src="js/compartilhar-doc.js?v=20261240a"></script>
+    <script src="js/etiquetas-editor.js?v=20261240a"></script>
+    <script src="js/docs-layout-editor.js?v=20261240a"></script>
+    <script src="js/galeria-mostruario.js?v=20261240a"></script>
     <script>
         document.addEventListener('DOMContentLoaded', function() {
             carregarEmpresaConfigs();

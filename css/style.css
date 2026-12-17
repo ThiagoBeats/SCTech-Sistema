@@ -3457,3 +3457,13 @@ html[data-theme="dark"] .kanban-card-valor { color: #3DD598; }
 .fis-cartao-estado { font-size: 13px; }
 .fis-cartao-estado.fis-ok { color: #1a9d4d; }
 .fis-cartao-estado.fis-pend { color: #e08a00; }
+
+/* Produtos fiscais (Configurar NF-e) */
+.pf-tabela { width: 100%; border-collapse: collapse; font-size: 13px; }
+.pf-tabela th, .pf-tabela td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #eee; vertical-align: top; }
+.pf-sit { font-weight: 600; white-space: nowrap; }
+.pf-sit-pendente { color: #F43927; }
+.pf-sit-falta { color: #e08a00; }
+.pf-sit-ok { color: #1a9d4d; }
+.pf-sec { margin: 14px 0 6px; }
+.pf-check { display: flex; gap: 8px; align-items: center; font-size: 14px; margin: 6px 0; }
