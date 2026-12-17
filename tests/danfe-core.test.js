@@ -1,0 +1,207 @@
+'use strict';
+// DANFE a partir do nfeProc autorizado: leitura por texto, CODE-128C (decodifica de volta a chave), paginacao e HTML.
+const test = require('node:test');
+const assert = require('node:assert');
+const D = require('../js/danfe-core.js');
+const X = require('../js/nfe-xml-core.js');
+const N = require('../js/nota-pedido-core.js');
+const P = require('../js/produtos-fiscais-core.js');
+
+// ---------- fixtures (valores de teste) ----------
+const base = (extra) => Object.assign({
+    id: 'cortina', tipo: 'cortina', nome: 'Cortina sob medida', descricao: 'Cortina', unidade: 'UN', ncm: '63039200', origem: '0',
+    cfop_interno: '5102', cfop_externo: '6102', icms_cod: '102', pis_cst: '49', cofins_cst: '49', cativ_sn: '01'
+}, extra);
+const estadoCom = (regime, ...itens) => {
+    const todos = { itens: itens.map(P.normalizarItem) };
+    return { itens: todos.itens.map(i => i.usa_produto ? i : P.conferir(i, 'teste', new Date('2026-12-17T10:00:00Z'), todos, regime)) };
+};
+const TRIB = { ind_pres: '1', p_cbs: '0,9', p_ibs_uf: '0,1', p_ibs_mun: '0' };
+const empresa = (regime, item) => ({
+    cnpj: '11222333000181', razao_social: 'Cortinas LTDA', nome_fantasia: 'Cortinas', cep: '01001000', logradouro: 'Rua A', numero: '10', bairro: 'Centro',
+    cidade: 'Sao Paulo', uf: 'SP', municipio_ibge: '3550308', inscricao_estadual: '123456789012', regime,
+    nfe: { natureza_operacao: 'Venda de mercadoria', emite: true, trib: TRIB }, produtos_fiscais: estadoCom(regime, item)
+});
+const DEST = { nome: 'Maria da Silva', doc: '529.982.247-25', ie: '', cep: '01001-000', rua: 'Rua B', numero: '5', complemento: '', bairro: 'Centro', cidade: 'Sao Paulo', uf: 'SP', ibge: '3550308' };
+const amb = (nome, v) => ({ amb: nome, largura: 2, altura: 2.5, tecidos: [{ total_material: v }] });
+const PEDIDO = { id: 7, valor: 4500, maoObra: 600, desconto_valor: 500, ambientes: [amb('Sala', 1000), amb('Quarto', 3000)], itens: [{ materialId: 'm1', nome: 'Trilho', quantidade: 1, unidade: 'un', subtotal: 400 }] };
+const DH = new Date('2026-12-17T13:00:00Z');
+
+// nfeProc fictício: NFe montada pelo sistema (+ assinatura de enfeite) + protNFe
+function proc(regime, item, { tpAmb = '2', cStat = '100', semProt = false } = {}) {
+    const emp = empresa(regime, item);
+    const montagem = N.montar({ pedido: PEDIDO, empresa: emp, destinatario: DEST });
+    const r = X.montar({ montagem, destinatario: DEST, pedidoId: 7, empresa: emp, numero: 12, serie: 1, cnf: '40123456', dhEmi: DH,
+        ambiente: tpAmb === '1' ? 'producao' : 'homologacao', pagamento: { tPag: '01' }, frete: { modFrete: '9' }, versao: '1.0.0' });
+    assert.ok(r.ok, JSON.stringify(r.erros));
+    const sig = '<Signature xmlns="http://www.w3.org/2000/09/xmldsig#"><SignedInfo><Reference URI="#NFe' + r.chave + '"/></SignedInfo><SignatureValue>AAAA</SignatureValue></Signature>';
+    const nfe = r.xml.replace('</infNFe></NFe>', '</infNFe>' + sig + '</NFe>');
+    const prot = '<protNFe versao="4.00"><infProt><tpAmb>' + tpAmb + '</tpAmb><verAplic>X</verAplic><chNFe>' + r.chave + '</chNFe><dhRecbto>2026-12-17T10:00:05-03:00</dhRecbto>'
+        + '<nProt>135260000000001</nProt><digVal>abc=</digVal><cStat>' + cStat + '</cStat><xMotivo>Autorizado o uso da NF-e</xMotivo></infProt></protNFe>';
+    const xml = '<?xml version="1.0" encoding="UTF-8"?><nfeProc versao="4.00" xmlns="http://www.portalfiscal.inf.br/nfe">' + nfe + (semProt ? '' : prot) + '</nfeProc>';
+    return { xml, chave: r.chave };
+}
+
+// ---------- decodificador independente (inverte a tabela) ----------
+function decodificar(modulos) {
+    const inv = new Map(D.PADROES.map((p, v) => [p, v]));
+    const larguras = [];
+    for (let i = 0; i < modulos.length;) { let j = i; while (j < modulos.length && modulos[j] === modulos[i]) j++; larguras.push(j - i); i = j; }
+    const valores = [];
+    for (let i = 0; i < larguras.length;) {
+        const seis = larguras.slice(i, i + 6).join('');
+        let v = inv.get(seis);
+        if (v === 106) { valores.push(106); i += 7; break; }
+        if (v === undefined) { const sete = larguras.slice(i, i + 7).join(''); v = inv.get(sete); assert.strictEqual(v, 106); valores.push(v); i += 7; break; }
+        valores.push(v); i += 6;
+    }
+    return valores;
+}
+
+test('tabela CODE-128: 107 padroes unicos, cada um somando 11 modulos (stop 13)', () => {
+    assert.strictEqual(D.PADROES.length, 107);
+    assert.strictEqual(new Set(D.PADROES).size, 107);
+    D.PADROES.forEach((p, v) => assert.strictEqual(Array.from(p).reduce((s, w) => s + Number(w), 0), v === 106 ? 13 : 11, 'padrao ' + v));
+    assert.strictEqual(D.PADROES[0], '212222');
+    assert.strictEqual(D.PADROES[105], '211232');
+    assert.strictEqual(D.PADROES[106], '2331112');
+});
+
+test('code128c("12345678"): start C, pares, checksum modulo 103 e stop', () => {
+    const c = D.code128c('12345678');
+    const cs = (105 + 12 * 1 + 34 * 2 + 56 * 3 + 78 * 4) % 103;
+    assert.deepStrictEqual(c.valores, [105, 12, 34, 56, 78, cs, 106]);
+    assert.strictEqual(cs, 47);
+    assert.match(c.modulos, /^[01]+$/);
+    assert.strictEqual(c.modulos.length, 11 * 6 + 13);
+    assert.throws(() => D.code128c('123'), /par/);
+});
+
+test('code128c da chave de 44 digitos decodifica de volta para a chave', () => {
+    const { chave } = proc('simples', base());
+    assert.strictEqual(chave.length, 44);
+    const c = D.code128c(chave);
+    const v = decodificar(c.modulos);
+    assert.deepStrictEqual(v, c.valores);
+    assert.strictEqual(v[0], 105);
+    assert.strictEqual(v[v.length - 1], 106);
+    const pares = v.slice(1, -2);
+    assert.strictEqual(pares.map(n => String(n).padStart(2, '0')).join(''), chave);
+    let soma = 105; pares.forEach((n, i) => { soma += n * (i + 1); });
+    assert.strictEqual(v[v.length - 2], soma % 103);
+    const svg = D.barrasSvg(chave, { altura: 40 });
+    assert.match(svg, /^<svg /);
+    assert.match(svg, /viewBox="0 0 (\d+) 40"/);
+    assert.strictEqual(Number(/viewBox="0 0 (\d+)/.exec(svg)[1]), c.modulos.length + 20);   // zona de silencio de 10 modulos de cada lado
+});
+
+test('lerNfeProc: dados da NF-e Simples autorizada', () => {
+    const { xml, chave } = proc('simples', base());
+    const d = D.lerNfeProc(xml);
+    assert.ok(d);
+    assert.strictEqual(d.chave, chave);
+    assert.strictEqual(d.tpAmb, '2');
+    assert.strictEqual(d.tpNF, '1');
+    assert.strictEqual(d.numero, '12');
+    assert.strictEqual(d.serie, '1');
+    assert.strictEqual(d.natOp, 'Venda de mercadoria');
+    assert.deepStrictEqual(d.protocolo, { nProt: '135260000000001', dhRecbto: '2026-12-17T10:00:05-03:00' });
+    assert.strictEqual(d.emit.CNPJ, '11222333000181');
+    assert.strictEqual(d.emit.xNome, 'Cortinas LTDA');
+    assert.strictEqual(d.emit.IE, '123456789012');
+    assert.strictEqual(d.emit.xMun, 'Sao Paulo');
+    assert.strictEqual(d.dest.doc, '52998224725');
+    assert.ok(d.itens.length >= 1);
+    const i = d.itens[0];
+    assert.strictEqual(i.cst, '102');
+    assert.match(i.CFOP, /^5\d{3}$/);
+    assert.strictEqual(i.NCM, '63039200');
+    assert.ok(Number(i.vProd) > 0 && Number(i.qCom) > 0);
+    assert.strictEqual(d.total.vNF.length > 0, true);
+    assert.strictEqual(d.transp.modFrete, '9');
+    assert.strictEqual(d.infCpl, 'Pedido #7');
+});
+
+test('lerNfeProc: Regime Normal mostra origem+CST (000) e ICMS', () => {
+    const { xml } = proc('normal', base({ icms_cod: '00', icms_aliq: '18', ibscbs_cst: '000', cclasstrib: '000001', pis_cst: '01', pis_aliq: '0,65', cofins_cst: '01', cofins_aliq: '3' }));
+    const d = D.lerNfeProc(xml);
+    assert.ok(d);
+    assert.strictEqual(d.itens[0].cst, '000');
+    assert.strictEqual(d.itens[0].pICMS, '18.0000');
+    assert.ok(Number(d.itens[0].vICMS) > 0);
+});
+
+test('lerNfeProc: null sem protNFe, com cStat que nao autoriza ou com lixo', () => {
+    assert.strictEqual(D.lerNfeProc(proc('simples', base(), { semProt: true }).xml), null);
+    assert.strictEqual(D.lerNfeProc(proc('simples', base(), { cStat: '110' }).xml), null);
+    assert.ok(D.lerNfeProc(proc('simples', base(), { cStat: '150' }).xml));
+    assert.strictEqual(D.lerNfeProc(''), null);
+    assert.strictEqual(D.lerNfeProc(null), null);
+    assert.strictEqual(D.lerNfeProc('<a>b</a>'), null);
+    assert.strictEqual(D.danfeHtml(proc('simples', base(), { semProt: true }).xml), '');
+});
+
+test('paginar: 60 itens -> 3 paginas, nada perdido nem repetido', () => {
+    const itens = Array.from({ length: 60 }, (_, i) => i);
+    const p = D.paginar(itens, { primeira: 18, demais: 36 });
+    assert.strictEqual(p.length, 3);
+    assert.deepStrictEqual(p.map(x => x.length), [18, 36, 6]);
+    assert.deepStrictEqual([].concat(...p), itens);
+    assert.deepStrictEqual(D.paginar([], { primeira: 5, demais: 5 }), [[]]);
+    assert.strictEqual(D.paginar([1, 2, 3], { primeira: 5, demais: 5 }).length, 1);
+    const pad = D.paginar(itens);
+    assert.deepStrictEqual([].concat(...pad), itens);
+});
+
+test('danfeHtml: textos, chave agrupada, folha, tarja de homologacao e CSOSN', () => {
+    const { xml, chave } = proc('simples', base());
+    const h = D.danfeHtml(xml, { logo: '' });
+    assert.match(h, />DANFE</);
+    assert.ok(h.includes('Documento Auxiliar da Nota Fiscal Eletrônica'));
+    assert.ok(h.includes('0 - Entrada') && h.includes('1 - Saída'));
+    assert.ok(h.includes(chave.replace(/(\d{4})(?=\d)/g, '$1 ')));
+    assert.ok(h.includes('Folha 1/1'));
+    assert.ok(h.includes('Nº 000.000.012'));
+    assert.ok(h.includes('SEM VALOR FISCAL — AMBIENTE DE HOMOLOGAÇÃO'));
+    assert.ok(h.includes(D.FRASE_CONSULTA));
+    assert.ok(h.includes('RECEBEMOS DE Cortinas LTDA'));
+    assert.ok(h.includes('135260000000001'));
+    assert.ok(h.includes('17/12/2026'));
+    assert.ok(/<td[^>]*>102<\/td>/.test(h), 'CSOSN na coluna CST');
+    assert.ok(h.includes('<svg'));
+    const prod = D.danfeHtml(proc('simples', base(), { tpAmb: '1' }).xml);
+    assert.ok(!prod.includes('SEM VALOR FISCAL'));
+    assert.ok(prod.includes('Folha 1/1'));
+});
+
+test('danfeHtml: Regime Normal mostra origem+CST na coluna CST', () => {
+    const h = D.danfeHtml(proc('normal', base({ icms_cod: '00', icms_aliq: '18', ibscbs_cst: '000', cclasstrib: '000001', pis_cst: '01', pis_aliq: '0,65', cofins_cst: '01', cofins_aliq: '3' })).xml);
+    assert.ok(/<td[^>]*>000<\/td>/.test(h));
+});
+
+test('danfeHtml: descricao com & < e acento sai escapada e correta; logo so se for imagem segura', () => {
+    let { xml } = proc('simples', base());
+    xml = xml.replace(/<xProd>[^<]*<\/xProd>/, '<xProd>Tecido A&amp;B &lt;linho&gt; cortina ção</xProd>');
+    const d = D.lerNfeProc(xml);
+    assert.strictEqual(d.itens[0].xProd, 'Tecido A&B <linho> cortina ção');
+    const h = D.danfeHtml(xml);
+    assert.ok(h.includes('Tecido A&amp;B &lt;linho&gt; cortina ção'));
+    assert.ok(!h.includes('<linho>'));
+    assert.ok(!D.danfeHtml(xml, { logo: 'javascript:alert(1)' }).includes('javascript:'));
+    assert.ok(D.danfeHtml(xml, { logo: 'data:image/png;base64,iVBORw0KGgo=' }).includes('<img src="data:image/png;base64,iVBORw0KGgo="'));
+});
+
+test('danfeHtml: 60 itens -> 3 folhas, cabecalho repetido, nenhuma linha perdida', () => {
+    let { xml } = proc('simples', base());
+    const det = /<det nItem="1">[\s\S]*?<\/det>/.exec(xml)[0];
+    const muitos = Array.from({ length: 60 }, (_, i) => det.replace('nItem="1"', 'nItem="' + (i + 1) + '"').replace(/<cProd>[^<]*<\/cProd>/, '<cProd>P' + String(i + 1).padStart(3, '0') + '</cProd>')).join('');
+    xml = xml.replace(/<det nItem=[\s\S]*<\/det>/, muitos);   // troca todos os itens originais pelos 60
+    assert.strictEqual(D.lerNfeProc(xml).itens.length, 60);
+    const h = D.danfeHtml(xml);
+    assert.strictEqual((h.match(/<section class="danfe-folha"/g) || []).length, 3);
+    ['Folha 1/3', 'Folha 2/3', 'Folha 3/3'].forEach(t => assert.strictEqual(h.split(t).length - 1, 1, t));
+    assert.strictEqual(h.split('>DANFE<').length - 1, 3);                      // cabecalho repetido
+    assert.strictEqual(h.split('SEM VALOR FISCAL — AMBIENTE').length - 1, 4);   // tarja nas 3 folhas + aviso em dados adicionais
+    for (let i = 1; i <= 60; i++) assert.strictEqual(h.split('>P' + String(i).padStart(3, '0') + '<').length - 1, 1, 'item ' + i);
+    assert.strictEqual(h.split('RECEBEMOS DE').length - 1, 1);                 // canhoto so na 1a folha
+});
