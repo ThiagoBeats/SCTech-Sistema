@@ -220,3 +220,77 @@ test('historico fica limitado a 20', () => {
     for (let i = 0; i < 40; i++) E.aplicarRetorno(t, { resultado: 'rejeitada', cStat: 225 }, T0 + i);
     assert.strictEqual(t.historico.length, 20);
 });
+
+// ---------- fix round 1 ----------
+test('539 em loop: duplicidade -> consulta inexistente (>=5 min) -> conflito (sem reenvio nem numero novo) -> resolverManual -> novo', () => {
+    const ped = {};
+    const t = E.iniciar(ped, dados(50), T0);
+    E.aplicarRetorno(t, { resultado: 'duplicidade', cStat: 539, xMotivo: 'Duplicidade' }, T0 + 1);
+    assert.strictEqual(E.aplicarConsulta(t, { situacao: 'inexistente' }, T0 + 1000).cedo, true);
+    const r = E.aplicarConsulta(t, { situacao: 'inexistente', cStat: 217 }, T0 + 1 + MIN5);
+    assert.deepStrictEqual([r.mudou, t.status, t.mensagem], [true, 'conflito', E.MSG_CONFLITO]);
+    assert.match(t.mensagem, /Peça ao administrador para liberar um número novo/);
+    assert.strictEqual(E.decidir(ped, ctx({ agora: T0 + 1e9 })).acao, 'conflito');
+    assert.strictEqual(E.decidir(ped, ctx({ agora: T0 + 1e9, serie: '2' })).acao, 'conflito');
+    assert.strictEqual(E.iniciar(ped, dados(50), T0 + 1e9), null);
+    assert.strictEqual(E.aplicarConsulta(t, { situacao: 'inexistente' }, T0 + 1e9).mudou, false);
+    assert.strictEqual(E.podeResolver(t, T0 + 2 + MIN5).ok, true);
+    assert.strictEqual(E.resolverManual(t, { motivo: 'abc', usuario: 'Ana' }, T0 + MIN5 + 5).ok, false);
+    assert.strictEqual(t.status, 'conflito');
+    assert.strictEqual(E.resolverManual(t, { motivo: 'Numero ja usado por outro sistema', usuario: 'Ana' }, T0 + MIN5 + 6).ok, true);
+    assert.deepStrictEqual([t.status, t.status_antes, t.resolucao.por, t.historico[t.historico.length - 1].status], ['resolvida_manual', 'conflito', 'Ana', 'resolvida_manual']);
+    assert.strictEqual(E.decidir(ped, ctx({ agora: T0 + 2 * MIN5 })).acao, 'novo');
+    assert.strictEqual(E.iniciar(ped, dados(50), T0 + 2 * MIN5), null);
+    // duplicidade seguida de outro resultado limpa a marca: inexistente comum vira nao_enviada
+    const q = {};
+    const u = E.iniciar(q, dados(51), T0);
+    E.aplicarRetorno(u, { resultado: 'duplicidade', cStat: 204 }, T0);
+    E.aplicarRetorno(u, { resultado: 'desconhecido' }, T0 + 1);
+    E.aplicarConsulta(u, { situacao: 'inexistente' }, T0 + 1 + MIN5);
+    assert.strictEqual(u.status, 'nao_enviada');
+});
+
+test('resolverManual em desconhecido preso: 5 min e motivo; recusa em enviando recente e em finais', () => {
+    const ped = {};
+    const t = E.iniciar(ped, dados(60), T0);
+    E.aplicarRetorno(t, { resultado: 'desconhecido' }, T0);
+    const cedo = E.resolverManual(t, { motivo: 'motivo valido', usuario: 'x' }, T0 + MIN5 - 1);
+    assert.deepStrictEqual([cedo.ok, cedo.erro, t.status], [false, E.MSG_AGUARDE_5, 'desconhecido']);
+    assert.strictEqual(E.resolverManual(t, { motivo: ' ', usuario: 'x' }, T0 + MIN5).ok, false);
+    assert.strictEqual(E.resolverManual(t, { motivo: 'motivo valido', usuario: 'x' }, T0 + MIN5).ok, true);
+    assert.strictEqual(E.decidir(ped, ctx({ agora: T0 + MIN5 + 1 })).acao, 'novo');
+    const a = E.iniciar({}, dados(61), T0);
+    E.aplicarRetorno(a, { resultado: 'autorizada' }, T0);
+    assert.strictEqual(E.resolverManual(a, { motivo: 'motivo valido', usuario: 'x' }, T0 + MIN5).ok, false);
+    const r = E.iniciar({}, dados(62), T0);
+    E.aplicarRetorno(r, { resultado: 'rejeitada', cStat: 225 }, T0);
+    assert.strictEqual(E.podeResolver(r, T0 + MIN5).ok, false);
+});
+
+test('erros anteriores ao envio (todos os codigos de servidor/nfe.js) viram nao_enviada; so codigo desconhecido fica desconhecido', () => {
+    for (const erro of ['xml_invalido', 'cnpj_diferente', 'certificado_nao_carregado', 'producao_bloqueada', 'uf_invalida', 'ambiente', 'chave', 'json']) {
+        const ped = {};
+        const t = E.iniciar(ped, dados(70), T0);
+        E.aplicarRetorno(t, { ok: false, erro }, T0 + 1);
+        assert.strictEqual(t.status, 'nao_enviada', erro);
+        assert.ok(!t.incerta, erro);
+        assert.strictEqual(E.decidir(ped, ctx({ agora: T0 + 2 })).acao, 'reusar', erro);
+    }
+    for (const erro of ['interno', 'codigo_novo']) {
+        const t = E.iniciar({}, dados(71), T0);
+        E.aplicarRetorno(t, { ok: false, erro }, T0 + 1);
+        assert.strictEqual(t.status, 'desconhecido', erro);
+    }
+});
+
+test('aplicarRetorno nao rebaixa desfecho final (autorizada, denegada, cancelada, conflito, resolvida_manual)', () => {
+    for (const st of ['autorizada', 'denegada', 'cancelada', 'conflito', 'resolvida_manual']) {
+        const t = E.iniciar({}, dados(80), T0);
+        t.status = st; t.protocolo = 'P';
+        const antes = JSON.stringify(t);
+        for (const r of [{ resultado: 'rejeitada', cStat: 225 }, { resultado: 'desconhecido' }, { ok: false, erro: 'xml_invalido' }, { resultado: 'autorizada' }]) {
+            E.aplicarRetorno(t, r, T0 + 99);
+            assert.strictEqual(JSON.stringify(t), antes, st);
+        }
+    }
+});
