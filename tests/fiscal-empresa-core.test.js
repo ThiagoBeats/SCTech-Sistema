@@ -106,7 +106,9 @@ test('aplicarNaEmpresa: endereco so quando vazio; fiscal criado se ha dados', ()
 });
 
 test('normalizarNfe / validarNfe', () => {
-    assert.deepStrictEqual(F.normalizarNfe({}), { modelo: '55', serie: 1, proximo_numero: 1, ambiente: 'homologacao', finalidade: '1', natureza_operacao: '' });
+    assert.deepStrictEqual(F.normalizarNfe({}), { modelo: '55', serie: 1, proximo_numero: 1, ambiente: 'homologacao', finalidade: '1', natureza_operacao: '', emite: false });
+    assert.strictEqual(F.normalizarNfe({ emite: true }).emite, true);
+    assert.strictEqual(F.normalizarNfe({ emite: 'true' }).emite, false);
     assert.deepStrictEqual(F.validarNfe(F.normalizarNfe({ natureza_operacao: 'Venda' })), []);
     assert.ok(F.validarNfe(F.normalizarNfe({ serie: '1000' })).length >= 1);
     assert.ok(F.validarNfe(F.normalizarNfe({ serie: 'abc' })).length >= 1);

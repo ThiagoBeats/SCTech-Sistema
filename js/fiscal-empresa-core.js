@@ -119,7 +119,8 @@
             proximo_numero: inteiro(x.proximo_numero, 1),
             ambiente: x.ambiente === 'producao' ? 'producao' : 'homologacao',
             finalidade: FINALIDADES.some(f => f.v === t(x.finalidade)) ? t(x.finalidade) : '1',
-            natureza_operacao: t(x.natureza_operacao)
+            natureza_operacao: t(x.natureza_operacao),
+            emite: x.emite === true
         };
     }
     function validarNfe(n) {
