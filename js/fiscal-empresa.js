@@ -236,7 +236,7 @@
         if (!box) return;
         const c = contingenciaGravada();
         if (c) {
-            box.innerHTML = '<div id="cont-estado" class="nf-dica" style="color:#e08a00;font-weight:600;margin-bottom:8px">Em contingência ligada</div>'
+            box.innerHTML = '<div id="cont-estado" class="nf-dica" style="color:#e08a00;font-weight:600;margin-bottom:8px">Contingência ligada</div>'
                 + '<div style="font-size:14px;line-height:1.6"><div>Servidor: <strong id="cont-tipo">' + esc(c.tipo) + '</strong></div>'
                 + '<div>Desde: <strong id="cont-desde">' + esc(dataHoraBr(c.dh_entrada)) + '</strong></div>'
                 + '<div>Justificativa: <span id="cont-just">' + esc(c.justificativa) + '</span></div></div>'
