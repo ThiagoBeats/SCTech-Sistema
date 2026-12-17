@@ -35,7 +35,7 @@ Configurar NFS-e e Configurar NF-e.
 ## Dados (uma base só: `sc_empresa`, já no backup)
 - Compartilhados no topo de `sc_empresa`: `cnpj`, `razao_social`, `nome_fantasia`, `cidade` (município), `uf` (os de hoje)
   + novos `cep`, `logradouro`, `numero`, `complemento`, `bairro`, `municipio_ibge`, `inscricao_estadual`,
-  `inscricao_municipal`, `regime_fiscal` ('mei' | 'simples' | 'simples_excesso' | 'normal').
+  `inscricao_municipal`, `regime` ('mei' | 'simples' | 'simples_excesso' | 'normal').
 - CNPJ, razão e fantasia são os mesmos campos da aba Dados da Empresa: editar em qualquer uma muda os dois.
 - **Aproveitamento automático:** enquanto um campo novo estiver vazio, vale o que já existe — CEP, IBGE, município,
   UF e inscrição municipal de `sc_empresa.fiscal` (NFS-e); regime a partir de `fiscal.op_simples`
