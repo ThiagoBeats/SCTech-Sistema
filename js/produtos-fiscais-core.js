@@ -100,7 +100,7 @@
         };
         if (!achar(e, 'cortina')) novo('cortina', 'cortina', 'Cortina sob medida', '');
         (Array.isArray(modelos) ? modelos : []).forEach(m => {
-            const chave = t(m && m.chave);
+            const chave = chaveModelo(m && (m.chave || m.rotulo));
             if (chave && !achar(e, 'pers:' + chave)) novo('pers:' + chave, 'persiana', t(m.rotulo) || nomeModelo(chave), chave);
         });
         return { estado: e, mudou };

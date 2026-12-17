@@ -51,7 +51,15 @@
         const nfseOk = dadosOk && !!(raiz.NfseConfig && raiz.NfseConfig.pronto());
         cartao('fis-estado-nfse', nfseOk, nfseOk ? 'Pronta para emitir' : (dadosOk ? 'Falta configurar' : 'Dados fiscais pendentes'));
         const nfeOk = dadosOk && !!String(((lerEmpresa().nfe) || {}).natureza_operacao || '').trim();
-        cartao('fis-estado-nfe', nfeOk, nfeOk ? 'Dados da emissão completos' : (dadosOk ? 'Falta a natureza da operação' : 'Dados fiscais pendentes'));
+        // produtos fiscais ainda sem conferencia do contador (so o que ja foi gravado; abrir Configurar NF-e cria a lista)
+        let semConf = 0;
+        const PFC = raiz.ProdutosFiscaisCore;
+        if (nfeOk && PFC) {
+            const r = PFC.resumo(PFC.normalizarEstado(lerEmpresa().produtos_fiscais), FC.dadosFiscais(lerEmpresa()).regime);
+            semConf = r.pendentes + r.falta_conferir;
+        }
+        if (nfeOk && semConf > 0) cartao('fis-estado-nfe', false, semConf + ' produto(s) fiscal(is) sem conferência');
+        else cartao('fis-estado-nfe', nfeOk, nfeOk ? 'Dados da emissão completos' : (dadosOk ? 'Falta a natureza da operação' : 'Dados fiscais pendentes'));
     }
 
     // ---------- NF-e: dados da emissao ----------
@@ -154,11 +162,12 @@
 
     // ---------- areas ----------
     function mostrarAreaFiscal(area) {
-        if (!['inicio', 'nfse', 'nfe'].includes(area)) area = 'inicio';
-        const alvo = { inicio: 'fis-dados', nfse: 'fis-nfse', nfe: 'fis-nfe' };
+        if (!['inicio', 'nfse', 'nfe', 'nfe-produtos'].includes(area)) area = 'inicio';
+        const alvo = { inicio: 'fis-dados', nfse: 'fis-nfse', nfe: 'fis-nfe', 'nfe-produtos': 'fis-nfe-produtos' };
         Object.keys(alvo).forEach(a => { const e = el(alvo[a]); if (e) e.style.display = a === area ? '' : 'none'; });
         if (area === 'nfse' && raiz.NfseConfig) raiz.NfseConfig.atualizar();
-        if (area === 'nfe') preencherNfe();
+        if (area === 'nfe') { preencherNfe(); if (raiz.ProdutosFiscais) raiz.ProdutosFiscais.atualizarResumo(); }
+        if (area === 'nfe-produtos' && raiz.ProdutosFiscais) raiz.ProdutosFiscais.abrir();
         if (area === 'inicio') atualizarCartoes();
         if (typeof window.scrollTo === 'function') window.scrollTo(0, 0);
     }

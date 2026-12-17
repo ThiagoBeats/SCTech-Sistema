@@ -43,6 +43,13 @@ test('normalizarEstado: campos ausentes viram vazio', () => {
     assert.strictEqual(e.itens[0].conferido, null);
 });
 
+test('sincronizar: normaliza a chave do modelo (minuscula, acento, espaco)', () => {
+    const a = P.sincronizar(null, [{ chave: ' rôlo ', rotulo: 'Persiana Rolô' }]);
+    assert.ok(a.estado.itens.some(i => i.id === 'pers:ROLO' && i.chave === 'ROLO'));
+    const b = P.sincronizar(a.estado, [{ chave: 'ROLO', rotulo: 'Persiana Rolô' }, { rotulo: 'Double Vision' }]);
+    assert.deepStrictEqual(b.estado.itens.map(i => i.id).sort(), ['cortina', 'pers:DOUBLE VISION', 'pers:ROLO']);
+});
+
 test('sincronizar: cria cortina e persianas, idempotente, nao toca nos existentes', () => {
     const mods = P.modelosDasPersianas([{ modelo: 'ROLÔ' }, { modelo: 'Rolô' }]);
     const a = P.sincronizar(null, mods);

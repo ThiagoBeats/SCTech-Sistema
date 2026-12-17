@@ -257,5 +257,6 @@ test('cartao NF-e: dados completos sem natureza = aviso; com natureza = ok', asy
     await page.locator('#nfe-natureza').fill('Venda de mercadoria');
     await page.locator('#nfe-salvar').click();
     await page.locator('#fis-voltar-nfe').click();
-    await expect(page.locator('#fis-estado-nfe')).toContainText('✔');
+    // abrir Configurar NF-e criou a cortina (produto fiscal pendente): a natureza esta ok, falta a conferencia dos produtos
+    await expect(page.locator('#fis-estado-nfe')).toContainText('⚠ 1 produto(s) fiscal(is) sem conferência');
 });
