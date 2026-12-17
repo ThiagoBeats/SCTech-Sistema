@@ -34,3 +34,7 @@ Pendências pequenas fora do Financeiro, para revisar quando o usuário pedir.
 - [x] Tema escuro: outras telas e janelas ainda têm cores claras fixas no estilo da linha (como o Balanço tinha); revisar tela a tela. (Resolvido: cores claras fixas viraram variáveis de CSS com valor escuro (`--surface-2`, `--info-bg`, `--danger-bg`, `--warn-bg`, `--ok-bg` etc.); documentos e PDF (proposta, OS, pedido de compra, relatórios, etiquetas) continuam claros de propósito, inclusive dentro da janela de documento. Teste em `pendencias-gerais-tema-escuro.spec.js`.)
 - [x] Balanço: dois itens com o mesmo nome (ex.: um tecido e um material) — o nome puxa o código do primeiro que achar.
 - (15/12/2026) Teste e2e financeiro-pendencias-r3-fase0.spec.js:288 (estorno, exportar e importar) falha de vez em quando (falhou varias vezes em 15/12, inclusive na base da entrega 1, e passou na bateria completa da entrega 3) — nao vem das persianas; investigar (possivel dependencia de horario/data).
+
+## NF-e parte 3 (nota a partir do pedido) — menores deixados para depois
+- Pedido com valores que não fecham (valor salvo diferente da soma das partes) e "A empresa emite NF-e" ligada: a NF-e bloqueia, mas a tela da NFS-e ainda abre com mão de obra − desconto proporcional; as duas não somam o pedido. Proteger com o mesmo erro de dividir() na NFS-e e tratar liquido < 0 em dividir().
+- NotaPedido.abrir exige só permissão de ver (o botão exige a de emitir); nada é gravado nem enviado.
