@@ -253,7 +253,24 @@
             + '<h2>Condições de uso</h2><p class="cond">' + h(COND_USO) + '</p></body></html>';
     }
 
-    const api = { montarCancelamento, montarCce, montarInutilizacao, envolverLote, prazoCancelamento, proximaSeqCce, ufSemInutilizacao,
+    // Numeros da serie ja consumidos no ambiente: tentativas dos pedidos (ped.nfe_tentativas), notas NF-e do SCTech (origem
+    // 'sctech_nfe') e faixas inutilizadas (homologadas, mesmo ambiente; limitadas a 10.000 numeros cada).
+    function numerosUsados(o) {
+        o = o || {};
+        const s = new Set(), serie = String(o.serie), amb = o.ambiente || 'homologacao';
+        (o.pedidos || []).forEach(p => (Array.isArray(p && p.nfe_tentativas) ? p.nfe_tentativas : []).forEach(x => {
+            if (x && typeof x === 'object' && x.id && String(x.serie) === serie && x.ambiente === amb) s.add(Number(x.numero));
+        }));
+        (o.notas || []).forEach(n => { if (n && n.tipo === 'nfe' && n.origem === 'sctech_nfe' && String(n.serie) === serie && n.ambiente === amb) s.add(Number(n.numero)); });
+        (o.inutilizacoes || []).forEach(i => {
+            if (!i || String(i.serie) !== serie || (i.ambiente || 'homologacao') !== amb) return;
+            const ini = Number(i.inicio), fim = Math.min(Number(i.fim), ini + 9999);
+            for (let n = ini; n <= fim; n++) s.add(n);
+        });
+        return s;
+    }
+
+    const api = { numerosUsados, montarCancelamento, montarCce, montarInutilizacao, envolverLote, prazoCancelamento, proximaSeqCce, ufSemInutilizacao,
         conflitoFaixa, aplicarCancelamento, aplicarCce, marcarCcePendente, proximaCce, aplicarCceDuplicidade, cceHtml, COND_USO, MSG_SEM_INUT, UF_COD };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     raiz.NfeEventoCore = api;

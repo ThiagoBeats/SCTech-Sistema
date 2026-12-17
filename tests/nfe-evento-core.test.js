@@ -288,3 +288,13 @@ test('aplicarCce: rejeicao final limpa a CC-e pendente da mesma sequencia; desco
     assert.strictEqual(t.cce_pendente, undefined);
     assert.deepStrictEqual(E.proximaCce(t), { seq: 1, texto: '', retentativa: false });
 });
+
+test('numerosUsados: tentativas, notas do SCTech e faixas inutilizadas da mesma serie/ambiente', () => {
+    const s = E.numerosUsados({
+        serie: 1, ambiente: 'homologacao',
+        pedidos: [{ nfe_tentativas: [{ id: 'a', serie: '1', numero: 3, ambiente: 'homologacao' }, { id: 'b', serie: '2', numero: 4, ambiente: 'homologacao' }, { id: 'c', serie: '1', numero: 5, ambiente: 'producao' }] }],
+        notas: [{ tipo: 'nfe', origem: 'sctech_nfe', serie: '1', numero: '6', ambiente: 'homologacao' }, { tipo: 'nfe', origem: 'outra', serie: '1', numero: '7', ambiente: 'homologacao' }],
+        inutilizacoes: [{ serie: 1, inicio: 10, fim: 12, ambiente: 'homologacao' }, { serie: 2, inicio: 20, fim: 21 }]
+    });
+    assert.deepStrictEqual([...s].sort((a, b) => a - b), [3, 6, 10, 11, 12]);
+});

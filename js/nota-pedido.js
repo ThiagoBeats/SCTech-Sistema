@@ -277,11 +277,9 @@ const NfeEnvio = (() => {
     }
 
     // ---------- reserva do numero ----------
-    function numerosUsados(serie) {
-        const s = new Set();
-        (db.pedidos || []).forEach(p => NfeEnvioCore.tentativas(p).forEach(t => { if (String(t.serie) === String(serie) && t.ambiente === AMBIENTE) s.add(Number(t.numero)); }));
-        _nfNotas().forEach(n => { if (ehNota(n) && String(n.serie) === String(serie) && n.ambiente === AMBIENTE) s.add(Number(n.numero)); });
-        return s;
+    // inclui as faixas inutilizadas (sc_empresa.nfe.inutilizacoes): a reserva pula esses numeros
+    function numerosUsados(serie, inutilizacoes) {
+        return NfeEventoCore.numerosUsados({ pedidos: db.pedidos, notas: _nfNotas(), serie, ambiente: AMBIENTE, inutilizacoes });
     }
     function montarXml(ped, emp, dados, o) {
         const m = NotaPedidoCore.montar({ pedido: ped, empresa: emp, destinatario: dados.destinatario });
@@ -314,7 +312,7 @@ const NfeEnvio = (() => {
         if (reusar) numero = Number(decisao.tentativa.numero);
         else {
             if (typeof _dbRecarregarChave === 'function') _dbRecarregarChave('sc_nf');
-            const usados = numerosUsados(nfe.serie);
+            const usados = numerosUsados(nfe.serie, nfe.inutilizacoes);
             numero = nfe.proximo_numero;
             while (usados.has(numero)) numero++;
             if (numero > 999999999) return { erro: ['A numeração da NF-e acabou (999999999).'] };

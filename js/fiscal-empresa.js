@@ -71,6 +71,7 @@
         setv('nfe-ind-pres', n.trib.ind_pres); setv('nfe-p-cbs', n.trib.p_cbs); setv('nfe-p-ibs-uf', n.trib.p_ibs_uf); setv('nfe-p-ibs-mun', n.trib.p_ibs_mun);
         const al = el('nfe-trib-aliq'); if (al) al.style.display = regimeAtual() === 'normal' ? '' : 'none';
         const m = el('fis-nfe-msg'); if (m) m.innerHTML = '';
+        renderInutilizacoes();
     }
     const regimeAtual = () => String(FC.dadosFiscais(lerEmpresa()).regime || '');
     // Configuracao tributaria: com "A empresa emite NF-e" ligada tudo e exigido (indPres; e, no Regime Normal, as aliquotas do IBS/CBS);
@@ -84,7 +85,8 @@
     function salvarNfe() {
         const n = FC.normalizarNfe({ serie: val('nfe-serie'), proximo_numero: val('nfe-proximo'), ambiente: val('nfe-ambiente'),
             finalidade: val('nfe-finalidade'), natureza_operacao: val('nfe-natureza'), emite: !!(el('nfe-emite') && el('nfe-emite').checked),
-            trib: { ind_pres: val('nfe-ind-pres'), p_cbs: val('nfe-p-cbs'), p_ibs_uf: val('nfe-p-ibs-uf'), p_ibs_mun: val('nfe-p-ibs-mun') } });
+            trib: { ind_pres: val('nfe-ind-pres'), p_cbs: val('nfe-p-cbs'), p_ibs_uf: val('nfe-p-ibs-uf'), p_ibs_mun: val('nfe-p-ibs-mun') },
+            inutilizacoes: (lerEmpresa().nfe || {}).inutilizacoes });   // as faixas ja inutilizadas nao saem do formulario: preservadas
         const m = el('fis-nfe-msg');
         const p = pendenciasTrib(n);
         if (p.length) {
@@ -132,6 +134,92 @@
             else if (j.cStat) mostrar('erro', 'A SEFAZ de ' + uf + ' respondeu (homologação): ' + j.cStat + ' — ' + (j.xMotivo || ''));
             else mostrar('erro', j.mensagem || 'Não foi possível testar a conexão com a SEFAZ.');
         } finally { _testando = false; if (bt) bt.disabled = false; }
+    }
+
+    // ---------- NF-e: inutilizar numeracao (homologacao) ----------
+    // Mesma permissao de emitir nota (a pagina ja e restrita a quem configura a empresa; vale a mais restrita das duas).
+    const podeEmitirNota = () => typeof temAcesso === 'function' && (temAcesso('financeiro.receber', 'completo') || temAcesso('pedidos', 'completo'));
+    const lerLS = (k, padrao) => { try { const v = JSON.parse(localStorage.getItem(k) || 'null'); return v == null ? padrao : v; } catch (e) { return padrao; } };
+    const inutilizacoesGravadas = () => { const i = (lerEmpresa().nfe || {}).inutilizacoes; return Array.isArray(i) ? i : []; };
+    function renderInutilizacoes() {
+        const box = el('inut-lista');
+        if (!box) return;
+        const l = inutilizacoesGravadas();
+        if (!l.length) { box.innerHTML = '<div class="nf-dica">Nenhuma faixa inutilizada por aqui ainda.</div>'; return; }
+        box.innerHTML = '<table class="tabela" id="inut-tabela" style="width:100%;font-size:13px"><thead><tr><th>Série</th><th>Faixa</th><th>Data</th><th>Protocolo</th><th></th></tr></thead><tbody>'
+            + l.map((i, k) => '<tr class="inut-linha"><td>' + esc(i.serie) + '</td><td>' + esc(i.inicio) + ' a ' + esc(i.fim) + '</td><td>' + esc(String(i.dh || '').slice(0, 10).split('-').reverse().join('/'))
+                + '</td><td>' + esc(i.protocolo) + '</td><td>' + (i.xml_proc ? '<button type="button" class="btn btn-outline btn-sm inut-baixar" data-i="' + k + '">Baixar XML</button>' : '') + '</td></tr>').join('')
+            + '</tbody></table>';
+    }
+    function baixarInutilizacao(k) {
+        const i = inutilizacoesGravadas()[k];
+        if (!i || !i.xml_proc) return;
+        const url = URL.createObjectURL(new Blob([i.xml_proc], { type: 'application/xml' }));
+        const a = document.createElement('a');
+        a.href = url; a.download = 'inut-' + i.serie + '-' + i.inicio + '-' + i.fim + '-procInutNFe.xml';
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+    let _inutilizando = false;
+    async function inutilizar() {
+        if (_inutilizando) return;
+        const saida = el('inut-msg'), bt = el('inut-enviar');
+        const mostrar = (tipo, texto) => {
+            if (!saida) return;
+            const cor = { ok: 'var(--success, #2e7d32)', erro: '#F43927', aviso: '#e08a00' }[tipo];
+            saida.innerHTML = '<div id="inut-resultado" data-tipo="' + tipo + '" style="color:' + cor + ';font-weight:600;overflow-wrap:anywhere">' + esc(texto) + '</div>';
+        };
+        if (!podeEmitirNota()) { mostrar('erro', 'Você não tem permissão para inutilizar números da NF-e.'); return; }
+        const dados = FC.dadosFiscais(lerEmpresa());
+        const uf = String(dados.uf || '').toUpperCase();
+        const EV = raiz.NfeEventoCore;
+        if (!EV) { mostrar('erro', 'O módulo de eventos da NF-e não está disponível nesta página.'); return; }
+        if (!uf) { mostrar('erro', 'Informe a UF da empresa em "Dados fiscais da empresa" antes de inutilizar.'); return; }
+        if (EV.ufSemInutilizacao(uf)) { mostrar('erro', EV.MSG_SEM_INUT); return; }
+        const faixa = { serie: val('inut-serie'), inicio: val('inut-ini'), fim: val('inut-fim') };
+        const inutAntes = inutilizacoesGravadas();
+        const usados = EV.numerosUsados({ pedidos: lerLS('sc_ped', []), notas: lerLS('sc_nf', []), serie: faixa.serie, ambiente: 'homologacao' });
+        const conflito = EV.conflitoFaixa(faixa, usados, inutAntes);
+        if (conflito) { mostrar('erro', conflito); return; }
+        const ano = String(new Date().getFullYear() % 100).padStart(2, '0');
+        const m = EV.montarInutilizacao({ uf, cnpj: dados.cnpj, ano, serie: faixa.serie, inicio: faixa.inicio, fim: faixa.fim, justificativa: val('inut-just') });
+        if (m.erros) { mostrar('erro', m.erros[0]); return; }
+        if (!raiz.NfseServidor) { mostrar('erro', 'A comunicação com o servidor do SCTech não está disponível nesta página.'); return; }
+        _inutilizando = true;
+        if (bt) bt.disabled = true;
+        mostrar('aviso', 'Enviando à SEFAZ…');
+        try {
+            let j = null;
+            for (let tentativa = 0; tentativa < 2; tentativa++) {
+                const cert = await raiz.NfseServidor.garantirCertificado();
+                if (!cert.ok) { mostrar(cert.motivo === 'cancelado' ? 'aviso' : 'erro', cert.mensagem); return; }
+                let r;
+                try { r = await raiz.NfseServidor.apiNfe('inutilizar', { uf, ambiente: 'homologacao', xml: m.xml, sha256: cert.sha256 }, 60000); }
+                catch (e) { mostrar('erro', e.mensagem); return; }
+                j = r.json || {};
+                if (j.erro === 'certificado_nao_carregado') { raiz.NfseServidor.esquecerLocal(); j = null; continue; }
+                break;
+            }
+            if (!j) { mostrar('erro', 'O servidor perdeu o certificado (foi reiniciado). Clique de novo para informar a senha.'); return; }
+            if (j.resultado === 'homologada') {
+                const emp = lerEmpresa();
+                const nfe = emp.nfe && typeof emp.nfe === 'object' ? emp.nfe : {};
+                const lista = Array.isArray(nfe.inutilizacoes) ? nfe.inutilizacoes.slice() : [];
+                lista.push({ serie: Number(faixa.serie), inicio: Number(faixa.inicio), fim: Number(faixa.fim), justificativa: val('inut-just').trim(), protocolo: j.protocolo || '',
+                    dh: j.dhRecbto || new Date().toISOString(), xml_proc: j.xml_proc || '', ambiente: 'homologacao' });
+                try { localStorage.setItem('sc_empresa', JSON.stringify({ ...emp, nfe: { ...nfe, inutilizacoes: lista } })); }
+                catch (e) { mostrar('erro', 'A SEFAZ inutilizou a faixa (protocolo ' + (j.protocolo || '') + '), mas não foi possível gravar: o armazenamento do navegador está cheio.'); return; }
+                renderInutilizacoes();
+                setv('inut-ini', ''); setv('inut-fim', ''); setv('inut-just', '');
+                mostrar('ok', 'Faixa ' + faixa.inicio + ' a ' + faixa.fim + ' (série ' + faixa.serie + ') inutilizada na SEFAZ (homologação). Protocolo ' + (j.protocolo || '') + '.');
+            } else if (j.resultado === 'desconhecido') {
+                mostrar('aviso', (j.mensagem || 'Não deu para saber se a SEFAZ inutilizou a faixa.') + ' Nada foi gravado: tente de novo mais tarde (enviar a mesma faixa outra vez é seguro: se já estiver inutilizada, a SEFAZ avisa).');
+            } else if (j.resultado === 'rejeitada') {
+                mostrar('erro', 'A SEFAZ rejeitou: ' + (j.cStat || '') + ' — ' + (j.xMotivo || ''));
+            } else {
+                mostrar('erro', j.mensagem || (j.cStat ? j.cStat + ' — ' + (j.xMotivo || '') : 'Não foi possível inutilizar a numeração.'));
+            }
+        } finally { _inutilizando = false; if (bt) bt.disabled = false; }
     }
 
     // ---------- salvar ----------
@@ -232,6 +320,8 @@
         el('fis-cidade').addEventListener('input', limparIbge);
         el('fis-uf').addEventListener('change', limparIbge);
         atualizarCartoes();
+        const lista = el('inut-lista');
+        if (lista) lista.addEventListener('click', ev => { const b = ev.target.closest && ev.target.closest('.inut-baixar'); if (b) baixarInutilizacao(Number(b.dataset.i)); });
         // o estado da NFS-e depende da tela dela, que se atualiza a cada alteracao
         const nfse = el('fis-nfse');
         if (nfse) { nfse.addEventListener('input', atualizarCartoes); nfse.addEventListener('change', atualizarCartoes); }
@@ -239,7 +329,7 @@
         if (corpo && raiz.MutationObserver) new MutationObserver(atualizarCartoes).observe(corpo, { childList: true });
     }
 
-    raiz.FiscalEmpresa = { salvar, salvarNfe, testarConexao, cnpjMudou, recarregar, atualizarCartoes };
+    raiz.FiscalEmpresa = { salvar, salvarNfe, testarConexao, inutilizar, cnpjMudou, recarregar, atualizarCartoes };
     raiz.mostrarAreaFiscal = mostrarAreaFiscal;
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar();
 })(window);
