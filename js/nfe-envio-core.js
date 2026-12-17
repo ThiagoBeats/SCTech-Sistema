@@ -18,6 +18,8 @@
 //   4. ultima tentativa 'rejeitada'/'nao_enviada' (mesma serie e ambiente) -> reusar o MESMO numero/cNF
 //   5. QUALQUER tentativa 'autorizada'/'cancelada' no mesmo ambiente -> ja_autorizada (so emite outra se o usuario confirmar)
 //   6. senao (inclui denegada)                                     -> novo numero
+//   7. contingencia SVC (ctx.tpEmis 6|7): tentativa NORMAL (tpEmis 1) enviando/desconhecido/conflito/rejeitada-incerta -> bloqueio_contingencia
+//      (pode ter gerado nota na SEFAZ normal: nada e enviado em contingencia). nao_enviada/rejeitada reusam o numero; quem decide a chave (tpEmis novo) e a tela.
 // Global: NfeEnvioCore.
 (function (raiz) {
 
@@ -50,6 +52,9 @@
     const idade = (t, agora) => agora - Date.parse(t.atualizada_em || t.criada_em || 0);
     const guarda = t => { t.historico = (t.historico || []).concat([cabeca(t, Date.parse(t.atualizada_em))]).slice(-20); };
 
+    const tpEmisDe = t => (t && Number(t.tpEmis)) || 1;
+    const MSG_INCERTA_CONTINGENCIA = 'Esta NF-e ficou sem resposta da SEFAZ normal. Verifique antes de emitir em contingência.';
+
     function jaIncerta(t) {
         return !!t && (t.incerta === true || (Array.isArray(t.historico) && t.historico.some(h => h && h.status === 'desconhecido')));
     }
@@ -58,7 +63,7 @@
         return Array.isArray(ped && ped.nfe_tentativas) ? ped.nfe_tentativas.filter(t => t && typeof t === 'object' && t.id) : [];
     }
 
-    // ctx: { serie:'1', ambiente:'homologacao', agora:ms }
+    // ctx: { serie:'1', ambiente:'homologacao', agora:ms, tpEmis:1|6|7 }
     function decidir(ped, ctx) {
         ctx = ctx || {};
         const agora = Number.isFinite(ctx.agora) ? ctx.agora : Date.now();
@@ -69,12 +74,14 @@
                 if (i >= 0 && i < ENVIANDO_RECENTE_MS) return { acao: 'aguardar', tentativa: t };
             }
         }
+        const emSvc = Number(ctx.tpEmis) === 6 || Number(ctx.tpEmis) === 7;
+        const bloq = t => emSvc && tpEmisDe(t) === 1 ? { acao: 'bloqueio_contingencia', tentativa: t } : null;
         const conf = lista.find(t => t.status === 'conflito');
-        if (conf) return { acao: 'conflito', tentativa: conf };
-        const pend = lista.find(t => t.status === 'enviando' || t.status === 'desconhecido');
-        if (pend) return { acao: 'consultar', tentativa: pend };
-        const rejInc = lista.find(t => t.status === 'rejeitada' && jaIncerta(t));
-        if (rejInc) return { acao: 'consultar', tentativa: rejInc };
+        if (conf) return bloq(conf) || { acao: 'conflito', tentativa: conf };
+        const pend = lista.find(t => (t.status === 'enviando' || t.status === 'desconhecido') && bloq(t)) || lista.find(t => t.status === 'enviando' || t.status === 'desconhecido');
+        if (pend) return bloq(pend) || { acao: 'consultar', tentativa: pend };
+        const rejInc = lista.find(t => t.status === 'rejeitada' && jaIncerta(t) && bloq(t)) || lista.find(t => t.status === 'rejeitada' && jaIncerta(t));
+        if (rejInc) return bloq(rejInc) || { acao: 'consultar', tentativa: rejInc };
         const ultima = lista[lista.length - 1];
         if (ultima && (ultima.status === 'rejeitada' || ultima.status === 'nao_enviada')
             && String(ultima.serie) === String(ctx.serie) && ultima.ambiente === ctx.ambiente) return { acao: 'reusar', tentativa: ultima };
@@ -85,7 +92,7 @@
 
     // Grava (na memoria do pedido) que vai enviar: cria a tentativa ou reabre a existente (mesma chave) como 'enviando'.
     // NUNCA reabre autorizada/denegada/cancelada -> devolve null (nada muda).
-    // dados: { chave, numero, serie, cnf, ambiente }
+    // dados: { chave, numero, serie, cnf, ambiente, tpEmis? (1 normal | 6 SVC-AN | 7 SVC-RS) }
     function iniciar(ped, dados, agora) {
         agora = Number.isFinite(agora) ? agora : Date.now();
         const id = dados.chave || dados.id;
@@ -95,7 +102,7 @@
         let t = existente || null;
         const reabre = !!t && (t.status === 'enviando' || t.status === 'desconhecido');
         if (!t) {
-            t = { id, numero: dados.numero, serie: String(dados.serie), cnf: dados.cnf, ambiente: dados.ambiente, status: 'enviando',
+            t = { id, numero: dados.numero, serie: String(dados.serie), cnf: dados.cnf, ambiente: dados.ambiente, tpEmis: Number(dados.tpEmis) || 1, status: 'enviando',
                 criada_em: iso(agora), atualizada_em: iso(agora), envios: 0, mensagem: '', cstat: '', xmotivo: '', protocolo: '', dh_recbto: '',
                 xml_proc: '', xml_assinado: '', erros_xsd: [], historico: [] };
             ped.nfe_tentativas.push(t);
@@ -129,6 +136,7 @@
         t.atualizada_em = iso(agora);
         t.mensagem = '';
         if (res !== 'duplicidade') t.duplicidade = false;
+        t.sem_conexao = false;
         if (res === 'autorizada') {
             t.status = 'autorizada'; copiaSefaz(t, r); t.erros_xsd = [];
             t.mensagem = r.xMotivo || 'NF-e autorizada.';
@@ -140,7 +148,7 @@
         } else if (res === 'duplicidade') {
             t.status = 'desconhecido'; t.incerta = true; t.duplicidade = true; copiaSefaz(t, r); t.mensagem = MSG_DUPLICIDADE;
         } else if (res === 'nao_enviada') {
-            t.status = 'nao_enviada'; t.mensagem = r.mensagem || 'A nota não foi enviada.';
+            t.status = 'nao_enviada'; t.sem_conexao = true; t.mensagem = r.mensagem || 'A nota não foi enviada.';
         } else if (!res && SEM_CONTATO[erro]) {
             t.status = 'nao_enviada';
             t.mensagem = SEM_CONTATO[erro];
@@ -204,7 +212,7 @@
         return { ok: true };
     }
 
-    const api = { podeResolver, resolverManual, MSG_CONFLITO, MSG_AGUARDE_5, BLOQUEADAS, decidir, iniciar, aplicarRetorno, aplicarConsulta, jaIncerta, tentativas, ENVIANDO_RECENTE_MS, DESCONHECIDO_MIN_MS, FINAIS, MSG_AINDA_NAO, MSG_DENEGADA, MSG_DUPLICIDADE, MSG_SEM_RESPOSTA, MSG_CANCELADA };
+    const api = { podeResolver, resolverManual, MSG_CONFLITO, MSG_AGUARDE_5, BLOQUEADAS, decidir, iniciar, aplicarRetorno, aplicarConsulta, jaIncerta, tentativas, ENVIANDO_RECENTE_MS, DESCONHECIDO_MIN_MS, FINAIS, MSG_AINDA_NAO, MSG_DENEGADA, MSG_DUPLICIDADE, MSG_SEM_RESPOSTA, MSG_CANCELADA, MSG_INCERTA_CONTINGENCIA, tpEmisDe };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     if (raiz) raiz.NfeEnvioCore = api;
 })(typeof window !== 'undefined' ? window : null);

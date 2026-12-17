@@ -294,3 +294,58 @@ test('aplicarRetorno nao rebaixa desfecho final (autorizada, denegada, cancelada
         }
     }
 });
+
+// ---------- contingencia SVC (ctx.tpEmis 6|7) ----------
+const chaveN = (n, tp) => String(n).padStart(43, '0') + String(tp);
+test('contingencia: tentativa normal desconhecido/enviando antigo/conflito/rejeitada incerta bloqueia; nada e enviado', () => {
+    const ped = {};
+    const t = E.iniciar(ped, dados(7, { chave: chaveN(7, 1) }), T0);
+    E.aplicarRetorno(t, { resultado: 'desconhecido', mensagem: 'x' }, T0 + 1);
+    assert.strictEqual(t.status, 'desconhecido');
+    const d = E.decidir(ped, ctx({ agora: T0 + MIN5 + 10, tpEmis: 6 }));
+    assert.deepStrictEqual([d.acao, d.tentativa.id], ['bloqueio_contingencia', t.id]);
+    assert.strictEqual(E.decidir(ped, ctx({ agora: T0 + MIN5 + 10 })).acao, 'consultar');
+    // enviando antigo
+    const p2 = {}; E.iniciar(p2, dados(8, { chave: chaveN(8, 1) }), T0);
+    assert.strictEqual(E.decidir(p2, ctx({ agora: T0 + E.ENVIANDO_RECENTE_MS + 1, tpEmis: 7 })).acao, 'bloqueio_contingencia');
+    // conflito
+    const p3 = {}; const c3 = E.iniciar(p3, dados(9, { chave: chaveN(9, 1) }), T0); c3.status = 'conflito';
+    assert.strictEqual(E.decidir(p3, ctx({ tpEmis: 6 })).acao, 'bloqueio_contingencia');
+    // rejeitada que ja foi incerta
+    const p4 = {}; const c4 = E.iniciar(p4, dados(10, { chave: chaveN(10, 1) }), T0); E.aplicarRetorno(c4, { resultado: 'rejeitada', cStat: 225 }, T0 + 1); c4.incerta = true;
+    assert.strictEqual(E.decidir(p4, ctx({ tpEmis: 6 })).acao, 'bloqueio_contingencia');
+    assert.ok(E.MSG_INCERTA_CONTINGENCIA.startsWith('Esta NF-e ficou sem resposta da SEFAZ normal.'));
+});
+
+test('contingencia: nao_enviada/rejeitada reusam o numero (nova tentativa, nova chave com tpEmis); a tentativa SVC pendente consulta', () => {
+    const ped = {};
+    const t1 = E.iniciar(ped, dados(11, { chave: chaveN(11, 1) }), T0);
+    assert.strictEqual(t1.tpEmis, 1);
+    E.aplicarRetorno(t1, { resultado: 'nao_enviada', mensagem: 'sem rede' }, T0 + 1);
+    assert.strictEqual(t1.sem_conexao, true);
+    const d = E.decidir(ped, ctx({ tpEmis: 6 }));
+    assert.deepStrictEqual([d.acao, d.tentativa.numero], ['reusar', 11]);
+    const t2 = E.iniciar(ped, dados(11, { chave: chaveN(11, 6), tpEmis: 6 }), T0 + 100);
+    assert.notStrictEqual(t2, t1);
+    assert.strictEqual(ped.nfe_tentativas.length, 2);
+    assert.strictEqual(t2.tpEmis, 6);
+    assert.strictEqual(t1.status, 'nao_enviada');   // a tentativa antiga continua nao_enviada
+    // tentativa SVC pendente com o modo ligado: consulta (nao bloqueia)
+    assert.strictEqual(E.decidir(ped, ctx({ agora: T0 + E.ENVIANDO_RECENTE_MS + 200, tpEmis: 6 })).acao, 'consultar');
+    // SVC rejeitada: reusa a SVC
+    E.aplicarRetorno(t2, { resultado: 'rejeitada', cStat: 225, xMotivo: 'x' }, T0 + 300);
+    const d2 = E.decidir(ped, ctx({ tpEmis: 6 }));
+    assert.deepStrictEqual([d2.acao, d2.tentativa.id], ['reusar', t2.id]);
+    // numero usado so uma vez no conjunto de numeros
+    const NE = require('../js/nfe-evento-core.js');
+    assert.deepStrictEqual([...NE.numerosUsados({ pedidos: [ped], notas: [], serie: 1, ambiente: 'homologacao' })], [11]);
+});
+
+test('sem_conexao so em nao_enviada vindo da rede; some em outros retornos', () => {
+    const ped = {}; const t = E.iniciar(ped, dados(12), T0);
+    E.aplicarRetorno(t, { resultado: 'nao_enviada', mensagem: 'sem rede' }, T0 + 1);
+    assert.strictEqual(t.sem_conexao, true);
+    E.iniciar(ped, dados(12), T0 + 2);
+    E.aplicarRetorno(t, { erro: 'certificado_nao_carregado' }, T0 + 3);
+    assert.strictEqual(t.sem_conexao, false);
+});

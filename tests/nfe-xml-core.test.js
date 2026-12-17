@@ -460,3 +460,20 @@ test('contingencia: tpEmis que nao e o SVC da UF, justificativa curta/longa e dh
     assert.strictEqual(a.chave[34], '1');
     assert.ok(!/dhCont|xJust/.test(a.xml));
 });
+
+test('contingencia: dhCont depois da dhEmi vira erro; igual ou antes passa', () => {
+    const emp = empresa('simples', base());
+    const J = 'Justificativa com mais de quinze';
+    const depois = gerar(emp, { contingencia: { tpEmis: 6, dhCont: new Date(DH.getTime() + 60000), xJust: J } }).r;
+    assert.strictEqual(depois.ok, false);
+    assert.match(depois.erros.join(' | '), /posterior à emissão/);
+    assert.strictEqual(gerar(emp, { contingencia: { tpEmis: 6, dhCont: DH, xJust: J } }).r.ok, true);
+    assert.strictEqual(gerar(emp, { contingencia: { tpEmis: 6, dhCont: new Date(DH.getTime() - 3600000), xJust: J } }).r.ok, true);
+});
+
+test('NfeXmlCore.tipoSvc(uf) == nfe-ws.contingencia(uf) nas 27 UFs', () => {
+    const NfeWs = require('../servidor/nfe-ws.js');
+    const ufs = Object.keys(require('../js/nfe-evento-core.js').UF_COD);
+    assert.strictEqual(ufs.length, 27);
+    ufs.forEach(uf => assert.strictEqual(X.tipoSvc(uf), NfeWs.contingencia(uf), uf));
+});

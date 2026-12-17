@@ -292,7 +292,11 @@
                 break;
             }
             if (!normal || !svc) { mostrarContingencia('erro', 'O servidor perdeu o certificado (foi reiniciado). Clique de novo para informar a senha.'); return; }
-            if (svc.ok !== true) { mostrarContingencia('erro', 'A contingência SVC não está ligada para este estado agora.'); return; }
+            if (svc.ok !== true) {
+                const localErr = svc.erro && svc.erro !== 'sem_conexao' && svc.erro !== 'resposta_invalida' && svc.mensagem;
+                mostrarContingencia('erro', localErr ? svc.mensagem : 'A contingência SVC não está ligada para este estado agora.');
+                return;
+            }
             const r = FC.entrarContingencia(lerEmpresa().nfe, { uf, justificativa: just, usuario: nomeUsuario() });
             if (r.erros) { mostrarContingencia('erro', r.erros[0]); return; }
             if (!gravarNfe(r.nfe)) return;
