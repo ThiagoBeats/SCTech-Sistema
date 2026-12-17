@@ -2962,6 +2962,23 @@ Configuração Fiscal (aba "🧾 Configuração Fiscal" de Configurar Empresa, a
     tira o ✔. A persiana pode "Usar a classificação de" outro produto (um nível só); a situação é a dele
   - O cartão "Configurar NF-e" mostra "⚠ N produto(s) fiscal(is) sem conferência" quando a natureza da
     operação está preenchida mas há produtos pendentes ou sem conferência
+  - Configurar NF-e › Dados da emissão: caixa "A empresa emite NF-e" (sc_empresa.nfe.emite, padrão desligada), salva com os
+    dados da emissão. Desligada, nada muda: a NFS-e sai com o total do pedido e a janela Notas fiscais tem "Emitir NFS-e".
+  - Nota a partir do pedido (caixa ligada): Pedidos/Painel inicial/Painel de Produção › ⋮ › Notas fiscais mostra "Emitir nota
+    fiscal" no lugar de "Emitir NFS-e" e abre a conferência "Emitir nota fiscal — Pedido #N" (nada é numerado nem gravado no pedido):
+    * Resumo da divisão: produtos (NF-e) e serviço (NFS-e), cada um com seu desconto proporcional, e o total do pedido (a soma das
+      duas notas é sempre o valor do pedido). Os acessórios vão embutidos no valor das peças; acessório ligado a um produto fiscal
+      avulso sai em linha própria. A mão de obra/instalação do pedido é o serviço.
+    * NF-e: destinatário editável só para esta nota (nome, CPF/CNPJ, IE opcional, CEP, rua, número, complemento, bairro, cidade, UF,
+      IBGE — vem do cadastro do cliente; o IBGE vem do CEP). Tabela das linhas (produto, descrição com ambiente e medidas, qtd,
+      unidade, valor, desconto, NCM, CFOP, CST/CSOSN e ICMS, IPI, PIS, COFINS, IBS/CBS) e totais; CFOP 5xxx se a UF do destinatário
+      é a da empresa, senão 6xxx. Tudo recalcula a cada mudança no destinatário.
+    * Bloqueios em lista: dados fiscais/da emissão com pendência, regime ausente, ambiente sem produto fiscal, produto não
+      conferido, substituição tributária ou diferimento (não suportados), destinatário incompleto, acessórios sem peça, valores
+      do pedido que não fecham. "Enviar NF-e à SEFAZ" fica sempre desligado: "O envio da NF-e à SEFAZ entra na próxima etapa."
+    * NFS-e: mostra o valor do serviço e "Abrir emissão da NFS-e" (fecha a conferência e abre a emissão, que usa só o serviço e a
+      discriminação do serviço). Sem mão de obra: "Este pedido não tem mão de obra/instalação: não há NFS-e."; pedido só de
+      serviço: "Este pedido não tem produtos: não há NF-e."
   - "Configurações fiscais e emissão de NFS-e" pelo Emissor Nacional: configurada uma vez, usada
     por todas as emissões (a emissão em si vem nas próximas entregas). Fica em sc_empresa.fiscal
   - NADA vem preenchido com alíquota: campos numéricos começam vazios e o regime precisa ser escolhido

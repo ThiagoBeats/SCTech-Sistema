@@ -67,11 +67,12 @@
         const n = FC.normalizarNfe(lerEmpresa().nfe);
         setv('nfe-modelo', n.modelo); setv('nfe-serie', n.serie); setv('nfe-proximo', n.proximo_numero);
         setv('nfe-ambiente', n.ambiente); setv('nfe-finalidade', n.finalidade); setv('nfe-natureza', n.natureza_operacao);
+        const em = el('nfe-emite'); if (em) em.checked = n.emite === true;
         const m = el('fis-nfe-msg'); if (m) m.innerHTML = '';
     }
     function salvarNfe() {
         const n = FC.normalizarNfe({ serie: val('nfe-serie'), proximo_numero: val('nfe-proximo'), ambiente: val('nfe-ambiente'),
-            finalidade: val('nfe-finalidade'), natureza_operacao: val('nfe-natureza') });
+            finalidade: val('nfe-finalidade'), natureza_operacao: val('nfe-natureza'), emite: !!(el('nfe-emite') && el('nfe-emite').checked) });
         const m = el('fis-nfe-msg');
         const p = FC.validarNfe(n);
         if (p.length) {
