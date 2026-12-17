@@ -99,16 +99,21 @@ function listaCas(cfg, ambiente) {
 //   { fase:'pedido', url, metodo, tamanhoCorpo } | { fase:'tls', ok, codigo?, ms, protocolo?, servidorEmissor?, servidorAssunto?, servidorValidoAte? }
 //   | { fase:'resposta', status, headers, corpo:Buffer, ms } | { fase:'erro', codigo, mensagem, enviou, ms }
 function requisitar(cfg, cred, { ambiente, caminhoTestes, metodo, caminho, corpo, observador }) {
+    return requisitarUrl(cfg, cred, { ambiente, urlTexto: baseUrl(cfg, ambiente, caminhoTestes) + caminho, metodo, corpo, observador });
+}
+// Mesma conexao (TLS mutuo, CA, prazos, limites), para qualquer endereco https. Usada tambem pelo SOAP da NF-e (servidor/nfe.js).
+// tipoConteudo (padrao application/json) e accept so mudam os cabecalhos; o resto do comportamento e identico.
+function requisitarUrl(cfg, cred, { ambiente, urlTexto, metodo, corpo, tipoConteudo, accept, observador }) {
     const t0 = Date.now();
     const ver = ev => { if (typeof observador !== 'function') return; try { observador(ev); } catch (e) { /* observar nunca quebra o envio */ } };
     const nomeCert = c => { const n = x => (x && (x.CN || x.O)) || ''; return c && c.subject ? { assunto: n(c.subject), emissor: n(c.issuer), validoAte: c.valid_to || '' } : null; };
     return new Promise((resolve, reject) => {
         let url;
-        try { url = new URL(baseUrl(cfg, ambiente, caminhoTestes) + caminho); if (url.protocol !== 'https:') throw new Error('protocolo'); } catch (e) { ver({ fase: 'erro', codigo: 'URL', mensagem: 'Endereço da Receita inválido.', enviou: false, ms: 0 }); reject({ rede: true, codigo: 'URL', mensagem: 'Endereço da Receita inválido.', enviou: false }); return; }
+        try { url = new URL(urlTexto); if (url.protocol !== 'https:') throw new Error('protocolo'); } catch (e) { ver({ fase: 'erro', codigo: 'URL', mensagem: 'Endereço da Receita inválido.', enviou: false, ms: 0 }); reject({ rede: true, codigo: 'URL', mensagem: 'Endereço da Receita inválido.', enviou: false }); return; }
         const dados = corpo == null ? null : Buffer.from(corpo, 'utf8');
         ver({ fase: 'pedido', url: url.href, metodo, tamanhoCorpo: dados ? dados.length : 0 });
-        const headers = { Accept: 'application/json, application/xml;q=0.9, */*;q=0.5', 'User-Agent': 'SCTech' };
-        if (dados) { headers['Content-Type'] = 'application/json'; headers['Content-Length'] = dados.length; }
+        const headers = { Accept: accept || 'application/json, application/xml;q=0.9, */*;q=0.5', 'User-Agent': 'SCTech' };
+        if (dados) { headers['Content-Type'] = tipoConteudo || 'application/json'; headers['Content-Length'] = dados.length; }
         let conectou = false, terminou = false, relogio = null, soquete = null;
         const falhar = e => {
             if (terminou) return; terminou = true; clearTimeout(relogio);
@@ -259,7 +264,7 @@ function interpretarNfse(res) {
 }
 
 module.exports = {
-    configDoAmbiente, baseUrl, listaCas, requisitar, mensagemRede, lerJson, interpretarEmissao, interpretarNfse, validarNfse,
+    configDoAmbiente, baseUrl, listaCas, requisitar, requisitarUrl, mensagemRede, lerJson, interpretarEmissao, interpretarNfse, validarNfse,
     xmlDaResposta, chaveDoXml, numeroDoXml, chaveDoJson, lerListaErros, campo, pareceXml,
     CAMINHOS_TESTES, CAMINHO_TESTES_PADRAO, URL_TESTES, URL_PRODUCAO, CAMINHO_PRODUCAO,
 };

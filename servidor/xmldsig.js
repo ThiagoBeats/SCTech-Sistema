@@ -163,19 +163,22 @@ function acharFilho(no, local, uri) {
 }
 const textoDe = no => (no.filhos || []).filter(f => typeof f === 'string').join('');
 
-// Assina o XML da DPS (string). Devolve o XML com <Signature> como irma de <infDPS>, pronto para enviar (nada mais mexe nele).
-function assinarDps(xml, { chavePem, certDerB64, algoritmo }) {
+// Assina o XML (string) de um documento cuja raiz e <raizNome> e cujo elemento assinado e <infNome> (Id obrigatorio):
+// DPS/infDPS (NFS-e), NFe/infNFe e, depois, evento/infEvento. Devolve o XML com <Signature> como irma do elemento assinado,
+// no fim da raiz, pronto para enviar (nada mais mexe nele). Sem opcoes de raiz assina uma DPS.
+function assinar(xml, { chavePem, certDerB64, algoritmo, raizNome, infNome }) {
+    raizNome = raizNome || 'DPS'; infNome = infNome || 'infDPS';
     const alg = ALGORITMOS[algoritmo || 'sha1'];
     if (!alg) throw erroXml('algoritmo de assinatura desconhecido');
     const raiz = analisar(xml);
-    if (nomeLocal(raiz.nome) !== 'DPS') throw erroXml('a raiz precisa ser <DPS>');
-    const inf = acharFilho(raiz, 'infDPS');
-    if (!inf) throw erroXml('falta <infDPS>');
-    if (acharFilho(raiz, 'Signature')) throw erroXml('a DPS ja esta assinada');
+    if (nomeLocal(raiz.nome) !== raizNome) throw erroXml('a raiz precisa ser <' + raizNome + '>');
+    const inf = acharFilho(raiz, infNome);
+    if (!inf) throw erroXml('falta <' + infNome + '>');
+    if (acharFilho(raiz, 'Signature')) throw erroXml(raizNome === 'DPS' ? 'a DPS ja esta assinada' : 'o XML ja esta assinado');
     const id = (inf.attrs.find(a => a.nome === 'Id') || {}).valor;
-    if (!id || !/^[A-Za-z_][\w.\-]*$/.test(id)) throw erroXml('infDPS sem Id valido');
-    const fim = xml.lastIndexOf('</DPS>');
-    if (fim < 0) throw erroXml('falta </DPS>');
+    if (!id || !/^[A-Za-z_][\w.\-]*$/.test(id)) throw erroXml(infNome + ' sem Id valido');
+    const fim = xml.lastIndexOf('</' + raizNome + '>');
+    if (fim < 0) throw erroXml('falta </' + raizNome + '>');
 
     const digest = crypto.createHash(alg.hash).update(Buffer.from(canonicalizar(inf), 'utf8')).digest();
     const signedInfo = '<SignedInfo>'
@@ -194,12 +197,21 @@ function assinarDps(xml, { chavePem, certDerB64, algoritmo }) {
         + '<KeyInfo><X509Data><X509Certificate>' + String(certDerB64).replace(/\s+/g, '') + '</X509Certificate></X509Data></KeyInfo></Signature>';
     return xml.slice(0, fim) + assinatura + xml.slice(fim);
 }
+const assinarDps = (xml, opcoes) => assinar(xml, Object.assign({}, opcoes, { raizNome: 'DPS', infNome: 'infDPS' }));
+const assinarNfe = (xml, opcoes) => assinar(xml, Object.assign({}, opcoes, { raizNome: 'NFe', infNome: 'infNFe' }));
 
-// Confere a assinatura de um XML assinado (usada nos testes e pela Receita falsa).
+// Confere a assinatura de um XML assinado (usada nos testes e pelas Receita/SEFAZ falsas).
+// dentroDe (opcional): nome local de um elemento DENTRO do XML (ex.: 'NFe' dentro de <enviNFe>) que e o documento assinado;
+// os namespaces herdados dos ancestrais continuam valendo na canonicalizacao.
 // -> { ok:true, algoritmo } | { ok:false, motivo }
-function verificarDps(xmlAssinado) {
+function verificar(xmlAssinado, dentroDe) {
     let raiz;
     try { raiz = analisar(xmlAssinado); } catch (e) { return { ok: false, motivo: 'xml: ' + e.message }; }
+    if (dentroDe) {
+        const achar = no => { if (nomeLocal(no.nome) === dentroDe) return no; for (const f of no.filhos) if (typeof f !== 'string') { const r = achar(f); if (r) return r; } return null; };
+        raiz = achar(raiz);
+        if (!raiz) return { ok: false, motivo: 'sem <' + dentroDe + '>' };
+    }
     const sig = acharFilho(raiz, 'Signature', NS_DSIG);
     if (!sig) return { ok: false, motivo: 'sem Signature' };
     if (sig.nome !== 'Signature') return { ok: false, motivo: 'Signature com prefixo' };
@@ -232,4 +244,6 @@ function verificarDps(xmlAssinado) {
     return ok ? { ok: true, algoritmo: nomeAlg } : { ok: false, motivo: 'assinatura nao confere' };
 }
 
-module.exports = { analisar, canonicalizar, assinarDps, verificarDps, ALGORITMOS, NS_DSIG };
+const verificarDps = xml => verificar(xml);
+
+module.exports = { analisar, canonicalizar, assinar, assinarDps, assinarNfe, verificar, verificarDps, ALGORITMOS, NS_DSIG };

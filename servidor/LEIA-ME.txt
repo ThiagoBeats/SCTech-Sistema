@@ -71,6 +71,27 @@ Passo a passo, sem precisar entender de programacao:
  7) Se a nota sair, confira no site "Consulta Publica" da NFS-e
     (nfse.gov.br) usando a chave de acesso que aparece na tela.
 
+EMISSAO DE NF-e (homologacao)
+==============================
+A NF-e (modelo 55) tambem passa por este servidor: ele valida o XML contra os
+esquemas oficiais (XSD, copiados em servidor\schemas\nfe), assina com o MESMO
+certificado A1 ja carregado para a NFS-e (a senha e pedida uma vez so e fica so
+na memoria) e envia por conexao segura (TLS mutuo) a SEFAZ do estado da empresa.
+ - SO HOMOLOGACAO nesta etapa (notas sem valor fiscal). O servidor recusa
+   producao (erro "producao_bloqueada"), mesmo que a tela mande.
+ - Os enderecos da SEFAZ de cada um dos 27 estados (propria, SVRS ou SVAN) vem
+   embutidos no sistema (servidor\nfe-ws.js); nao precisa configurar nada.
+ - "Testar conexao com a SEFAZ" consulta o status do servico (cStat 107 =
+   em operacao) e nao emite nada.
+ - Resposta da SEFAZ: 100 autorizada; 110/301/302 denegada (o numero e
+   consumido); 204/539 duplicidade e 103/104/105 sem resultado de lote (consulte
+   a chave); sem resposta = "pendente" (consulte a chave antes de reenviar);
+   qualquer outro codigo = rejeitada (corrige e reenvia com o mesmo numero).
+ - Se aparecer "cadeia de certificacao desconhecida", vale o mesmo passo da
+   pasta servidor\ca descrito abaixo (as SEFAZ usam a ICP-Brasil).
+ - Os passos aparecem na janela preta e em servidor\logs (o XML assinado e a
+   resposta da SEFAZ tambem; nunca a senha, a chave privada ou o .pfx).
+
 SE DER ERRO:
  a) Na mensagem de erro, clique em "Copiar detalhes para o suporte" e cole na
     conversa com o suporte; OU

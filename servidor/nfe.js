@@ -1,0 +1,308 @@
+'use strict';
+// Rotas /api/nfe/* do servidor local: NF-e modelo 55 (layout 4.00) - assinatura, envio e consulta na SEFAZ do estado da empresa.
+// SO HOMOLOGACAO nesta etapa: ambiente 'producao' e recusado aqui (erro producao_bloqueada), alem de na tela.
+// Usa o MESMO certificado em memoria da NFS-e (cofre do nfse.js) e a mesma configuracao de TLS/prazos (sefin.requisitarUrl).
+// A senha do certificado nao passa por aqui. Todas as rotas recebem POST com JSON (a protecao de cabecalhos/Origem fica em servidor.js).
+//
+// POST /api/nfe/status     { uf, ambiente }                       -> { ok, cStat, xMotivo }
+// POST /api/nfe/autorizar  { uf, ambiente, xml }                  -> { ok, resultado, cStat, xMotivo, protocolo, dhRecbto, chave, xml_proc, xml_assinado }
+// POST /api/nfe/consultar  { uf, ambiente, chave, xml?|xml_assinado? } -> { ok, situacao, cStat, xMotivo, protocolo, dhRecbto, xml_prot, xml_proc }
+// (opcional em todas: sha256 do certificado; sem ele vale o ultimo certificado carregado)
+// Respostas de negocio vem com HTTP 200; erro de uso (JSON ruim, campo faltando, producao, XML fora do XSD) vem 400/409.
+
+const xmldsig = require('./xmldsig.js');
+const sefin = require('./sefin.js');
+const nfeWs = require('./nfe-ws.js');
+const nfeXsd = require('./nfe-xsd.js');
+
+const NS_NFE = 'http://www.portalfiscal.inf.br/nfe';
+const ID_NFE = /^NFe(\d{6}[0-9A-Z]{12}\d{26})$/;
+const CHAVE = /^\d{6}[0-9A-Z]{12}\d{26}$/;
+const LIMITE_LOG = 20000;
+
+const erroUso = (status, erro, mensagem, extra) => ({ status, json: Object.assign({ ok: false, erro, mensagem }, extra || {}) });
+const ok = json => ({ status: 200, json: Object.assign({ ok: true }, json) });
+
+// ---------- leitura tolerante do SOAP/XML de resposta (texto; o protNFe volta a ser copiado do jeito que a SEFAZ mandou) ----------
+const NOME = '(?:[\\w.\\-]+:)?';
+function bloco(xml, nome) {
+    const m = new RegExp('<' + NOME + nome + '(?=[\\s>/])[\\s\\S]*?</' + NOME + nome + '>').exec(xml || '');
+    return m ? m[0] : '';
+}
+const ENTIDADES = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&apos;': '\'' };
+function texto(xml, nome) {
+    const m = new RegExp('<' + NOME + nome + '>([^<]*)</' + NOME + nome + '>').exec(xml || '');
+    return m ? m[1].replace(/&(amp|lt|gt|quot|apos);/g, e => ENTIDADES[e]).trim() : '';
+}
+const semBlocos = (xml, nomes) => nomes.reduce((x, n) => { const b = bloco(x, n); return b ? x.replace(b, '') : x; }, xml);
+
+// Mensagens de rede do sefin.js falam em "Receita"; aqui e a SEFAZ.
+const paraSefaz = m => String(m || '').replace(/\bda Receita\b/g, 'da SEFAZ').replace(/\bcom a Receita\b/g, 'com a SEFAZ').replace(/\bA Receita\b/g, 'A SEFAZ').replace(/\bà Receita\b/g, 'à SEFAZ');
+
+function envelopeSoap(ns, mensagem) {
+    return '<?xml version="1.0" encoding="utf-8"?><soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope"><soap:Body>'
+        + '<nfeDadosMsg xmlns="' + ns + '">' + mensagem + '</nfeDadosMsg></soap:Body></soap:Envelope>';
+}
+const semDeclaracao = xml => String(xml).replace(/^﻿/, '').replace(/^\s*<\?xml[^>]*\?>\s*/, '');
+
+// ---------- cStat ----------
+// autorizacao: protocolo da NF-e (infProt/cStat) se houver, senao o do lote.
+function classificarAutorizacao(cStat, temProtocolo) {
+    if (cStat === '100' || cStat === '150') return 'autorizada';
+    if (cStat === '110' || cStat === '301' || cStat === '302') return 'denegada';
+    if (cStat === '204' || cStat === '539') return 'duplicidade';
+    if (!temProtocolo && (cStat === '103' || cStat === '104' || cStat === '105')) return 'desconhecido';   // lote sem resultado (sincronismo inesperado): consultar a chave
+    return 'rejeitada';
+}
+function classificarSituacao(cStat) {
+    if (cStat === '100' || cStat === '150') return 'autorizada';
+    if (cStat === '110' || cStat === '301' || cStat === '302') return 'denegada';
+    if (cStat === '101' || cStat === '151' || cStat === '155') return 'cancelada';
+    if (cStat === '217') return 'inexistente';
+    return 'desconhecido';
+}
+
+function criarRotas(opcoes) {
+    opcoes = opcoes || {};
+    const cofre = opcoes.cofre;
+    const diag = opcoes.diag;
+    const sefaz = opcoes.sefaz || {};   // so testes: { mapearUrl(url) -> url, timeoutMs, prazoMs }
+    const cfg = Object.assign({}, opcoes.sefin || sefin.configDoAmbiente(process.env));
+    if (sefaz.timeoutMs) cfg.timeoutMs = sefaz.timeoutMs;
+    if (sefaz.prazoMs) cfg.prazoMs = sefaz.prazoMs;
+    const mapearUrl = typeof sefaz.mapearUrl === 'function' ? sefaz.mapearUrl : (u => u);
+    const emAndamento = new Set();    // chaves sendo enviadas agora (clique duplo / duas abas): so uma sai
+    let seqLote = 0;
+
+    // ---------- entrada comum ----------
+    function lerEntrada(c) {
+        const amb = String(c.ambiente == null ? '' : c.ambiente);
+        if (amb === 'producao') return { erro: erroUso(400, 'producao_bloqueada', 'A emissão de NF-e em produção ainda não está liberada. Use o ambiente de homologação.') };
+        if (amb !== 'testes' && amb !== 'homologacao') return { erro: erroUso(400, 'ambiente', 'Ambiente inválido (use testes/homologacao).') };
+        if (!nfeWs.ufValida(c.uf)) return { erro: erroUso(400, 'uf_invalida', 'UF inválida.') };
+        return { uf: nfeWs.normalizarUf(c.uf) };
+    }
+    function lerCredencial(c) {
+        const cred = c.sha256 ? cofre.obter(c.sha256) : cofre.ultima();
+        if (!cred) return { erro: erroUso(409, 'certificado_nao_carregado', 'A senha do certificado ainda não foi informada neste servidor.') };
+        return { cred };
+    }
+
+    // ---------- chamada SOAP ----------
+    // -> { status, texto } ou lanca { rede, codigo, mensagem, enviou } (mensagem ja trocada para SEFAZ)
+    async function chamar(cred, uf, servico, mensagem, ctx) {
+        const sv = nfeWs.SERVICOS[servico];
+        const urlOriginal = nfeWs.url(uf, servico, 'testes');
+        const alvo = mapearUrl(urlOriginal);
+        const base = { uf, servico, chave: ctx.chave, metodo: 'POST' };
+        let urlVista = urlOriginal;
+        const observador = ev => {
+            if (ev.fase === 'pedido') diag.registrar('http_pedido', Object.assign({}, base, { url: urlOriginal, tamanhoCorpo: ev.tamanhoCorpo, nfe: true }));
+            else if (ev.fase === 'tls') diag.registrar('tls', Object.assign({}, base, { url: urlVista }, ev, { fase: undefined }));
+            else if (ev.fase === 'resposta') {
+                ctx.http = { status: ev.status, ms: ev.ms };
+                const t = ev.corpo.toString('utf8');
+                diag.registrar('http_resposta', Object.assign({}, base, { url: urlVista, status: ev.status, contentType: ev.headers && ev.headers['content-type'], ms: ev.ms,
+                    tamanhoCorpo: ev.corpo.length, corpo: t.length > LIMITE_LOG ? t.slice(0, LIMITE_LOG) + '…' : t }));
+            } else if (ev.fase === 'erro') {
+                ctx.http = { erro: ev.codigo, ms: ev.ms };
+                diag.registrar('http_erro', Object.assign({}, base, { url: urlVista, codigo: ev.codigo, mensagem: paraSefaz(ev.mensagem), enviou: ev.enviou, ms: ev.ms }));
+            }
+        };
+        try {
+            const r = await sefin.requisitarUrl(cfg, cred, {
+                ambiente: 'testes', urlTexto: alvo, metodo: 'POST', corpo: envelopeSoap(sv.ns, semDeclaracao(mensagem)),
+                tipoConteudo: 'application/soap+xml; charset=utf-8; action="' + sv.ns + '/' + sv.metodo + '"',
+                accept: 'application/soap+xml, text/xml;q=0.9, */*;q=0.5', observador,
+            });
+            return { status: r.status, texto: r.corpo.toString('utf8').replace(/^﻿/, '') };
+        } catch (e) {
+            if (e && e.rede) throw Object.assign({}, e, { mensagem: paraSefaz(e.mensagem) });
+            throw e;
+        }
+    }
+
+    // ---------- NF-e: conferencias e assinatura ----------
+    // -> { erro: mensagem } | { chave, id, cnpj }
+    function conferirNfe(xml, uf, cred) {
+        if (typeof xml !== 'string' || !xml.trim()) return { erro: 'Falta o XML da NF-e.' };
+        let raiz;
+        try { raiz = xmldsig.analisar(xml); } catch (e) { return { erro: 'O XML da NF-e não pôde ser lido: ' + e.message }; }
+        const filho = (no, nome) => (no && no.filhos || []).find(f => typeof f !== 'string' && f.nome === nome);
+        const txt = no => (no && no.filhos || []).filter(f => typeof f === 'string').join('').trim();
+        if (raiz.nome !== 'NFe') return { erro: 'O XML enviado não é uma NF-e (a raiz precisa ser <NFe>).' };
+        if (raiz.ns.get('') !== NS_NFE) return { erro: 'A NF-e precisa declarar o namespace ' + NS_NFE + ' na própria tag <NFe>.' };
+        const inf = filho(raiz, 'infNFe');
+        if (!inf) return { erro: 'O XML da NF-e não tem <infNFe>.' };
+        const id = (inf.attrs.find(a => a.nome === 'Id') || {}).valor || '';
+        const m = ID_NFE.exec(id);
+        if (!m) return { erro: 'O identificador da NF-e (Id) é inválido.' };
+        const ide = filho(inf, 'ide');
+        if (txt(filho(ide, 'tpAmb')) !== '2') return { erro: 'O ambiente da NF-e não é homologação (tpAmb 2); a nota não foi enviada.' };
+        if (txt(filho(ide, 'mod')) !== '55') return { erro: 'O modelo da NF-e precisa ser 55.' };
+        const cUF = nfeWs.codigoUf(uf);
+        if (txt(filho(ide, 'cUF')) !== cUF || m[1].slice(0, 2) !== cUF) return { erro: 'A UF da NF-e não confere com a UF da empresa (' + uf + ').' };
+        const emit = filho(inf, 'emit');
+        const cnpj = txt(filho(emit, 'CNPJ'));
+        if (cnpj && cred.cnpj && cnpj !== cred.cnpj) {
+            return { erro: 'O CNPJ do certificado digital (' + cred.cnpj + ') é diferente do CNPJ do emitente da NF-e (' + cnpj + '). A SEFAZ exige o certificado do emitente.', codigo: 'cnpj_diferente' };
+        }
+        return { chave: m[1], id, cnpj };
+    }
+    function assinarNfe(xml, cred) {
+        return xmldsig.assinarNfe(semDeclaracao(xml), { chavePem: cred.chavePem, certDerB64: cred.certDerB64, algoritmo: 'sha1' });
+    }
+    // Valida contra o XSD oficial. -> null (ok) ou resposta de erro de uso com erros_xsd
+    async function validarXsd(xml, esquema, o) {
+        const r = await nfeXsd.validar(xml, esquema);
+        if (r.ok) return null;
+        const erros = r.erros.map(e => ({ linha: e.linha, mensagem: 'Esquema oficial da NF-e' + (e.linha ? ' (linha ' + e.linha + ')' : '') + ': ' + e.mensagem }));
+        return erroUso(400, 'xml_invalido', (o && o.mensagem) || 'O XML não está de acordo com o esquema oficial da NF-e 4.00. Nada foi enviado à SEFAZ.', { erros_xsd: erros });
+    }
+    const montarProc = (nfeAssinada, prot) => '<?xml version="1.0" encoding="UTF-8"?><nfeProc xmlns="' + NS_NFE + '" versao="4.00">' + semDeclaracao(nfeAssinada) + prot + '</nfeProc>';
+
+    // ---------- status ----------
+    async function statusInterno(c, d) {
+        const e = lerEntrada(c); if (e.erro) return e.erro;
+        const lc = lerCredencial(c); if (lc.erro) return lc.erro;
+        const msg = '<consStatServ xmlns="' + NS_NFE + '" versao="4.00"><tpAmb>2</tpAmb><cUF>' + nfeWs.codigoUf(e.uf) + '</cUF><xServ>STATUS</xServ></consStatServ>';
+        const inv = await validarXsd(msg, 'consStatServ'); if (inv) return inv;
+        let res;
+        try { res = await chamar(lc.cred, e.uf, 'status', msg, d); }
+        catch (x) { return ok({ ok: false, erro: 'sem_conexao', mensagem: x.mensagem || 'Falha na comunicação com a SEFAZ.', cStat: '', xMotivo: '' }); }
+        const ret = bloco(res.texto, 'retConsStatServ');
+        const cStat = texto(ret, 'cStat'), xMotivo = texto(ret, 'xMotivo');
+        if (!ret || !cStat) return ok({ ok: false, erro: 'resposta_invalida', mensagem: 'A SEFAZ respondeu HTTP ' + res.status + ' sem um retorno de status legível.', cStat: '', xMotivo: '' });
+        return ok({ ok: cStat === '107', cStat, xMotivo });
+    }
+    async function rotaStatus(c) {
+        const t0 = Date.now(); const d = {};
+        const r = await statusInterno(c, d); const j = r.json || {};
+        diag.registrar('nfe_status', { ambiente: String(c.ambiente || ''), uf: String(c.uf || ''), ms: Date.now() - t0, httpStatus: d.http && d.http.status, httpErro: d.http && d.http.erro,
+            statusLocal: r.status, cStat: j.cStat, xMotivo: j.xMotivo, erro: j.erro, mensagem: j.mensagem });
+        return r;
+    }
+
+    // ---------- autorizar ----------
+    async function autorizarInterno(c, d) {
+        const e = lerEntrada(c); if (e.erro) return e.erro;
+        const lc = lerCredencial(c); if (lc.erro) return lc.erro;
+        const conf = conferirNfe(c.xml, e.uf, lc.cred);
+        if (conf.erro) return erroUso(400, conf.codigo || 'xml_invalido', conf.erro);
+        const chave = conf.chave;
+        d.chave = chave;
+        let assinado;
+        try { assinado = assinarNfe(c.xml, lc.cred); } catch (x) { return erroUso(400, 'xml_invalido', x.message); }
+        const idLote = String(Date.now()) + String(++seqLote % 100).padStart(2, '0');   // 15 digitos
+        const lote = '<enviNFe xmlns="' + NS_NFE + '" versao="4.00"><idLote>' + idLote + '</idLote><indSinc>1</indSinc>' + assinado + '</enviNFe>';
+        const inv = await validarXsd(lote, 'enviNFe'); if (inv) return inv;   // nada sai se o XML nao passa no XSD
+        diag.registrar('nfe_assinada', { uf: e.uf, chave, algoritmo: 'sha1', tamanhoXml: Buffer.byteLength(assinado, 'utf8'), xml: assinado });
+        if (emAndamento.has(chave)) return erroUso(409, 'em_andamento', 'Esta NF-e já está sendo enviada. Aguarde o resultado.');
+        emAndamento.add(chave);
+        try {
+            let res;
+            try { res = await chamar(lc.cred, e.uf, 'autorizacao', lote, d); }
+            catch (x) {
+                // conexao que nem subiu: nada saiu; qualquer outra falha pode ter chegado a SEFAZ -> consultar a chave antes de reenviar
+                if (x && x.rede && !x.enviou) return ok({ resultado: 'nao_enviada', mensagem: x.mensagem, chave, xml_assinado: assinado });
+                return ok({ resultado: 'desconhecido', mensagem: (x && x.mensagem) || 'Falha na comunicação com a SEFAZ.', chave, xml_assinado: assinado, cStat: '', xMotivo: '', protocolo: '', dhRecbto: '', xml_proc: null });
+            }
+            return ok(interpretarAutorizacao(res, chave, assinado));
+        } finally { emAndamento.delete(chave); }
+    }
+    function interpretarAutorizacao(res, chave, assinado) {
+        const base = { chave, xml_assinado: assinado, cStat: '', xMotivo: '', protocolo: '', dhRecbto: '', xml_proc: null };
+        const incerto = mensagem => Object.assign(base, { resultado: 'desconhecido', mensagem });
+        const ret = bloco(res.texto, 'retEnviNFe');
+        if (!ret) {
+            if (res.status === 403) return Object.assign(base, { resultado: 'rejeitada', xMotivo: 'Certificado recusado pela SEFAZ (TLS). Confira se o certificado A1 é ICP-Brasil, está válido e é o da empresa emitente.' });
+            return incerto('A SEFAZ respondeu HTTP ' + res.status + ' sem um retorno de lote legível; consulte a chave antes de reenviar.');
+        }
+        const prot = bloco(ret, 'protNFe');
+        const infProt = bloco(prot, 'infProt');
+        const lote = semBlocos(ret, ['protNFe']);
+        const cStatLote = texto(lote, 'cStat'), xMotivoLote = texto(lote, 'xMotivo');
+        const cStat = prot ? texto(infProt, 'cStat') : cStatLote;
+        const xMotivo = prot ? texto(infProt, 'xMotivo') : xMotivoLote;
+        if (!cStat) return incerto('O retorno da SEFAZ não trouxe o código de resultado; consulte a chave antes de reenviar.');
+        const chProt = texto(infProt, 'chNFe');
+        if (prot && chProt && chProt !== chave) return Object.assign(incerto('O protocolo devolvido é de outra chave de acesso; consulte a chave antes de reenviar.'), { cStat, xMotivo });
+        const resultado = classificarAutorizacao(cStat, !!prot);
+        Object.assign(base, { resultado, cStat, xMotivo, protocolo: texto(infProt, 'nProt'), dhRecbto: texto(infProt, 'dhRecbto') || texto(lote, 'dhRecbto') });
+        if (resultado === 'autorizada') {
+            if (!prot) return incerto('A SEFAZ informou autorização sem o protocolo; consulte a chave antes de reenviar.');
+            base.xml_proc = montarProc(assinado, prot);
+        }
+        if (resultado === 'desconhecido') base.mensagem = 'A SEFAZ ainda não tem o resultado do lote (cStat ' + cStat + '); consulte a chave antes de reenviar.';
+        if (resultado === 'duplicidade') base.mensagem = 'A SEFAZ já tem uma NF-e com esta numeração (cStat ' + cStat + '); consulte a chave.';
+        return base;
+    }
+    async function rotaAutorizar(c) {
+        const t0 = Date.now(); const d = {};
+        const r = await autorizarInterno(c, d); const j = r.json || {};
+        diag.registrar('nfe_resultado', { ambiente: String(c.ambiente || ''), uf: String(c.uf || ''), chave: j.chave || d.chave, ms: Date.now() - t0, httpStatus: d.http && d.http.status, httpErro: d.http && d.http.erro,
+            statusLocal: r.status, resultado: j.resultado, cStat: j.cStat, xMotivo: j.xMotivo, protocolo: j.protocolo, erro: j.ok === false ? j.erro : undefined, mensagem: j.mensagem,
+            erros: j.erros_xsd });
+        return r;
+    }
+
+    // ---------- consultar ----------
+    async function consultarInterno(c, d) {
+        const e = lerEntrada(c); if (e.erro) return e.erro;
+        const chave = String(c.chave == null ? '' : c.chave).trim();
+        if (!CHAVE.test(chave)) return erroUso(400, 'chave', 'Chave de acesso inválida (44 caracteres).');
+        d.chave = chave;
+        const lc = lerCredencial(c); if (lc.erro) return lc.erro;
+        // A NF-e (opcional) serve para montar o nfeProc quando a SEFAZ confirma a autorizacao: ja assinada, ou sem assinar (a assinatura RSA e deterministica)
+        let nfeAssinada = '';
+        const xmlNfe = typeof c.xml_assinado === 'string' && c.xml_assinado ? c.xml_assinado : (typeof c.xml === 'string' && c.xml ? c.xml : '');
+        if (xmlNfe) {
+            const conf = conferirNfe(xmlNfe, e.uf, lc.cred);
+            if (conf.erro) return erroUso(400, conf.codigo || 'xml_invalido', conf.erro);
+            if (conf.chave !== chave) return erroUso(400, 'xml_invalido', 'O XML da NF-e não é da chave consultada.');
+            if (/<(?:[\w.\-]+:)?Signature[\s>]/.test(xmlNfe)) nfeAssinada = xmlNfe;
+            else { try { nfeAssinada = assinarNfe(xmlNfe, lc.cred); } catch (x) { return erroUso(400, 'xml_invalido', x.message); } }
+        }
+        const msg = '<consSitNFe xmlns="' + NS_NFE + '" versao="4.00"><tpAmb>2</tpAmb><xServ>CONSULTAR</xServ><chNFe>' + chave + '</chNFe></consSitNFe>';
+        const inv = await validarXsd(msg, 'consSitNFe'); if (inv) return inv;
+        let res;
+        try { res = await chamar(lc.cred, e.uf, 'consulta', msg, d); }
+        catch (x) { return ok({ situacao: 'desconhecido', mensagem: x.mensagem || 'Falha na comunicação com a SEFAZ.', chave, cStat: '', xMotivo: '', protocolo: '', dhRecbto: '', xml_prot: null, xml_proc: null }); }
+        const ret = bloco(res.texto, 'retConsSitNFe');
+        const sai = { chave, cStat: '', xMotivo: '', protocolo: '', dhRecbto: '', xml_prot: null, xml_proc: null };
+        if (!ret) return ok(Object.assign(sai, { situacao: 'desconhecido', mensagem: 'A SEFAZ respondeu HTTP ' + res.status + ' sem um retorno de consulta legível.' }));
+        const prot = bloco(ret, 'protNFe');
+        const infProt = bloco(prot, 'infProt');
+        const topo = semBlocos(ret, ['protNFe', 'procEventoNFe']);
+        const cStat = texto(topo, 'cStat');
+        const situacao = classificarSituacao(cStat);
+        Object.assign(sai, { situacao, cStat, xMotivo: texto(topo, 'xMotivo'), protocolo: texto(infProt, 'nProt'), dhRecbto: texto(infProt, 'dhRecbto') || texto(topo, 'dhRecbto'), xml_prot: prot || null });
+        if (situacao === 'autorizada' && prot && nfeAssinada) sai.xml_proc = montarProc(nfeAssinada, prot);
+        return ok(sai);
+    }
+    async function rotaConsultar(c) {
+        const t0 = Date.now(); const d = {};
+        const r = await consultarInterno(c, d); const j = r.json || {};
+        diag.registrar('nfe_consulta', { ambiente: String(c.ambiente || ''), uf: String(c.uf || ''), chave: d.chave, ms: Date.now() - t0, httpStatus: d.http && d.http.status, httpErro: d.http && d.http.erro,
+            statusLocal: r.status, situacao: j.situacao, cStat: j.cStat, xMotivo: j.xMotivo, protocolo: j.protocolo, temXmlProc: j.xml_proc ? true : undefined, erro: j.ok === false ? j.erro : undefined, mensagem: j.mensagem });
+        return r;
+    }
+
+    const rotas = { 'status': rotaStatus, 'autorizar': rotaAutorizar, 'consultar': rotaConsultar };
+
+    // rota: texto depois de /api/nfe/. corpo: objeto JSON ja lido.
+    async function tratar(rota, corpo) {
+        const fn = Object.prototype.hasOwnProperty.call(rotas, rota) ? rotas[rota] : null;
+        if (!fn) return erroUso(404, 'rota', 'Rota não encontrada.');
+        if (!corpo || typeof corpo !== 'object' || Array.isArray(corpo)) return erroUso(400, 'json', 'O corpo precisa ser um objeto JSON.');
+        try { return await fn(corpo); }
+        catch (e) {
+            diag.registrar('excecao', { onde: 'rota nfe/' + rota, mensagem: e && e.message, nome: e && e.name, codigo: e && e.code, stack: e && e.stack });
+            return erroUso(500, 'interno', 'Erro interno ao processar o pedido.');
+        }
+    }
+
+    return { tratar };
+}
+
+module.exports = { criarRotas, classificarAutorizacao, classificarSituacao };
