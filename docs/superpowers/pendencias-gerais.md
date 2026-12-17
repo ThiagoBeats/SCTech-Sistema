@@ -56,3 +56,9 @@ Dúvidas que ficaram da montagem do XML da NF-e (homologação). Nada abaixo foi
 - Teste garantindo que VERSAO do navegador (js/nota-pedido.js, verProc) é igual ao package.json.
 - Responder as perguntas para o contador (seção acima).
 - Menores: protNFe com prefixo no nfeProc; erro de verificação TLS conta como nao_enviada; SEM_CONTATO sem hasOwnProperty; filtro por texto em pendenciasTrib; tentativas antigas sem dh_emi recusam reenvio na virada do mês.
+
+## NF-e: DANFE (menores)
+- Volumes do transportador: o DANFE lê só o primeiro grupo <vol>; nota com vários volumes mostraria só o primeiro (o SCTech hoje não emite <vol>, só importa para XML de fora).
+- Destinatário estrangeiro (idEstrangeiro) sai sem documento; duplicatas (<cobr>) não são impressas; XML com prefixo de namespace (ns:) não abre o DANFE.
+- Descrição só com letras largas (W/M) pode passar da folha; texto de dados adicionais gigante pode passar da folha extra.
+- Conferir a impressão do DANFE no Firefox/Edge (calibrado no Chromium; usa :has()).
