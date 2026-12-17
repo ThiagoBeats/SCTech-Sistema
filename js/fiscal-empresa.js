@@ -50,7 +50,36 @@
         const dadosOk = FC.validarDados(FC.dadosFiscais(lerEmpresa())).length === 0;
         const nfseOk = dadosOk && !!(raiz.NfseConfig && raiz.NfseConfig.pronto());
         cartao('fis-estado-nfse', nfseOk, nfseOk ? 'Pronta para emitir' : (dadosOk ? 'Falta configurar' : 'Dados fiscais pendentes'));
-        cartao('fis-estado-nfe', dadosOk, dadosOk ? 'Dados fiscais completos' : 'Dados fiscais pendentes');
+        const nfeOk = dadosOk && !!String(((lerEmpresa().nfe) || {}).natureza_operacao || '').trim();
+        cartao('fis-estado-nfe', nfeOk, nfeOk ? 'Dados da emissão completos' : (dadosOk ? 'Falta a natureza da operação' : 'Dados fiscais pendentes'));
+    }
+
+    // ---------- NF-e: dados da emissao ----------
+    function preencherNfe() {
+        const n = FC.normalizarNfe(lerEmpresa().nfe);
+        setv('nfe-modelo', n.modelo); setv('nfe-serie', n.serie); setv('nfe-proximo', n.proximo_numero);
+        setv('nfe-ambiente', n.ambiente); setv('nfe-finalidade', n.finalidade); setv('nfe-natureza', n.natureza_operacao);
+        const m = el('fis-nfe-msg'); if (m) m.innerHTML = '';
+    }
+    function salvarNfe() {
+        const n = FC.normalizarNfe({ serie: val('nfe-serie'), proximo_numero: val('nfe-proximo'), ambiente: val('nfe-ambiente'),
+            finalidade: val('nfe-finalidade'), natureza_operacao: val('nfe-natureza') });
+        const m = el('fis-nfe-msg');
+        const p = FC.validarNfe(n);
+        if (p.length) {
+            if (m) m.innerHTML = '<div id="fis-nfe-pendencias" style="color:#F43927;font-size:13px"><strong>Corrija antes de salvar:</strong><ul class="nf-falta">' + p.map(t => '<li>' + esc(t) + '</li>').join('') + '</ul></div>';
+            return;
+        }
+        if (m) m.innerHTML = '';
+        try {
+            localStorage.setItem('sc_empresa', JSON.stringify({ ...lerEmpresa(), nfe: n }));
+        } catch (e) {
+            if (typeof showAlert === 'function') showAlert('Não foi possível salvar: o armazenamento do navegador está cheio.', '⚠️');
+            return;
+        }
+        preencherNfe();
+        atualizarCartoes();
+        if (typeof toast === 'function') toast('Dados da emissão da NF-e salvos!', 'success');
     }
 
     // ---------- salvar ----------
@@ -86,6 +115,7 @@
         setv('emp-fantasia', String(emp.nome_fantasia || '').toLocaleUpperCase('pt-BR'));
         setv('emp-cnpj', emp.cnpj); setv('emp-end', emp.endereco); setv('emp-cidade', emp.cidade); setv('emp-uf', emp.uf);
         if (raiz.NfseConfig && raiz.NfseConfig.recarregar) raiz.NfseConfig.recarregar();
+        preencherNfe();
         atualizarCartoes();
     }
 
@@ -128,6 +158,7 @@
         const alvo = { inicio: 'fis-dados', nfse: 'fis-nfse', nfe: 'fis-nfe' };
         Object.keys(alvo).forEach(a => { const e = el(alvo[a]); if (e) e.style.display = a === area ? '' : 'none'; });
         if (area === 'nfse' && raiz.NfseConfig) raiz.NfseConfig.atualizar();
+        if (area === 'nfe') preencherNfe();
         if (area === 'inicio') atualizarCartoes();
         if (typeof window.scrollTo === 'function') window.scrollTo(0, 0);
     }
@@ -136,7 +167,10 @@
         if (!el('fis-dados') || !FC) return;
         const sel = el('fis-regime');
         sel.innerHTML = '<option value="">Escolha…</option>' + FC.REGIMES.map(r => '<option value="' + r.v + '">' + esc(r.l) + '</option>').join('');
+        const fin = el('nfe-finalidade');
+        if (fin) fin.innerHTML = FC.FINALIDADES.map(f => '<option value="' + f.v + '">' + esc(f.l) + '</option>').join('');
         preencher(lerEmpresa());
+        preencherNfe();
         if (typeof enderecoAnexar === 'function') enderecoAnexar('fis');
         // municipio ou UF mudados a mao: o IBGE antigo nao vale mais e precisa ser refeito (pelo CEP ou digitado)
         const limparIbge = () => setv('fis-ibge', '');
@@ -150,7 +184,7 @@
         if (corpo && raiz.MutationObserver) new MutationObserver(atualizarCartoes).observe(corpo, { childList: true });
     }
 
-    raiz.FiscalEmpresa = { salvar, cnpjMudou, recarregar, atualizarCartoes };
+    raiz.FiscalEmpresa = { salvar, salvarNfe, cnpjMudou, recarregar, atualizarCartoes };
     raiz.mostrarAreaFiscal = mostrarAreaFiscal;
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar();
 })(window);

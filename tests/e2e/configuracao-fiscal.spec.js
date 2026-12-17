@@ -137,10 +137,10 @@ test('cartoes mostram pendencia ou pronto; Configurar NFS-e abre a configuracao 
     await page.getByRole('button', { name: '← Voltar' }).first().click();
     await expect(page.locator('#fis-dados')).toBeVisible();
     await expect(page.locator('#fis-nfse')).toBeHidden();
-    // completar os dados: os dois cartoes ganham o visto de dados completos
+    // completar os dados: o da NFS-e pede o certificado e o da NF-e, a natureza da operacao
     await page.locator('#fis-rua').fill('Rua A'); await page.locator('#fis-numero').fill('1'); await page.locator('#fis-bairro').fill('Centro'); await page.locator('#fis-ie').fill('123');
     await page.locator('#fis-salvar').click();
-    await expect(page.locator('#fis-estado-nfe')).toContainText('✔');
+    await expect(page.locator('#fis-estado-nfe')).toContainText('Falta a natureza da operação');
     await expect(page.locator('#fis-estado-nfse')).toContainText('Falta configurar');   // ainda falta o certificado
     await page.locator('#fis-abrir-nfe').click();
     await expect(page.locator('#fis-nfe')).toBeVisible();
@@ -197,4 +197,65 @@ test('salvar Dados da Empresa sem mudar cidade/UF mantem o IBGE', async ({ page 
     const e = await empresa(page);
     expect(e.municipio_ibge).toBe('4106902');
     expect(e.fiscal.municipio_ibge).toBe('4106902');
+});
+
+// ---------- Configurar NF-e: Dados da emissao ----------
+const EMPRESA_COMPLETA = () => ({
+    ...EMPRESA_ANTIGA(), cnpj: '11.222.333/0001-81', razao_social: 'EMPRESA TESTE LTDA', cep: '80020310', logradouro: 'RUA XV', numero: '100', bairro: 'CENTRO',
+    cidade: 'Curitiba', uf: 'PR', municipio_ibge: '4106902', inscricao_estadual: 'ISENTO', regime: 'simples'
+});
+
+test('NF-e: abre com os padroes, salva em sc_empresa.nfe sem tocar em fiscal', async ({ page }) => {
+    await abrir(page, { sc_empresa: EMPRESA_ANTIGA() });
+    const antes = (await empresa(page)).fiscal;
+    await page.locator('#fis-abrir-nfe').click();
+    await expect(page.locator('#fis-nfe')).toBeVisible();
+    await expect(page.locator('#fis-nfe h3').first()).toHaveText('Configurar NF-e');
+    await expect(page.locator('#nfe-modelo')).toHaveValue('55');
+    await expect(page.locator('#nfe-modelo')).toHaveAttribute('readonly', '');
+    await expect(page.locator('#nfe-serie')).toHaveValue('1');
+    await expect(page.locator('#nfe-proximo')).toHaveValue('1');
+    await expect(page.locator('#nfe-ambiente option:checked')).toHaveText('Homologação');
+    await expect(page.locator('#nfe-finalidade option:checked')).toHaveText('1 — Normal');
+    await expect(page.locator('#fis-nfe')).toContainText('nas próximas etapas');
+    expect((await empresa(page)).nfe).toBeUndefined();   // abrir nao grava
+    await page.locator('#nfe-serie').fill('2');
+    await page.locator('#nfe-proximo').fill('15');
+    await page.locator('#nfe-ambiente').selectOption('producao');
+    await page.locator('#nfe-finalidade').selectOption('4');
+    await page.locator('#nfe-natureza').fill('Venda de mercadoria');
+    await page.locator('#nfe-salvar').click();
+    const e = await empresa(page);
+    expect(e.nfe).toEqual({ modelo: '55', serie: 2, proximo_numero: 15, ambiente: 'producao', finalidade: '4', natureza_operacao: 'Venda de mercadoria' });
+    expect(e.fiscal).toEqual(antes);
+    await page.locator('#fis-voltar-nfe').click();
+    await page.locator('#fis-abrir-nfe').click();
+    await expect(page.locator('#nfe-serie')).toHaveValue('2');
+    await expect(page.locator('#nfe-ambiente')).toHaveValue('producao');
+});
+
+test('NF-e: serie 1000 mostra erro e nao grava', async ({ page }) => {
+    await abrir(page, { sc_empresa: EMPRESA_ANTIGA() });
+    await page.locator('#fis-abrir-nfe').click();
+    await page.locator('#nfe-serie').fill('1000');
+    await page.locator('#nfe-salvar').click();
+    await expect(page.locator('#fis-nfe-msg')).toContainText('Série');
+    expect((await empresa(page)).nfe).toBeUndefined();
+});
+
+test('cartao NF-e: aviso enquanto faltar dado fiscal ou natureza da operacao; ok quando tudo pronto', async ({ page }) => {
+    await abrir(page, { sc_empresa: EMPRESA_ANTIGA() });
+    await expect(page.locator('#fis-estado-nfe')).toContainText('⚠');
+    await expect(page.locator('#fis-estado-nfe')).toContainText('Dados fiscais pendentes');
+    });
+
+test('cartao NF-e: dados completos sem natureza = aviso; com natureza = ok', async ({ page }) => {
+    await abrir(page, { sc_empresa: EMPRESA_COMPLETA() });
+    await expect(page.locator('#fis-estado-nfe')).toContainText('⚠');
+    await expect(page.locator('#fis-estado-nfe')).toContainText('natureza');
+    await page.locator('#fis-abrir-nfe').click();
+    await page.locator('#nfe-natureza').fill('Venda de mercadoria');
+    await page.locator('#nfe-salvar').click();
+    await page.locator('#fis-voltar-nfe').click();
+    await expect(page.locator('#fis-estado-nfe')).toContainText('✔');
 });

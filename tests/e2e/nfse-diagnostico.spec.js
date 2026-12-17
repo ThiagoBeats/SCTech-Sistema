@@ -114,7 +114,7 @@ test('Rejeicao: "Copiar detalhes para o suporte" copia a configuracao, a tentati
     if (process.env.DIAG_AMOSTRA) fs.writeFileSync(process.env.DIAG_AMOSTRA, t);   // so para gerar o exemplo do relatorio
     // cabecalho
     expect(t).toContain('Gerado em: 01/12/2026 10:00:');
-    expect(t).toMatch(/Versão do sistema \(\?v=\): 20261238a/);
+    expect(t).toMatch(/Versão do sistema \(\?v=\): 20261239a/);
     expect(t).toContain('Navegador: ');
     expect(t).toContain('Endereço da página: ' + BASE + '/pedidos.html');
     // configuracao fiscal resumida + validacao
@@ -163,7 +163,7 @@ test('Rejeicao: "Copiar detalhes para o suporte" copia a configuracao, a tentati
     await expect(page.locator('.sc-toast').first()).toContainText('Detalhes copiados');
 });
 
-test('Gerar relatorio (Fiscal e NFS-e): janela com o texto, Copiar, Baixar .txt e Limpar registros', async ({ page }) => {
+test('Gerar relatorio (Configuração Fiscal): janela com o texto, Copiar, Baixar .txt e Limpar registros', async ({ page }) => {
     await abrir(page, null, '/empresa.html#fiscal');
     await expect(page.locator('#nf-diag-card')).toContainText('Se der algum erro, gere o relatório e mande o arquivo para o suporte. Ele não contém a senha do certificado.');
     // gera um evento no servidor (teste de conexao) para o relatorio ter o que mostrar

@@ -45,10 +45,10 @@ segura (TLS mutuo).
  - SENHA DO CERTIFICADO: o sistema pede na primeira emissao depois que o servidor
    liga. Ela fica so na memoria do servidor: nunca e gravada em arquivo, no
    navegador nem em registro, e some quando a janela preta e fechada. O botao
-   "Esquecer senha agora" (Configurar Empresa > Fiscal e NFS-e) apaga antes.
+   "Esquecer senha agora" (Configurar Empresa > Configuração Fiscal) apaga antes.
  - Se a janela preta for fechada e aberta de novo, a senha sera pedida outra vez.
  - A emissao comeca no ambiente de TESTES (notas sem valor). So troque para
-   PRODUCAO em Configurar Empresa > Fiscal e NFS-e quando tudo estiver conferido.
+   PRODUCAO em Configurar Empresa > Configuração Fiscal quando tudo estiver conferido.
  - "Testar conexao com a Receita" (mesma tela) confere certificado, conexao e
    municipio sem emitir nenhuma nota.
 
@@ -59,7 +59,7 @@ Passo a passo, sem precisar entender de programacao:
     arquivos antigos pelos novos).
  2) Abra o sistema pelo Iniciar-SCTech.bat (abre uma janela preta: NAO feche
     enquanto estiver testando).
- 3) Entre em Configurar Empresa > Fiscal e NFS-e e preencha com os dados que o
+ 3) Entre em Configurar Empresa > Configuração Fiscal e preencha com os dados que o
     contador passou. Deixe o ambiente em "Testes". Clique em Salvar.
  4) No cartao "Certificado digital (A1)", anexe o arquivo do certificado (.pfx ou
     .p12) e digite a senha para conferir.
@@ -74,7 +74,7 @@ Passo a passo, sem precisar entender de programacao:
 SE DER ERRO:
  a) Na mensagem de erro, clique em "Copiar detalhes para o suporte" e cole na
     conversa com o suporte; OU
- b) Em Configurar Empresa > Fiscal e NFS-e, no cartao "Diagnostico da NFS-e",
+ b) Em Configurar Empresa > Configuração Fiscal, no cartao "Diagnostico da NFS-e",
     clique em "Gerar relatorio" e depois em "Baixar .txt". Mande o arquivo
     (diagnostico-nfse-AAAA-MM-DD-HHMM.txt) para o suporte.
  c) Se puder, tire uma foto (ou print) da janela preta do servidor: nela cada

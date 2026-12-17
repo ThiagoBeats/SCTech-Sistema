@@ -1,4 +1,4 @@
-// Ajustes de 05/12: o % de imposto estimado do Resultado vem de Configuracoes fiscais (Fiscal e NFS-e);
+// Ajustes de 05/12: o % de imposto estimado do Resultado vem de Configuracoes fiscais (Configuração Fiscal);
 // sem configuracao fiscal cai no valor antigo gravado em Dados da Empresa. Relogio fixo: 05/12/2026.
 const { test, expect } = require('@playwright/test');
 const { entrar } = require('./ajuda.js');
@@ -37,13 +37,13 @@ test('nao optante soma federal + estadual + municipal; MEI nao estima imposto', 
     expect(await aviso(page)).toBe('MEI: imposto fixo mensal (DAS-MEI), sem % sobre o faturamento');
 });
 
-test('sem configuracao fiscal: usa o valor antigo gravado (e mostra a origem); sem nada, pede para informar em Fiscal e NFS-e', async ({ page }) => {
+test('sem configuracao fiscal: usa o valor antigo gravado (e mostra a origem); sem nada, pede para informar em Configuração Fiscal', async ({ page }) => {
     await abrir(page, { aliquota_estimada: 5 });
     expect((await imposto(page)).valor).toBe(500);
     expect(await aviso(page)).toContain('Imposto estimado: 5% (valor salvo antes em Dados da Empresa)');
     await abrir(page, {});
     expect((await imposto(page)).semAliquota).toBe(true);
-    expect(await aviso(page)).toBe('Informe o % de tributos em Fiscal e NFS-e para estimar o imposto');
+    expect(await aviso(page)).toBe('Informe o % de tributos em Configuração Fiscal para estimar o imposto');
 });
 
 test('Visao Geral usa a mesma aliquota fiscal', async ({ page }) => {
