@@ -16,23 +16,25 @@
     // ou se o tempo acabou (o chamador decide o que isso significa: antes de enviar = nada saiu; durante o envio = resultado desconhecido).
     // Diagnostico: cada chamada deixa rota, status, duracao e um resumo do resultado em NfseDiag (NUNCA o corpo enviado: tem senha e arquivo do certificado).
     const dg = (tipo, d) => { try { if (typeof NfseDiag !== 'undefined') NfseDiag.registrar(tipo, d); } catch (e) { /* diagnostico nunca atrapalha */ } };
-    async function api(rota, corpo, ms) {
+    // prefixo (opcional): 'nfe' fala com /api/nfe/<rota> (NF-e); sem ele, /api/nfse/<rota> como sempre.
+    async function api(rota, corpo, ms, prefixo) {
         const t0 = Date.now();
+        const rotaDg = prefixo ? prefixo + '/' + rota : rota;
         try {
-            const r = await apiBruta(rota, corpo, ms);
-            if (rota !== 'diagnostico') dg('api', Object.assign({ rota, status: r.status, ms: Date.now() - t0 }, typeof NfseDiag !== 'undefined' ? NfseDiag.resumoApi(r.json) : {}));
+            const r = await apiBruta(rota, corpo, ms, prefixo);
+            if (rota !== 'diagnostico') dg('api', Object.assign({ rota: rotaDg, status: r.status, ms: Date.now() - t0 }, typeof NfseDiag !== 'undefined' ? NfseDiag.resumoApi(r.json) : {}));
             return r;
         } catch (e) {
-            if (rota !== 'diagnostico') dg('api', { rota, offline: true, abortou: !!(e && e.abortou), ms: Date.now() - t0, mensagem: e && e.mensagem });
+            if (rota !== 'diagnostico') dg('api', { rota: rotaDg, offline: true, abortou: !!(e && e.abortou), ms: Date.now() - t0, mensagem: e && e.mensagem });
             throw e;
         }
     }
-    async function apiBruta(rota, corpo, ms) {
+    async function apiBruta(rota, corpo, ms, prefixo) {
         const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
         const t = ctl ? setTimeout(() => ctl.abort(), ms || 30000) : null;
         let r;
         try {
-            r = await fetch('/api/nfse/' + rota, {
+            r = await fetch('/api/' + (prefixo || 'nfse') + '/' + rota, {
                 method: 'POST', headers: { 'Content-Type': 'application/json', 'X-SCTech': '1' },
                 body: JSON.stringify(corpo || {}), signal: ctl ? ctl.signal : undefined, cache: 'no-store'
             });
@@ -114,5 +116,7 @@
     // O servidor esqueceu (reiniciou): a proxima chamada pede a senha de novo.
     const esquecerLocal = () => { _shaSessao = null; };
 
-    raiz.NfseServidor = { api, garantirCertificado, esquecer, esquecerLocal, pedirSenha, paraBase64, MSG_OFFLINE };
+    const apiNfe = (rota, corpo, ms) => api(rota, corpo, ms, 'nfe');
+
+    raiz.NfseServidor = { api, apiNfe, garantirCertificado, esquecer, esquecerLocal, pedirSenha, paraBase64, MSG_OFFLINE };
 })(window);

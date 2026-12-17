@@ -350,7 +350,7 @@ function criarRotas(opcoes) {
         }
     }
 
-    return { tratar, cofre, diag };
+    return { tratar, cofre, diag, cfg };
 }
 
 module.exports = { criarRotas };

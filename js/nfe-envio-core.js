@@ -1,0 +1,210 @@
+'use strict';
+// Nucleo da emissao da NF-e sem duplicidade. So funcoes puras — sem DOM, sem db, sem rede. Espelha js/nfse-envio-core.js.
+// Cada envio vira uma "tentativa" guardada NO PEDIDO (ped.nfe_tentativas), gravada ANTES de falar com o servidor/SEFAZ:
+//   { id (= chave de 44 digitos), numero, serie, cnf, ambiente, status, criada_em, atualizada_em, envios, mensagem,
+//     cstat, xmotivo, protocolo, dh_recbto, xml_proc, xml_assinado, erros_xsd, incerta, historico }
+//   status: 'enviando' (saiu e ainda nao voltou) | 'desconhecido' (queda/tempo esgotado/duplicidade: pode ter sido recebida)
+//         | 'rejeitada' (SEFAZ recusou: nao gera nota; reenvia com o MESMO numero e cNF)
+//         | 'nao_enviada' (provadamente nada chegou a SEFAZ: reenvia com o mesmo numero)
+//         | 'autorizada' | 'denegada' (numero consumido: proxima emissao usa numero novo)
+//         | 'conflito' (a SEFAZ diz que o numero ja existe em OUTRA NF-e e nao conhece esta chave: bloqueado, sem reenvio e sem numero novo automatico)
+//         | 'resolvida_manual' (SO o Administrador, com motivo: o numero e dado como consumido; a proxima emissao usa numero novo)
+//         | 'cancelada' (foi autorizada e depois cancelada: numero consumido; emitir outra pede confirmacao)
+// t.incerta = true: esta chave ja teve um desfecho desconhecido -> uma rejeicao dela NAO libera reenvio sem consultar.
+// Regras (decidir):
+//   1. tentativa 'enviando' recente (outra aba/clique duplo)      -> aguardar
+//   2. 'enviando' antiga ou 'desconhecido'                         -> consultar a chave ANTES de qualquer envio
+//   3. 'rejeitada' de uma chave que ja foi incerta                 -> consultar ANTES
+//   4. ultima tentativa 'rejeitada'/'nao_enviada' (mesma serie e ambiente) -> reusar o MESMO numero/cNF
+//   5. QUALQUER tentativa 'autorizada'/'cancelada' no mesmo ambiente -> ja_autorizada (so emite outra se o usuario confirmar)
+//   6. senao (inclui denegada)                                     -> novo numero
+// Global: NfeEnvioCore.
+(function (raiz) {
+
+    const ENVIANDO_RECENTE_MS = 2 * 60 * 1000;
+    const DESCONHECIDO_MIN_MS = 5 * 60 * 1000;   // "a SEFAZ nao conhece esta chave" so vale para um desfecho incerto com 5 min ou mais
+    const FINAIS = ['autorizada', 'denegada', 'cancelada', 'rejeitada', 'nao_enviada'];
+    const BLOQUEADAS = ['autorizada', 'denegada', 'cancelada', 'conflito', 'resolvida_manual'];   // nunca rebaixadas por retorno/consulta
+    const MOTIVO_MIN = 5;
+    const MSG_CONFLITO = 'Este número já foi usado em outra NF-e na SEFAZ. Peça ao administrador para liberar um número novo.';
+    const MSG_AGUARDE_5 = 'Aguarde 5 minutos após o último envio para resolver manualmente.';
+    const REABRIVEIS = ['enviando', 'desconhecido', 'rejeitada', 'nao_enviada'];
+    const MSG_AINDA_NAO = 'A SEFAZ ainda não respondeu sobre esta nota. Verifique de novo em alguns minutos.';
+    const MSG_DENEGADA = 'A SEFAZ denegou a NF-e. O número foi consumido; a próxima emissão usa outro número.';
+    const MSG_DUPLICIDADE = 'A SEFAZ informa que esta NF-e já existe. Consulte a situação antes de qualquer reenvio.';
+    const MSG_SEM_RESPOSTA = 'Não foi possível saber se a SEFAZ recebeu a nota. Consulte a situação antes de reenviar.';
+    const MSG_CANCELADA = 'Esta NF-e foi autorizada e depois cancelada. O número foi consumido.';
+    // Erros do servidor local em que NADA chegou a SEFAZ.
+    const SEM_CONTATO = {
+        xml_invalido: 'O XML da NF-e não passou na validação. Corrija os dados e envie de novo.',
+        certificado_nao_carregado: 'Carregue o certificado digital antes de enviar a NF-e.',
+        cnpj_diferente: 'O CNPJ do certificado é diferente do CNPJ da empresa.',
+        producao_bloqueada: 'A emissão em produção é liberada depois do teste em homologação.',
+        uf_invalida: 'UF da empresa inválida para a NF-e.',
+        ambiente: 'Ambiente inválido para a NF-e.',
+        chave: 'Chave de acesso inválida.',
+        json: 'Pedido inválido ao servidor local.'
+    };
+    const iso = ms => new Date(ms).toISOString();
+    const cabeca = (a, ms) => ({ em: iso(ms), status: a.status, mensagem: a.mensagem || '' });
+    const idade = (t, agora) => agora - Date.parse(t.atualizada_em || t.criada_em || 0);
+    const guarda = t => { t.historico = (t.historico || []).concat([cabeca(t, Date.parse(t.atualizada_em))]).slice(-20); };
+
+    function jaIncerta(t) {
+        return !!t && (t.incerta === true || (Array.isArray(t.historico) && t.historico.some(h => h && h.status === 'desconhecido')));
+    }
+
+    function tentativas(ped) {
+        return Array.isArray(ped && ped.nfe_tentativas) ? ped.nfe_tentativas.filter(t => t && typeof t === 'object' && t.id) : [];
+    }
+
+    // ctx: { serie:'1', ambiente:'homologacao', agora:ms }
+    function decidir(ped, ctx) {
+        ctx = ctx || {};
+        const agora = Number.isFinite(ctx.agora) ? ctx.agora : Date.now();
+        const lista = tentativas(ped);
+        for (const t of lista) {
+            if (t.status === 'enviando') {
+                const i = idade(t, agora);
+                if (i >= 0 && i < ENVIANDO_RECENTE_MS) return { acao: 'aguardar', tentativa: t };
+            }
+        }
+        const conf = lista.find(t => t.status === 'conflito');
+        if (conf) return { acao: 'conflito', tentativa: conf };
+        const pend = lista.find(t => t.status === 'enviando' || t.status === 'desconhecido');
+        if (pend) return { acao: 'consultar', tentativa: pend };
+        const rejInc = lista.find(t => t.status === 'rejeitada' && jaIncerta(t));
+        if (rejInc) return { acao: 'consultar', tentativa: rejInc };
+        const ultima = lista[lista.length - 1];
+        if (ultima && (ultima.status === 'rejeitada' || ultima.status === 'nao_enviada')
+            && String(ultima.serie) === String(ctx.serie) && ultima.ambiente === ctx.ambiente) return { acao: 'reusar', tentativa: ultima };
+        const aut = lista.filter(t => (t.status === 'autorizada' || t.status === 'cancelada') && t.ambiente === ctx.ambiente);
+        if (aut.length) return { acao: 'ja_autorizada', tentativa: aut[aut.length - 1] };
+        return { acao: 'novo' };
+    }
+
+    // Grava (na memoria do pedido) que vai enviar: cria a tentativa ou reabre a existente (mesma chave) como 'enviando'.
+    // NUNCA reabre autorizada/denegada/cancelada -> devolve null (nada muda).
+    // dados: { chave, numero, serie, cnf, ambiente }
+    function iniciar(ped, dados, agora) {
+        agora = Number.isFinite(agora) ? agora : Date.now();
+        const id = dados.chave || dados.id;
+        const existente = Array.isArray(ped.nfe_tentativas) ? ped.nfe_tentativas.find(x => x && x.id === id) : null;
+        if (existente && !REABRIVEIS.includes(existente.status)) return null;
+        if (!Array.isArray(ped.nfe_tentativas)) ped.nfe_tentativas = [];
+        let t = existente || null;
+        const reabre = !!t && (t.status === 'enviando' || t.status === 'desconhecido');
+        if (!t) {
+            t = { id, numero: dados.numero, serie: String(dados.serie), cnf: dados.cnf, ambiente: dados.ambiente, status: 'enviando',
+                criada_em: iso(agora), atualizada_em: iso(agora), envios: 0, mensagem: '', cstat: '', xmotivo: '', protocolo: '', dh_recbto: '',
+                xml_proc: '', xml_assinado: '', erros_xsd: [], historico: [] };
+            ped.nfe_tentativas.push(t);
+        }
+        if (reabre) t.incerta = true;
+        t.status = 'enviando'; t.atualizada_em = iso(agora); t.envios = (t.envios || 0) + 1; t.mensagem = ''; t.erros_xsd = [];
+        return t;
+    }
+
+    function copiaSefaz(t, r) {
+        if (r.cStat != null) t.cstat = String(r.cStat);
+        if (r.xMotivo != null) t.xmotivo = String(r.xMotivo);
+        if (r.protocolo) t.protocolo = r.protocolo;
+        if (r.dhRecbto) t.dh_recbto = r.dhRecbto;
+        if (r.xml_proc) t.xml_proc = r.xml_proc;
+        if (r.xml_assinado) t.xml_assinado = r.xml_assinado;
+    }
+
+    // Aplica o retorno do servidor local ao autorizar.
+    function aplicarRetorno(t, r, agora) {
+        agora = Number.isFinite(agora) ? agora : Date.now();
+        r = r || {};
+        const res = r.resultado;
+        const erro = r.erro || r.codigo;
+        if (BLOQUEADAS.includes(t.status)) return t;   // desfecho final nunca e rebaixado
+        if (!res && erro === 'em_andamento') {
+            // outro envio desta chave ainda corre no servidor: nada muda (continua 'enviando'; recente => aguardar)
+            t.mensagem = 'Esta NF-e já está sendo enviada. Aguarde.';
+            return t;
+        }
+        t.atualizada_em = iso(agora);
+        t.mensagem = '';
+        if (res !== 'duplicidade') t.duplicidade = false;
+        if (res === 'autorizada') {
+            t.status = 'autorizada'; copiaSefaz(t, r); t.erros_xsd = [];
+            t.mensagem = r.xMotivo || 'NF-e autorizada.';
+        } else if (res === 'denegada') {
+            t.status = 'denegada'; copiaSefaz(t, r); t.mensagem = MSG_DENEGADA;
+        } else if (res === 'rejeitada') {
+            t.status = 'rejeitada'; copiaSefaz(t, r);
+            t.mensagem = (r.cStat != null ? r.cStat + ' - ' : '') + (r.xMotivo || 'A SEFAZ rejeitou a NF-e.');
+        } else if (res === 'duplicidade') {
+            t.status = 'desconhecido'; t.incerta = true; t.duplicidade = true; copiaSefaz(t, r); t.mensagem = MSG_DUPLICIDADE;
+        } else if (res === 'nao_enviada') {
+            t.status = 'nao_enviada'; t.mensagem = r.mensagem || 'A nota não foi enviada.';
+        } else if (!res && SEM_CONTATO[erro]) {
+            t.status = 'nao_enviada';
+            t.mensagem = SEM_CONTATO[erro];
+            if (erro === 'xml_invalido') t.erros_xsd = Array.isArray(r.erros_xsd) ? r.erros_xsd : [];
+        } else {
+            t.status = 'desconhecido'; t.incerta = true; copiaSefaz(t, r);
+            t.mensagem = r.resultado === 'desconhecido' && r.mensagem ? r.mensagem : MSG_SEM_RESPOSTA;
+        }
+        guarda(t);
+        return t;
+    }
+
+    // Aplica a consulta da chave: { situacao:'autorizada'|'denegada'|'cancelada'|'inexistente'|'desconhecido', cStat, xMotivo, protocolo, xml_proc }
+    // -> { mudou, situacao, cedo? }
+    function aplicarConsulta(t, c, agora) {
+        agora = Number.isFinite(agora) ? agora : Date.now();
+        const sit = c && c.situacao;
+        if (['autorizada', 'denegada', 'cancelada', 'inexistente'].indexOf(sit) < 0) return { mudou: false, situacao: 'desconhecido' };
+        // Desfechos finais nunca sao rebaixados: autorizada so pode virar cancelada.
+        if (t.status === 'conflito' || t.status === 'resolvida_manual' || t.status === 'denegada' || t.status === 'cancelada') return { mudou: false, situacao: sit };
+        if (t.status === 'autorizada' && sit !== 'cancelada') return { mudou: false, situacao: sit };
+        const pendente = t.status === 'enviando' || t.status === 'desconhecido';
+        if (pendente) t.incerta = true;
+        if (sit === 'inexistente' && (pendente || jaIncerta(t))) {
+            if (!(idade(t, agora) >= DESCONHECIDO_MIN_MS)) { t.mensagem = MSG_AINDA_NAO; return { mudou: false, situacao: 'desconhecido', cedo: true }; }
+        }
+        t.atualizada_em = iso(agora);
+        if (sit === 'inexistente' && t.duplicidade) {
+            // a SEFAZ recusou por duplicidade (numeracao ja usada com outra chave) e nao conhece esta chave: reenviar repetiria o erro
+            t.status = 'conflito'; t.mensagem = MSG_CONFLITO;
+        } else if (sit === 'inexistente') {
+            t.status = 'nao_enviada'; t.mensagem = 'A SEFAZ não tem esta NF-e: a nota não foi gerada.';
+        } else {
+            t.status = sit; copiaSefaz(t, c); t.erros_xsd = [];
+            t.mensagem = sit === 'autorizada' ? (c.xMotivo || 'NF-e autorizada.') : sit === 'denegada' ? MSG_DENEGADA : MSG_CANCELADA;
+        }
+        guarda(t);
+        return { mudou: true, situacao: sit };
+    }
+
+    // Saida manual (so Administrador; a tela restringe). Vale para conflito e para pendente (enviando/desconhecido) com 5 min ou mais.
+    function podeResolver(t, agora) {
+        agora = Number.isFinite(agora) ? agora : Date.now();
+        if (!t || !['conflito', 'enviando', 'desconhecido'].includes(t.status)) return { ok: false, erro: 'Só uma emissão em conflito ou sem resposta pode ser resolvida manualmente.' };
+        if (t.status !== 'conflito' && !(idade(t, agora) >= DESCONHECIDO_MIN_MS)) return { ok: false, cedo: true, erro: MSG_AGUARDE_5 };
+        return { ok: true };
+    }
+    function resolverManual(t, dados, agora) {
+        agora = Number.isFinite(agora) ? agora : Date.now();
+        const pode = podeResolver(t, agora);
+        if (!pode.ok) return pode;
+        const motivo = String((dados && dados.motivo) || '').trim();
+        if (motivo.length < MOTIVO_MIN) return { ok: false, erro: 'Informe o motivo (pelo menos ' + MOTIVO_MIN + ' caracteres).' };
+        const por = String((dados && (dados.usuario || dados.por)) || '');
+        t.status_antes = t.status;
+        t.status = 'resolvida_manual';
+        t.resolucao = { motivo, por, em: iso(agora) };
+        t.atualizada_em = iso(agora);
+        t.mensagem = 'Resolvida manualmente por ' + (por || 'Administrador') + ': ' + motivo;
+        guarda(t);
+        return { ok: true };
+    }
+
+    const api = { podeResolver, resolverManual, MSG_CONFLITO, MSG_AGUARDE_5, BLOQUEADAS, decidir, iniciar, aplicarRetorno, aplicarConsulta, jaIncerta, tentativas, ENVIANDO_RECENTE_MS, DESCONHECIDO_MIN_MS, FINAIS, MSG_AINDA_NAO, MSG_DENEGADA, MSG_DUPLICIDADE, MSG_SEM_RESPOSTA, MSG_CANCELADA };
+    if (typeof module !== 'undefined' && module.exports) module.exports = api;
+    if (raiz) raiz.NfeEnvioCore = api;
+})(typeof window !== 'undefined' ? window : null);

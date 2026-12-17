@@ -68,13 +68,25 @@
         setv('nfe-modelo', n.modelo); setv('nfe-serie', n.serie); setv('nfe-proximo', n.proximo_numero);
         setv('nfe-ambiente', n.ambiente); setv('nfe-finalidade', n.finalidade); setv('nfe-natureza', n.natureza_operacao);
         const em = el('nfe-emite'); if (em) em.checked = n.emite === true;
+        setv('nfe-ind-pres', n.trib.ind_pres); setv('nfe-p-cbs', n.trib.p_cbs); setv('nfe-p-ibs-uf', n.trib.p_ibs_uf); setv('nfe-p-ibs-mun', n.trib.p_ibs_mun);
+        const al = el('nfe-trib-aliq'); if (al) al.style.display = regimeAtual() === 'normal' ? '' : 'none';
         const m = el('fis-nfe-msg'); if (m) m.innerHTML = '';
+    }
+    const regimeAtual = () => String(FC.dadosFiscais(lerEmpresa()).regime || '');
+    // Configuracao tributaria: com "A empresa emite NF-e" ligada tudo e exigido (indPres; e, no Regime Normal, as aliquotas do IBS/CBS);
+    // desligada, so o que foi preenchido e conferido (campo vazio nao reclama).
+    function pendenciasTrib(n) {
+        const p = FC.validarNfe(n, regimeAtual());
+        if (n.emite) return p;
+        const vazio = { indPres: !n.trib.ind_pres, CBS: !n.trib.p_cbs, 'IBS estadual': !n.trib.p_ibs_uf, 'IBS municipal': !n.trib.p_ibs_mun };
+        return p.filter(t => !Object.keys(vazio).some(k => vazio[k] && t.indexOf(k) >= 0 && /^Configuração tributária/.test(t)));
     }
     function salvarNfe() {
         const n = FC.normalizarNfe({ serie: val('nfe-serie'), proximo_numero: val('nfe-proximo'), ambiente: val('nfe-ambiente'),
-            finalidade: val('nfe-finalidade'), natureza_operacao: val('nfe-natureza'), emite: !!(el('nfe-emite') && el('nfe-emite').checked) });
+            finalidade: val('nfe-finalidade'), natureza_operacao: val('nfe-natureza'), emite: !!(el('nfe-emite') && el('nfe-emite').checked),
+            trib: { ind_pres: val('nfe-ind-pres'), p_cbs: val('nfe-p-cbs'), p_ibs_uf: val('nfe-p-ibs-uf'), p_ibs_mun: val('nfe-p-ibs-mun') } });
         const m = el('fis-nfe-msg');
-        const p = FC.validarNfe(n);
+        const p = pendenciasTrib(n);
         if (p.length) {
             if (m) m.innerHTML = '<div id="fis-nfe-pendencias" style="color:#F43927;font-size:13px"><strong>Corrija antes de salvar:</strong><ul class="nf-falta">' + p.map(t => '<li>' + esc(t) + '</li>').join('') + '</ul></div>';
             return;
@@ -89,6 +101,37 @@
         preencherNfe();
         atualizarCartoes();
         if (typeof toast === 'function') toast('Dados da emissão da NF-e salvos!', 'success');
+    }
+
+    // ---------- NF-e: testar a conexao com a SEFAZ (status do servico, homologacao) ----------
+    let _testando = false;
+    async function testarConexao() {
+        if (_testando) return;
+        const saida = el('nfe-teste-resultado');
+        const bt = el('nfe-testar');
+        const mostrar = (tipo, texto) => {
+            if (!saida) return;
+            const cor = { ok: 'var(--success, #2e7d32)', erro: '#F43927', aviso: '#e08a00' }[tipo];
+            saida.innerHTML = '<div id="nfe-teste-msg" data-tipo="' + tipo + '" style="color:' + cor + ';font-weight:600;overflow-wrap:anywhere">' + esc(texto) + '</div>';
+        };
+        const uf = String(FC.dadosFiscais(lerEmpresa()).uf || '').toUpperCase();
+        if (!uf) { mostrar('erro', 'Informe a UF da empresa em "Dados fiscais da empresa" antes de testar.'); return; }
+        if (!raiz.NfseServidor) { mostrar('erro', 'A comunicação com o servidor do SCTech não está disponível nesta página.'); return; }
+        _testando = true;
+        if (bt) bt.disabled = true;
+        mostrar('aviso', 'Consultando a SEFAZ…');
+        try {
+            const cert = await raiz.NfseServidor.garantirCertificado();
+            if (!cert.ok) { mostrar(cert.motivo === 'cancelado' ? 'aviso' : 'erro', cert.mensagem); return; }
+            let r;
+            try { r = await raiz.NfseServidor.apiNfe('status', { uf, ambiente: 'homologacao', sha256: cert.sha256 }, 60000); }
+            catch (e) { mostrar('erro', e.mensagem); return; }
+            const j = r.json || {};
+            if (j.erro === 'certificado_nao_carregado') { raiz.NfseServidor.esquecerLocal(); mostrar('erro', 'O servidor perdeu o certificado (foi reiniciado). Clique de novo para informar a senha.'); return; }
+            if (j.ok) mostrar('ok', 'A SEFAZ de ' + uf + ' respondeu (homologação): ' + j.cStat + ' — ' + j.xMotivo);
+            else if (j.cStat) mostrar('erro', 'A SEFAZ de ' + uf + ' respondeu (homologação): ' + j.cStat + ' — ' + (j.xMotivo || ''));
+            else mostrar('erro', j.mensagem || 'Não foi possível testar a conexão com a SEFAZ.');
+        } finally { _testando = false; if (bt) bt.disabled = false; }
     }
 
     // ---------- salvar ----------
@@ -179,6 +222,8 @@
         sel.innerHTML = '<option value="">Escolha…</option>' + FC.REGIMES.map(r => '<option value="' + r.v + '">' + esc(r.l) + '</option>').join('');
         const fin = el('nfe-finalidade');
         if (fin) fin.innerHTML = FC.FINALIDADES.map(f => '<option value="' + f.v + '">' + esc(f.l) + '</option>').join('');
+        const ip = el('nfe-ind-pres');
+        if (ip) ip.innerHTML = '<option value="">Escolha…</option>' + FC.IND_PRES.map(o => '<option value="' + esc(o.v) + '">' + esc(o.l) + '</option>').join('');
         preencher(lerEmpresa());
         preencherNfe();
         if (typeof enderecoAnexar === 'function') enderecoAnexar('fis');
@@ -194,7 +239,7 @@
         if (corpo && raiz.MutationObserver) new MutationObserver(atualizarCartoes).observe(corpo, { childList: true });
     }
 
-    raiz.FiscalEmpresa = { salvar, salvarNfe, cnpjMudou, recarregar, atualizarCartoes };
+    raiz.FiscalEmpresa = { salvar, salvarNfe, testarConexao, cnpjMudou, recarregar, atualizarCartoes };
     raiz.mostrarAreaFiscal = mostrarAreaFiscal;
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar();
 })(window);

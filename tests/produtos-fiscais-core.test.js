@@ -7,7 +7,7 @@ const M = require('../js/modelos-cortina-core.js');
 // valores de teste apenas (nao sao recomendacao fiscal)
 const completo = (extra) => Object.assign(P.normalizarItem({
     id: 'cortina', tipo: 'cortina', nome: 'Cortina sob medida', descricao: 'Cortina sob medida', unidade: 'UN', ncm: '63039200', origem: '0',
-    cfop_interno: '5102', cfop_externo: '6102', icms_cod: '102', pis_cst: '49', cofins_cst: '49'
+    cfop_interno: '5102', cfop_externo: '6102', icms_cod: '102', pis_cst: '49', cofins_cst: '49', cativ_sn: '01'
 }), extra);
 const estadoCom = (...itens) => ({ itens: itens.map(P.normalizarItem) });
 
@@ -277,4 +277,25 @@ test('resumo', () => {
     const e = estadoCom(ok, falta, pend);
     assert.deepStrictEqual(P.resumo(e, 'simples'), { total: 3, pendentes: 1, falta_conferir: 1, conferidos: 1 });
     assert.deepStrictEqual(P.resumo({ itens: [] }, 'simples'), { total: 0, pendentes: 0, falta_conferir: 0, conferidos: 0 });
+});
+
+test('cAtivSN: o Simples (CRT 1 e 2) exige o codigo; regime normal e MEI nao exigem; codigo fora da tabela e recusado', () => {
+    const e = estadoCom(completo());
+    const sem = completo({ cativ_sn: '' });
+    assert.ok(P.pendencias(sem, e, 'simples').some(m => /cAtivSN/.test(m)));
+    assert.ok(P.pendencias(sem, e, 'simples_excesso').some(m => /cAtivSN/.test(m)));
+    assert.deepStrictEqual(P.pendencias(sem, e, 'mei'), []);
+    assert.deepStrictEqual(P.pendencias(Object.assign({}, sem, { icms_cod: '00', icms_aliq: '18' }), e, 'normal'), []);
+    assert.deepStrictEqual(P.pendencias(completo({ cativ_sn: '90' }), e, 'simples'), []);
+    assert.ok(P.pendencias(completo({ cativ_sn: '07' }), e, 'simples').some(m => /cAtivSN/.test(m)));
+    assert.ok(P.pendencias(completo({ cativ_sn: '07' }), e, 'normal').some(m => /tabela oficial/.test(m)));
+    assert.deepStrictEqual(P.CATIV_SN.map(o => o.v), ['01', '02', '03', '04', '90']);
+});
+
+test('cAtivSN entra na assinatura: mudar o codigo desfaz a conferencia', () => {
+    const e = estadoCom(completo());
+    const c = P.conferir(completo(), 'Ana', new Date('2026-12-17T10:00:00Z'), e, 'simples');
+    assert.strictEqual(P.situacao(c, estadoCom(c), 'simples'), 'conferido');
+    const mudou = Object.assign({}, c, { cativ_sn: '02' });
+    assert.strictEqual(P.situacao(mudou, estadoCom(mudou), 'simples'), 'falta_conferir');
 });

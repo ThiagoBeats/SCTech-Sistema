@@ -91,6 +91,7 @@ function criarCofre() {
         guardar(cred) { mapa.set(cred.sha256, cred); },
         obter(sha) { return mapa.get(String(sha || '')) || null; },
         tem(sha) { return mapa.has(String(sha || '')); },
+        ultima() { let u = null; mapa.forEach(v => { u = v; }); return u; },   // a ultima credencial guardada (a NF-e usa o certificado ja carregado)
         esquecer() { mapa.clear(); },
         tamanho() { return mapa.size; },
     };

@@ -44,6 +44,11 @@ function resumo(ev) {
                 + (ev.resultado || ev.erro || '?') + (ev.erros && ev.erros.length ? erros1(ev) : (ev.mensagem ? ' — ' + ev.mensagem : ''));
         }
         case 'consulta_resultado': return 'Consulta ' + id + ' → ' + (ev.existe === true ? 'a nota existe' + (ev.chave ? ' (chave ' + ev.chave + ')' : '') : ev.existe === false ? 'não existe' : 'inconclusiva') + (ev.mensagem ? ' — ' + ev.mensagem : '') + ms;
+        case 'nfe_assinada': return 'NF-e ' + curto(ev.chave) + ' assinada (' + ev.algoritmo + ', ' + ev.tamanhoXml + ' bytes)';
+        case 'nfe_resultado': return 'NF-e ' + curto(ev.chave) + ' (' + (ev.uf || '?') + ') → ' + (ev.httpStatus ? 'HTTP ' + ev.httpStatus : 'sem resposta HTTP') + ms + ': '
+            + (ev.resultado || ev.erro || '?') + (ev.cStat ? ' cStat ' + ev.cStat : '') + (ev.xMotivo ? ' ' + ev.xMotivo : (ev.mensagem ? ' — ' + ev.mensagem : ''));
+        case 'nfe_consulta': return 'Consulta da NF-e ' + curto(ev.chave) + ' (' + (ev.uf || '?') + ') → ' + (ev.situacao || ev.erro || '?') + (ev.cStat ? ' cStat ' + ev.cStat : '') + (ev.mensagem ? ' — ' + ev.mensagem : '') + ms;
+        case 'nfe_status': return 'Status da SEFAZ (' + (ev.uf || '?') + ') → ' + (ev.cStat ? 'cStat ' + ev.cStat + ' ' + (ev.xMotivo || '') : (ev.erro || '?') + (ev.mensagem ? ' — ' + ev.mensagem : '')) + ms;
         case 'testar_passo': return 'Testar conexão: ' + (ev.ok ? 'ok' : 'FALHOU') + ' — ' + ev.texto;
         case 'testar_conexao': return 'Testar conexão ' + (ev.resultado ? 'funcionou' : 'NÃO funcionou') + ms;
         case 'excecao': return 'ERRO inesperado: ' + (ev.mensagem || '') + (ev.onde ? ' (' + ev.onde + ')' : '');

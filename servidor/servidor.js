@@ -11,6 +11,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { exec } = require('node:child_process');
 const nfse = require('./nfse.js');
+const nfe = require('./nfe.js');
 
 const VERSAO = require('../package.json').version;
 const RAIZ = path.resolve(__dirname, '..');
@@ -74,7 +75,8 @@ function responderJson(res, status, obj, extra) {
     res.end(JSON.stringify(obj));
 }
 
-function tratarApiNfse(req, res, caminho, rotas) {
+function tratarApiNfse(req, res, caminho, rotas, prefixo) {
+    prefixo = prefixo || '/api/nfse/';
     const erro = (status, texto, extra) => responderJson(res, status, { ok: false, erro: 'acesso', mensagem: texto }, extra);
     if (req.method !== 'POST') return erro(405, 'Use POST.', { Allow: 'POST' });
     const porta = req.socket.localPort;
@@ -98,7 +100,7 @@ function tratarApiNfse(req, res, caminho, rotas) {
         if (estourou) return;
         let corpo;
         try { corpo = JSON.parse(Buffer.concat(partes).toString('utf8')); } catch (e) { return responderJson(res, 400, { ok: false, erro: 'json', mensagem: 'JSON inválido.' }); }
-        const r = await rotas.tratar(caminho.slice('/api/nfse/'.length), corpo);
+        const r = await rotas.tratar(caminho.slice(prefixo.length), corpo);
         responderJson(res, r.status, r.json);
     });
     req.on('error', () => { /* conexao caiu: nada a responder */ });
@@ -108,9 +110,12 @@ function tratarApiNfse(req, res, caminho, rotas) {
 // O registro de diagnostico da NFS-e fica em servidor.diag (servidor/diagnostico.js).
 function criarServidor(opcoes) {
     const rotas = nfse.criarRotas(opcoes || {});
+    // NF-e (/api/nfe/*): usa o MESMO certificado em memoria, o mesmo diagnostico e a mesma configuracao de TLS da NFS-e
+    const rotasNfe = nfe.criarRotas({ cofre: rotas.cofre, diag: rotas.diag, sefin: rotas.cfg, sefaz: (opcoes || {}).sefaz });
     const servidor = http.createServer((req, res) => {
         const rotaApi = String(req.url || '/').split('?')[0];
         if (rotaApi.startsWith('/api/nfse/')) return tratarApiNfse(req, res, rotaApi, rotas);
+        if (rotaApi.startsWith('/api/nfe/')) return tratarApiNfse(req, res, rotaApi, rotasNfe, '/api/nfe/');
         if (req.method !== 'GET' && req.method !== 'HEAD') return responder(res, 405, 'Método não permitido');
         const caminho = String(req.url || '/').split('?')[0];
         if (caminho === '/api/status') {

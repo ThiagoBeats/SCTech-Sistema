@@ -252,7 +252,8 @@
                 vistos.add(produto.id);
                 const nome = t(produto.descricao) || produto.id;
                 const proprio = amb ? proprioDoAmbiente(estado, amb) : produto;
-                if (PF.situacao(proprio || produto, estado, regime) !== 'conferido') add('Produto fiscal "' + nome + '" não está conferido (Produtos fiscais: ✔ Conferido).');
+                if (PF.faltaCativSn && PF.faltaCativSn(proprio || produto, estado, regime)) add('Produto fiscal "' + nome + '": ' + PF.MSG_FALTA_CATIV);
+                else if (PF.situacao(proprio || produto, estado, regime) !== 'conferido') add('Produto fiscal "' + nome + '" não está conferido (Produtos fiscais: ✔ Conferido).');
                 if (PF.temST(produto, regime)) add('Produto fiscal "' + nome + '": substituição tributária (ICMS ' + t(produto.icms_cod) + ') ainda não suportada; fale com o contador.');
                 if (PF.tabelaIcms(regime) === 'cst' && t(produto.icms_cod) === '51') add('Produto fiscal "' + nome + '": diferimento (CST 51) ainda não suportado; fale com o contador.');
             }

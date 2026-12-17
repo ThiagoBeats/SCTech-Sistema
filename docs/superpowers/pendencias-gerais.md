@@ -37,4 +37,22 @@ Pendências pequenas fora do Financeiro, para revisar quando o usuário pedir.
 
 ## NF-e parte 3 (nota a partir do pedido) — menores deixados para depois
 - Pedido com valores que não fecham (valor salvo diferente da soma das partes) e "A empresa emite NF-e" ligada: a NF-e bloqueia, mas a tela da NFS-e ainda abre com mão de obra − desconto proporcional; as duas não somam o pedido. Proteger com o mesmo erro de dividir() na NFS-e e tratar liquido < 0 em dividir().
-- NotaPedido.abrir exige só permissão de ver (o botão exige a de emitir); nada é gravado nem enviado.
+- NotaPedido.abrir exige só permissão de ver (o botão exige a de emitir); abrir não grava nada (só o envio grava).
+
+## NF-e: perguntas para o contador
+Dúvidas que ficaram da montagem do XML da NF-e (homologação). Nada abaixo foi "decidido" pelo sistema além do que o XSD oficial exige.
+- [ ] Base de cálculo do IBS/CBS: o sistema usa valor dos produtos − desconto (sem deduzir ICMS/PIS/COFINS e sem frete/IPI). Conferir a regra de 2026.
+- [ ] IBS/CBS suportado só com CST 000/010/011 (com o grupo gIBSCBS) e 400/410 (sem grupo). CSTs 200–222 (redução), 510/515 (diferimento), 550, 620 (monofasia) e 8xx viram erro até o contador dizer quais a loja usa; 010/011 podem exigir campos que o XSD não cobra.
+- [ ] Simples/MEI: confirmar se o cAtivSN é exigido no MEI e se a NT 2026.005 pede o grupo gTribSN na loja (hoje não é emitido). O tpRegimeIBSCBS também não é emitido (só vale para Simples com opção pelo regime regular).
+- [ ] Emitente com inscrição estadual "ISENTO" passa no XSD, mas a SEFAZ pode rejeitar (cadastro). Só dá para saber no teste em homologação.
+- [ ] Forma de pagamento cartão (03/04), boleto (15) e PIX (17) podem exigir o grupo `card` ou dados do meio de pagamento na SEFAZ; hoje não é emitido.
+- [ ] indFinal fixo em 1 (consumidor final), tpNF 1 (saída); PIS/COFINS com CST 49/99 saem zerados. Confirmar se é isso mesmo.
+- [ ] Produtos fiscais do Simples já conferidos perderam a conferência (novo campo cAtivSN): o contador precisa escolher o código de cada produto e conferir de novo.
+- [ ] Presença do comprador (indPres): qual usar para venda de cortina sob medida com medição/instalação na casa do cliente?
+
+## NF-e: antes de liberar produção
+- Teste real em homologação com o certificado (endereços de homologação vieram de fonte secundária, sped-nfe).
+- Tirar do diagnóstico o XML assinado (dados do cliente).
+- Teste garantindo que VERSAO do navegador (js/nota-pedido.js, verProc) é igual ao package.json.
+- Responder as perguntas para o contador (seção acima).
+- Menores: protNFe com prefixo no nfeProc; erro de verificação TLS conta como nao_enviada; SEM_CONTATO sem hasOwnProperty; filtro por texto em pendenciasTrib; tentativas antigas sem dh_emi recusam reenvio na virada do mês.

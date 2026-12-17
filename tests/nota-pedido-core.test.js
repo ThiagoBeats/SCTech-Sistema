@@ -7,7 +7,7 @@ const P = require('../js/produtos-fiscais-core.js');
 // valores de teste apenas (nao sao recomendacao fiscal)
 const base = (extra) => Object.assign({
     id: 'cortina', tipo: 'cortina', nome: 'Cortina sob medida', descricao: 'Cortina', unidade: 'UN', ncm: '63039200', origem: '0',
-    cfop_interno: '5102', cfop_externo: '6102', icms_cod: '102', pis_cst: '49', cofins_cst: '49'
+    cfop_interno: '5102', cfop_externo: '6102', icms_cod: '102', pis_cst: '49', cofins_cst: '49', cativ_sn: '01'
 }, extra);
 const estadoCom = (regime, ...itens) => {
     const todos = { itens: itens.map(P.normalizarItem) };
@@ -206,4 +206,22 @@ test('dividir: pedido antigo de um ambiente (sem ambientes) entra na divisao', (
     const ac = N.dividir({ valor: 1150, tecidoId: 5, largura: 2, altura: 2, total_material: 1000, maoObra: 200, total_acessorios: 50, desconto_valor: 100 }, ESTADO);
     assert.ok(!ac.erros.some(e => e.startsWith('Há acessórios sem nenhuma peça')));
     assert.strictEqual(ac.linhas[0].valor, 105000);
+});
+
+test('produto conferido antes do cAtivSN existir: o bloqueio explica que falta o codigo de atividade do Simples', () => {
+    // conferido com cativ_sn 90, depois o campo foi limpo (equivale a conferencia anterior ao campo): assinatura sem o codigo
+    const item = P.normalizarItem(base({ cativ_sn: '' }));
+    const conf = Object.assign({}, item, { conferido: { por: 'x', em: '2026-12-01T00:00:00.000Z', assinatura: P.assinatura(item) } });
+    const emp = Object.assign({}, EMPRESA, { produtos_fiscais: { itens: [conf] } });
+    const b = N.montar({ pedido: PEDIDO, empresa: emp, destinatario: DEST }).bloqueios;
+    assert.ok(b.some(m => /falta o código de atividade do Simples \(cAtivSN\)/.test(m)), b.join('|'));
+    assert.ok(!b.some(m => /não está conferido/.test(m)));
+    // com o codigo preenchido mas sem reconferir: mesma explicacao
+    const preenchido = Object.assign({}, conf, { cativ_sn: '01' });
+    assert.strictEqual(P.faltaCativSn(preenchido, { itens: [preenchido] }, 'simples'), true);
+    assert.strictEqual(P.faltaCativSn(conf, { itens: [conf] }, 'simples_excesso'), true);
+    assert.strictEqual(P.faltaCativSn(preenchido, { itens: [preenchido] }, 'normal'), false);
+    // reconferido: nao falta mais
+    const novo = P.conferir(preenchido, 'x', new Date(), { itens: [preenchido] }, 'simples');
+    assert.strictEqual(P.faltaCativSn(novo, { itens: [novo] }, 'simples'), false);
 });

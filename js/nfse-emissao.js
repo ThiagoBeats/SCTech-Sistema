@@ -560,6 +560,7 @@ const NfseHistorico = (() => {
         NfseEmissao.recarregarPedidos();
         if (typeof _dbRecarregarChave === 'function') _dbRecarregarChave('sc_nf');
         NfseEnvioCore.tentativas(ped).forEach(t => { if (t.status === 'autorizada') NfseEmissao.registrarAutorizada(ped, t); });
+        if (typeof NfeEnvio !== 'undefined') NfeEnvio.conciliar(ped);   // NF-e autorizada que ainda nao virou nota
     }
 
     function linhas(ped) {
@@ -619,7 +620,8 @@ const NfseHistorico = (() => {
         if (!ped) return;
         const pode = typeof _nfPode === 'function' && _nfPode();
         const ls = linhas(ped);
-        const outras = _nfNotas().filter(n => !ehNota(n) && String(n.pedido_id) === String(ped.id)).length;
+        const ehNfe = n => typeof NfeEnvio !== 'undefined' && NfeEnvio.ehNota(n);   // as NF-e do sistema tem bloco proprio abaixo
+        const outras = _nfNotas().filter(n => !ehNota(n) && !ehNfe(n) && String(n.pedido_id) === String(ped.id)).length;
         const aviso = ultimoAviso ? `<div class="nh-aviso" id="nh-aviso" role="status" style="border:1px solid ${ultimoAviso.tipo === 'ok' ? 'var(--success, #2e7d32)' : ultimoAviso.tipo === 'erro' ? '#F43927' : '#e08a00'};border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:13px">${esc(ultimoAviso.texto)}</div>` : '';
         o.querySelector('.modal-body').innerHTML = `
             <div class="nf-topo">
@@ -627,6 +629,7 @@ const NfseHistorico = (() => {
                 ${pode ? (typeof NotaPedidoCore !== 'undefined' && NotaPedidoCore.emiteNfe(getEmpresa()) ? '<button type="button" class="btn btn-success" id="nh-emitir-nota" onclick="NfseHistorico.emitirNota()">Emitir nota fiscal</button>' : '<button type="button" class="btn btn-success" id="nh-emitir" onclick="NfseHistorico.emitir()">Emitir NFS-e</button>') : ''}
             </div>${aviso}
             <div class="nf-lista" id="nh-lista">${ls.length ? ls.map(l => renderLinha(l, pode, ped)).join('') : '<p class="nf-vazio" id="nh-vazio">Nenhuma NFS-e emitida neste pedido.</p>'}</div>
+            ${typeof NfeEnvio !== 'undefined' ? NfeEnvio.bloco(ped, pode) : ''}
             ${outras ? `<p style="margin-top:12px"><button type="button" class="btn btn-outline btn-sm" id="nh-outras" onclick="abrirNotasDoPedido(${esc(JSON.stringify(ped.id))}, 'pedido')">Outras notas registradas neste pedido (${outras})</button></p>` : ''}`;
     }
 
@@ -636,6 +639,7 @@ const NfseHistorico = (() => {
         if (!ped) return;
         pedidoId = ped.id;
         ultimoAviso = null;
+        if (typeof NfeEnvio !== 'undefined') NfeEnvio.limparAviso();
         dg('historico_abrir', { pedidoId: ped.id });
         _nfJanela(ID, `Notas fiscais — Pedido #${esc(formatPedidoId(ped.id))}`, '', 820);
         conciliar(ped);
@@ -662,7 +666,7 @@ const NfseHistorico = (() => {
         if (!_qrPromessa) {
             _qrPromessa = new Promise(ok => {
                 const s = document.createElement('script');
-                s.src = 'js/vendor/qrcode-generator.js?v=20261241a';
+                s.src = 'js/vendor/qrcode-generator.js?v=20261242a';
                 s.onload = () => ok(typeof qrcode === 'function');
                 s.onerror = () => { if (s.parentNode) s.parentNode.removeChild(s); ok(false); };
                 document.head.appendChild(s);
