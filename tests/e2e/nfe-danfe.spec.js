@@ -1,0 +1,121 @@
+// DANFE da NF-e autorizada (parte 4, etapa 2): "Ver DANFE" na janela Notas fiscais do pedido e em Financeiro > Notas fiscais.
+// O XML (nfeProc) e montado aqui com os nucleos do sistema; nada sai para a rede (SEFAZ nao e chamada).
+const { test, expect } = require('@playwright/test');
+const path = require('path');
+const { entrar } = require('./ajuda.js');
+const RAIZ = process.env.TESTDIR ? path.join(process.env.TESTDIR, '../..') : path.join(__dirname, '../..');
+const X = require(path.join(RAIZ, 'js/nfe-xml-core.js'));
+const N = require(path.join(RAIZ, 'js/nota-pedido-core.js'));
+const P = require(path.join(RAIZ, 'js/produtos-fiscais-core.js'));
+
+const BASE = process.env.BASE || 'http://localhost:8298';
+const HOJE = new Date(2026, 11, 17, 10, 0, 0);
+const MSG_SEM_XML = 'Esta nota não tem XML autorizado guardado.';
+
+// ---------- nfeProc de teste ----------
+const item = (() => {
+    const it = P.normalizarItem({ id: 'cortina', tipo: 'cortina', nome: 'Cortina sob medida', descricao: 'Cortina', unidade: 'UN', ncm: '63039200', origem: '0',
+        cfop_interno: '5102', cfop_externo: '6102', icms_cod: '102', pis_cst: '49', cofins_cst: '49', cativ_sn: '01' });
+    return P.conferir(it, 'teste', new Date('2026-12-17T10:00:00Z'), { itens: [it] }, 'simples');
+})();
+const EMP = { cnpj: '11222333000181', razao_social: 'Cortinas LTDA', nome_fantasia: 'Cortinas', cep: '01001000', logradouro: 'Rua A', numero: '10', bairro: 'Centro',
+    cidade: 'Sao Paulo', uf: 'SP', municipio_ibge: '3550308', inscricao_estadual: '123456789012', regime: 'simples',
+    nfe: { natureza_operacao: 'Venda de mercadoria', emite: true, trib: { ind_pres: '1', p_cbs: '0,9', p_ibs_uf: '0,1', p_ibs_mun: '0' } }, produtos_fiscais: { itens: [item] } };
+const DEST = { nome: 'Maria da Silva', doc: '529.982.247-25', ie: '', cep: '01001-000', rua: 'Rua B', numero: '5', complemento: '', bairro: 'Centro', cidade: 'Sao Paulo', uf: 'SP', ibge: '3550308' };
+const amb = (nome, v) => ({ amb: nome, largura: 2, altura: 2.5, tecidos: [{ total_material: v }] });
+const PED = { id: 26601, clienteId: 1, clienteNome: 'Maria da Silva', status: 'Medição', valor: 3000, maoObra: 0, amb: 'Sala', ambientes: [amb('Sala', 3000)], itens: [] };
+const CLIENTES = [{ id: 1, nome: 'Maria da Silva', cpf: '529.982.247-25' }];
+
+function nfeProc(numero) {
+    const montagem = N.montar({ pedido: PED, empresa: EMP, destinatario: DEST });
+    const r = X.montar({ montagem, destinatario: DEST, pedidoId: PED.id, empresa: EMP, numero, serie: 1, cnf: '40123456', dhEmi: new Date('2026-12-17T13:00:00Z'),
+        ambiente: 'homologacao', pagamento: { tPag: '01' }, frete: { modFrete: '9' }, versao: '1.0.0' });
+    if (!r.ok) throw new Error(JSON.stringify(r.erros));
+    const prot = '<protNFe versao="4.00"><infProt><tpAmb>2</tpAmb><verAplic>X</verAplic><chNFe>' + r.chave + '</chNFe><dhRecbto>2026-12-17T10:00:05-03:00</dhRecbto>'
+        + '<nProt>135260000000001</nProt><digVal>abc=</digVal><cStat>100</cStat><xMotivo>Autorizado o uso da NF-e</xMotivo></infProt></protNFe>';
+    return { chave: r.chave, xml: '<?xml version="1.0" encoding="UTF-8"?><nfeProc versao="4.00" xmlns="http://www.portalfiscal.inf.br/nfe">' + r.xml + prot + '</nfeProc>' };
+}
+const nota = (id, numero, chave, xml, extra) => Object.assign({ id, pedido_id: 26601, tipo: 'nfe', origem: 'sctech_nfe', ambiente: 'homologacao', numero: String(numero), serie: '1', chave,
+    protocolo: '135260000000001', status: 'autorizada', data_emissao: '2026-12-10', valor: 3000, cliente_id: 1, emitida_em: '2026-12-10T10:00:00-03:00', xml, xml_nome: 'NFe' + chave + '-procNFe.xml',
+    erros: [], eventos: [], criado_em: '2026-12-10T10:00:00.000Z', criado_por: 1 }, extra || {});
+const COM_XML = nfeProc(12);
+const SEM_XML_CHAVE = '35261211222333000181550010000000131401234569';
+
+async function abrir(page, pagina, notas) {
+    await page.setViewportSize({ width: 1400, height: 900 });
+    await page.clock.setFixedTime(HOJE);
+    await entrar(page, BASE, { sc_ped: [PED], sc_cli: CLIENTES, sc_empresa: Object.assign({}, EMP, { logo_base64: '' }), sc_nf: notas });
+    await page.goto(BASE + pagina);
+}
+async function janelaNotas(page) {
+    await page.locator('button[aria-label="Ações do pedido #26601"]').click();
+    await page.locator('#menu-acoes-flutuante .menu-acoes-item', { hasText: 'Notas fiscais' }).click();
+    await expect(page.locator('#nfse-hist')).toBeVisible();
+}
+async function conferirDocumento(page) {
+    const doc = page.locator('#doc-modal-overlay.active');
+    await expect(doc).toBeVisible();
+    await expect(page.locator('#doc-modal-topbar-title')).toHaveText('DANFE — NF-e nº 12');
+    const papel = page.locator('#doc-modal-paper');
+    await expect(papel).toContainText(COM_XML.chave.replace(/(\d{4})(?=\d)/g, '$1 '));
+    await expect(papel.locator('.danfe-tarja')).toContainText('SEM VALOR FISCAL — AMBIENTE DE HOMOLOGAÇÃO');
+    await expect(papel).toContainText('135260000000001');
+    await expect(page.locator('#doc-modal-topbar-actions')).toContainText('Imprimir / PDF');
+    await expect(page.locator('#btn-enviar-doc')).toHaveText('📤 Enviar');
+    return doc;
+}
+
+test('pedido: janela Notas fiscais mostra Ver DANFE na NF-e autorizada e abre o DANFE acima da janela', async ({ page }) => {
+    await abrir(page, '/pedidos.html', [nota(1, 12, COM_XML.chave, COM_XML.xml)]);
+    await janelaNotas(page);
+    const linha = page.locator('#nfse-hist .nfe-linha[data-status="autorizada"]');
+    await expect(linha.locator('.nfe-danfe')).toHaveText('Ver DANFE');
+    await linha.locator('.nfe-danfe').click();
+    await conferirDocumento(page);
+    // o documento abre por cima da janela das notas e o botao Fechar dele e clicavel
+    await page.locator('#doc-modal-topbar-actions .doc-modal-btn-close').click();
+    await expect(page.locator('#doc-modal-overlay.active')).toHaveCount(0);
+    await expect(page.locator('#nfse-hist')).toBeVisible();
+});
+
+test('pedido: nota autorizada sem o nfeProc guardado mostra o aviso e nao abre documento', async ({ page }) => {
+    await abrir(page, '/pedidos.html', [nota(2, 13, SEM_XML_CHAVE, '')]);
+    await janelaNotas(page);
+    await page.locator('#nfse-hist .nfe-danfe').click();
+    await expect(page.locator('.sc-toast', { hasText: MSG_SEM_XML })).toBeVisible();
+    await expect(page.locator('#doc-modal-overlay.active')).toHaveCount(0);
+});
+
+test('Financeiro > Notas fiscais: Ver DANFE na NF-e abre o documento sem abrir as notas do pedido', async ({ page }) => {
+    await abrir(page, '/financeiro.html', [nota(1, 12, COM_XML.chave, COM_XML.xml), nota(3, 7, null, '<x/>', { tipo: 'nfse', origem: 'manual', serie: '', chave: null })]);
+    await page.locator('.fin-tab-btn[data-tab="lancamentos"]').click();
+    await page.locator('.fin-lado-btn[data-lado="receber"]').click();
+    await page.locator('#lanc-notas').click();
+    await expect(page.locator('#nf-lista-janela')).toBeVisible();
+    const nfe = page.locator('#nfl-tbody tr.nf-lista-linha', { hasText: 'NF-e' });
+    await expect(nfe).toHaveCount(1);
+    await expect(page.locator('#nfl-tbody .nf-ver-danfe')).toHaveCount(1);   // NFS-e nao tem
+    await nfe.locator('.nf-ver-danfe').click();
+    await conferirDocumento(page);
+    await expect(page.locator('#nf-janela')).toHaveCount(0);
+    // ao fechar o documento a lista continua la
+    await page.locator('#doc-modal-topbar-actions .doc-modal-btn-close').click();
+    await expect(page.locator('#nf-lista-janela')).toBeVisible();
+});
+
+test('Financeiro > Notas fiscais: NF-e sem XML autorizado mostra o aviso; janela das notas do pedido tambem tem Ver DANFE', async ({ page }) => {
+    await abrir(page, '/financeiro.html', [nota(1, 12, COM_XML.chave, COM_XML.xml), nota(2, 13, SEM_XML_CHAVE, '<x/>', { data_emissao: '2026-12-11' })]);
+    await page.locator('.fin-tab-btn[data-tab="lancamentos"]').click();
+    await page.locator('.fin-lado-btn[data-lado="receber"]').click();
+    await page.locator('#lanc-notas').click();
+    await page.locator('#nfl-tbody tr.nf-lista-linha', { hasText: '13' }).locator('.nf-ver-danfe').click();
+    await expect(page.locator('.sc-toast', { hasText: MSG_SEM_XML })).toBeVisible();
+    await expect(page.locator('#doc-modal-overlay.active')).toHaveCount(0);
+    // clicar na linha abre as notas do pedido; la o DANFE abre por cima da janela
+    await page.locator('#nfl-tbody tr.nf-lista-linha', { hasText: '12' }).locator('td').first().click();
+    await expect(page.locator('#nf-janela')).toBeVisible();
+    await page.locator('#nf-janela .nf-linha', { hasText: 'Nº 12' }).locator('.nf-ver-danfe').click();
+    await conferirDocumento(page);
+    await page.locator('#doc-modal-topbar-actions .doc-modal-btn-close').click();
+    await expect(page.locator('#nf-janela')).toBeVisible();
+});

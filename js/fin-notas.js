@@ -176,6 +176,7 @@ function _nfRenderLista(pedidoId) {
                 <span class="fin-badge ${cls} nf-selo">${_nfEsc(rot)}</span>
             </div>
             <div class="nf-acoes">
+                ${_nfBotaoDanfe(n)}
                 <button type="button" class="btn btn-outline btn-sm" onclick="verPdfNota(${_nfEsc(JSON.stringify(n.id))})">Ver PDF</button>
                 ${pode && _nfTemPdf(n) ? `<button type="button" class="btn btn-outline btn-sm nf-remover-pdf" onclick="removerPdfNota(${_nfEsc(JSON.stringify(n.id))})">Remover PDF</button>` : ''}
                 <button type="button" class="btn btn-outline btn-sm" onclick="baixarXmlNota(${_nfEsc(JSON.stringify(n.id))})">Baixar XML</button>
@@ -608,6 +609,25 @@ function baixarXmlNota(notaId) {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+// ---------- Ver DANFE (NF-e autorizada: o documento e gerado do nfeProc guardado) ----------
+const _MSG_SEM_XML_DANFE = 'Esta nota não tem XML autorizado guardado.';
+function verDanfeXml(xml) {
+    const html = typeof DanfeCore !== 'undefined' && xml ? DanfeCore.danfeHtml(xml, { empresa: getEmpresa() }) : '';
+    if (!html) { toast(_MSG_SEM_XML_DANFE, 'warning'); return; }
+    const d = DanfeCore.lerNfeProc(xml);
+    const n = (d && d.numero) || '';
+    abrirDocModal(html, 'DANFE — NF-e nº ' + n, '', envioDocumentoInterno('DANFE — NF-e nº ' + n, 'DANFE-NFe-' + (n || 'nota')));
+    // sem :has() no CSS o documento ficaria atras das janelas de notas: sobe o z-index na mao (fecharDocModal limpa)
+    const ov = document.getElementById('doc-modal-overlay');
+    if (ov && document.querySelector('.nf-overlay')) ov.style.zIndex = '9999';
+}
+function verDanfeNota(notaId) {
+    const n = _nfPorId(notaId);
+    verDanfeXml(n ? _nfXmlTexto(n) : '');
+}
+const _nfBotaoDanfe = n => n && n.tipo === 'nfe' && n.status === 'autorizada'
+    ? `<button type="button" class="btn btn-outline btn-sm nf-ver-danfe" onclick="event.stopPropagation();verDanfeNota(${_nfEsc(JSON.stringify(n.id))})">Ver DANFE</button>` : '';
+
 // ---------- anexar PDF a uma nota ja guardada ----------
 function anexarArquivosNota(notaId) {
     const n = _nfPorId(notaId);
@@ -820,7 +840,7 @@ function _nfListaFiltrar(zerarPagina) {
         return `<tr class="nf-lista-linha${ped ? ' nf-clicavel' : ''}" data-nota="${_nfEsc(n.id)}" ${ped ? `onclick="abrirNotasDoPedido(${_nfEsc(JSON.stringify(n.pedido_id))})" title="Abrir as notas do pedido"` : ''}>
             <td>${_nfEsc(n.numero || '—')}</td><td>${_nfRotuloTipo(n.tipo)}</td><td>${_nfEsc(_nfNomeCliente(n)) || '—'}</td>
             <td>#${_nfEsc(formatPedidoId(n.pedido_id))}</td><td>${_nfEsc(_nfDataBr(n.data_emissao))}</td>
-            <td style="text-align:right;white-space:nowrap">R$ ${_nfBrl(n.valor)}</td><td><span class="fin-badge ${cls}">${_nfEsc(rot)}</span></td></tr>`;
+            <td style="text-align:right;white-space:nowrap">R$ ${_nfBrl(n.valor)}</td><td><span class="fin-badge ${cls}">${_nfEsc(rot)}</span>${_nfBotaoDanfe(n) ? ' ' + _nfBotaoDanfe(n) : ''}</td></tr>`;
     }).join('') : '<tr><td colspan="7" style="text-align:center;color:var(--muted);padding:20px">Nenhuma nota fiscal encontrada.</td></tr>';
     const aut = lista.filter(n => n.status === 'autorizada');
     const tot = aut.reduce((s, n) => s + (Number(n.valor) || 0), 0);

@@ -2995,6 +2995,11 @@ Configuração Fiscal (aba "🧾 Configuração Fiscal" de Configurar Empresa, a
     * Janela Notas fiscais do pedido: bloco "NF-e (produtos)" com número, série, chave, protocolo, ambiente, valor e selo (Autorizada,
       Pendente, Rejeitada, Não enviada, Conflito, Denegada, Resolvida manualmente), Baixar XML, Verificar agora (só consulta),
       Corrigir e tentar de novo e Detalhes. Número já usado em outra NF-e = Conflito; só o Administrador "Resolve manualmente" (com motivo)
+    * Ver DANFE (NF-e autorizada, no pedido e em Financeiro > Notas fiscais): abre o DANFE em A4 retrato, gerado do XML autorizado
+      guardado na nota (nfeProc): logo e dados do emitente, chave de acesso em 4 em 4 com código de barras, protocolo de autorização,
+      destinatário, valores, produtos (cabeçalho repetido nas folhas seguintes, "Folha n/N") e dados adicionais. Em homologação sai
+      a tarja "SEM VALOR FISCAL — AMBIENTE DE HOMOLOGAÇÃO". Tem "Imprimir / PDF" e "📤 Enviar" (PDF). Nota sem XML autorizado
+      guardado só mostra o aviso "Esta nota não tem XML autorizado guardado." (nada é inventado). Nada vai à SEFAZ para isto
     * Formulário do produto fiscal (Simples/MEI): "Código de atividade do Simples Nacional (cAtivSN)" (lista do XSD). Produtos já
       conferidos antes dele existir precisam escolher o código e ser conferidos de novo
     * NFS-e: mostra o valor do serviço e "Abrir emissão da NFS-e" (fecha a conferência e abre a emissão, que usa só o serviço e a
