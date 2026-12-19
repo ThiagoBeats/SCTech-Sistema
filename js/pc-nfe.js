@@ -3,6 +3,7 @@
 // Dados no pedido: pc.nfes = [{ id, chave, numero, serie, data_emissao, valor, emitente_doc, emitente_nome,
 //   xml (texto, so quando o arquivo e UTF-8 limpo) ou xml_b64 + xml_encoding (bytes originais), xml_nome,
 //   tem_pdf, pdf_nome, pdf_tamanho, anexada_em, anexada_por }].
+// O XML e o PDF sao opcionais, mas e preciso um dos dois. Nota so com PDF: chave/numero/serie/emitente vazios, valor null.
 // O PDF fica no IndexedDB (NfArquivos) com a chave 'pc:<pcId>:<nfeId>'. Carregado depois de app.js.
 
 const PCNFE_PDF_MAX = 1024 * 1024;
@@ -88,19 +89,21 @@ function _pcNfeRenderLista(pcId) {
     const pode = _pcNfePode();
     const nfes = pc.nfes || [];
     const linhas = nfes.map(n => {
-        const nr = [n.numero ? 'Nº ' + n.numero : 'Sem número', n.serie ? 'série ' + n.serie : ''].filter(Boolean).join(' / ');
+        const temXml = !!(n.xml || n.xml_b64);
+        const nr = !temXml && !n.numero ? 'Só PDF' + (n.pdf_nome ? ' · ' + n.pdf_nome : '')
+            : [n.numero ? 'Nº ' + n.numero : 'Sem número', n.serie ? 'série ' + n.serie : ''].filter(Boolean).join(' / ');
         const idj = _pcNfeEsc(JSON.stringify(n.id));
         return `<div class="nf-linha" data-nfe="${_pcNfeEsc(n.id)}">
             <div class="nf-linha-topo">
                 <span class="nf-tipo">NF-e</span>
                 <span class="nf-num">${_pcNfeEsc(nr)}</span>
                 <span class="nf-data">${_pcNfeEsc(_pcNfeDataBr(n.data_emissao))}</span>
-                <span class="nf-valor">R$ ${_pcNfeBrl(n.valor)}</span>
+                ${n.valor == null ? '' : `<span class="nf-valor">R$ ${_pcNfeBrl(n.valor)}</span>`}
             </div>
-            <div class="nf-linha-topo" style="font-size:12px;color:#8F8F8F">Emitente: ${_pcNfeEsc(n.emitente_nome || '')}${n.emitente_doc ? ' (' + _pcNfeEsc(_pcNfeDoc(n.emitente_doc)) + ')' : ''}</div>
+            ${n.emitente_nome || n.emitente_doc ? `<div class="nf-linha-topo" style="font-size:12px;color:#8F8F8F">Emitente: ${_pcNfeEsc(n.emitente_nome || '')}${n.emitente_doc ? ' (' + _pcNfeEsc(_pcNfeDoc(n.emitente_doc)) + ')' : ''}</div>` : ''}
             <div class="nf-acoes">
                 <button type="button" class="btn btn-outline btn-sm" onclick="pcNfeVerPdf(${Number(pcId)}, ${idj})">Ver PDF</button>
-                <button type="button" class="btn btn-outline btn-sm" onclick="pcNfeBaixarXml(${Number(pcId)}, ${idj})">Baixar XML</button>
+                ${temXml ? `<button type="button" class="btn btn-outline btn-sm pcnfe-baixar-xml" onclick="pcNfeBaixarXml(${Number(pcId)}, ${idj})">Baixar XML</button>` : ''}
                 ${pode ? `<button type="button" class="btn btn-outline btn-sm btn-danger pcnfe-remover" onclick="pcNfeRemover(${Number(pcId)}, ${idj})">Remover</button>` : ''}
             </div>
         </div>`;
@@ -124,7 +127,8 @@ function pcNfeNova(pcId) {
     _pcNfeEst = { pcId: pc.id, nota: null, xmlTexto: '', xmlB64: null, xmlEnc: 'utf-8', xmlNome: '', pdfBytes: null, pdfNome: '', erroPdf: '', recusa: '' };
     alvo.innerHTML = `
         <hr style="margin:14px 0">
-        <div class="form-group"><label for="pcnfe-xml">XML da NF-e (obrigatório)</label><input type="file" id="pcnfe-xml" accept=".xml,text/xml,application/xml" onchange="_pcNfeAoEscolherXml(this)"></div>
+        <p style="font-size:13px;color:#8F8F8F;margin:0 0 10px">Anexe o XML, o PDF da nota ou os dois. Com o XML, o sistema lê número, valor e emitente sozinho.</p>
+        <div class="form-group"><label for="pcnfe-xml">XML da NF-e (opcional)</label><input type="file" id="pcnfe-xml" accept=".xml,text/xml,application/xml" onchange="_pcNfeAoEscolherXml(this)"></div>
         <div class="nf-erro" id="pcnfe-msg-xml" hidden></div>
         <div class="nf-avisos" id="pcnfe-avisos" hidden></div>
         <div id="pcnfe-lido" hidden style="font-size:13px;margin-bottom:10px"></div>
@@ -143,7 +147,7 @@ function _pcNfeMsg(id, texto) {
 }
 function _pcNfeAtualizarBotao() {
     const b = document.getElementById('pcnfe-salvar');
-    if (b && _pcNfeEst) b.disabled = !(_pcNfeEst.nota && !_pcNfeEst.recusa && !_pcNfeEst.erroPdf);
+    if (b && _pcNfeEst) b.disabled = !((_pcNfeEst.nota || _pcNfeEst.pdfBytes) && !_pcNfeEst.recusa && !_pcNfeEst.erroPdf);
 }
 function _pcNfeConferir(pc, nota) {
     const forn = db.fornecedores.find(f => f.id == pc.fornecedor_id);
@@ -195,10 +199,10 @@ async function _pcNfeAoEscolherPdf(input) {
 }
 
 // Grava a chave (e o numero) da NF-e nas contas a pagar do pedido que ainda nao tem chave.
-// Um pedido com 1 nota: todas as contas sem chave. Com 2+ notas: so a conta (ou parcelas) de mesmo valor da nota; sem par unico, fica sem chave.
+// Notas so com PDF (sem chave) nao contam. Um pedido com 1 nota: todas as contas sem chave. Com 2+ notas: so a conta (ou parcelas) de mesmo valor da nota; sem par unico, fica sem chave.
 function pcLigarNfeContas(pc) {
     const contasPC = (db.contas_pagar || []).filter(c => c.pedido_compra_id == pc.id);
-    const pares = FinanceiroCore.ligarNfesAContas(contasPC, pc.nfes || [], (pc.nfes || []).length);
+    const pares = FinanceiroCore.ligarNfesAContas(contasPC, pc.nfes || [], (pc.nfes || []).filter(n => n && n.chave).length);
     pares.forEach(({ conta, nfe }) => {
         conta.chave_acesso = nfe.chave;
         if (!conta.numero_documento && nfe.numero) conta.numero_documento = String(nfe.numero);
@@ -208,24 +212,24 @@ function pcLigarNfeContas(pc) {
 
 async function pcNfeSalvar() {
     const est = _pcNfeEst;
-    if (!est || !est.nota || est.recusa || est.erroPdf) return;
+    if (!est || !(est.nota || est.pdfBytes) || est.recusa || est.erroPdf) return;
     if (!_pcNfePode()) { showAlert('Você não tem permissão para realizar esta ação.', '🚫'); return; }
     const pc = _pcNfePC(est.pcId);
     if (!pc) return;
-    const n = est.nota;
-    const conf = _pcNfeConferir(pc, n);   // reconfere ao salvar
+    const n = est.nota || {};
+    const conf = est.nota ? _pcNfeConferir(pc, n) : { recusa: null };   // reconfere ao salvar
     if (conf.recusa) { est.recusa = conf.recusa; _pcNfeMsg('pcnfe-msg-xml', conf.recusa); _pcNfeAtualizarBotao(); return; }
     if (est.pdfBytes && !await NfArquivos.disponivel()) { _pcNfeMsg('pcnfe-msg-pdf', PCNFE_MSG_SEM_IDB); return; }
     let id = Date.now();
     const usados = new Set((pc.nfes || []).map(x => Number(x.id)));
     while (usados.has(id)) id++;
     const reg = {
-        id, chave: n.chave, numero: n.numero, serie: n.serie, data_emissao: n.data_emissao, valor: n.valor,
-        emitente_doc: n.emitente_doc, emitente_nome: n.emitente_nome,
-        xml_nome: est.xmlNome, tem_pdf: !!est.pdfBytes, pdf_nome: est.pdfBytes ? est.pdfNome : '', pdf_tamanho: est.pdfBytes ? est.pdfBytes.length : 0,
+        id, chave: n.chave || '', numero: n.numero || '', serie: n.serie || '', data_emissao: n.data_emissao || '', valor: est.nota ? n.valor : null,
+        emitente_doc: n.emitente_doc || '', emitente_nome: n.emitente_nome || '',
+        xml_nome: est.nota ? est.xmlNome : '', tem_pdf: !!est.pdfBytes, pdf_nome: est.pdfBytes ? est.pdfNome : '', pdf_tamanho: est.pdfBytes ? est.pdfBytes.length : 0,
         anexada_em: new Date().toISOString(), anexada_por: _pcNfeQuem()
     };
-    if (est.xmlB64) { reg.xml_b64 = est.xmlB64; reg.xml_encoding = est.xmlEnc; } else reg.xml = est.xmlTexto;
+    if (!est.nota) { /* so PDF: sem XML */ } else if (est.xmlB64) { reg.xml_b64 = est.xmlB64; reg.xml_encoding = est.xmlEnc; } else reg.xml = est.xmlTexto;
     const chavePdf = NfArquivos.chavePC(pc.id, id);
     if (est.pdfBytes) {
         try { await NfArquivos.gravar(chavePdf, est.pdfBytes); } catch (e) { _pcNfeMsg('pcnfe-msg-pdf', PCNFE_MSG_SEM_IDB); return; }
@@ -284,7 +288,7 @@ async function pcNfeRemover(pcId, nfeId) {
     const pc = _pcNfePC(pcId);
     const n = pc && (pc.nfes || []).find(x => String(x.id) === String(nfeId));
     if (!n) return;
-    if (!await showConfirm(`Remover a NF-e nº ${n.numero || ''} deste pedido de compra?`, '🗑️', 'Remover', 'Cancelar')) return;
+    if (!await showConfirm(n.numero ? `Remover a NF-e nº ${n.numero} deste pedido de compra?` : 'Remover esta NF-e (só PDF) deste pedido de compra?', '🗑️', 'Remover', 'Cancelar')) return;
     const antesNfes = pc.nfes.slice();
     const contasMexidas = [];
     (db.contas_pagar || []).forEach(c => {
