@@ -3764,6 +3764,13 @@ PERSIANAS — AJUSTES NO CADASTRO, NA IMPORTAÇÃO E NO PEDIDO
   - Proposta, ordem de serviço e especificações do pedido de compra: as persianas do mesmo ambiente aparecem sob um único título de ambiente, uma linha (ou bloco) para cada persiana. Ambientes de nomes iguais que não foram agrupados continuam separados.
   - Estoque, compras, nota fiscal, etiquetas e DRE por Item continuam funcionando por persiana, como antes. Pedidos antigos abrem e salvam sem conversão.
 
+PRODUÇÃO: AVISO DE PEDIDO NOVO E DETALHES DA PERSIANA
+  - Produção, pedido novo: quando um pedido chega à produção (por exemplo, ao aprovar o orçamento), o item "Produção" do menu lateral ganha um número vermelho (o mesmo visual dos carrinhos novos em Fornecedores) e o card do pedido chega com o selo "novo" (no Kanban e na Lista). O número é a quantidade de pedidos novos para o usuário logado; quem não tem acesso à Produção não vê o item nem o número.
+  - O selo sai (e o número diminui) só quando o usuário abre aquele card (clicando no número do pedido); não some sozinho por tempo nem ao mudar de etapa. A contagem é por usuário e por navegador: os pedidos que já estavam na produção na primeira vez em que o recurso rodou não ficam como novos, e o que um usuário viu não é sincronizado com outro computador.
+  - Importar pedido de compra de persiana (Fornecedores > Pedidos de compra > Importar do pedido de venda): as observações vêm com a linha "Compra para o pedido #X — cliente" e, abaixo, uma linha por ambiente de persiana comprado: "Ambiente — Persiana MODELO Nome (Cor): largura × altura m · quantidade un", seguida de "Com/Sem bandô · Com/Sem guia niveladora · Comando altura m (só se houver acionamento com altura) · abertura" e, se houver, "Obs.: observações da persiana". Pedidos só de cortina ficam como antes.
+  - Proposta comercial (PDF): cada persiana ganha a linha "Comando: altura m · Com/Sem guia niveladora · Com/Sem bandô" (o Comando só aparece quando há acionamento com altura). Os textos de guia e bandô saíram da primeira linha para não repetir; o valor cobrado dos adicionais não muda.
+  - Gestão > Consulta de estoque: a persiana aparece como "MODELO — Nome" (sem modelo, só o nome), na lista e nas sugestões da busca. É só exibição: o nome guardado e as movimentações de estoque não mudam.
+
 SERVIDOR LOCAL (Node.js)
   - Iniciar-SCTech.bat (pasta do sistema): dois cliques confere se o Node.js está instalado (senão avisa e abre nodejs.org),
     liga o servidor e abre o navegador em http://localhost:3210/; se o servidor já estiver ligado, só abre o navegador.
