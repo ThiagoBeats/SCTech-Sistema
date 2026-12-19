@@ -336,3 +336,46 @@ test('excluir o pedido sem espaco no navegador: o pedido volta e o PDF da NF-e c
     expect(await idbBytes(page, `pc:26001:${nfeId}`)).toEqual(OITO);
     expect((await ler(page, 'sc_pc'))).toHaveLength(1);
 });
+
+// ---------- XML opcional: nota so com o PDF ----------
+test('so o PDF: salva sem XML, mostra "Só PDF", esconde Baixar XML, selo "NF-e (PDF)" e nao mexe na conta', async ({ page }) => {
+    await page.addInitScript(() => { window.__abertos = []; window.open = u => { window.__abertos.push(u); return {}; }; });
+    await abrir(page, [pc(26001, 7, 'Recebido', 1000, { conta_pagar_gerada: true })], { sc_cp: [CP()] });
+    await abrirJanela(page, 26001);
+    await page.locator('#pcnfe-btn-anexar').click();
+    await expect(page.locator('label[for="pcnfe-xml"]')).toHaveText('XML da NF-e (opcional)');
+    await expect(page.locator('#pcnfe-salvar')).toBeDisabled();   // nada escolhido
+    await page.setInputFiles('#pcnfe-pdf', PDF_OK);
+    await expect(page.locator('#pcnfe-salvar')).toBeEnabled();
+    await page.locator('#pcnfe-salvar').click();
+    await expect(page.locator('#pcnfe-janela .nf-linha')).toHaveCount(1);
+    await expect(page.locator('#pcnfe-janela .nf-num')).toHaveText('Só PDF · danfe.pdf');
+    await expect(page.locator('#pcnfe-janela .nf-valor')).toHaveCount(0);
+    await expect(page.locator('#pcnfe-janela .pcnfe-baixar-xml')).toHaveCount(0);
+    const n = (await ler(page, 'sc_pc'))[0].nfes[0];
+    expect(n).toMatchObject({ chave: '', numero: '', valor: null, tem_pdf: true, pdf_nome: 'danfe.pdf', xml_nome: '' });
+    expect(n.xml).toBeUndefined();
+    expect(n.xml_b64).toBeUndefined();
+    expect(await idbBytes(page, `pc:26001:${n.id}`)).toEqual(OITO);
+    expect((await ler(page, 'sc_cp'))[0].chave_acesso).toBeUndefined();
+    await expect(linha(page, 26001).locator('.pc-nfe-selo')).toHaveText('🧾 NF-e (PDF)');
+    await page.locator('#pcnfe-janela').getByRole('button', { name: 'Ver PDF' }).click();
+    await expect.poll(() => page.evaluate(() => window.__abertos.length)).toBe(1);
+    await page.locator('#pcnfe-janela .pcnfe-remover').click();
+    await expect(page.locator('#sc-modal-msg')).toHaveText('Remover esta NF-e (só PDF) deste pedido de compra?');
+});
+
+test('XML recusado continua travando o salvar mesmo com PDF bom', async ({ page }) => {
+    await abrir(page, [pc(26001, 7, 'Enviado', 1000)]);
+    await anexar(page, 26001, { name: 'x.xml', mimeType: 'text/xml', buffer: Buffer.from('<?xml version="1.0"?><pedido/>') }, PDF_OK);
+    await expect(page.locator('#pcnfe-msg-xml')).toHaveText('Este arquivo não é o XML de uma NF-e.');
+    await expect(page.locator('#pcnfe-salvar')).toBeDisabled();
+});
+
+test('nota so com PDF nao conta como segunda nota: o XML anexado depois liga a conta unica', async ({ page }) => {
+    const soPdf = { id: 110, chave: '', numero: '', serie: '', valor: null, data_emissao: '', emitente_doc: '', emitente_nome: '', tem_pdf: false };
+    await abrir(page, [pc(26001, 7, 'Recebido', 1000, { conta_pagar_gerada: true, nfes: [soPdf] })], { sc_cp: [CP({ valor: 1200 })] });
+    await anexarESalvar(page, 26001);
+    expect((await ler(page, 'sc_cp'))[0]).toMatchObject({ chave_acesso: CHAVE, numero_documento: '456' });
+    await expect(linha(page, 26001).locator('.pc-nfe-selo')).toHaveText('🧾 NF-e nº 456');
+});

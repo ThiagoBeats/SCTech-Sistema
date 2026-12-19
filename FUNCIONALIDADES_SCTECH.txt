@@ -1436,8 +1436,11 @@ NF-e anexada ao pedido de compra (botão "🧾 NF-e" na linha do pedido e no doc
     valor, emitente) e as ações Ver PDF, Baixar XML, Remover (pede confirmação) e
     Anexar NF-e. Um pedido pode ter várias notas (entrega parcial). Pedido Enviado
     ou Recebido (bloqueado) continua aceitando anexar: nota é documento, não altera o pedido.
-  - Anexar: o XML da NF-e 4.00 é obrigatório (lê número, série, chave, data, valor e
-    emitente); o PDF/DANFE é opcional (até 1 MB; só aceita arquivo que é PDF de verdade).
+  - Anexar: o XML e o PDF/DANFE são opcionais, mas é preciso pelo menos um dos dois. O XML da
+    NF-e 4.00 (lê número, série, chave, data, valor e emitente); o PDF até 1 MB (só aceita arquivo
+    que é PDF de verdade). Nota só com PDF aparece como "Só PDF · <arquivo>", sem Baixar XML, sem
+    valor e sem conferência; o selo da lista mostra "🧾 NF-e (PDF)" quando nenhuma nota tem número,
+    e ela não entra na ligação com as contas a pagar (que usa a chave do XML).
     Quem tem acesso completo a Fornecedores ou ao A Pagar anexa e remove; quem vê o
     pedido vê as notas.
   - Conferência (avisos amarelos, deixa salvar): emitente diferente do CNPJ do

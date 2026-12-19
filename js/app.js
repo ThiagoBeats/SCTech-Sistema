@@ -11733,7 +11733,7 @@ function renderListaPedidosCompra() {
             <td style="font-size:12px;color:#8F8F8F;white-space:nowrap">${data}</td>
             <td style="text-align:center">${p.itens.length}</td>
             <td>R$ ${total.toFixed(2)}</td>
-            <td><span class="status-tag ${cls}">${p.status}</span>${(p.nfes || []).length ? `<div class="pc-nfe-selo" style="font-size:11px;color:#1B7F3B;margin-top:4px">🧾 NF-e nº ${escapeHtml((p.nfes || []).map(n => n.numero).join(', '))}</div>` : ''}${p.status === 'Recebido' && !p.conta_pagar_gerada
+            <td><span class="status-tag ${cls}">${p.status}</span>${(p.nfes || []).length ? `<div class="pc-nfe-selo" style="font-size:11px;color:#1B7F3B;margin-top:4px">${(() => { const nums = (p.nfes || []).map(n => n.numero).filter(Boolean); return nums.length ? '🧾 NF-e nº ' + escapeHtml(nums.join(', ')) : '🧾 NF-e (PDF)'; })()}</div>` : ''}${p.status === 'Recebido' && !p.conta_pagar_gerada
                 ? `<div style="font-size:11px;color:#F43927;margin-top:4px">sem conta a pagar</div>` : ''}</td>
             <td>
                 ${typeof abrirNfePC === 'function' ? `<button class="btn btn-outline btn-sm pc-nfe-btn" onclick="abrirNfePC(${p.id})" title="NF-e do pedido de compra">🧾 NF-e</button>` : ''}
