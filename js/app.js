@@ -1821,7 +1821,7 @@ function renderSidebar() {
     }).map(m => {
         const active = m.href.toLowerCase() === currentFile;
         const selo = m.href === 'fornecedores.html' ? `<span class="nav-selo" id="nav-selo-carrinhos"${contarCarrinhosNovos() ? '' : ' hidden'}>${contarCarrinhosNovos()}</span>`
-            : m.href === 'pcp.html' ? `<span class="nav-selo" id="nav-selo-producao"${contarPedidosNovosProducao() ? '' : ' hidden'}>${contarPedidosNovosProducao()}</span>` : '';
+            : m.href === 'pcp.html' ? (n => `<span class="nav-selo" id="nav-selo-producao"${n ? '' : ' hidden'}>${n}</span>`)(contarPedidosNovosProducao()) : '';
         return `<a href="${m.href}" class="nav-item${active ? ' active' : ''}" title="${escapeHtml(m.label)}">${navIcon(m.icon)}<span class="nav-text">${escapeHtml(m.label)}</span>${selo}</a>`;
     }).join('');
 
@@ -4020,9 +4020,9 @@ function normalizarAmbientes(ped) {
 
 // --- DASHBOARD: ações sobre pedidos ---
 async function editarPedido(id, origem) {
-    if (!await exigirPermissao('pedidos', 'completo')) return;
-    // Aberto pelo card da Producao: o selo "novo" sai.
+    // Aberto pelo card da Producao: o selo "novo" sai, mesmo que a edicao seja negada em seguida.
     if (origem === 'card') marcarPedidoProducaoVisto(id);
+    if (!await exigirPermissao('pedidos', 'completo')) return;
     localStorage.setItem('sc_editando_id', id);
     window.location.href = 'pedido.html';
 }
@@ -9456,6 +9456,7 @@ function marcarPedidoProducaoVisto(id) {
     const v = _pcpLer('novos_vistos', []);
     _pcpGravar('novos_vistos', ProducaoNovosCore.marcarVisto(Array.isArray(v) ? v : [], id, db.pedidos.map(p => p.id)));
     atualizarContagemProducao();
+    document.querySelectorAll(`[data-pedido-id="${id}"] .selo-novo-card`).forEach(el => el.remove());
 }
 function _seloNovoProducao(p, novos) {
     return novos && novos.some(id => String(id) === String(p.id)) ? '<span class="selo-novo-card" title="Pedido novo na produção">novo</span>' : '';
@@ -9530,13 +9531,15 @@ function msgEtiquetaBloqueada(ped) {
 // Mesmas acoes e ordem dos antigos botoes; voltar/avancar so quando a etapa permite.
 function _menuAcoesCardPedido(p, { podeVoltar, podeAvancar } = {}) {
     const etiquetaOk = podeImprimirEtiquetas(p);
+    // Agir sobre o card (OS, etiquetas, timeline, notas) conta como abri-lo: o selo "novo" sai. Mover de etapa nao.
+    const visto = `marcarPedidoProducaoVisto(${p.id});`;
     return menuAcoesHtml([
-        { icone: '📋', rotulo: 'Ver Ordem de Serviço', onclick: `abrirOS(${p.id})` },
+        { icone: '📋', rotulo: 'Ver Ordem de Serviço', onclick: `${visto}abrirOS(${p.id})` },
         etiquetaOk
-            ? { icone: '🏷️', rotulo: 'Imprimir etiquetas', onclick: `abrirImpressaoEtiquetas(${p.id})` }
+            ? { icone: '🏷️', rotulo: 'Imprimir etiquetas', onclick: `${visto}abrirImpressaoEtiquetas(${p.id})` }
             : { icone: '🏷️', rotulo: 'Imprimir etiquetas', bloqueado: true, dica: 'Liberado a partir de "Pronto p/ Instalação"', onclick: `toast(msgEtiquetaBloqueada(db.pedidos.find(x => x.id == ${p.id})), 'warning', 4500)` },
-        { icone: '⏱', rotulo: 'Ver timeline', onclick: `verTimeline(${p.id})` },
-        { icone: '🧾', rotulo: 'Notas fiscais', onclick: `abrirNfseDoPedido(${p.id})`, oculto: (normalizarStatus(p.status) === 'Orçamento' && !_pedidoTemNota(p.id)) || typeof abrirNfseDoPedido !== 'function' },
+        { icone: '⏱', rotulo: 'Ver timeline', onclick: `${visto}verTimeline(${p.id})` },
+        { icone: '🧾', rotulo: 'Notas fiscais', onclick: `${visto}abrirNfseDoPedido(${p.id})`, oculto: (normalizarStatus(p.status) === 'Orçamento' && !_pedidoTemNota(p.id)) || typeof abrirNfseDoPedido !== 'function' },
         { icone: '←', rotulo: 'Voltar etapa', onclick: `moverStatus(${p.id},-1)`, oculto: !podeVoltar },
         { icone: '→', rotulo: 'Avançar etapa', onclick: `moverStatus(${p.id},1)`, oculto: !podeAvancar }
     ]);
@@ -9559,7 +9562,7 @@ function _pcpLinhaHTML(p, col, idx, novos) {
             ? `<button class="btn btn-sm kanban-btn-agendar" onclick="irParaAgendaInstalacao(${p.id})" title="Agendar instalação">📅 Agendar</button>`
             : '';
     const menu = _menuAcoesCardPedido(p, { podeVoltar, podeAvancar: podeAvancar && !agFin && !prontoSemAgenda });
-    return `<div class="pcp-linha">
+    return `<div class="pcp-linha" data-pedido-id="${p.id}">
         <button type="button" class="pcp-linha-num" onclick="editarPedido(${p.id},'card')" title="Abrir pedido">#${formatPedidoId(p.id)}</button>
         <div class="pcp-linha-cli">
             <span class="pcp-linha-nome">${escapeHtml(p.clienteNome || '')}${_seloNovoProducao(p, novos)}${obs}${p.baixa_realizada ? '<span class="badge-baixa">✔ Baixa OK</span>' : ''}${_tagPersianaPedido(p)}${_badgeConferencia(p)}</span>
