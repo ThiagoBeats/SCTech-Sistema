@@ -124,4 +124,4 @@ function lerXlsx(caminho) {
     return { abas, ordem };
 }
 
-module.exports = { lerXlsx };
+module.exports = { lerXlsx, lerZip };
