@@ -3,6 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const comum = require('./comum');
+const { textoPuro } = comum;
 const { TITULOS } = require('../../js/tabelas-fiscais-core.js');
 
 const URL_FONTE = 'https://portalunico.siscomex.gov.br/classif/api/publico/nomenclatura/download/json?perfil=PUBLICO';
@@ -13,23 +14,6 @@ function isoDeBr(s) {
     const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(String(s || ''));
     if (!m) throw new Error('Data fora do formato dd/mm/aaaa na fonte NCM: ' + JSON.stringify(s));
     return m[3] + '-' + m[2] + '-' + m[1];
-}
-const SUP = { 0: '⁰', 1: '¹', 2: '²', 3: '³', 4: '⁴', 5: '⁵', 6: '⁶', 7: '⁷', 8: '⁸', 9: '⁹', '+': '⁺', '-': '⁻', '(': '⁽', ')': '⁾' };
-const SUB = { 0: '₀', 1: '₁', 2: '₂', 3: '₃', 4: '₄', 5: '₅', 6: '₆', 7: '₇', 8: '₈', 9: '₉' };
-const ENTIDADES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
-
-// A fonte traz HTML (<i>, <sup>, <sub>); a tabela guarda texto puro.
-function textoPuro(s) {
-    return String(s)
-        .replace(/<sup>([\s\S]*?)<\/sup>/gi, (_, x) => /^[0-9+()-]+$/.test(x) ? x.replace(/./g, c => SUP[c]) : x)
-        .replace(/<sub>([\s\S]*?)<\/sub>/gi, (_, x) => /^[0-9]+$/.test(x) ? x.replace(/./g, c => SUB[c]) : x)
-        .replace(/<[^>]*>/g, '')
-        .replace(/&(?:#(\d+)|#x([0-9a-f]+)|([a-z]+));/gi, (m, d, h, n) => {
-            if (d) return String.fromCodePoint(Number(d));
-            if (h) return String.fromCodePoint(parseInt(h, 16));
-            return Object.prototype.hasOwnProperty.call(ENTIDADES, n.toLowerCase()) ? ENTIDADES[n.toLowerCase()] : m;
-        })
-        .replace(/\s+/g, ' ');
 }
 const semTracos = d => textoPuro(d).replace(/^[\s-]+/, '').trim();
 

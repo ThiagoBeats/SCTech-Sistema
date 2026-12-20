@@ -63,6 +63,32 @@ function exigirColunas(cabecalho, nomes) {
     }
 }
 
+// HTML da fonte -> texto puro (sup/sub viram caracteres Unicode, entidades decodificadas)
+const SUP = { 0: '⁰', 1: '¹', 2: '²', 3: '³', 4: '⁴', 5: '⁵', 6: '⁶', 7: '⁷', 8: '⁸', 9: '⁹', '+': '⁺', '-': '⁻', '(': '⁽', ')': '⁾' };
+const SUB = { 0: '₀', 1: '₁', 2: '₂', 3: '₃', 4: '₄', 5: '₅', 6: '₆', 7: '₇', 8: '₈', 9: '₉' };
+const ENTIDADES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+
+// A fonte traz HTML (<i>, <sup>, <sub>); a tabela guarda texto puro.
+function textoPuro(s) {
+    return String(s)
+        .replace(/<sup>([\s\S]*?)<\/sup>/gi, (_, x) => /^[0-9+()-]+$/.test(x) ? x.replace(/./g, c => SUP[c]) : x)
+        .replace(/<sub>([\s\S]*?)<\/sub>/gi, (_, x) => /^[0-9]+$/.test(x) ? x.replace(/./g, c => SUB[c]) : x)
+        .replace(/<[^>]*>/g, '')
+        .replace(/&(?:#(\d+)|#x([0-9a-f]+)|([a-z]+));/gi, (m, d, h, n) => {
+            if (d) return String.fromCodePoint(Number(d));
+            if (h) return String.fromCodePoint(parseInt(h, 16));
+            return Object.prototype.hasOwnProperty.call(ENTIDADES, n.toLowerCase()) ? ENTIDADES[n.toLowerCase()] : m;
+        })
+        .replace(/\s+/g, ' ');
+}
+
+// Data serial do Excel (dias desde 30/12/1899) -> 'AAAA-MM-DD'
+function isoDeSerial(valor) {
+    const n = Number(valor);
+    if (!Number.isInteger(n) || n < 1) throw new Error('Data (serial do Excel) invalida: ' + JSON.stringify(valor));
+    return new Date(Date.UTC(1899, 11, 30) + n * 86400000).toISOString().slice(0, 10);
+}
+
 // So uso manual (download das fontes oficiais); nunca chamado pelos testes.
 function baixar(url, destino, limite) {
     limite = limite == null ? 5 : limite;
@@ -91,4 +117,4 @@ function baixar(url, destino, limite) {
     });
 }
 
-module.exports = { validarTabela, RAIZ, DIR_SAIDA, hojeISO, escreverTabela, lerCsv, exigirColunas, baixar };
+module.exports = { isoDeSerial, textoPuro, validarTabela, RAIZ, DIR_SAIDA, hojeISO, escreverTabela, lerCsv, exigirColunas, baixar };
