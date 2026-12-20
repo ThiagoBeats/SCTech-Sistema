@@ -304,5 +304,341 @@
         return { grupo, valores, extras, erros };
     }
 
-    return { valorOperacao, calcularIcms };
+    // ---------- entrada de contexto: nunca vira zero por omissao ----------
+    const finito = v => typeof v === 'number' && Number.isFinite(v);
+    // percentual 0..100 (virgula ou ponto); NaN fora disso
+    function pct(v) { const n = dec(v); return Number.isNaN(n) || n > 100 ? NaN : n; }
+
+    // ---------- IPI ----------
+    // ipi: { usa, cst, enq, tipo, aliq, v_unid, c_selo, q_selo, cnpj_prod }; ctx: { op, qTrib } (op em centavos).
+    // Devolve null quando o item nao usa IPI; senao { grupo, valores, erros }.
+    function calcularIpi(ipi, ctx) {
+        const g = G();
+        const i = ipi || {};
+        const c = ctx || {};
+        if (i.usa !== true) return null;
+        const valores = {}, erros = [];
+        const falha = (codigo, campo, texto) => { erros.push({ codigo, campo: 'ipi.' + campo, mensagem: 'IPI: ' + texto }); };
+        const entrada = k => { if (finito(c[k])) return c[k]; falha('entrada_ausente', k, 'o cálculo não recebeu ' + k + '.'); return null; };
+        const cst = t(i.cst);
+        let grupo = null;
+        if (cst === '') falha('campo_obrigatorio', 'cst', 'escolha o CST do IPI.');
+        else {
+            const enumDe = nome => { const n = g.nos(nome)[0]; return n && n.enum ? n.enum : []; };
+            if (enumDe('IPITrib').includes(cst)) grupo = 'IPITrib';
+            else if (enumDe('IPINT').includes(cst)) grupo = 'IPINT';
+            else falha('formato', 'cst', 'o CST ' + cst + ' não tem grupo de IPI conhecido.');
+        }
+        if (t(i.enq) === '') falha('campo_obrigatorio', 'enq', 'informe o código de enquadramento legal do IPI (cEnq).');
+        else if (!/^\d{3}$/.test(t(i.enq))) falha('formato', 'enq', 'o código de enquadramento do IPI (cEnq) deve ter 3 dígitos.');
+        if (grupo === 'IPITrib') {
+            // item legado: tipo vazio com aliquota preenchida vale como aliquota (mesma regra da validacao)
+            const tipo = t(i.tipo) !== '' ? t(i.tipo) : (t(i.aliq) !== '' ? 'aliq' : '');
+            if (tipo === '') falha('campo_obrigatorio', 'tipo', 'escolha se o IPI é por alíquota ou por unidade (tipo).');
+            else if (tipo === 'aliq') {
+                const op = entrada('op');
+                if (t(i.aliq) === '') falha('campo_obrigatorio', 'aliq', 'informe o percentual do IPI (pIPI).');
+                else if (Number.isNaN(pct(i.aliq))) falha('formato', 'aliq', 'o percentual do IPI (pIPI) deve ser um número de 0 a 100.');
+                else if (op !== null) { const p = pct(i.aliq); valores.vBC = op; valores.pIPI = p; valores.vIPI = arred(op * p / 100); }
+            } else if (tipo === 'unid') {
+                const q = entrada('qTrib');
+                if (t(i.v_unid) === '') falha('campo_obrigatorio', 'v_unid', 'informe o valor do IPI por unidade (vUnid).');
+                else if (Number.isNaN(dec(i.v_unid))) falha('formato', 'v_unid', 'o valor do IPI por unidade (vUnid) deve ser um valor em reais, zero ou maior.');
+                else if (q !== null) { const v = dec(i.v_unid); valores.qUnid = q; valores.vUnid = v; valores.vIPI = arred(q * v * 100); }
+            } else falha('formato', 'tipo', 'o tipo deve ser alíquota ou unidade.');
+        }
+        if (grupo) valores.CST = cst;
+        if (t(i.enq) !== '' && /^\d{3}$/.test(t(i.enq))) valores.cEnq = t(i.enq);
+        if (t(i.c_selo) !== '') valores.cSelo = t(i.c_selo);
+        if (t(i.q_selo) !== '') valores.qSelo = t(i.q_selo);
+        if (t(i.cnpj_prod) !== '') valores.CNPJProd = t(i.cnpj_prod);
+        return { grupo, valores, erros };
+    }
+
+    // ---------- PIS / COFINS ----------
+    // cfg: { cst, tipo, aliq, v_aliq_prod, excluir_icms, st: { usa, tipo, aliq, v_aliq_prod, ind_soma } };
+    // ctx: { op, qTrib, vICMS } (centavos; vICMS so e lido quando excluir_icms).
+    // Devolve { grupo, valores, st: { valores }|null, erros }; o ST so tem valores quando calculou sem erro.
+    function calcularPisCofins(nome, cfg, ctx) {
+        const g = G();
+        const b = cfg || {};
+        const c = ctx || {};
+        const chave = nome.toLowerCase();
+        const Pn = 'p' + nome, Vn = 'v' + nome;
+        const erros = [];
+        const falha = (codigo, campo, texto) => { erros.push({ codigo, campo, mensagem: texto }); };
+        const entrada = (k, sec) => { if (finito(c[k])) return c[k]; falha('entrada_ausente', chave + '.' + k, sec + ': o cálculo não recebeu ' + k + '.'); return null; };
+
+        // base de aliquota e valor por quantidade, compartilhados entre o grupo normal e o ST
+        function ramo(tipo, src, pre, sec, ehST) {
+            const v = {};
+            const antes = erros.length;
+            if (tipo === 'aliq') {
+                if (t(src.aliq) === '') falha('campo_obrigatorio', pre + 'aliq', sec + ': informe o percentual de ' + nome + ' (' + Pn + ').');
+                else if (Number.isNaN(pct(src.aliq))) falha('formato', pre + 'aliq', sec + ': o percentual de ' + nome + ' (' + Pn + ') deve ser um número de 0 a 100.');
+                const op = entrada('op', sec);
+                let desconto = 0;
+                if (b.excluir_icms === true) { const ic = entrada('vICMS', sec); desconto = ic === null ? null : ic; }
+                if (erros.length === antes && op !== null && desconto !== null) {
+                    const base = op - desconto;
+                    if (base < 0) falha('formato', pre + 'aliq', sec + ': o ICMS excluído da base é maior que o valor da operação.');
+                    else if (ehST && base === 0) falha('campo_obrigatorio', pre + 'aliq', sec + ': a base de cálculo (vBC) não pode ser 0; desmarque o ST se não se aplica.');
+                    else { const p = pct(src.aliq); v.vBC = base; v[Pn] = p; v[Vn] = arred(base * p / 100); }
+                }
+            } else if (tipo === 'qtde') {
+                if (t(src.v_aliq_prod) === '') falha('campo_obrigatorio', pre + 'v_aliq_prod', sec + ': informe o valor do ' + nome + ' em R$ por unidade (vAliqProd).');
+                else if (Number.isNaN(dec(src.v_aliq_prod))) falha('formato', pre + 'v_aliq_prod', sec + ': o valor do ' + nome + ' em R$ por unidade (vAliqProd) deve ser um valor em reais, zero ou maior.');
+                const q = entrada('qTrib', sec);
+                if (erros.length === antes && q !== null) { const va = dec(src.v_aliq_prod); v.qBCProd = q; v.vAliqProd = va; v[Vn] = arred(q * va * 100); }
+            }
+            return erros.length === antes ? v : null;
+        }
+
+        const cst = t(b.cst);
+        let grupo = null;
+        const valores = {};
+        if (cst === '') falha('campo_obrigatorio', chave + '.cst', 'Escolha o CST do ' + nome + '.');
+        else {
+            const enumDe = sufixo => { const n = g.nos(nome + sufixo)[0]; return n && n.enum ? n.enum : []; };
+            let tipo = null;
+            if (enumDe('Aliq').includes(cst)) { grupo = nome + 'Aliq'; tipo = 'aliq'; }
+            else if (enumDe('Qtde').includes(cst)) { grupo = nome + 'Qtde'; tipo = 'qtde'; }
+            else if (enumDe('NT').includes(cst)) grupo = nome + 'NT';
+            else if (enumDe('Outr').includes(cst)) {
+                grupo = nome + 'Outr';
+                const tp = t(b.tipo);
+                if (tp === '') falha('campo_obrigatorio', chave + '.tipo', nome + ': escolha alíquota ou valor por unidade (tipo).');
+                else if (tp !== 'aliq' && tp !== 'qtde') falha('formato', chave + '.tipo', nome + ': o tipo deve ser alíquota ou valor por unidade.');
+                else tipo = tp;
+            } else falha('formato', chave + '.cst', 'o CST ' + cst + ' do ' + nome + ' não tem grupo conhecido.');
+            valores.CST = cst;
+            if (tipo) {
+                const v = ramo(tipo, b, chave + '.', nome, false);
+                if (v) Object.assign(valores, v);
+            }
+        }
+
+        let st = null;
+        if (b.st && b.st.usa === true) {
+            const s = b.st, sec = nome + ' ST', pre = chave + '.st.';
+            const tp = t(s.tipo);
+            const antes = erros.length;
+            let v = null;
+            if (tp === '') falha('campo_obrigatorio', pre + 'tipo', sec + ': escolha alíquota ou valor por unidade (tipo).');
+            else if (tp !== 'aliq' && tp !== 'qtde') falha('formato', pre + 'tipo', sec + ': o tipo deve ser alíquota ou valor por unidade.');
+            else v = ramo(tp, s, pre, sec, true);
+            const ind = t(s.ind_soma);
+            if (ind !== '' && ind !== '0' && ind !== '1') falha('formato', pre + 'ind_soma', sec + ': o indicador de soma do ' + nome + ' ST deve ser 0 ou 1.');
+            st = { valores: {} };
+            if (v && erros.length === antes) {
+                st.valores = v;
+                if (ind !== '') st.valores['indSoma' + nome + 'ST'] = ind;
+            }
+        }
+        return { grupo, valores, st, erros };
+    }
+
+    // ---------- DIFAL ----------
+    // bloco: bloco de ICMS da operacao; ctx: { op, vIPI, ufDest } (centavos). Devolve { valores, erros }.
+    function calcularDifal(bloco, ctx) {
+        const b = bloco || {};
+        const c = ctx || {};
+        const valores = {}, erros = [];
+        const falha = (codigo, campo, texto) => { erros.push({ codigo, campo, mensagem: texto }); };
+        const campos = ['p_icms_uf_dest', 'p_icms_inter', 'difal_base'];
+        if (!campos.some(k => t(b[k]) !== '')) {
+            falha('difal_ausente', 'difal', 'informe o DIFAL para a UF de destino ' + t(c.ufDest) + '.');
+            return { valores, erros };
+        }
+        const rot = { p_icms_uf_dest: 'a alíquota interna da UF de destino (pICMSUFDest)', p_icms_inter: 'a alíquota interestadual (pICMSInter)', difal_base: 'a base de cálculo do DIFAL (única ou dupla)' };
+        for (const k of campos) if (t(b[k]) === '') falha('campo_obrigatorio', k, 'DIFAL: informe ' + rot[k] + '.');
+        const uf = t(b.p_icms_uf_dest) !== '' ? pct(b.p_icms_uf_dest) : null;
+        if (uf !== null && Number.isNaN(uf)) falha('formato', 'p_icms_uf_dest', 'DIFAL: a alíquota interna da UF de destino (pICMSUFDest) deve ser um número de 0 a 100.');
+        let inter = null;
+        if (t(b.p_icms_inter) !== '') {
+            const n = pct(b.p_icms_inter);
+            const texto = Number.isNaN(n) ? '' : n.toFixed(2);
+            const x = xsdGrupos();
+            if (!texto || !x.enums.pICMSInter.includes(texto)) falha('formato', 'p_icms_inter', 'DIFAL: a alíquota interestadual (pICMSInter) deve ser ' + x.enums.pICMSInter.join(', ') + '.');
+            else inter = { n, texto };
+        }
+        const base = t(b.difal_base);
+        if (base !== '' && base !== 'unica' && base !== 'dupla') falha('formato', 'difal_base', 'DIFAL: a base de cálculo deve ser única ou dupla.');
+        let fcp = null;
+        if (t(b.p_fcp_uf_dest) !== '') {
+            fcp = pct(b.p_fcp_uf_dest);
+            if (Number.isNaN(fcp)) { falha('formato', 'p_fcp_uf_dest', 'DIFAL: o percentual do FCP da UF de destino (pFCPUFDest) deve ser um número de 0 a 100.'); fcp = null; }
+        }
+        if (!finito(c.op)) falha('entrada_ausente', 'op', 'DIFAL: o cálculo não recebeu op.');
+        if (base === 'unica' && !finito(c.vIPI)) falha('entrada_ausente', 'vIPI', 'DIFAL: o cálculo não recebeu vIPI.');
+        if (erros.length || uf === null || inter === null) return { valores, erros };
+        let vBC, vICMS;
+        if (base === 'unica') {
+            vBC = arred(c.op + c.vIPI);
+            vICMS = arred(vBC * (uf - inter.n) / 100);
+        } else {
+            if (uf >= 100) { falha('formato', 'p_icms_uf_dest', 'DIFAL: a base dupla exige alíquota interna menor que 100.'); return { valores, erros }; }
+            const bruta = (c.op - c.op * inter.n / 100) / (1 - uf / 100);
+            vBC = arred(bruta);
+            vICMS = arred(bruta * uf / 100 - c.op * inter.n / 100);
+        }
+        if (vICMS < 0) { falha('formato', 'p_icms_uf_dest', 'DIFAL: a alíquota interna da UF de destino não pode ser menor que a interestadual.'); return { valores, erros }; }
+        valores.vBCUFDest = vBC;
+        if (fcp !== null) { valores.vBCFCPUFDest = vBC; valores.pFCPUFDest = fcp; }
+        valores.pICMSUFDest = uf;
+        valores.pICMSInter = inter.texto;
+        valores.pICMSInterPart = 100;
+        if (fcp !== null) valores.vFCPUFDest = arred(vBC * fcp / 100);
+        valores.vICMSUFDest = vICMS;
+        valores.vICMSUFRemet = 0;
+        return { valores, erros };
+    }
+    function xsdGrupos() { return noNode ? require('./nfe-grupos-xsd.js') : raiz.NfeGruposXsd; }
+
+    // ---------- operacao ----------
+    // a: { ufEmit, ufDest, ie }. IE vazia = nao contribuinte (9); "isento" = 2; com digitos = contribuinte (1); outro texto = null (invalido).
+    function operacao(a) {
+        const x = a || {};
+        const ie = t(x.ie);
+        let indIEDest;
+        if (ie === '') indIEDest = '9';
+        else if (/^isento$/i.test(ie)) indIEDest = '2';
+        else if (/\d/.test(ie)) indIEDest = '1';
+        else indIEDest = null;
+        return { idDest: t(x.ufEmit) === t(x.ufDest) ? '1' : '2', indFinal: '1', indIEDest };
+    }
+    const exigeDifal = op => !!op && op.idDest === '2' && op.indFinal === '1' && op.indIEDest === '9';
+
+    // bloco de ICMS da operacao: interna usa `icms`; interestadual prefere a UF, depois `icms_inter`, depois `icms`
+    function escolherBloco(produto, op, ufDest) {
+        const p = produto || {};
+        const tem = b => !!b && t(b.cod) !== '';
+        if (op && op.idDest === '2') {
+            const porUf = p.icms_uf && p.icms_uf[ufDest];
+            if (tem(porUf)) return { bloco: porUf, origem: 'uf' };
+            if (tem(p.icms_inter)) return { bloco: p.icms_inter, origem: 'interestadual' };
+        }
+        return { bloco: p.icms || {}, origem: 'interno' };
+    }
+
+    // quantidade tributavel: quantidade x fator quando a unidade tributavel difere (comparacao exata); NaN se faltar o fator
+    function qTribDetalhe(linha, produto) {
+        const l = linha || {}, p = produto || {};
+        const q = Number(l.quantidade);
+        const ut = t(p.unidade_trib), un = t(p.unidade);
+        if (ut === '' || ut === un) return { valor: q };
+        const f = dec(p.fator_trib);
+        if (Number.isNaN(f) || f <= 0) {
+            return { valor: NaN, erro: { codigo: 'fator_trib', campo: 'fator_trib', mensagem: 'Informe o fator de conversão da unidade tributável (quantas ' + ut + ' há em 1 ' + un + ').' } };
+        }
+        return { valor: q * f };
+    }
+    const qTrib = (linha, produto) => qTribDetalhe(linha, produto).valor;
+
+    // ---------- item completo ----------
+    const SOMAS = ['vBC', 'vICMS', 'vICMSDeson', 'vICMSDesonDeduz', 'vFCP', 'vBCST', 'vST', 'vFCPST', 'vFCPSTRet', 'vFCPUFDest', 'vICMSUFDest', 'vICMSUFRemet',
+        'qBCMono', 'vICMSMono', 'qBCMonoReten', 'vICMSMonoReten', 'qBCMonoRet', 'vICMSMonoRet', 'vIPI', 'vPIS', 'vCOFINS', 'vPISSTsoma', 'vCOFINSSTsoma'];
+    const DO_ICMS = ['vBC', 'vICMS', 'vICMSDeson', 'vFCP', 'vBCST', 'vFCPST', 'vFCPSTRet', 'qBCMono', 'vICMSMono', 'qBCMonoReten', 'vICMSMonoReten', 'qBCMonoRet', 'vICMSMonoRet'];
+
+    // e: { linha: { valor, desconto, frete, seguro, outros, quantidade }, produto, regime, op, ufDest }
+    function calcularItem(e) {
+        const g = G();
+        const E = e || {};
+        const linha = E.linha || {}, produto = E.produto || {}, opInfo = E.op || {};
+        const erros = [];
+        const somas = {};
+        SOMAS.forEach(k => { somas[k] = 0; });
+        const r = {
+            op: valorOperacao(linha), qCom: Number(linha.quantidade), qTrib: NaN, bloco: null, origemBloco: null,
+            icms: null, ipi: null, pis: null, cofins: null, pisst: null, cofinsst: null, ufdest: null,
+            prod: { gCred: [] }, somas, erros
+        };
+        if (!finito(linha.valor)) erros.push({ codigo: 'campo_obrigatorio', campo: 'valor', mensagem: 'Informe o valor do item.' });
+        if (!finito(r.qCom) || r.qCom <= 0) erros.push({ codigo: 'quantidade', campo: 'quantidade', mensagem: 'Informe a quantidade do item (maior que 0).' });
+        if (erros.length) return r;
+        const qt = qTribDetalhe(linha, produto);
+        if (qt.erro) { erros.push(qt.erro); return r; }
+        r.qTrib = qt.valor;
+        const op = r.op;
+
+        // IPI
+        const ipi = calcularIpi(produto.ipi, { op, qTrib: r.qTrib });
+        let ipiOk = true;
+        if (ipi) { r.ipi = { grupo: ipi.grupo, valores: ipi.valores }; erros.push(...ipi.erros); ipiOk = !ipi.erros.length; }
+        const vIPI = ipi && ipiOk ? ipi.valores.vIPI : 0;
+
+        // bloco de ICMS
+        const esc = escolherBloco(produto, opInfo, E.ufDest);
+        r.bloco = esc.bloco; r.origemBloco = esc.origem;
+        const bl = esc.bloco;
+        let icmsOk = false;
+        const tab = { mei: 'csosn', simples: 'csosn', simples_excesso: 'cst', normal: 'cst' }[t(E.regime)];
+        if (opInfo.indIEDest === null) erros.push({ codigo: 'ie_invalida', campo: 'ie', mensagem: 'A inscrição estadual do destinatário deve ser vazia, ISENTO ou ter números.' });
+        if (!tab) erros.push({ codigo: 'regime', campo: 'regime', mensagem: 'ICMS: o regime tributário do emitente não é reconhecido.' });
+        else if (t(bl.cod) === '') erros.push({ codigo: 'campo_obrigatorio', campo: 'cod', mensagem: 'ICMS: escolha o ' + (tab === 'csosn' ? 'CSOSN' : 'CST') + ' do ICMS.' });
+        else {
+            const grupo = g.grupoDoCodigo(t(bl.cod), tab, bl.grupo_especial);
+            if (!grupo) erros.push({ codigo: 'formato', campo: 'cod', mensagem: 'ICMS: o código ' + t(bl.cod) + ' não tem grupo de ICMS para este regime e grupo especial.' });
+            else {
+                const ic = calcularIcms(bl, { grupo, origem: produto.origem, op, qTrib: r.qTrib, qCom: r.qCom, vIPI });
+                erros.push(...ic.erros);
+                icmsOk = !ic.erros.length && ipiOk;
+                r.icms = { grupo, valores: ipiOk ? ic.valores : {}, extras: ic.extras };
+            }
+        }
+        const vICMS = icmsOk ? (r.icms.valores.vICMS !== undefined ? r.icms.valores.vICMS : 0) : undefined;
+
+        // PIS / COFINS (e ST): a exclusao do ICMS depende do ICMS ter sido calculado
+        const pc = (nome, cfg) => {
+            const x = cfg || {};
+            if (x.excluir_icms === true && vICMS === undefined) return { grupo: null, valores: {}, st: null, erros: [], pulado: true };
+            return calcularPisCofins(nome, x, { op, qTrib: r.qTrib, vICMS });
+        };
+        const pis = pc('PIS', produto.pis), cofins = pc('COFINS', produto.cofins);
+        r.pis = { grupo: pis.grupo, valores: pis.valores };
+        r.cofins = { grupo: cofins.grupo, valores: cofins.valores };
+        if (pis.st) r.pisst = { valores: pis.st.valores };
+        if (cofins.st) r.cofinsst = { valores: cofins.st.valores };
+        erros.push(...pis.erros, ...cofins.erros);
+
+        // DIFAL
+        let difal = null;
+        if (exigeDifal(opInfo)) {
+            const d = calcularDifal(bl, { op, vIPI, ufDest: E.ufDest });
+            erros.push(...d.erros);
+            if (!d.erros.length && ipiOk) { difal = d; r.ufdest = { valores: d.valores }; }
+        }
+
+        // det/prod: beneficio fiscal e credito presumido
+        if (t(bl.cbenef) !== '') r.prod.cBenef = t(bl.cbenef);
+        const creds = (Array.isArray(bl.gcred) ? bl.gcred : []).filter(x => x && (t(x.codigo) !== '' || t(x.p) !== ''));
+        if (creds.length && icmsOk) {
+            const vBC = r.icms.valores.vBC;
+            if (vBC === undefined) erros.push({ codigo: 'gcred_sem_base', campo: 'gcred', mensagem: 'Crédito presumido: o CST ' + t(bl.cod) + ' não tem base de cálculo (vBC) para calcular o crédito presumido.' });
+            else {
+                creds.forEach((x, k) => {
+                    if (t(x.codigo) === '') erros.push({ codigo: 'campo_obrigatorio', campo: 'gcred.' + k + '.codigo', mensagem: 'Crédito presumido: informe o código do crédito presumido (cCredPresumido).' });
+                    else if (Number.isNaN(pct(x.p))) erros.push({ codigo: t(x.p) === '' ? 'campo_obrigatorio' : 'formato', campo: 'gcred.' + k + '.p', mensagem: 'Crédito presumido: informe o percentual (pCredPresumido) de 0 a 100.' });
+                    else { const p = pct(x.p); r.prod.gCred.push({ cCredPresumido: t(x.codigo), pCredPresumido: p, vCredPresumido: arred(vBC * p / 100) }); }
+                });
+            }
+        }
+
+        // somas: so de partes calculadas sem erro
+        const soma = (k, v) => { if (finito(v)) somas[k] += v; };
+        if (icmsOk) {
+            DO_ICMS.forEach(k => soma(k, r.icms.valores[k]));
+            soma('vST', r.icms.valores.vICMSST);
+            if (r.icms.extras.deduzDeson) soma('vICMSDesonDeduz', r.icms.valores.vICMSDeson);
+        }
+        if (ipi && ipiOk) soma('vIPI', ipi.valores.vIPI);
+        if (!pis.erros.length && !pis.pulado) soma('vPIS', pis.valores.vPIS);
+        if (!cofins.erros.length && !cofins.pulado) soma('vCOFINS', cofins.valores.vCOFINS);
+        if (!pis.erros.length && pis.st && pis.st.valores.indSomaPISST === '1') soma('vPISSTsoma', pis.st.valores.vPIS);
+        if (!cofins.erros.length && cofins.st && cofins.st.valores.indSomaCOFINSST === '1') soma('vCOFINSSTsoma', cofins.st.valores.vCOFINS);
+        if (difal) ['vFCPUFDest', 'vICMSUFDest', 'vICMSUFRemet'].forEach(k => soma(k, difal.valores[k]));
+        return r;
+    }
+
+    return { valorOperacao, calcularIcms, calcularIpi, calcularPisCofins, calcularDifal, operacao, exigeDifal, escolherBloco, qTrib, calcularItem };
 });
