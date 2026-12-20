@@ -63,6 +63,12 @@ const NotaPedido = (() => {
             + l('Total do pedido', '<strong>' + brl(div.valor) + '</strong>', 'np-res-total');
     }
 
+    // ST, FCP, desoneracao e DIFAL: so quando > 0
+    function extrasTotais(T) {
+        return [['ICMS ST', T.vST], ['FCP', T.vFCP], ['FCP ST', T.vFCPST], ['ICMS desonerado', T.vICMSDeson], ['DIFAL destino', T.vICMSUFDest], ['FCP destino', T.vFCPUFDest]]
+            .filter(x => Number(x[1]) > 0).map(x => ' · ' + x[0] + ' ' + brl(x[1])).join('');
+    }
+
     function tabela(m) {
         if (!m.linhas.length) return `<p id="np-sem-produtos">${esc(MSG_SEM_PRODUTO)}</p>`;
         const tr = m.linhas.map(l => {
@@ -80,7 +86,7 @@ const NotaPedido = (() => {
         return `<div style="overflow-x:auto"><table class="np-tabela" id="np-linhas" style="width:100%;font-size:12px;border-collapse:collapse">
             <thead><tr><th>Produto</th><th>Descrição</th><th>Qtd</th><th>Un.</th><th>Valor</th><th>Desconto</th><th>NCM</th><th>CFOP</th><th>CST/CSOSN · ICMS</th><th>IPI</th><th>PIS</th><th>COFINS</th><th>IBS/CBS</th></tr></thead>
             <tbody>${tr}</tbody></table></div>
-            <div class="ne-linha" id="np-totais"><span class="ne-k">Totais da NF-e</span><span class="ne-v">Valor ${brl(m.totais.valor)} · Desconto ${brl(m.totais.desconto)} · ICMS ${brl(m.totais.icms)} · IPI ${brl(m.totais.ipi)} · PIS ${brl(m.totais.pis)} · COFINS ${brl(m.totais.cofins)}</span></div>`;
+            <div class="ne-linha" id="np-totais"><span class="ne-k">Totais da NF-e</span><span class="ne-v">Valor ${brl(m.totais.valor)} · Desconto ${brl(m.totais.desconto)} · ICMS ${brl(m.totais.icms)} · IPI ${brl(m.totais.ipi)} · PIS ${brl(m.totais.pis)} · COFINS ${brl(m.totais.cofins)}${extrasTotais(m.totais)}</span></div>`;
     }
 
     function atualizar() {

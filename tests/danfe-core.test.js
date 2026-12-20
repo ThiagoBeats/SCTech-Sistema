@@ -302,3 +302,55 @@ test('lerNfeProc/danfeHtml: volumes do transporte aparecem em Quantidade / Espec
     assert.deepStrictEqual(d.transp.vol, { qVol: '3', esp: 'CAIXA', pesoB: '14.000', pesoL: '12.500' });
     assert.ok(D.danfeHtml(comVol).includes('3 CAIXA · Bruto 14,000 kg · Líq. 12,500 kg'));
 });
+
+// ---------- totais novos (ST, FCP, DIFAL) e itens de grupos sem vICMS ----------
+const itemST = () => base({ icms_cod: '10', icms_aliq: '18', ibscbs_cst: '000', cclasstrib: '000001', pis_cst: '01', pis_aliq: '0,65', cofins_cst: '01', cofins_aliq: '3' });
+function procST() {
+    const it = itemST();
+    Object.assign(it.icms, { mod_bc: '3', mod_bc_st: '4', p_mva_st: '40', p_icms_st: '18' });
+    return proc('normal', it).xml;
+}
+// poe valores no ICMSTot (troca a tag se existe; senao a acrescenta antes de </ICMSTot>)
+function noTotal(xml, v) {
+    return xml.replace(/<ICMSTot>([\s\S]*?)<\/ICMSTot>/, (_, c) => {
+        Object.keys(v).forEach(k => { const re = new RegExp('<' + k + '>[^<]*</' + k + '>'); c = re.test(c) ? c.replace(re, '<' + k + '>' + v[k] + '</' + k + '>') : c + '<' + k + '>' + v[k] + '</' + k + '>'; });
+        return '<ICMSTot>' + c + '</ICMSTot>';
+    });
+}
+const ROTULOS_NOVOS = ['Valor do FCP', 'Valor do FCP ST', 'DIFAL UF destino', 'FCP UF destino'];
+
+test('danfeHtml: ICMS10 mostra BC e valor do ICMS ST; sem FCP/DIFAL nenhum rotulo novo aparece', () => {
+    const xml = procST();
+    const d = D.lerNfeProc(xml);
+    assert.ok(Number(d.total.vBCST) > 0 && Number(d.total.vST) > 0, JSON.stringify(d.total));
+    assert.ok(Number(d.itens[0].vBC) > 0, 'vBC do item vem do grupo (primeiro vBC)');
+    const h = D.danfeHtml(xml);
+    assert.ok(h.includes('Base de cálc. ICMS ST') && h.includes('Valor do ICMS ST'));
+    assert.ok(h.includes(D.lerNfeProc(xml).total.vST.replace('.', ',')), 'valor do ST impresso');
+    ROTULOS_NOVOS.forEach(r => assert.ok(!h.includes('>' + r + '<'), r));
+});
+
+test('danfeHtml: vFCP, vFCPST, vICMSUFDest e vFCPUFDest > 0 aparecem nos totais; zerados nao', () => {
+    let xml = procST();
+    xml = noTotal(xml, { vFCP: '1.10', vFCPST: '0.55', vICMSUFDest: '9.99', vFCPUFDest: '2.22' });
+    const d = D.lerNfeProc(xml);
+    assert.deepStrictEqual([d.total.vFCP, d.total.vFCPST, d.total.vICMSUFDest, d.total.vFCPUFDest], ['1.10', '0.55', '9.99', '2.22']);
+    const h = D.danfeHtml(xml);
+    ROTULOS_NOVOS.forEach(r => assert.ok(h.includes('>' + r + '<'), r));
+    ['1,10', '0,55', '9,99', '2,22'].forEach(v => assert.ok(h.includes(v), v));
+    const zero = noTotal(xml, { vFCP: '0.00', vFCPUFDest: '0.00' });
+    const hz = D.danfeHtml(zero);
+    assert.ok(!hz.includes('>Valor do FCP<') && !hz.includes('>FCP UF destino<'));
+    assert.ok(hz.includes('>Valor do FCP ST<') && hz.includes('>DIFAL UF destino<'));
+});
+
+test('lerNfeProc: item de ICMS60 imprime vBC e vICMS vazios; CSOSN 101 continua 0101', () => {
+    const { xml } = proc('normal', base({ icms_cod: '00', icms_aliq: '18', ibscbs_cst: '000', cclasstrib: '000001', pis_cst: '01', pis_aliq: '0,65', cofins_cst: '01', cofins_aliq: '3' }));
+    const i60 = xml.replace(/<ICMS00>[\s\S]*?<\/ICMS00>/, '<ICMS60><orig>0</orig><CST>60</CST><vBCSTRet>10.00</vBCSTRet><pST>18.0000</pST><vICMSSTRet>1.80</vICMSSTRet></ICMS60>');
+    const it = D.lerNfeProc(i60).itens[0];
+    assert.strictEqual(it.cst, '060');
+    assert.strictEqual(it.vBC, '');
+    assert.strictEqual(it.vICMS, '');
+    const sn = xml.replace(/<ICMS00>[\s\S]*?<\/ICMS00>/, '<ICMSSN101><orig>0</orig><CSOSN>101</CSOSN><pCredSN>1.0000</pCredSN><vCredICMSSN>0.10</vCredICMSSN></ICMSSN101>');
+    assert.strictEqual(D.lerNfeProc(sn).itens[0].cst, '0101');
+});

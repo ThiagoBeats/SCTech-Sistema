@@ -321,3 +321,13 @@ test('montar: IE invalida aparece uma vez, como erro do destinatario', () => {
     assert.strictEqual(ies.length, 1, ies.join(' | '));
     assert.ok(ies[0].startsWith('Destinatário:'));
 });
+
+test('montar: UF do destinatario ou do emitente vazia nao calcula DIFAL; so a mensagem da UF aparece', () => {
+    const semUf = N.montar({ pedido: pedidoUm, empresa: empresaCom('simples', base({ descricao: 'Cortina sob medida' })), destinatario: Object.assign({}, DEST, { uf: '' }) });
+    assert.ok(semUf.bloqueios.includes('Destinatário: informe a UF.'), semUf.bloqueios.join(' | '));
+    assert.ok(!semUf.bloqueios.some(b => /DIFAL/.test(b)), semUf.bloqueios.join(' | '));
+    const emp = empresaCom('simples', base({ descricao: 'Cortina sob medida' }));
+    emp.uf = '';
+    const semUfEmit = N.montar({ pedido: pedidoUm, empresa: emp, destinatario: DEST });
+    assert.ok(!semUfEmit.bloqueios.some(b => /DIFAL/.test(b)), semUfEmit.bloqueios.join(' | '));
+});

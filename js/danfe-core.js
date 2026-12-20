@@ -110,7 +110,7 @@
             dest: Object.assign({ doc: valor(destX, 'CNPJ') || valor(destX, 'CPF'), xNome: valor(destX, 'xNome'), IE: valor(destX, 'IE') }, endereco(bloco(destX, 'enderDest'))),
             itens,
             total: {
-                vBC: T('vBC'), vICMS: T('vICMS'), vICMSDeson: T('vICMSDeson'), vBCST: T('vBCST'), vST: T('vST'), vProd: T('vProd'), vFrete: T('vFrete'),
+                vBC: T('vBC'), vICMS: T('vICMS'), vICMSDeson: T('vICMSDeson'), vBCST: T('vBCST'), vST: T('vST'), vFCP: T('vFCP'), vFCPST: T('vFCPST'), vICMSUFDest: T('vICMSUFDest'), vFCPUFDest: T('vFCPUFDest'), vProd: T('vProd'), vFrete: T('vFrete'),
                 vSeg: T('vSeg'), vDesc: T('vDesc'), vII: T('vII'), vIPI: T('vIPI'), vPIS: T('vPIS'), vCOFINS: T('vCOFINS'), vOutro: T('vOutro'),
                 vNF: T('vNF'), vTotTrib: T('vTotTrib')
             },
@@ -292,9 +292,12 @@
             campo('Endereço', [endTxt(x)].filter(Boolean).join(''), '45%') + campo('Bairro / Distrito', x.xBairro, '25%') + campo('CEP', cepMasc(x.CEP), '12%') + campo('Data de saída/entrada', dia(d.dhSaiEnt), ''),
             campo('Município', x.xMun, '45%') + campo('UF', x.UF, '6%') + campo('Fone / Fax', foneMasc(x.fone), '24%') + campo('Inscrição estadual', x.IE, '')
         ]);
+        const extra = [['Valor do FCP', t.vFCP], ['Valor do FCP ST', t.vFCPST], ['DIFAL UF destino', t.vICMSUFDest], ['FCP UF destino', t.vFCPUFDest]]
+            .filter(x => Number(x[1]) > 0).map(x => campo(x[0], dinheiro(x[1]))).join('');   // so quando > 0
         const imp = secao('Cálculo do imposto') + tabela([
             campo('Base de cálc. do ICMS', dinheiro(t.vBC)) + campo('Valor do ICMS', dinheiro(t.vICMS)) + campo('Base de cálc. ICMS ST', dinheiro(t.vBCST))
             + campo('Valor do ICMS ST', dinheiro(t.vST)) + campo('Valor total dos produtos', dinheiro(t.vProd)),
+            ...(extra ? [extra] : []),
             campo('Valor do frete', dinheiro(t.vFrete)) + campo('Valor do seguro', dinheiro(t.vSeg)) + campo('Desconto', dinheiro(t.vDesc))
             + campo('Outras despesas', dinheiro(t.vOutro)) + campo('Valor do IPI', dinheiro(t.vIPI)),
             campo('Valor total da nota', dinheiro(t.vNF), '', 'background:#eee') + (t.vTotTrib ? campo('Valor aprox. dos tributos', dinheiro(t.vTotTrib)) : '')

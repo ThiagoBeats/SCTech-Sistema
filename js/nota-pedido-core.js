@@ -224,6 +224,8 @@
         const ufDest = t(dest.uf).toUpperCase();
         const operacao = NC().operacao({ ufEmit: ufEmp, ufDest, ie: dest.ie });
         const temRegime = !!PF.tabelaIcms(regime);
+        // UF do emitente ou do destinatario ausente: ja ha a mensagem da UF; nao calcula DIFAL (nem pede o DIFAL de uma UF vazia)
+        const opCalc = COD_UF.includes(ufEmp) && COD_UF.includes(ufDest) ? operacao : Object.assign({}, operacao, { idDest: '1' });
         const vistos = new Set();
         const linhas = grupos.map(l => {
             const produto = l.produto_id ? itemFiscal(estado, l.produto_id) : null;
@@ -238,7 +240,7 @@
                 } else add('Ambiente ' + nomeAmb + ': não há produto fiscal cadastrado para esta peça.');
             } else {
                 const nome = t(produto.descricao) || produto.id;
-                calculo = NC().calcularItem({ linha: l, produto, regime, op: operacao, ufDest });
+                calculo = NC().calcularItem({ linha: l, produto, regime, op: opCalc, ufDest });
                 if (!vistos.has(produto.id)) {
                     vistos.add(produto.id);
                     const proprio = amb ? proprioDoAmbiente(estado, amb) : produto;

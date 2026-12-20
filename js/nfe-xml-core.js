@@ -197,7 +197,7 @@
         const cnpj = t(dados.cnpj).toUpperCase().replace(/[.\/-]/g, '');
         if (!/^[0-9A-Z]{12}[0-9]{2}$/.test(cnpj)) add('CNPJ do emitente inválido.');
 
-        const op = NC().operacao({ ufEmit: ufEmp, ufDest, ie: dest.ie });
+        const op = m.operacao || NC().operacao({ ufEmit: ufEmp, ufDest, ie: dest.ie });
         const aliq = { cbs: trib.p_cbs, uf: trib.p_ibs_uf, mun: trib.p_ibs_mun };
         const itens = [];
         const tot = { ibsBc: 0, ibsUf: 0, ibsMun: 0, cbs: 0 };
