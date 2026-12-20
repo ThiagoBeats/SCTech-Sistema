@@ -35,7 +35,7 @@ const base = (extra) => {
         cfop_interno: '5102', cfop_externo: '6102', icms_cod: '102', pis_cst: '49', cofins_cst: '49', cativ_sn: '01'
     }, extra));
     ['pis', 'cofins'].forEach(n => { if (Number(i[n].cst) >= 49 && !i[n].tipo) { i[n].tipo = 'aliq'; if (i[n].aliq === '') i[n].aliq = '0'; } });
-    if (['00', '20', '70', '90'].includes(i.icms.cod) && !i.icms.mod_bc) i.icms.mod_bc = '3';
+    if ((['00', '20', '70'].includes(i.icms.cod) || (i.icms.cod === '90' && i.icms.p_icms !== '')) && !i.icms.mod_bc) i.icms.mod_bc = '3';
     return i;
 };
 const estadoCom = (regime, ...itens) => {

@@ -583,7 +583,9 @@ test('DIFAL, cbenef e gcred: so formato', () => {
     const b = { cod: '00', mod_bc: '3', p_icms: '18' };
     assert.deepStrictEqual(msgs(comIcms(Object.assign({ p_icms_uf_dest: '18', p_fcp_uf_dest: '2', p_icms_inter: '12', difal_base: 'dupla', cbenef: 'SEM CBENEF' }, b))), []);
     assert.ok(msgs(comIcms(Object.assign({ p_icms_inter: '10' }, b))).some(m => /\(pICMSInter\)/.test(m)));
-    assert.ok(msgs(comIcms(Object.assign({ p_fcp_uf_dest: '0' }, b))).some(m => /\(pFCPUFDest\) não pode ser 0/.test(m)));
+    assert.deepStrictEqual(msgs(comIcms(Object.assign({ p_fcp_uf_dest: '0' }, b))), []);   // pFCPUFDest e TDec_0302a04 (nao Opc): zero vale
+    const vazia = comIcms(b); vazia.icms_inter = Object.assign(P.blocoVazio(), { gcred: [{ codigo: '', p: '' }] });
+    assert.deepStrictEqual(msgs(vazia), []);   // linha de gcred em branco nao torna o bloco usado
     assert.ok(msgs(comIcms(Object.assign({ difal_base: 'x' }, b))).some(m => /DIFAL/.test(m)));
     const d = detalhe(comIcms(Object.assign({ cbenef: 'ABC' }, b)));
     assert.deepStrictEqual(d.map(x => x.codigo), ['formato']);

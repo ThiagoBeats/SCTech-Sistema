@@ -166,7 +166,7 @@
     // blocos de ICMS que o item usa: o interno sempre; o interestadual e os por UF so quando tem algum campo preenchido
     function blocoUsado(b) {
         if (!b) return false;
-        return Object.keys(b).some(k => (k === 'gcred' ? b.gcred.length > 0 : k === 'ipi_na_base' ? b[k] === true : t(b[k]) !== ''));
+        return Object.keys(b).some(k => (k === 'gcred' ? b.gcred.some(g => g && (t(g.codigo) !== '' || t(g.p) !== '')) : k === 'ipi_na_base' ? b[k] === true : t(b[k]) !== ''));
     }
     function blocosDoItem(i) {
         const out = [{ secao: 'ICMS', campo: 'icms', b: i.icms, interno: true }];
@@ -305,14 +305,16 @@
 
         // campos do bloco que nao vem do mapa do grupo
         if (t(b.cbenef) !== '' && !CBENEF.test(t(b.cbenef))) add('formato', pre + '.cbenef', msg('o código de benefício fiscal (cBenef) deve ter 8 ou 10 caracteres, ou ser SEM CBENEF.'));
-        const pctExtra = (campo, frase, opc) => {
+        const noDifal = tag => G.nos('ICMSUFDest').find(n => n.tag === tag);
+        const pctExtra = (campo, frase, tag) => {
+            const opc = !!(noDifal(tag) && noDifal(tag).opc);
             if (t(b[campo]) === '') return;
             const num = numeroAliq(b[campo]);
             if (Number.isNaN(num) || num > 100) add('formato', pre + '.' + campo, msg(frase + ' deve ser um número de 0 a 100.'));
             else if (opc && num === 0) add('zero_nao_permitido', pre + '.' + campo, msg(frase + ' não pode ser 0; deixe em branco se não se aplica.'));
         };
-        pctExtra('p_icms_uf_dest', 'o percentual do ICMS da UF de destino (pICMSUFDest)', false);
-        pctExtra('p_fcp_uf_dest', 'o percentual do FCP da UF de destino (pFCPUFDest)', true);
+        pctExtra('p_icms_uf_dest', 'o percentual do ICMS da UF de destino (pICMSUFDest)', 'pICMSUFDest');
+        pctExtra('p_fcp_uf_dest', 'o percentual do FCP da UF de destino (pFCPUFDest)', 'pFCPUFDest');
         if (t(b.p_icms_inter) !== '') {
             const num = numeroAliq(b.p_icms_inter);
             const aceitos = G.opcoes('p_icms_inter').map(o => String(Number(o.v)));
@@ -435,8 +437,8 @@
             if (bl.st && bl.st.usa) {
                 const st = bl.st, sec = nome + ' ST';
                 if (t(st.tipo) === '') add('campo_obrigatorio', chave + '.st.tipo', sec + ': escolha alíquota ou valor por unidade (tipo).');
-                else if (st.tipo !== 'aliq' && st.tipo !== 'qtde') add('formato', chave + '.st.tipo', sec + ': o tipo deve ser alíquota ou valor por unidade.');
-                else if (st.tipo === 'aliq') {
+                else if (t(st.tipo) !== 'aliq' && t(st.tipo) !== 'qtde') add('formato', chave + '.st.tipo', sec + ': o tipo deve ser alíquota ou valor por unidade.');
+                else if (t(st.tipo) === 'aliq') {
                     if (t(st.aliq) === '') add('campo_obrigatorio', chave + '.st.aliq', sec + ': informe o percentual de ' + nome + ' (' + pPct + ').');
                     else if (!porcento(st.aliq)) add('formato', chave + '.st.aliq', sec + ': o percentual de ' + nome + ' (' + pPct + ') deve ser um número de 0 a 100.');
                 } else if (t(st.v_aliq_prod) === '') add('campo_obrigatorio', chave + '.st.v_aliq_prod', sec + ': informe o valor do ' + nome + ' em R$ por unidade (vAliqProd).');
