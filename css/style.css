@@ -3469,6 +3469,15 @@ html[data-theme="dark"] .kanban-card-valor { color: #3DD598; }
 .pf-sit-ok { color: #1a9d4d; }
 .pf-sec { margin: 14px 0 6px; }
 .pf-check { display: flex; gap: 8px; align-items: center; font-size: 14px; margin: 6px 0; }
+#pf-form .form-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 10px 14px; margin-bottom: 8px; }
+#pf-form .form-row > *, #pf-form .pf-linha > * { min-width: 0; }
+.pf-sub { font-size: 12px; font-weight: 700; margin: 12px 0 6px; color: var(--text-strong, var(--dark)); letter-spacing: 0.2px; }
+.pf-det, .pf-uf { border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; margin: 12px 0; }
+.pf-det > summary { cursor: pointer; font-weight: 700; padding: 2px 0; }
+.pf-uf-topo { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 4px; }
+.pf-linha { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; margin: 6px 0; }
+.pf-linha .form-group { flex: 1 1 160px; }
+#pf-form textarea { resize: vertical; }
 
 /* ─── Seletor fiscal com busca (js/seletor-fiscal.js) ──────────────────── */
 .sf { display: flex; flex-direction: column; min-width: 0; }

@@ -104,7 +104,7 @@ test('resumo, lista automatica, preencher, conferir, mudar NCM volta, sem duplic
     expect(depois.feriados_municipais).toEqual(antes.feriados_municipais);
 });
 
-test('CSOSN 101 pede o credito, 201 mostra o aviso de ST; regime normal usa a tabela CST', async ({ page }) => {
+test('CSOSN 101 pede o credito, 201 mostra os campos de ST; regime normal usa a tabela CST', async ({ page }) => {
     await abrir(page);
     await gerenciar(page);
     await linha(page, 'Cortina sob medida').getByRole('button', { name: 'Editar' }).click();
@@ -113,15 +113,17 @@ test('CSOSN 101 pede o credito, 201 mostra o aviso de ST; regime normal usa a ta
     await page.locator('#pf-icms-cod-busca').click();
     await expect(page.locator('#pf-icms-cod-lista .sf-op .sf-cod').first()).toHaveText('101');   // so a tabela CSOSN (Simples)
     await expect(page.locator('#pf-icms-cod-lista .sf-op .sf-cod', { hasText: /^00$/ })).toHaveCount(0);
-    await expect(page.locator('#pf-cred-sn')).toHaveCount(0);
+    await expect(page.locator('#pf-icms-p_cred_sn')).toHaveCount(0);
     await escolherFiscal(page, 'pf-icms-cod', '101');
-    await expect(page.locator('#pf-cred-sn')).toBeVisible();
+    await expect(page.locator('#pf-icms-p_cred_sn')).toBeVisible();
     await expect(page.locator('#pf-pendencias')).toContainText('crédito');
     await escolherFiscal(page, 'pf-icms-cod', '201');
-    await expect(page.locator('#pf-aviso-st')).toHaveText('Os valores da substituição tributária são informados na emissão.');
+    await expect(page.locator('#pf-aviso-st')).toHaveCount(0);   // a dica antiga (ST informado na emissao) saiu
+    await expect(page.locator('#pf-icms-mod_bc_st')).toBeVisible();
+    await expect(page.locator('#pf-icms-p_icms_st')).toBeVisible();
     await escolherFiscal(page, 'pf-icms-cod', '102');
-    await expect(page.locator('#pf-aviso-st')).toHaveCount(0);
-    await expect(page.locator('#pf-cred-sn')).toHaveCount(0);
+    await expect(page.locator('#pf-icms-mod_bc_st')).toHaveCount(0);
+    await expect(page.locator('#pf-icms-p_cred_sn')).toHaveCount(0);
     // PIS 01 pede a aliquota; IPI so com a caixa
     await escolherFiscal(page, 'pf-pis-cst', '01');
     await expect(page.locator('#pf-pis-aliq')).toBeVisible();
@@ -129,6 +131,28 @@ test('CSOSN 101 pede o credito, 201 mostra o aviso de ST; regime normal usa a ta
     await page.locator('#pf-ipi-usa').check();
     await expect(page.locator('#pf-ipi-cst-busca')).toBeVisible();
     await expect(page.locator('#pf-ipi-enq')).toBeVisible();
+});
+
+test('PIS e COFINS 49 (Outr) pela tela: o tipo e escolhido, o item confere e grava o tipo', async ({ page }) => {
+    await abrir(page);
+    await gerenciar(page);
+    await linha(page, 'Cortina sob medida').getByRole('button', { name: 'Editar' }).click();
+    await preencherCortina(page);
+    await escolherFiscal(page, 'pf-pis-cst', '49');
+    await escolherFiscal(page, 'pf-cofins-cst', '49');
+    await expect(page.locator('#pf-pendencias')).toContainText('escolha alíquota ou valor por unidade (tipo)');
+    await expect(page.locator('#pf-conferido')).toHaveCount(0);
+    await page.locator('#pf-pis-tipo').selectOption('aliq');
+    await page.locator('#pf-pis-aliq').fill('1.65');
+    await page.locator('#pf-cofins-tipo').selectOption('qtde');
+    await page.locator('#pf-cofins-v_aliq_prod').fill('0.3');
+    await expect(page.locator('#pf-pendencias')).toHaveCount(0);
+    await page.locator('#pf-conferido').check();
+    await page.locator('#pf-salvar').click();
+    await expect(linha(page, 'Cortina sob medida')).toContainText('✔ Conferido');
+    const c = (await empresa(page)).produtos_fiscais.itens.find(i => i.id === 'cortina');
+    expect(c.pis).toMatchObject({ cst: '49', tipo: 'aliq', aliq: '1.65', v_aliq_prod: '' });
+    expect(c.cofins).toMatchObject({ cst: '49', tipo: 'qtde', aliq: '', v_aliq_prod: '0.3' });
 });
 
 test('regime normal mostra a tabela CST; sem regime o produto fica pendente com o aviso', async ({ page }) => {
@@ -140,10 +164,11 @@ test('regime normal mostra a tabela CST; sem regime o produto fica pendente com 
     await expect(page.locator('#pf-icms-cod-lista .sf-op .sf-cod', { hasText: /^00$/ })).toHaveCount(1);
     await expect(page.locator('#pf-icms-cod-lista .sf-op .sf-cod', { hasText: /^102$/ })).toHaveCount(0);
     await escolherFiscal(page, 'pf-icms-cod', '20');
-    await expect(page.locator('#pf-icms-aliq')).toBeVisible();
-    await expect(page.locator('#pf-icms-red')).toBeVisible();
+    await expect(page.locator('#pf-icms-p_icms')).toBeVisible();
+    await expect(page.locator('#pf-icms-p_red_bc')).toBeVisible();
     await escolherFiscal(page, 'pf-icms-cod', '10');
-    await expect(page.locator('#pf-aviso-st')).toBeVisible();
+    await expect(page.locator('#pf-icms-mod_bc_st')).toBeVisible();
+    await expect(page.locator('#pf-aviso-st')).toHaveCount(0);
 });
 
 test('sem regime: aviso e pendente', async ({ page }) => {
