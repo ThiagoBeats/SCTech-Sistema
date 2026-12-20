@@ -6,8 +6,18 @@
     const t = v => String(v == null ? '' : v).trim();
     const soDig = v => String(v == null ? '' : v).replace(/\D/g, '');
     const maius = v => t(v).toLocaleUpperCase('pt-BR');
-    const COD_UF = { RO: '11', AC: '12', AM: '13', RR: '14', PA: '15', AP: '16', TO: '17', MA: '21', PI: '22', CE: '23', RN: '24', PB: '25',
-        PE: '26', AL: '27', SE: '28', BA: '29', MG: '31', ES: '32', RJ: '33', SP: '35', PR: '41', SC: '42', RS: '43', MS: '50', MT: '51', GO: '52', DF: '53' };
+    // Tabelas oficiais (js/tabelas-fiscais): no Node por require, no navegador pela pagina (script da tabela antes deste).
+    const tabela = nome => {
+        if (typeof require === 'function') { try { return require('./tabelas-fiscais/' + nome + '.js'); } catch (e) { /* cai no global */ } }
+        const g = raiz.TabelasFiscais;
+        return (g && g[nome]) || { itens: [] };
+    };
+    const hojeLocal = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); };
+    const vigentes = nome => { const h = hojeLocal(); return tabela(nome).itens.filter(i => (!i.inicio || h >= i.inicio) && (!i.fim || h <= i.fim)); };
+    const lista = nome => vigentes(nome).map(i => ({ v: i.codigo, l: i.codigo + ' \u2014 ' + i.descricao }));
+    // codigo IBGE da UF (2 digitos), da tabela oficial "uf"
+    const COD_UF = {};
+    tabela('uf').itens.forEach(i => { COD_UF[i.codigo] = i.ibge; });
 
     const REGIMES = [
         { v: 'mei', l: 'MEI' },
@@ -15,9 +25,7 @@
         { v: 'simples_excesso', l: 'Simples Nacional — excesso de sublimite' },
         { v: 'normal', l: 'Regime Normal (Lucro Presumido ou Real)' }
     ];
-    const FINALIDADES = [
-        { v: '1', l: '1 — Normal' }, { v: '2', l: '2 — Complementar' }, { v: '3', l: '3 — Ajuste' }, { v: '4', l: '4 — Devolução' }
-    ];
+    const FINALIDADES = lista('fin_nfe');   // tabela oficial fin_nfe
     const OP = { mei: '2', simples: '3', simples_excesso: '3', normal: '1' };
     const REG_DO_OP = { '1': 'normal', '2': 'mei', '3': 'simples' };
     const CRT = { simples: 1, simples_excesso: 2, normal: 3, mei: 4 };
@@ -106,12 +114,8 @@
     }
 
     // --- NF-e: dados da emissao ---
-    // indPres: enumeracao do XSD oficial (leiauteNFe_v4.00.xsd, ide/indPres), rotulos curtos.
-    const IND_PRES = [
-        { v: '0', l: '0 — Não se aplica' }, { v: '1', l: '1 — Presencial' }, { v: '2', l: '2 — Internet' },
-        { v: '3', l: '3 — Teleatendimento' }, { v: '4', l: '4 — NFC-e com entrega em domicílio' },
-        { v: '5', l: '5 — Presencial, fora do estabelecimento' }, { v: '9', l: '9 — Outros (não presencial)' }
-    ];
+    // indPres: tabela oficial ind_pres (enumeracao do XSD, ide/indPres)
+    const IND_PRES = lista('ind_pres');
     const TRIB_ALIQ = [['p_cbs', 'CBS'], ['p_ibs_uf', 'IBS estadual'], ['p_ibs_mun', 'IBS municipal']];
     function aliqIbsCbs(v) { const s = t(v).replace(',', '.'); return /^\d{1,3}(\.\d{1,4})?$/.test(s) && Number(s) <= 100; }
     function inteiro(v, padrao) {
@@ -194,7 +198,15 @@
         return p;
     }
 
-    const api = { REGIMES, FINALIDADES, IND_PRES, opSimplesDoRegime, regimeDoOpSimples, crtDoRegime, dadosFiscais, normalizarDados, validarDados, aplicarNaEmpresa, normalizarNfe, validarNfe, entrarContingencia, sairContingencia };
+    // Por enquanto so a finalidade 1 e gerada (parte 1 das tabelas); as demais sao oficiais mas ainda sem leiaute proprio.
+    const descFin = cod => { const i = tabela('fin_nfe').itens.find(x => x.codigo === cod); return i ? i.descricao : ''; };
+    function pendenciaFinalidade(cod) {
+        const c = t(cod);
+        if (c === '' || c === '1') return '';
+        return 'Finalidade ' + c + ' \u2014 ' + descFin(c) + ' ainda n\u00e3o \u00e9 gerada pelo sistema. Por enquanto use 1 \u2014 ' + descFin('1') + '.';
+    }
+
+    const api = { pendenciaFinalidade, REGIMES, FINALIDADES, IND_PRES, opSimplesDoRegime, regimeDoOpSimples, crtDoRegime, dadosFiscais, normalizarDados, validarDados, aplicarNaEmpresa, normalizarNfe, validarNfe, entrarContingencia, sairContingencia };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     raiz.FiscalEmpresaCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);

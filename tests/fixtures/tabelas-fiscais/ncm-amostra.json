@@ -1,0 +1,111 @@
+{
+ "Data_Ultima_Atualizacao_NCM": "Vigente em 19/12/2026",
+ "Ato": "Resolução Gecex nº 948/2026",
+ "Nomenclaturas": [
+  {
+   "Codigo": "63",
+   "Descricao": "Outros artigos têxteis confeccionados; sortidos; artigos de matérias têxteis e artigos de uso semelhante, usados; trapos.",
+   "Data_Inicio": "01/04/2022",
+   "Data_Fim": "31/12/9999",
+   "Tipo_Ato_Ini": "Res Gecex",
+   "Numero_Ato_Ini": "272",
+   "Ano_Ato_Ini": "2021"
+  },
+  {
+   "Codigo": "63.03",
+   "Descricao": "Cortinados, cortinas, reposteiros e estores; sanefas.",
+   "Data_Inicio": "01/04/2022",
+   "Data_Fim": "31/12/9999",
+   "Tipo_Ato_Ini": "Res Gecex",
+   "Numero_Ato_Ini": "272",
+   "Ano_Ato_Ini": "2021"
+  },
+  {
+   "Codigo": "6303.1",
+   "Descricao": "- De malha:",
+   "Data_Inicio": "01/04/2022",
+   "Data_Fim": "31/12/9999",
+   "Tipo_Ato_Ini": "Res Gecex",
+   "Numero_Ato_Ini": "272",
+   "Ano_Ato_Ini": "2021"
+  },
+  {
+   "Codigo": "6303.12.00",
+   "Descricao": "-- De fibras sintéticas",
+   "Data_Inicio": "01/04/2022",
+   "Data_Fim": "31/12/9999",
+   "Tipo_Ato_Ini": "Res Gecex",
+   "Numero_Ato_Ini": "272",
+   "Ano_Ato_Ini": "2021"
+  },
+  {
+   "Codigo": "6303.19",
+   "Descricao": "-- De outras matérias têxteis",
+   "Data_Inicio": "01/04/2022",
+   "Data_Fim": "31/12/9999",
+   "Tipo_Ato_Ini": "Res Gecex",
+   "Numero_Ato_Ini": "272",
+   "Ano_Ato_Ini": "2021"
+  },
+  {
+   "Codigo": "6303.19.10",
+   "Descricao": "De algodão",
+   "Data_Inicio": "01/04/2022",
+   "Data_Fim": "31/12/9999",
+   "Tipo_Ato_Ini": "Res Gecex",
+   "Numero_Ato_Ini": "272",
+   "Ano_Ato_Ini": "2021"
+  },
+  {
+   "Codigo": "6303.19.90",
+   "Descricao": "Outros",
+   "Data_Inicio": "01/04/2022",
+   "Data_Fim": "31/12/9999",
+   "Tipo_Ato_Ini": "Res Gecex",
+   "Numero_Ato_Ini": "272",
+   "Ano_Ato_Ini": "2021"
+  },
+  {
+   "Codigo": "6303.9",
+   "Descricao": "- Outros:",
+   "Data_Inicio": "01/04/2022",
+   "Data_Fim": "31/12/9999",
+   "Tipo_Ato_Ini": "Res Gecex",
+   "Numero_Ato_Ini": "272",
+   "Ano_Ato_Ini": "2021"
+  },
+  {
+   "Codigo": "6303.91.00",
+   "Descricao": "-- De algodão",
+   "Data_Inicio": "01/04/2022",
+   "Data_Fim": "31/12/9999",
+   "Tipo_Ato_Ini": "Res Gecex",
+   "Numero_Ato_Ini": "272",
+   "Ano_Ato_Ini": "2021"
+  },
+  {
+   "Codigo": "6303.92.00",
+   "Descricao": "-- De fibras sintéticas",
+   "Data_Inicio": "01/04/2022",
+   "Data_Fim": "31/12/9999",
+   "Tipo_Ato_Ini": "Res Gecex",
+   "Numero_Ato_Ini": "272",
+   "Ano_Ato_Ini": "2021"
+  },
+  {
+   "Codigo": "6303.99.00",
+   "Descricao": "-- De outras matérias têxteis",
+   "Data_Inicio": "01/04/2022",
+   "Data_Fim": "31/12/9999",
+   "Tipo_Ato_Ini": "Res Gecex",
+   "Numero_Ato_Ini": "272",
+   "Ano_Ato_Ini": "2021"
+  },
+  {
+   "Codigo": "6303.91.10",
+   "Descricao": "--- Item vencido (amostra de teste)",
+   "Data_Inicio": "01/01/2000",
+   "Data_Fim": "31/03/2022"
+  }
+ ]
+}

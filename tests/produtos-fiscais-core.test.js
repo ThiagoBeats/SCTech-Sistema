@@ -2,6 +2,8 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const P = require('../js/produtos-fiscais-core.js');
+const { registrarTabelasDeTeste, TC } = require('./tabelas-fiscais-teste.js');
+registrarTabelasDeTeste();
 const M = require('../js/modelos-cortina-core.js');
 
 // valores de teste apenas (nao sao recomendacao fiscal)
@@ -11,13 +13,71 @@ const completo = (extra) => Object.assign(P.normalizarItem({
 }), extra);
 const estadoCom = (...itens) => ({ itens: itens.map(P.normalizarItem) });
 
-test('tabelas oficiais: codigos exatos e ordem', () => {
-    assert.deepStrictEqual(P.ORIGENS.map(o => o.v), ['0', '1', '2', '3', '4', '5', '6', '7', '8']);
-    assert.deepStrictEqual(P.CSOSN.map(o => o.v), ['101', '102', '103', '201', '202', '203', '300', '400', '500', '900']);
-    assert.deepStrictEqual(P.CST_ICMS.map(o => o.v), ['00', '02', '10', '15', '20', '30', '40', '41', '50', '51', '53', '60', '61', '70', '90']);
-    assert.deepStrictEqual(P.CST_PIS_COFINS.map(o => o.v), ['01', '02', '03', '04', '05', '06', '07', '08', '09', '49', '99']);
-    assert.deepStrictEqual(P.CST_IPI.map(o => o.v), ['00', '01', '02', '03', '04', '05', '49', '50', '51', '52', '53', '54', '55', '99']);
-    assert.ok([].concat(P.ORIGENS, P.CSOSN, P.CST_ICMS, P.CST_PIS_COFINS, P.CST_IPI).every(o => o.v && o.l));
+test('validacao usa as tabelas oficiais (codigos da tabela passam, fora dela nao)', () => {
+    const e = estadoCom(completo());
+    assert.deepStrictEqual(P.pendencias(completo(), e, 'simples'), []);
+    assert.ok(P.pendencias(completo({ icms_cod: '999' }), e, 'simples').some(m => /^CSOSN do ICMS 999 não existe na tabela CSOSN vigente em/.test(m)));
+    assert.ok(P.pendencias(completo({ pis_cst: '77' }), e, 'simples').some(m => /^CST do PIS 77 não existe/.test(m)));
+    assert.ok(P.pendencias(completo({ cofins_cst: '77' }), e, 'simples').some(m => /^CST do COFINS 77 não existe/.test(m)));
+    assert.ok(P.pendencias(completo({ ipi: { usa: true, cst: '77', enq: '999' } }), e, 'simples').some(m => /^CST do IPI 77 não existe/.test(m)));
+    assert.ok(P.pendencias(completo({ cfop_interno: '5999' }), e, 'simples').some(m => /^CFOP dentro do estado 5999 não existe/.test(m)));
+    assert.ok(P.pendencias(completo({ cfop_externo: '6999' }), e, 'simples').some(m => /^CFOP fora do estado 6999 não existe/.test(m)));
+    assert.ok(P.pendencias(completo({ cest: '7654321' }), e, 'simples').some(m => /^CEST 7654321 não existe/.test(m)));
+    assert.deepStrictEqual(P.tabelasDoRegime('simples'), ['ncm', 'cest', 'cfop', 'origem', 'csosn', 'cst_ipi', 'cst_pis_cofins', 'cst_ibscbs', 'cclasstrib']);
+    assert.ok(P.tabelasDoRegime('normal').includes('cst_icms'));
+});
+
+test('NCM: inexistente, vencido (deixou de valer) e vigente em outra data', () => {
+    const e = estadoCom(completo());
+    assert.deepStrictEqual(P.pendencias(completo({ ncm: '11112222' }), e, 'simples'), ['NCM 11112222 não existe na tabela NCM vigente em 01/12/2026.']);
+    assert.deepStrictEqual(P.pendencias(completo({ ncm: '99999999' }), e, 'simples'), ['NCM 99999999 deixou de valer em 01/01/2020.']);
+    assert.deepStrictEqual(P.pendencias(completo({ ncm: '99999999' }), e, 'simples', { data: '2019-06-01' }), []);
+    assert.ok(P.pendencias(completo({ ncm: '39253000' }), e, 'simples', { data: '2019-06-01' }).some(m => /^NCM 39253000 não existe/.test(m)));
+});
+
+test('normalizarItem tira pontos e espacos de NCM, CEST e CFOP; item conferido antes continua conferido', () => {
+    const n = P.normalizarItem({ id: 'x', ncm: ' 6303.92.00 ', cest: '12.345.67', cfop_interno: '5.102', cfop_externo: '6 102' });
+    assert.deepStrictEqual([n.ncm, n.cest, n.cfop_interno, n.cfop_externo], ['63039200', '1234567', '5102', '6102']);
+    const salvo = completo();                  // item conferido com o codigo sem pontos
+    const e = estadoCom(salvo);
+    const conf = P.conferir(salvo, 'ana', new Date('2026-12-17T10:00:00Z'), e, 'simples');
+    const comPontos = Object.assign({}, conf, { ncm: '6303.92.00' });
+    assert.strictEqual(P.situacao(comPontos, e, 'simples'), 'conferido');
+    assert.strictEqual(P.assinatura(comPontos), P.assinatura(conf));
+});
+
+test('item conferido com NCM que deixou de valer vira pendente e o codigo nao muda', () => {
+    const salvo = completo({ ncm: '99999999' });
+    const e = estadoCom(salvo);
+    const conf = P.conferir(salvo, 'ana', new Date('2019-12-17T10:00:00Z'), e, 'simples', { data: '2019-06-01' });
+    assert.strictEqual(P.situacao(conf, e, 'simples', { data: '2019-06-01' }), 'conferido');
+    assert.strictEqual(P.situacao(conf, e, 'simples'), 'pendente');
+    assert.deepStrictEqual(P.pendencias(conf, e, 'simples'), ['NCM 99999999 deixou de valer em 01/01/2020.']);
+    assert.strictEqual(P.normalizarItem(conf).ncm, '99999999');
+    assert.deepStrictEqual(P.resumo({ itens: [conf] }, 'simples'), { total: 1, pendentes: 1, falta_conferir: 0, conferidos: 0 });
+});
+
+test('tabela nao carregada: uma unica pendencia (nao uma por campo) e nada de inexistente', () => {
+    const e = estadoCom(completo());
+    TC.registrar('ncm', null);
+    try {
+        assert.deepStrictEqual(P.pendencias(completo(), e, 'simples'), ['Não foi possível carregar a tabela NCM. Recarregue a página.']);
+        assert.deepStrictEqual(P.pendencias(completo({ ncm: '11112222', cfop_interno: '1' }), e, 'simples'), ['Não foi possível carregar a tabela NCM. Recarregue a página.']);
+        assert.deepStrictEqual(P.tabelasFaltando(['ncm', 'origem']), ['Não foi possível carregar a tabela NCM. Recarregue a página.']);
+        assert.strictEqual(P.situacao(completo(), e, 'simples'), 'pendente');
+    } finally { registrarTabelasDeTeste(); }
+    assert.deepStrictEqual(P.pendencias(completo(), e, 'simples'), []);
+});
+
+test('IBS/CBS: CST e cClassTrib pela tabela; cClassTrib deve pertencer ao CST e valer na NF-e', () => {
+    const e = estadoCom(completo());
+    const ok = completo({ ibscbs_cst: '000', cclasstrib: '000001' });
+    assert.deepStrictEqual(P.pendencias(ok, e, 'normal').filter(m => /IBS|cClassTrib/.test(m)), []);
+    assert.ok(P.pendencias(completo({ ibscbs_cst: '999', cclasstrib: '000001' }), e, 'normal').some(m => /^CST do IBS\/CBS 999 não existe/.test(m)));
+    assert.ok(P.pendencias(completo({ ibscbs_cst: '000', cclasstrib: '999999' }), e, 'normal').some(m => /^cClassTrib 999999 não existe/.test(m)));
+    assert.ok(P.pendencias(completo({ ibscbs_cst: '410', cclasstrib: '000001' }), e, 'normal').includes('cClassTrib 000001 não pertence ao CST 410.'));
+    assert.ok(P.pendencias(completo({ ibscbs_cst: '200', cclasstrib: '200001' }), e, 'normal').includes('cClassTrib 200001 não pode ser usado na NF-e.'));
+    assert.ok(P.pendencias(completo({ ibscbs_cst: '000' }), e, 'normal').some(m => /cClassTrib deve ter 6 dígitos/.test(m)));
 });
 
 test('chaveModelo e nomeModelo', () => {
@@ -91,7 +151,7 @@ test('pendencias: formatos de NCM, CEST, CFOP', () => {
     assert.deepStrictEqual(P.pendencias(completo({ cest: '1234567' }), e, 'simples'), []);
     assert.ok(P.pendencias(completo({ cfop_interno: '6102' }), e, 'simples').some(m => /dentro do estado/.test(m)));
     assert.ok(P.pendencias(completo({ cfop_externo: '5102' }), e, 'simples').some(m => /fora do estado/.test(m)));
-    assert.ok(P.pendencias(completo({ origem: '9' }), e, 'simples').some(m => /origem/.test(m)));
+    assert.ok(P.pendencias(completo({ origem: '9' }), e, 'simples').some(m => /^Origem da mercadoria 9 não existe/.test(m)));
 });
 
 test('regime sem valor: pendencia do regime; tabelaIcms por regime', () => {
@@ -108,6 +168,10 @@ test('ICMS: codigo fora da tabela do regime e campos condicionais', () => {
     const e = estadoCom(completo());
     assert.ok(P.pendencias(completo({ icms_cod: '00' }), e, 'simples').some(m => /CSOSN/.test(m)));
     assert.ok(P.pendencias(completo({ icms_cod: '102' }), e, 'normal').some(m => /CST/.test(m)));
+    // codigo existe na tabela do outro regime: a mensagem diz qual tabela o regime atual pede; codigo que nao existe em nenhuma, sem a dica
+    assert.ok(P.pendencias(completo({ icms_cod: '00' }), e, 'simples').some(m => /^CSOSN do ICMS 00 não existe.*\(o regime pede CSOSN\)$/.test(m)));
+    assert.ok(P.pendencias(completo({ icms_cod: '102' }), e, 'normal').some(m => /^CST do ICMS 102 não existe.*\(o regime pede CST\)$/.test(m)));
+    assert.ok(P.pendencias(completo({ icms_cod: '999' }), e, 'simples').every(m => !/o regime pede/.test(m)));
     assert.ok(P.pendencias(completo({ icms_cod: '101' }), e, 'simples').some(m => /crédito/.test(m)));
     assert.deepStrictEqual(P.pendencias(completo({ icms_cod: '101', cred_sn: '1,5' }), e, 'mei'), []);
     assert.ok(P.pendencias(completo({ icms_cod: '101', cred_sn: '101' }), e, 'simples').some(m => /crédito/.test(m)));

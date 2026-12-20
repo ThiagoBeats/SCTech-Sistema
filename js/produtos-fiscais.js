@@ -6,6 +6,9 @@
 
     const PC = raiz.ProdutosFiscaisCore;
     const FC = raiz.FiscalEmpresaCore;
+    const TC = raiz.TabelasFiscaisCore;
+    const SF = raiz.SeletorFiscal;
+    const versaoTabelas = (() => { const sc = document.currentScript; const m = sc && /[?&]v=([^&]+)/.exec(sc.src || ''); return m ? decodeURIComponent(m[1]) : ''; })();
     const el = id => document.getElementById(id);
     const t = v => String(v == null ? '' : v).trim();
     const esc = s => (typeof escapeHtml === 'function' ? escapeHtml(s) : String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])));
@@ -23,6 +26,17 @@
     let rasc = null;       // rascunho em edicao (item) ou null
     let novoItem = false;  // o rascunho ainda nao foi salvo
     let marcado = null;    // escolha explicita da caixa de conferencia (null = segue a assinatura)
+    let seqCarga = 0;      // descarta resposta de carga antiga (abrir/atualizarResumo chamados em sequencia)
+    let seletores = [];    // seletores fiscais do formulario atual (montados depois do innerHTML)
+
+    // ---------- tabelas oficiais ----------
+    // Carrega as tabelas que a validacao consulta (inclui o NCM, grande). Falha nao quebra: as pendencias mostram "Nao foi possivel carregar".
+    function garantirTabelas() {
+        if (!TC) return Promise.resolve({ ok: false, faltando: [] });
+        return TC.carregar(PC.tabelasDoRegime(regime()), { versao: versaoTabelas });
+    }
+    const TEXTO_CARREGANDO = 'Carregando tabelas fiscais…';
+    const avisoTabelas = () => (TC ? PC.tabelasFaltando(PC.tabelasDoRegime(regime())) : []);
 
     // ---------- gravacao ----------
     function gravar(estado) {
@@ -63,7 +77,10 @@
     function atualizarResumo() {
         const estado = sincronizado();
         const e = el('nfe-produtos-resumo');
-        if (e) e.textContent = resumoTexto(estado);
+        if (!e) return estado;
+        const meu = ++seqCarga;
+        e.textContent = TEXTO_CARREGANDO;
+        garantirTabelas().then(() => { if (meu === seqCarga || !el('pf-carregando')) e.textContent = resumoTexto(lerEstado()); });
         return estado;
     }
 
@@ -89,12 +106,31 @@
                 + '<td style="white-space:nowrap"><button type="button" class="btn btn-outline btn-sm" data-pf-editar="' + esc(i.id) + '">Editar</button>'
                 + (i.tipo === 'avulso' ? ' <button type="button" class="btn btn-outline btn-sm" data-pf-excluir="' + esc(i.id) + '">Excluir</button>' : '') + '</td></tr>';
         }).join('');
-        alvo.innerHTML = '<table class="pf-tabela"><thead><tr><th>Produto</th><th>Tipo</th><th>NCM</th><th>CFOP</th><th>Situação</th><th></th></tr></thead><tbody>' + linhas + '</tbody></table>';
+        const falhas = avisoTabelas();
+        const banner = falhas.length ? '<div id="pf-aviso-tabelas" style="color:#F43927;font-size:13px;margin-bottom:8px">' + falhas.map(m => esc(m)).join('<br>') + '</div>' : '';
+        alvo.innerHTML = banner + '<table class="pf-tabela"><thead><tr><th>Produto</th><th>Tipo</th><th>NCM</th><th>CFOP</th><th>Situação</th><th></th></tr></thead><tbody>' + linhas + '</tbody></table>';
     }
 
     // ---------- formulario ----------
     function campo(id, rotulo, valor, extra) {
         return '<div class="form-group"><label for="' + id + '">' + esc(rotulo) + '</label><input type="text" id="' + id + '" value="' + esc(valor) + '" ' + (extra || '') + '></div>';
+    }
+    // seletor fiscal com busca (tabela oficial): so o espaco aqui; o SeletorFiscal e montado depois do innerHTML (ver montarSeletores)
+    function sfCampo(id, tabela, rotulo, valor, extra) {
+        seletores.push(Object.assign({ id, tabela, rotulo, valor }, extra || {}));
+        return '<div class="form-group" id="' + id + '-box"></div>';
+    }
+    const filtroCclass = cst => c => c.cst === cst && TC.indAtivo(c.ind_nfe);
+    function specCclass(cst, valor) {
+        return { id: 'pf-cclasstrib', tabela: 'cclasstrib', rotulo: 'cClassTrib (6 dígitos)', valor, filtro: filtroCclass(cst),
+            vazio: cst === '' ? 'Escolha antes o CST do IBS/CBS' : 'Digite o código ou parte da descrição' };
+    }
+    function montarSeletores() {
+        if (!SF) return;
+        seletores.forEach(sp => {
+            const box = el(sp.id + '-box');
+            if (box) SF.montar(box, sp);
+        });
     }
     function seletor(id, rotulo, opcoes, valor, vazio) {
         const lst = opcoes.slice();
@@ -106,22 +142,23 @@
     }
 
     function htmlFiscal(i) {
+        seletores = [];
         const tab = PC.tabelaIcms(regime());
         let h = '<h4 class="pf-sec">Identificação</h4><div class="form-row">'
             + campo('pf-descricao', 'Descrição na nota', i.descricao, 'maxlength="120"')
             + campo('pf-unidade', 'Unidade comercial (ex.: UN, M2)', i.unidade, 'maxlength="6"')
             + campo('pf-unidade-trib', 'Unidade tributável (se diferente)', i.unidade_trib, 'maxlength="6"') + '</div>'
-            + '<div class="form-row">' + campo('pf-ncm', 'NCM (8 dígitos)', i.ncm, 'maxlength="10" inputmode="numeric"')
-            + campo('pf-cest', 'CEST (7 dígitos, opcional)', i.cest, 'maxlength="9" inputmode="numeric"')
-            + seletor('pf-origem', 'Origem da mercadoria', PC.ORIGENS, i.origem, 'Escolha…') + '</div>'
-            + '<div class="form-row">' + campo('pf-cfop-int', 'CFOP dentro do estado (começa com 5)', i.cfop_interno, 'maxlength="4" inputmode="numeric"')
-            + campo('pf-cfop-ext', 'CFOP fora do estado (começa com 6)', i.cfop_externo, 'maxlength="4" inputmode="numeric"') + '</div>';
+            + '<div class="form-row">' + sfCampo('pf-ncm', 'ncm', 'NCM (8 dígitos)', i.ncm)
+            + sfCampo('pf-cest', 'cest', 'CEST (7 dígitos, opcional)', i.cest)
+            + sfCampo('pf-origem', 'origem', 'Origem da mercadoria', i.origem) + '</div>'
+            + '<div class="form-row">' + sfCampo('pf-cfop-int', 'cfop', 'CFOP dentro do estado (começa com 5)', i.cfop_interno, { filtro: c => /^5/.test(c.codigo) })
+            + sfCampo('pf-cfop-ext', 'cfop', 'CFOP fora do estado (começa com 6)', i.cfop_externo, { filtro: c => /^6/.test(c.codigo) }) + '</div>';
 
         h += '<h4 class="pf-sec">ICMS</h4>';
         if (!tab) {
             h += '<div class="nf-dica" id="pf-aviso-regime">Escolha o regime tributário em Dados fiscais da empresa.</div>';
         } else {
-            h += '<div class="form-row">' + seletor('pf-icms-cod', tab === 'csosn' ? 'CSOSN do ICMS' : 'CST do ICMS', tab === 'csosn' ? PC.CSOSN : PC.CST_ICMS, i.icms_cod, 'Escolha…');
+            h += '<div class="form-row">' + sfCampo('pf-icms-cod', tab === 'csosn' ? 'csosn' : 'cst_icms', tab === 'csosn' ? 'CSOSN do ICMS' : 'CST do ICMS', i.icms_cod);
             if (tab === 'csosn' && ['101', '201'].includes(i.icms_cod)) h += campo('pf-cred-sn', '% de crédito do Simples', i.cred_sn, 'inputmode="decimal"');
             if (tab === 'cst' && ICMS_ALIQ.includes(i.icms_cod)) h += campo('pf-icms-aliq', '% de ICMS', i.icms_aliq, 'inputmode="decimal"');
             if (tab === 'cst' && ICMS_RED.includes(i.icms_cod)) h += campo('pf-icms-red', '% de redução da base de cálculo', i.icms_red_bc, 'inputmode="decimal"');
@@ -136,22 +173,22 @@
         h += '<h4 class="pf-sec">IPI</h4>'
             + '<label class="pf-check"><input type="checkbox" id="pf-ipi-usa"' + (i.ipi.usa ? ' checked' : '') + '> Este produto tem IPI</label>';
         if (i.ipi.usa) {
-            h += '<div class="form-row">' + seletor('pf-ipi-cst', 'CST do IPI', PC.CST_IPI, i.ipi.cst, 'Escolha…')
+            h += '<div class="form-row">' + sfCampo('pf-ipi-cst', 'cst_ipi', 'CST do IPI', i.ipi.cst)
                 + campo('pf-ipi-enq', 'Código de enquadramento (3 dígitos)', i.ipi.enq, 'maxlength="3" inputmode="numeric"');
             if (IPI_ALIQ.includes(i.ipi.cst)) h += campo('pf-ipi-aliq', '% de IPI', i.ipi.aliq, 'inputmode="decimal"');
             h += '</div>';
         }
 
         [['PIS', 'pis', i.pis_cst, i.pis_aliq], ['COFINS', 'cofins', i.cofins_cst, i.cofins_aliq]].forEach(([nome, k, cst, aliq]) => {
-            h += '<h4 class="pf-sec">' + nome + '</h4><div class="form-row">' + seletor('pf-' + k + '-cst', 'CST do ' + nome, PC.CST_PIS_COFINS, cst, 'Escolha…');
+            h += '<h4 class="pf-sec">' + nome + '</h4><div class="form-row">' + sfCampo('pf-' + k + '-cst', 'cst_pis_cofins', 'CST do ' + nome, cst);
             if (cst === '01' || cst === '02') h += campo('pf-' + k + '-aliq', '% de ' + nome, aliq, 'inputmode="decimal"');
             if (cst === '03') h += campo('pf-' + k + '-aliq', 'R$ por unidade de ' + nome, aliq, 'inputmode="decimal"');
             h += '</div>';
         });
 
         h += '<h4 class="pf-sec">IBS/CBS (Reforma Tributária, opcional)</h4><div class="form-row">'
-            + campo('pf-ibs-cst', 'CST do IBS/CBS (3 dígitos)', i.ibscbs_cst, 'maxlength="3" inputmode="numeric"')
-            + campo('pf-cclasstrib', 'cClassTrib (6 dígitos)', i.cclasstrib, 'maxlength="6" inputmode="numeric"') + '</div>'
+            + sfCampo('pf-ibs-cst', 'cst_ibscbs', 'CST do IBS/CBS (3 dígitos)', i.ibscbs_cst)
+            + (seletores.push(specCclass(i.ibscbs_cst, i.cclasstrib)), '<div class="form-group" id="pf-cclasstrib-box"></div>') + '</div>'
             + '<div class="nf-dica">Se preencher um, precisa dos dois.</div>';
         return h;
     }
@@ -160,10 +197,11 @@
         const card = el('pf-form-card');
         const f = el('pf-form');
         if (!card || !f) return;
-        if (!rasc) { card.style.display = 'none'; f.innerHTML = ''; return; }
+        if (!rasc) { card.style.display = 'none'; f.innerHTML = ''; seletores = []; return; }
         card.style.display = '';
         const estado = lerEstado();
         const i = rasc;
+        seletores = [];
         let h = '<h4 style="margin:0 0 6px" id="pf-titulo">' + (novoItem ? 'Novo produto fiscal' : esc(i.nome)) + '</h4>';
         if (!novoItem) h += '<div class="nf-dica" style="margin-bottom:8px">Situação: <span id="pf-situacao">' + badge(PC.situacao(i, estado, regime())) + '</span></div>';
         if (!modeloNoEstoque(i)) h += '<div class="nf-dica" id="pf-sem-estoque">nenhuma persiana com este modelo</div>';
@@ -186,6 +224,7 @@
             + '<button type="button" class="btn btn-primary" id="pf-salvar" data-pf-acao="salvar">Salvar produto fiscal</button>'
             + '<button type="button" class="btn btn-outline" id="pf-cancelar" data-pf-acao="fechar">Fechar</button></div>';
         f.innerHTML = h;
+        montarSeletores();
         atualizarStatus();
     }
 
@@ -243,14 +282,22 @@
     }
 
     // ---------- acoes ----------
-    function abrir() {
-        const estado = sincronizado();
+    async function abrir() {
+        sincronizado();
         rasc = null; novoItem = false; marcado = null;
-        renderLista(estado);
         renderForm();
+        const meu = ++seqCarga;
+        const alvo = el('pf-lista');
+        if (alvo) alvo.innerHTML = '<div class="nf-dica" id="pf-carregando">' + TEXTO_CARREGANDO + '</div>';
+        const r0 = el('nfe-produtos-resumo'); if (r0) r0.textContent = TEXTO_CARREGANDO;
+        await garantirTabelas();
+        if (meu !== seqCarga) return;
+        const estado = lerEstado();
+        renderLista(estado);
         const r = el('nfe-produtos-resumo'); if (r) r.textContent = resumoTexto(estado);
     }
     function editar(id) {
+        if (el('pf-carregando')) return;   // lista ainda carregando as tabelas
         const i = lerEstado().itens.find(o => o.id === id);
         if (!i) return;
         rasc = PC.normalizarItem(i); novoItem = false; marcado = null;
@@ -334,12 +381,17 @@
         const mudou = ev => {
             if (!rasc) return;
             if (ev.target.id === 'pf-conferido') { conferir(); return; }
+            if (ev.target.classList && ev.target.classList.contains('sf-busca')) return;   // digitando na busca: o valor so muda ao escolher
             marcado = null;
             rasc = lerForm();
             if (ev.type === 'change' && ESTRUTURAIS.includes(ev.target.id)) {
                 const id = ev.target.id;
                 renderForm();
-                const e = el(id); if (e) e.focus();
+                const e = el(id + '-busca') || el(id); if (e) e.focus();
+            } else if (ev.type === 'change' && ev.target.id === 'pf-ibs-cst') {
+                // o cClassTrib oferecido depende do CST do IBS/CBS: remonta a lista (o codigo ja escolhido nao e trocado)
+                if (SF && el('pf-cclasstrib-box')) SF.montar(el('pf-cclasstrib-box'), specCclass(rasc.ibscbs_cst, rasc.cclasstrib));
+                atualizarStatus();
             } else {
                 atualizarStatus();
             }

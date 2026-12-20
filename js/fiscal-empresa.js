@@ -34,7 +34,25 @@
             else setv(CAMPOS[k], k === 'uf' ? String(d[k] || '').toUpperCase() : d[k]);
         });
         const st = el('fis-cep-status'); if (st) st.textContent = '';
+        montarMunicipio();
         if (typeof _enderecoBotaoCep === 'function') _enderecoBotaoCep('fis');
+    }
+
+    // Seletor de municipio (tabela oficial do IBGE) filtrado pela UF escolhida; escolher preenche a cidade e o codigo IBGE.
+    // Remonta quando UF, cidade ou IBGE mudam (a mao, pelo CEP ou pela consulta do CNPJ) para refletir o que esta nos campos.
+    function montarMunicipio() {
+        const alvo = el('fis-mun-sel');
+        if (!alvo || !raiz.SeletorFiscal || !raiz.TabelasFiscaisCore) return;
+        const uf = val('fis-uf').toUpperCase();
+        raiz.SeletorFiscal.montar(alvo, { id: 'fis-mun', tabela: 'municipios', rotulo: 'Buscar município', valor: val('fis-ibge'),
+            filtro: m => m.uf === uf, vazio: uf ? 'Digite o nome do município' : 'Escolha o estado primeiro' });
+    }
+    function municipioEscolhido(ev) {
+        if (!ev.target || ev.target.id !== 'fis-mun' || !ev.target.value) return;
+        const it = raiz.TabelasFiscaisCore.obter('municipios', ev.target.value);
+        if (!it) return;
+        setv('fis-cidade', it.descricao);
+        setv('fis-ibge', it.codigo);
     }
 
     function mensagem(html) { const m = el('fis-dados-msg'); if (m) m.innerHTML = html || ''; }
@@ -46,39 +64,95 @@
         e.className = 'fis-cartao-estado ' + (ok ? 'fis-ok' : 'fis-pend');
         e.textContent = (ok ? '✔ ' : '⚠ ') + texto;
     }
+    function cartaoNeutro(id, texto) {
+        const e = el(id);
+        if (!e) return;
+        e.className = 'fis-cartao-estado';
+        e.textContent = texto;
+    }
+    // As tabelas grandes (NCM 4 MB, CEST, CFOP, cClassTrib) NAO carregam ao abrir a pagina: so quando o usuario abre Configurar NF-e
+    // (carregarTabelasDosProdutos). Ate la, e depois de uma troca de regime que pede a outra tabela de ICMS, o cartao fica neutro.
+    const versaoTabelas = (() => { const sc = document.currentScript; const m = sc && /[?&]v=([^&]+)/.exec(sc.src || ''); return m ? decodeURIComponent(m[1]) : ''; })();
+    let _carregandoTabelas = false;
+    function carregarTabelasDosProdutos() {
+        const TFC = raiz.TabelasFiscaisCore, PFC = raiz.ProdutosFiscaisCore;
+        if (!TFC || !PFC) return;
+        const lista = PFC.tabelasDoRegime(FC.dadosFiscais(lerEmpresa()).regime);
+        if (!PFC.tabelasFaltando(lista).length) return;
+        _carregandoTabelas = true;
+        TFC.carregar(lista, { versao: versaoTabelas }).then(() => { _carregandoTabelas = false; atualizarCartoes(); });
+    }
     function atualizarCartoes() {
+        avisoTabelas();
         const dadosOk = FC.validarDados(FC.dadosFiscais(lerEmpresa())).length === 0;
         const nfseOk = dadosOk && !!(raiz.NfseConfig && raiz.NfseConfig.pronto());
         cartao('fis-estado-nfse', nfseOk, nfseOk ? 'Pronta para emitir' : (dadosOk ? 'Falta configurar' : 'Dados fiscais pendentes'));
-        const nfeOk = dadosOk && !!String(((lerEmpresa().nfe) || {}).natureza_operacao || '').trim();
+        const nfeOk = dadosOk && !!String(((lerEmpresa().nfe) || {}).natureza_operacao || '').trim() && !FC.pendenciaFinalidade(FC.normalizarNfe(lerEmpresa().nfe).finalidade);
         // produtos fiscais ainda sem conferencia do contador (so o que ja foi gravado; abrir Configurar NF-e cria a lista)
-        let semConf = 0;
+        let semConf = 0, aConferir = false;
         const PFC = raiz.ProdutosFiscaisCore;
         if (nfeOk && PFC) {
-            const r = PFC.resumo(PFC.normalizarEstado(lerEmpresa().produtos_fiscais), FC.dadosFiscais(lerEmpresa()).regime);
-            semConf = r.pendentes + r.falta_conferir;
+            const rg = FC.dadosFiscais(lerEmpresa()).regime;
+            const estadoPf = PFC.normalizarEstado(lerEmpresa().produtos_fiscais);
+            // tabelas oficiais deste regime ainda nao carregadas: sem elas todo produto pareceria pendente, entao nao conta (estado neutro)
+            aConferir = !!(raiz.TabelasFiscaisCore && estadoPf.itens.length && PFC.tabelasFaltando(PFC.tabelasDoRegime(rg)).length);
+            if (!aConferir) {
+                const r = PFC.resumo(estadoPf, rg);
+                semConf = r.pendentes + r.falta_conferir;
+            }
         }
-        if (nfeOk && semConf > 0) cartao('fis-estado-nfe', false, semConf + ' produto(s) fiscal(is) sem conferência');
-        else cartao('fis-estado-nfe', nfeOk, nfeOk ? 'Dados da emissão completos' : (dadosOk ? 'Falta a natureza da operação' : 'Dados fiscais pendentes'));
+        if (nfeOk && aConferir) cartaoNeutro('fis-estado-nfe', _carregandoTabelas ? 'Carregando tabelas fiscais…' : 'Dados da emissão preenchidos · abra Configurar NF-e para conferir os produtos fiscais');
+        else if (nfeOk && semConf > 0) cartao('fis-estado-nfe', false, semConf + ' produto(s) fiscal(is) sem conferência');
+        else cartao('fis-estado-nfe', nfeOk, nfeOk ? 'Dados da emissão completos' : (dadosOk ? (FC.pendenciaFinalidade(FC.normalizarNfe(lerEmpresa().nfe).finalidade) ? 'Finalidade ainda não gerada pelo sistema' : 'Falta a natureza da operação') : 'Dados fiscais pendentes'));
+    }
+
+    // ---------- NF-e: cartao "Tabelas fiscais" ----------
+    // Tudo vem de js/tabelas-fiscais/_metas.js (so os metas): a lista e o aviso de tabela antiga aparecem sem carregar a NCM (4 MB).
+    const dataBr = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || '')); return m ? m[3] + '/' + m[2] + '/' + m[1] : ''; };
+    function linkSeguro(u) { return /^https?:\/\//i.test(String(u || '')) ? String(u) : ''; }
+    function avisoTabelas() {
+        const TFC = raiz.TabelasFiscaisCore;
+        const a = (TFC && TFC.avisoAntiga()) || '';
+        ['nfe-tabelas-aviso', 'fis-aviso-tabelas'].forEach(id => { const e = el(id); if (e) e.textContent = a; });
+    }
+    function renderTabelas() {
+        const TFC = raiz.TabelasFiscaisCore, lista = el('nfe-tabelas-lista');
+        avisoTabelas();
+        if (!TFC || !lista) return;
+        const linhas = Object.keys(TFC.TITULOS).map(nome => {
+            const m = TFC.meta(nome);
+            if (!m) return '<tr data-tabela="' + esc(nome) + '"><td>' + esc(TFC.TITULOS[nome]) + '</td><td colspan="5" style="color:#F43927">Não foi possível carregar a tabela ' + esc(TFC.TITULOS[nome]) + '. Recarregue a página.</td></tr>';
+            const u = linkSeguro(m.url);
+            const fonte = u ? '<a href="' + esc(u) + '" target="_blank" rel="noopener">' + esc(m.fonte) + '</a>' : esc(m.fonte);
+            return '<tr data-tabela="' + esc(nome) + '"><td>' + esc(m.titulo || TFC.TITULOS[nome]) + '</td><td>' + fonte + '</td><td>' + esc(m.ato_ou_versao) + '</td><td>' + esc(dataBr(m.vigente_em) || '—') + '</td><td>' + esc(dataBr(m.gerado_em)) + '</td><td>' + esc(m.total) + ' códigos</td></tr>';
+        });
+        lista.innerHTML = '<div style="overflow-x:auto"><table class="nf-tabela" style="width:100%;border-collapse:collapse"><thead><tr><th style="text-align:left">Tabela</th><th style="text-align:left">Fonte</th><th style="text-align:left">Ato ou versão</th><th style="text-align:left">Vigente em</th><th style="text-align:left">Gerada em</th><th style="text-align:left">Total</th></tr></thead><tbody>' + linhas.join('') + '</tbody></table></div>';
     }
 
     // ---------- NF-e: dados da emissao ----------
     function preencherNfe() {
         const n = FC.normalizarNfe(lerEmpresa().nfe);
         setv('nfe-modelo', n.modelo); setv('nfe-serie', n.serie); setv('nfe-proximo', n.proximo_numero);
-        setv('nfe-ambiente', n.ambiente); setv('nfe-finalidade', n.finalidade); setv('nfe-natureza', n.natureza_operacao);
+        setv('nfe-ambiente', n.ambiente); setv('nfe-finalidade', n.finalidade); avisoFinalidade(); setv('nfe-natureza', n.natureza_operacao);
         const em = el('nfe-emite'); if (em) em.checked = n.emite === true;
         setv('nfe-ind-pres', n.trib.ind_pres); setv('nfe-p-cbs', n.trib.p_cbs); setv('nfe-p-ibs-uf', n.trib.p_ibs_uf); setv('nfe-p-ibs-mun', n.trib.p_ibs_mun);
         const al = el('nfe-trib-aliq'); if (al) al.style.display = regimeAtual() === 'normal' ? '' : 'none';
         const m = el('fis-nfe-msg'); if (m) m.innerHTML = '';
         renderInutilizacoes();
         renderContingencia();
+        renderTabelas();
+    }
+    function avisoFinalidade() {
+        const a = el('nfe-finalidade-aviso');
+        if (a) a.textContent = FC.pendenciaFinalidade(val('nfe-finalidade'));
     }
     const regimeAtual = () => String(FC.dadosFiscais(lerEmpresa()).regime || '');
     // Configuracao tributaria: com "A empresa emite NF-e" ligada tudo e exigido (indPres; e, no Regime Normal, as aliquotas do IBS/CBS);
     // desligada, so o que foi preenchido e conferido (campo vazio nao reclama).
     function pendenciasTrib(n) {
         const p = FC.validarNfe(n, regimeAtual());
+        const pf = FC.pendenciaFinalidade(n.finalidade);
+        if (pf) p.push(pf);
         if (n.emite) return p;
         const vazio = { indPres: !n.trib.ind_pres, CBS: !n.trib.p_cbs, 'IBS estadual': !n.trib.p_ibs_uf, 'IBS municipal': !n.trib.p_ibs_mun };
         return p.filter(t => !Object.keys(vazio).some(k => vazio[k] && t.indexOf(k) >= 0 && /^Configuração tributária/.test(t)));
@@ -382,6 +456,7 @@
             set('fis-cidade', est.cidade && est.cidade.nome || '');
             set('fis-uf', est.estado && est.estado.sigla || '');
             set('fis-ibge', est.cidade && est.cidade.ibge_id ? String(est.cidade.ibge_id) : '');
+            montarMunicipio();
             if (typeof _enderecoBotaoCep === 'function') _enderecoBotaoCep('fis');
             if (st) { st.innerHTML = '<span style="color:var(--primary-text)">✅ Dados preenchidos!</span>'; setTimeout(() => { st.innerHTML = ''; }, 4000); }
         } catch (e) {
@@ -396,6 +471,7 @@
         const alvo = { inicio: 'fis-dados', nfse: 'fis-nfse', nfe: 'fis-nfe', 'nfe-produtos': 'fis-nfe-produtos' };
         Object.keys(alvo).forEach(a => { const e = el(alvo[a]); if (e) e.style.display = a === area ? '' : 'none'; });
         if (area === 'nfse' && raiz.NfseConfig) raiz.NfseConfig.atualizar();
+        if (area === 'nfe' || area === 'nfe-produtos') carregarTabelasDosProdutos();
         if (area === 'nfe') { preencherNfe(); if (raiz.ProdutosFiscais) raiz.ProdutosFiscais.atualizarResumo(); }
         if (area === 'nfe-produtos' && raiz.ProdutosFiscais) raiz.ProdutosFiscais.abrir();
         if (area === 'inicio') atualizarCartoes();
@@ -407,16 +483,24 @@
         const sel = el('fis-regime');
         sel.innerHTML = '<option value="">Escolha…</option>' + FC.REGIMES.map(r => '<option value="' + r.v + '">' + esc(r.l) + '</option>').join('');
         const fin = el('nfe-finalidade');
-        if (fin) fin.innerHTML = FC.FINALIDADES.map(f => '<option value="' + f.v + '">' + esc(f.l) + '</option>').join('');
+        if (fin) fin.innerHTML = FC.FINALIDADES.map(f => '<option value="' + esc(f.v) + '">' + esc(f.l) + '</option>').join('');
+        if (fin) fin.addEventListener('change', avisoFinalidade);
         const ip = el('nfe-ind-pres');
         if (ip) ip.innerHTML = '<option value="">Escolha…</option>' + FC.IND_PRES.map(o => '<option value="' + esc(o.v) + '">' + esc(o.l) + '</option>').join('');
+        const ufSel = el('fis-uf');
+        if (ufSel && raiz.TabelasFiscais && raiz.TabelasFiscais.uf) {
+            ufSel.innerHTML = '<option value=""></option>' + raiz.TabelasFiscais.uf.itens.map(u => '<option value="' + esc(u.codigo) + '">' + esc(u.codigo) + '</option>').join('');
+        }
         preencher(lerEmpresa());
         preencherNfe();
         if (typeof enderecoAnexar === 'function') enderecoAnexar('fis');
         // municipio ou UF mudados a mao: o IBGE antigo nao vale mais e precisa ser refeito (pelo CEP ou digitado)
-        const limparIbge = () => setv('fis-ibge', '');
+        const limparIbge = () => { setv('fis-ibge', ''); montarMunicipio(); };
         el('fis-cidade').addEventListener('input', limparIbge);
         el('fis-uf').addEventListener('change', limparIbge);
+        el('fis-ibge').addEventListener('input', montarMunicipio);
+        const munSel = el('fis-mun-sel');
+        if (munSel) munSel.addEventListener('change', municipioEscolhido);
         atualizarCartoes();
         const lista = el('inut-lista');
         if (lista) lista.addEventListener('click', ev => { const b = ev.target.closest && ev.target.closest('.inut-baixar'); if (b) baixarInutilizacao(Number(b.dataset.i)); });

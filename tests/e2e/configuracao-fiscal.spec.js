@@ -1,7 +1,7 @@
 // Configurar Empresa > Configuracao Fiscal: dados fiscais compartilhados (NFS-e e NF-e), certificado dentro dos dados e cartoes.
 // Relogio fixo: 01/12/2026. Sem rede real: CNPJ, ViaCEP e BrasilAPI sao interceptados.
 const { test, expect } = require('@playwright/test');
-const { entrar } = require('./ajuda.js');
+const { entrar, escolherFiscal } = require('./ajuda.js');
 
 const BASE = process.env.BASE || 'http://localhost:8131';
 const HOJE = new Date(2026, 11, 1, 10, 0, 0);
@@ -69,6 +69,23 @@ test('CEP preenche rua, cidade, UF e IBGE (ViaCEP); mudar a cidade a mao limpa o
     await expect(page.locator('#fis-ibge')).toHaveValue('4106902');
     await page.locator('#fis-cidade').fill('Outra');
     await expect(page.locator('#fis-ibge')).toHaveValue('');
+});
+
+test('municipio escolhido no seletor (UF PR, Curitiba) preenche cidade e IBGE e grava 4106902', async ({ page }) => {
+    await abrir(page, { sc_empresa: EMPRESA_ANTIGA() });
+    await expect(page.locator('#fis-uf option')).toHaveCount(28);   // vazio + 27 da tabela
+    await page.locator('#fis-uf').selectOption('');
+    await expect(page.locator('#fis-mun-busca')).toHaveAttribute('placeholder', 'Escolha o estado primeiro');
+    await page.locator('#fis-uf').selectOption('PR');
+    await expect(page.locator('#fis-ibge')).toHaveValue('');
+    await escolherFiscal(page, 'fis-mun', '4106902');
+    await expect(page.locator('#fis-cidade')).toHaveValue('Curitiba');
+    await expect(page.locator('#fis-ibge')).toHaveValue('4106902');
+    await page.locator('#fis-fantasia').fill('Loja'); await page.locator('#fis-rua').fill('Rua das Flores'); await page.locator('#fis-numero').fill('55');
+    await page.locator('#fis-bairro').fill('Centro'); await page.locator('#fis-ie').fill('isento'); await page.locator('#fis-regime').selectOption('simples');
+    await page.locator('#fis-salvar').click();
+    const e = await empresa(page);
+    expect(e).toMatchObject({ uf: 'PR', municipio_ibge: '4106902' });
 });
 
 test('salvar grava no topo da empresa, preserva o fiscal e a razao social aparece igual em Dados da Empresa', async ({ page }) => {
@@ -216,24 +233,45 @@ test('NF-e: abre com os padroes, salva em sc_empresa.nfe sem tocar em fiscal', a
     await expect(page.locator('#nfe-serie')).toHaveValue('1');
     await expect(page.locator('#nfe-proximo')).toHaveValue('1');
     await expect(page.locator('#nfe-ambiente option:checked')).toHaveText('Homologação');
-    await expect(page.locator('#nfe-finalidade option:checked')).toHaveText('1 — Normal');
+    await expect(page.locator('#nfe-finalidade option:checked')).toHaveText('1 — NFe normal');
     await expect(page.locator('#fis-nfe')).toContainText('A forma de pagamento e o frete são escolhidos na hora de emitir');
     await expect(page.locator('#nfe-ind-pres')).toHaveValue('');
     expect((await empresa(page)).nfe).toBeUndefined();   // abrir nao grava
     await page.locator('#nfe-serie').fill('2');
     await page.locator('#nfe-proximo').fill('15');
     await page.locator('#nfe-ambiente').selectOption('producao');
-    await page.locator('#nfe-finalidade').selectOption('4');
     await page.locator('#nfe-natureza').fill('Venda de mercadoria');
     await page.locator('#nfe-salvar').click();
     const e = await empresa(page);
-    expect(e.nfe).toEqual({ modelo: '55', serie: 2, proximo_numero: 15, ambiente: 'producao', finalidade: '4', natureza_operacao: 'Venda de mercadoria', emite: false,
+    expect(e.nfe).toEqual({ modelo: '55', serie: 2, proximo_numero: 15, ambiente: 'producao', finalidade: '1', natureza_operacao: 'Venda de mercadoria', emite: false,
         trib: { ind_pres: '', p_cbs: '', p_ibs_uf: '', p_ibs_mun: '' } });
     expect(e.fiscal).toEqual(antes);
     await page.locator('#fis-voltar-nfe').click();
     await page.locator('#fis-abrir-nfe').click();
     await expect(page.locator('#nfe-serie')).toHaveValue('2');
     await expect(page.locator('#nfe-ambiente')).toHaveValue('producao');
+});
+
+test('NF-e: finalidade diferente de 1 mostra o aviso na hora, bloqueia o salvar e o cartao fica pendente', async ({ page }) => {
+    await abrir(page, { sc_empresa: EMPRESA_ANTIGA() });
+    await page.locator('#fis-abrir-nfe').click();
+    await expect(page.locator('#nfe-finalidade option')).toHaveCount(6);
+    await expect(page.locator('#nfe-finalidade-aviso')).toHaveText('');
+    await page.locator('#nfe-finalidade').selectOption('4');
+    const msg = 'Finalidade 4 — Devolução/Retorno ainda não é gerada pelo sistema. Por enquanto use 1 — NFe normal.';
+    await expect(page.locator('#nfe-finalidade-aviso')).toHaveText(msg);
+    await page.locator('#nfe-natureza').fill('Devolucao');
+    await page.locator('#nfe-salvar').click();
+    await expect(page.locator('#fis-nfe-pendencias')).toContainText(msg);
+    expect((await empresa(page)).nfe).toBeUndefined();
+    await page.locator('#nfe-finalidade').selectOption('1');
+    await expect(page.locator('#nfe-finalidade-aviso')).toHaveText('');
+});
+
+test('cartao Configurar NF-e fica pendente quando a finalidade gravada antes nao e a 1', async ({ page }) => {
+    const emp = EMPRESA_COMPLETA(); emp.nfe = { modelo: '55', serie: 1, proximo_numero: 1, ambiente: 'homologacao', finalidade: '4', natureza_operacao: 'Venda', emite: false, trib: { ind_pres: '', p_cbs: '', p_ibs_uf: '', p_ibs_mun: '' } };
+    await abrir(page, { sc_empresa: emp });
+    await expect(page.locator('#fis-estado-nfe')).toContainText('Finalidade ainda não gerada pelo sistema');
 });
 
 test('NF-e: serie 1000 mostra erro e nao grava', async ({ page }) => {

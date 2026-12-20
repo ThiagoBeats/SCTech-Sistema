@@ -2,8 +2,9 @@
 // Sem rede real: ViaCEP e BrasilAPI sao interceptados; a NF-e nunca e enviada. Codigos fiscais abaixo sao so dados de teste.
 const { test, expect } = require('@playwright/test');
 const path = require('path');
-const { entrar } = require('./ajuda.js');
+const { entrar, escolherFiscal } = require('./ajuda.js');
 const PF = require(path.join(process.env.TESTDIR || __dirname, '../../js/produtos-fiscais-core.js'));
+require(path.join(process.env.TESTDIR || __dirname, '../tabelas-fiscais-teste.js')).registrarTabelasDeTeste();   // tabelas fiscais no Node (PF.conferir valida os codigos)
 
 const BASE = process.env.BASE || 'http://localhost:8298';
 const HOJE = new Date(2026, 11, 17, 10, 0, 0);
@@ -117,11 +118,32 @@ test('cliente de outra UF: CFOP 6xxx, descricao com ambiente e medidas, totais, 
     await expect(page.locator('#np-aviso-envio')).toContainText('Homologação');
 });
 
+test('UF e municipio do destinatario pelos seletores: Curitiba/PR preenche cidade e IBGE', async ({ page }) => {
+    await abrir(page, EMPRESA());
+    await conferencia(page, 26604);
+    await escolherFiscal(page, 'np-d-uf', 'SP');   // trocar a UF desfaz o IBGE que veio do CEP
+    await expect(page.locator('#np-d-ibge')).toHaveValue('');
+    await escolherFiscal(page, 'np-d-uf', 'PR');
+    await escolherFiscal(page, 'np-d-mun', '4106902');
+    await expect(page.locator('#np-d-cidade')).toHaveValue('Curitiba');
+    await expect(page.locator('#np-d-ibge')).toHaveValue('4106902');
+});
+
+test('forma de pagamento da tabela ainda nao gerada (91) bloqueia com a mensagem, a 17 libera', async ({ page }) => {
+    await abrir(page, EMPRESA());
+    await conferencia(page, 26604);
+    await page.locator('#np-tpag').selectOption('91');
+    await expect(page.locator('#np-bloqueios')).toContainText('Forma de pagamento 91 — Pagamento Posterior ainda não é gerada pelo sistema.');
+    await expect(page.locator('#np-enviar-nfe')).toBeDisabled();
+    await page.locator('#np-tpag').selectOption('17');
+    await expect(page.locator('#np-enviar-nfe')).toBeEnabled();
+});
+
 test('cliente da mesma UF da empresa: CFOP 5xxx; editar a UF do destinatario recalcula', async ({ page }) => {
     await abrir(page, EMPRESA());
     await conferencia(page, 26604);
     await expect(page.locator('#np-linhas tbody tr')).toContainText('5102');
-    await page.locator('#np-d-uf').fill('SP');
+    await escolherFiscal(page, 'np-d-uf', 'SP');
     await expect(page.locator('#np-linhas tbody tr')).toContainText('6102');
     await page.locator('#np-d-nome').fill('');
     await expect(page.locator('#np-bloqueios')).toContainText('Destinatário: informe o nome.');

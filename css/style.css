@@ -3469,3 +3469,40 @@ html[data-theme="dark"] .kanban-card-valor { color: #3DD598; }
 .pf-sit-ok { color: #1a9d4d; }
 .pf-sec { margin: 14px 0 6px; }
 .pf-check { display: flex; gap: 8px; align-items: center; font-size: 14px; margin: 6px 0; }
+
+/* ─── Seletor fiscal com busca (js/seletor-fiscal.js) ──────────────────── */
+.sf { display: flex; flex-direction: column; min-width: 0; }
+.sf-rotulo { font-size: 12px; font-weight: 700; color: var(--text-strong, var(--dark)); margin-bottom: 6px; letter-spacing: 0.2px; }
+.sf-caixa { position: relative; }
+.sf-busca {
+    width: 100%; box-sizing: border-box; padding: 11px 36px 11px 14px;
+    border: 1px solid var(--border); border-radius: var(--radius-input);
+    background: var(--white); color: var(--dark); font-size: var(--fs-texto-sm); outline: none;
+    transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+.sf-busca:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(0, 93, 59, 0.12); }
+.sf-limpar {
+    position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+    width: 26px; height: 26px; border: 0; border-radius: 50%; background: transparent;
+    color: var(--muted); font-size: 18px; line-height: 1; cursor: pointer;
+}
+.sf-limpar:hover { background: var(--light); color: var(--dark); }
+.sf-limpar[hidden] { display: none; }
+.sf-lista {
+    display: none; position: absolute; left: 0; right: 0; top: 100%; z-index: 30;
+    max-height: 260px; overflow-y: auto; margin-top: 4px;
+    background: var(--white); border: 1px solid var(--border);
+    border-radius: 10px; box-shadow: var(--shadow-card-hover);
+}
+.sf-lista.aberta { display: block; }
+.sf-op { display: flex; gap: 10px; align-items: baseline; padding: 7px 12px; cursor: pointer; font-size: 13px; line-height: 1.3; }
+.sf-op + .sf-op { border-top: 1px solid var(--border); }
+.sf-op:hover, .sf-op.ativa { background: var(--light); }
+.sf-op.ativa { box-shadow: inset 3px 0 0 var(--primary); }
+.sf-cod { font-weight: 700; color: var(--dark); min-width: 76px; flex: 0 0 auto; }
+.sf-desc { color: var(--muted); min-width: 0; overflow-wrap: anywhere; }
+.sf-msg { padding: 10px 12px; font-size: 13px; color: var(--muted); }
+.sf-atual { margin-top: 5px; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.sf-atual:empty { display: none; }
+.sf-atual-erro { color: var(--danger); }
+html[data-theme="dark"] .sf-busca:focus { border-color: var(--secondary); box-shadow: 0 0 0 3px rgba(201, 247, 117, 0.15); }

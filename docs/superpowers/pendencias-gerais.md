@@ -76,3 +76,15 @@ Dúvidas que ficaram da montagem do XML da NF-e (homologação). Nada abaixo foi
 - Verificar cancelamento de nota SVC consulta o SVC, que provavelmente não mostra o cancelamento feito na SEFAZ normal (a nova tentativa recebe 573 e confirma); cancelar antes de a SEFAZ normal receber a nota SVC devolve a rejeição 217 sem dica de esperar.
 - "SEFAZ normal fora" inclui resposta_invalida, que cobre também HTTP 403 (certificado recusado); a conferência do SVC limita o estrago.
 - Aviso ao sair da contingência lê sc_ped do armazenamento e não avisa para rejeitada incerta (a emissão normal bloqueia do mesmo jeito).
+
+## NF-e completa, parte 1: tabelas oficiais (menores)
+- Dica de regime ("o regime pede CSOSN/CST") não aparece na tela depois de trocar o regime: a página carrega só a tabela ICMS do regime atual. Correção: tabelasDoRegime carregar cst_icms e csosn (as duas são pequenas).
+- Cartão NF-e na tela inicial fica neutro até abrir Configurar NF-e (para não baixar o ncm.js de 4,4 MB em toda abertura); a contagem "N produtos sem conferência" só aparece depois. Confirmar com o dono se está bom.
+- Produtos fiscais: novo() não fica bloqueado enquanto as tabelas carregam; nota-pedido-core filtra pendências por texto (regex).
+- CFOP: só 5xxx/6xxx são oferecidos; exportação (7xxx) e entrada ficam para a parte 3 (operação da nota).
+- PIS/COFINS sem descrição oficial no XSD para alguns códigos (49-98 têm texto do grupo); tentar a Tabela 4.3.3 do SPED.
+- Geradores: gerar-cfop descarta códigos x00 sem avisar; faltam testes de "não escreve" em CFOP/tPag/RTC e um fixture xlsx; textoPuro corta texto depois de "<" solto; descricaoDe depende da ordem do XSD; escreverMetas recarrega o ncm.js a cada tabela gravada.
+- RTC: colunas ainda não levadas (pRedTransicaoIBS do cCredPres, nota referenciada e alíquotas do cClassTrib) — rever na parte 2.
+- Core: carregar no Node usa caminho relativo; obter com código duplicado pega o último, não o vigente; busca só com pontuação acha tudo.
+- Seletor: container antigo fica com a classe sf; sem teste de toque; e2e seletor-fiscal oscila sob carga (passa sozinho).
+- Finalidade salva diferente de 1 impede salvar outros campos da NF-e até trocar; data "vigente em" difere entre tabelas; IBGE da empresa não é conferido na tabela de municípios.

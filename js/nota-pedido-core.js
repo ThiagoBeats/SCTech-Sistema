@@ -13,7 +13,13 @@
     const brl = c => { const a = Math.abs(c); return String(Math.floor(a / 100)).replace(/\B(?=(\d{3})+(?!\d))/g, '.') + ',' + String(a % 100).padStart(2, '0'); };
     const dinheiro = c => (c < 0 ? '-R$ ' : 'R$ ') + brl(c);
     const metros = v => { const n = Number(String(v == null ? '' : v).replace(',', '.')); return Number.isFinite(n) && n > 0 ? n.toFixed(2).replace('.', ',') : ''; };
-    const COD_UF = ['RO', 'AC', 'AM', 'RR', 'PA', 'AP', 'TO', 'MA', 'PI', 'CE', 'RN', 'PB', 'PE', 'AL', 'SE', 'BA', 'MG', 'ES', 'RJ', 'SP', 'PR', 'SC', 'RS', 'MS', 'MT', 'GO', 'DF'];
+    // siglas das UF, da tabela oficial "uf": no Node por require, no navegador pela pagina (script js/tabelas-fiscais/uf.js antes deste)
+    const COD_UF = (function () {
+        let tab = null;
+        if (typeof require === 'function') { try { tab = require('./tabelas-fiscais/uf.js'); } catch (e) { /* cai no global */ } }
+        if (!tab) tab = raiz.TabelasFiscais && raiz.TabelasFiscais.uf;
+        return ((tab && tab.itens) || []).map(i => i.codigo);
+    })();
     const MSG_VALORES = 'Os valores do pedido não fecham com as peças, a mão de obra e o desconto; salve o pedido de novo.';
 
     // percentual/valor com virgula ou ponto; vazio ou invalido -> NaN
@@ -252,8 +258,15 @@
                 vistos.add(produto.id);
                 const nome = t(produto.descricao) || produto.id;
                 const proprio = amb ? proprioDoAmbiente(estado, amb) : produto;
-                if (PF.faltaCativSn && PF.faltaCativSn(proprio || produto, estado, regime)) add('Produto fiscal "' + nome + '": ' + PF.MSG_FALTA_CATIV);
+                // tabela fiscal nao carregada (pagina sem o script/arquivo): avisa isso, em vez de dizer que o produto nao esta conferido
+                const semTabela = PF.tabelasFaltando ? PF.tabelasFaltando(PF.tabelasDoItem(PF.normalizarItem(proprio || produto), regime)) : [];
+                if (semTabela.length) semTabela.forEach(m => add('Produto fiscal "' + nome + '": ' + m));
+                else if (PF.faltaCativSn && PF.faltaCativSn(proprio || produto, estado, regime)) add('Produto fiscal "' + nome + '": ' + PF.MSG_FALTA_CATIV);
                 else if (PF.situacao(proprio || produto, estado, regime) !== 'conferido') add('Produto fiscal "' + nome + '" não está conferido (Produtos fiscais: ✔ Conferido).');
+                // codigo fiscal que nao existe / deixou de valer: mostra a mensagem exata da tabela (o codigo do produto nao muda sozinho)
+                if (!semTabela.length && PF.situacao(proprio || produto, estado, regime) === 'pendente') {
+                    PF.pendencias(proprio || produto, estado, regime).filter(m => /deixou de valer em|não existe na tabela|não pertence ao CST|não pode ser usado na NF-e/.test(m)).forEach(m => add('Produto fiscal "' + nome + '": ' + m));
+                }
                 if (PF.temST(produto, regime)) add('Produto fiscal "' + nome + '": substituição tributária (ICMS ' + t(produto.icms_cod) + ') ainda não suportada; fale com o contador.');
                 if (PF.tabelaIcms(regime) === 'cst' && t(produto.icms_cod) === '51') add('Produto fiscal "' + nome + '": diferimento (CST 51) ainda não suportado; fale com o contador.');
             }

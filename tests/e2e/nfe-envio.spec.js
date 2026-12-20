@@ -5,6 +5,7 @@ const { test, expect } = require('@playwright/test');
 const path = require('path');
 const { entrar } = require('./ajuda.js');
 const PF = require(path.join(process.env.TESTDIR || __dirname, '../../js/produtos-fiscais-core.js'));
+require(path.join(process.env.TESTDIR || __dirname, '../tabelas-fiscais-teste.js')).registrarTabelasDeTeste();   // tabelas fiscais no Node (PF.conferir valida os codigos)
 
 const BASE = process.env.BASE || 'http://localhost:8298';
 const HOJE = new Date(2026, 11, 17, 10, 0, 0);
@@ -202,7 +203,7 @@ test('sem forma de pagamento a conferencia bloqueia; escolher libera; Frete come
     await conferencia(page);
     await expect(page.locator('#np-pag')).toContainText('Forma de pagamento');
     await expect(page.locator('#np-pag')).toContainText('Frete');
-    await expect(page.locator('#np-modfrete option:checked')).toHaveText('9 — Sem frete');
+    await expect(page.locator('#np-modfrete option:checked')).toHaveText('9 — Sem Ocorrência de transporte');
     await expect(page.locator('#np-bloqueios')).toContainText('Forma de pagamento: escolha uma opção.');
     await expect(page.locator('#np-enviar-nfe')).toBeDisabled();
     await page.locator('#np-tpag').selectOption('99');
@@ -455,7 +456,7 @@ test('Simples com excesso de sublimite: o campo cAtivSN aparece (o core o exige)
     await page.locator('#fis-abrir-nfe').click();
     await page.locator('#nfe-gerenciar-produtos').click();
     await page.locator('#pf-lista tbody tr', { hasText: 'Cortina sob medida' }).getByRole('button', { name: 'Editar' }).click();
-    await expect(page.locator('label[for="pf-icms-cod"]')).toHaveText('CST do ICMS');
+    await expect(page.locator('label[for="pf-icms-cod-busca"]')).toHaveText('CST do ICMS');
     await expect(page.locator('#pf-cativ-sn')).toHaveValue('01');
     await page.locator('#pf-cativ-sn').selectOption('');
     await expect(page.locator('#pf-pendencias')).toContainText('cAtivSN');
@@ -475,6 +476,17 @@ test('produto conferido ANTES do cAtivSN: a conferencia e a lista explicam o que
     await page.locator('#fis-abrir-nfe').click();
     await page.locator('#nfe-gerenciar-produtos').click();
     await expect(page.locator('#pf-lista tbody tr', { hasText: 'Cortina sob medida' })).toContainText('Falta o código de atividade do Simples (cAtivSN)');
+});
+
+test('produto conferido com NCM que deixou de valer: a conferencia lista o bloqueio e nao deixa enviar', async ({ page }) => {
+    const ncm = '(function (r, d) { r.TabelasFiscais = r.TabelasFiscais || {}; r.TabelasFiscais["ncm"] = d; })(self, {"meta":{"nome":"ncm","titulo":"NCM","vigente_em":"2026-12-01","gerado_em":"2026-12-01","total":1},"itens":[{"codigo":"63039200","descricao":"Cortinas","fim":"2026-06-30"}]});';
+    await page.route('**/js/tabelas-fiscais/ncm.js*', r => r.fulfill({ contentType: 'application/javascript', body: ncm }));
+    await abrirPedidos(page, EMPRESA());   // cortina conferida com NCM 63039200, que na tabela acima vigorou so ate 30/06/2026
+    await conferencia(page);
+    await page.locator('#np-tpag').selectOption('17');
+    await expect(page.locator('#np-bloqueios')).toContainText('Produto fiscal "Cortina sob medida": NCM 63039200 deixou de valer em 30/06/2026.');
+    await expect(page.locator('#np-enviar-nfe')).toBeDisabled();
+    expect((await page.evaluate(() => JSON.parse(localStorage.getItem('sc_empresa')).produtos_fiscais.itens[0].ncm))).toBe('63039200');   // o codigo nao muda sozinho
 });
 
 test('reenvio depois da virada do mes: mesma chave (dhEmi reaproveitada), uma so tentativa', async ({ page }) => {

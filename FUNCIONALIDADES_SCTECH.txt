@@ -2969,6 +2969,31 @@ Configuração Fiscal (aba "🧾 Configuração Fiscal" de Configurar Empresa, a
     no formulário), "⏳ Falta conferir" e "✔ Conferido" (caixa "Classificação conferida pelo contador", só
     disponível sem pendências; grava quem e quando). Mudar qualquer campo fiscal, ou o regime da empresa,
     tira o ✔. A persiana pode "Usar a classificação de" outro produto (um nível só); a situação é a dele
+  - Tabelas fiscais oficiais (js/tabelas-fiscais, 21 arquivos GERADOS por tools/tabelas-fiscais, nunca editados à mão; roteiro de
+    atualização em docs/tabelas-fiscais-atualizar.md, comando "npm run tabelas-fiscais"). Só de fonte oficial:
+    * NCM (Siscomex/Classif), UF e Municípios (IBGE), CEST (CONFAZ, Convênio ICMS 142/18);
+    * CFOP, Meios de pagamento (tPag), Países, CST IBS/CBS, cClassTrib e cCredPres (planilhas do Portal da NF-e, Documentos > Diversos);
+    * Origem da mercadoria, CST ICMS, CSOSN, modalidade da BC do ICMS e do ICMS ST, motivo da desoneração, CST IPI, CST PIS/COFINS,
+      finalidade da NF-e, indicador de presença e modalidade do frete (esquema XSD oficial da NF-e em servidor/schemas/nfe).
+    Cada tabela guarda fonte, endereço, ato/versão, "vigente em", data em que foi gerada e total de códigos; os itens trazem
+    início/fim de vigência quando a fonte informa.
+  - Seletor com busca (NCM, CEST, CFOP, origem, ICMS, IPI, PIS/COFINS, IBS/CBS, cClassTrib, UF e município): campo de texto com lista;
+    digite parte do código ou da descrição (sem acento, várias palavras) e escolha. Só aparecem códigos vigentes hoje; o valor
+    gravado é só o código. NENHUM código vem preenchido nem sugerido. O cClassTrib lista só os do CST escolhido e liberados para
+    NF-e. Município é filtrado pela UF e preenche cidade e código IBGE; a tabela é carregada na primeira vez que o campo é usado.
+  - Validação pelas tabelas (produtos fiscais, configuração e emissão): código que não está na tabela dá "<CAMPO> <código> não existe
+    na tabela <TABELA> vigente em dd/mm/aaaa."; código vencido dá "<CAMPO> <código> deixou de valer em dd/mm/aaaa."; tabela que não
+    carregou dá "Não foi possível carregar a tabela <TABELA>. Recarregue a página." O produto conferido nunca troca de código
+    sozinho: só volta a ficar pendente quando o código deixa de existir ou de valer.
+  - Finalidade e meio de pagamento: a lista mostra todos os códigos oficiais (finalidade 1 a 6; tPag inclui 20 a 24 e 91), mas por
+    enquanto só a finalidade 1 e os meios já suportados são gerados. Escolher outro bloqueia cedo (na configuração, no cartão e na
+    emissão) com "Finalidade <cod> — <descrição> ainda não é gerada pelo sistema. Por enquanto use 1 — ..." e
+    "Forma de pagamento <cod> — <descrição> ainda não é gerada pelo sistema."
+  - Configurar NF-e › Tabelas fiscais: "Ver tabelas fiscais" abre a lista (vem de js/tabelas-fiscais/_metas.js, pequeno; não carrega a NCM) com as
+    21 tabelas: nome, fonte (link que abre em nova aba), ato ou versão, "Vigente em", "Gerada em" e total de códigos. Quando a NCM
+    ou o cClassTrib foi gerada há mais de 90 dias aparece, em vermelho, sem abrir a lista (na tela inicial da Configuração Fiscal e
+    em Configurar NF-e): "Esta versão do sistema tem tabelas de
+    dd/mm/aaaa. Atualize o sistema."
   - O cartão "Configurar NF-e" mostra "⚠ N produto(s) fiscal(is) sem conferência" quando a natureza da
     operação está preenchida mas há produtos pendentes ou sem conferência
   - Configurar NF-e › Dados da emissão: caixa "A empresa emite NF-e" (sc_empresa.nfe.emite, padrão desligada), salva com os

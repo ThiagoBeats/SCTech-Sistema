@@ -30,26 +30,27 @@
     // Contingencia SVC: SVC-RS (tpEmis 7) para estas UF; as outras 19 usam SVC-AN (tpEmis 6). Mesma tabela de servidor/nfe-ws.js.
     const UF_SVC_RS = ['AM', 'BA', 'GO', 'MA', 'MS', 'MT', 'PE', 'PR'];
     const TPEMIS_SVC = { 'SVC-AN': 6, 'SVC-RS': 7 };
-    const UF_TODAS = 'AC AL AM AP BA CE DF ES GO MA MG MS MT PA PB PE PI PR RJ RN RO RR RS SC SE SP TO'.split(' ');
-    const tipoSvc = uf => { const u = t(uf).toUpperCase(); return UF_TODAS.includes(u) ? (UF_SVC_RS.includes(u) ? 'SVC-RS' : 'SVC-AN') : null; };
+    const tipoSvc = uf => { const u = t(uf).toUpperCase(); return tabela('uf').itens.some(i => i.codigo === u) ? (UF_SVC_RS.includes(u) ? 'SVC-RS' : 'SVC-AN') : null; };
 
     const HOMOLOG_XNOME = 'NF-E EMITIDA EM AMBIENTE DE HOMOLOGACAO - SEM VALOR FISCAL';
     const NS = 'http://www.portalfiscal.inf.br/nfe';
 
-    // tPag: o XSD so fixa o formato [0-9]{2}; os codigos sao os da tabela do MOC (rotulos curtos).
-    const TPAG = [
-        { v: '01', l: '01 — Dinheiro' }, { v: '02', l: '02 — Cheque' }, { v: '03', l: '03 — Cartão de crédito' },
-        { v: '04', l: '04 — Cartão de débito' }, { v: '05', l: '05 — Crédito da loja' }, { v: '10', l: '10 — Vale-alimentação' },
-        { v: '11', l: '11 — Vale-refeição' }, { v: '12', l: '12 — Vale-presente' }, { v: '13', l: '13 — Vale-combustível' },
-        { v: '14', l: '14 — Duplicata mercantil' }, { v: '15', l: '15 — Boleto bancário' }, { v: '16', l: '16 — Depósito bancário' },
-        { v: '17', l: '17 — PIX' }, { v: '18', l: '18 — Transferência / carteira digital' }, { v: '19', l: '19 — Programa de fidelidade / cashback' },
-        { v: '90', l: '90 — Sem pagamento' }, { v: '99', l: '99 — Outros' }
-    ];
-    // modFrete: enumeracao do XSD (transp/modFrete)
-    const MOD_FRETE = [
-        { v: '0', l: '0 — Por conta do remetente (CIF)' }, { v: '1', l: '1 — Por conta do destinatário (FOB)' }, { v: '2', l: '2 — Por conta de terceiros' },
-        { v: '3', l: '3 — Transporte próprio do remetente' }, { v: '4', l: '4 — Transporte próprio do destinatário' }, { v: '9', l: '9 — Sem frete' }
-    ];
+    // Tabelas oficiais tpag e mod_frete (js/tabelas-fiscais): no Node por require, no navegador pela pagina (script da tabela antes deste).
+    const tabela = nome => {
+        if (typeof require === 'function') { try { return require('./tabelas-fiscais/' + nome + '.js'); } catch (e) { /* cai no global */ } }
+        const g = raiz.TabelasFiscais;
+        return (g && g[nome]) || { itens: [] };
+    };
+    const vigenteEm = (i, d) => (!i.inicio || d >= i.inicio) && (!i.fim || d <= i.fim);
+    const hojeLocal = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); };
+    const opcoesDe = nome => tabela(nome).itens.filter(i => vigenteEm(i, hojeLocal())).map(i => ({ v: i.codigo, l: i.codigo + ' \u2014 ' + i.descricao }));
+    const codigoValeEm = (nome, cod, dataISO) => tabela(nome).itens.some(i => i.codigo === cod && vigenteEm(i, dataISO));
+    // tPag: tabela oficial tpag; modFrete: tabela oficial mod_frete
+    const TPAG = opcoesDe('tpag');
+    // Formas de pagamento que o sistema ja gera (as de antes da tabela oficial). As outras da tabela (20 a 24 e 91) so entram
+    // depois que a parte 4 (pagamento) conferir as regras de cada uma.
+    const TPAG_SUPORTADOS = ['01', '02', '03', '04', '05', '10', '11', '12', '13', '14', '15', '16', '17', '18', '19', '90', '99'];
+    const MOD_FRETE = opcoesDe('mod_frete');
     const IND_PRES = FE.IND_PRES;                          // enumeracao do XSD (ide/indPres)
     const IPI_TRIB = ['00', '49', '50', '99'];             // CST do IPI que usam IPITrib; os demais, IPINT
     const IBS_COM_GRUPO = ['000', '010', '011'];           // CST do IBS/CBS com gIBSCBS (tributacao normal), sem diferimento/reducao
@@ -131,7 +132,10 @@
         if (cst === '03') return g('Qtde', el('qBCProd', (Number(l.quantidade) || 0).toFixed(4)), el('vAliqProd', numero(aliq).toFixed(4)), el('v' + nome, dec2(valor)));
         if (['04', '05', '06', '07', '08', '09'].includes(cst)) return g('NT');
         if (cst === '49' || cst === '99') return g('Outr', el('vBC', '0.00'), el('p' + nome, '0.0000'), el('v' + nome, '0.00'));
-        erros.push('Produto fiscal "' + nomeProd + '": ' + nome + ' CST ' + cst + ' inválido.');
+        // CST oficial que o gerador ainda nao monta (50 a 98): mensagem clara, nao 'invalido'
+        const of = tabela('cst_pis_cofins').itens.find(i => i.codigo === cst);
+        if (of) erros.push('Produto fiscal "' + nomeProd + '": ' + nome + ' CST ' + cst + ' — ' + of.descricao + ' ainda não é gerado pelo sistema.');
+        else erros.push('Produto fiscal "' + nomeProd + '": ' + nome + ' CST ' + cst + ' inválido.');
         return '';
     }
     // IBS/CBS (so Regime Normal; MEI nao informa; Simples sem opcao pelo regime regular nao exige gIBSCBS)
@@ -175,7 +179,7 @@
         if (!linhas.length) add('O pedido não tem peças para a NF-e.');
         FE.validarNfe(nfe, regime).forEach(add);
         if (!crt) add('Regime tributário não informado: escolha o regime em Dados fiscais da empresa.');
-        if (nfe.finalidade !== '1') add('Só a finalidade "1 — Normal" é gerada por enquanto.');
+        { const pf = FE.pendenciaFinalidade(nfe.finalidade); if (pf) add(pf); }
         if (!nfe.natureza_operacao) add('Dados da emissão: informe a natureza da operação.');
 
         const numeroNf = Number(arg.numero), serieN = Number(arg.serie);
@@ -204,11 +208,16 @@
         }
 
         const pag = arg.pagamento || {};
-        if (!TPAG.some(o => o.v === t(pag.tPag))) add('Forma de pagamento: escolha uma opção.');
+        const dataEmi = dhEmi.slice(0, 10);
+        if (!codigoValeEm('tpag', t(pag.tPag), dataEmi)) add('Forma de pagamento: escolha uma opção.');
+        else if (!TPAG_SUPORTADOS.includes(t(pag.tPag))) {
+            const it = tabela('tpag').itens.find(i => i.codigo === t(pag.tPag));
+            add('Forma de pagamento ' + t(pag.tPag) + ' \u2014 ' + (it ? it.descricao : '') + ' ainda n\u00e3o \u00e9 gerada pelo sistema.');
+        }
         else if (t(pag.tPag) === '99' && (t(pag.xPag).length < 2 || t(pag.xPag).length > 60)) add('Forma de pagamento "Outros": descreva o meio de pagamento (2 a 60 caracteres).');
         if (pag.indPag != null && t(pag.indPag) !== '' && !['0', '1'].includes(t(pag.indPag))) add('Forma de pagamento: indicador (à vista/a prazo) inválido.');
         const modFrete = t(arg.frete && arg.frete.modFrete) || '9';
-        if (!MOD_FRETE.some(o => o.v === modFrete)) add('Frete: escolha uma opção.');
+        if (!codigoValeEm('mod_frete', modFrete, dataEmi)) add('Frete: escolha uma opção.');
 
         const ibge = soDig(dados.municipio_ibge);
         const ufEmp = t(dados.uf).toUpperCase(), ufDest = t(dest.uf).toUpperCase();
@@ -304,7 +313,7 @@
         return { ok: true, xml, chave: ch };
     }
 
-    const api = { dv, chave, novoCnf, dataHora, montar, tipoSvc, TPEMIS_SVC, TPAG, MOD_FRETE, IND_PRES, HOMOLOG_XNOME, esc, txt };
+    const api = { dv, chave, novoCnf, dataHora, montar, tipoSvc, TPEMIS_SVC, TPAG, TPAG_SUPORTADOS, MOD_FRETE, IND_PRES, HOMOLOG_XNOME, esc, txt };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     raiz.NfeXmlCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);

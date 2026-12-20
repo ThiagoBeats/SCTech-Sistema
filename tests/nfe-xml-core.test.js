@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const X = require('../js/nfe-xml-core.js');
+require('./tabelas-fiscais-teste.js').registrarTabelasDeTeste();
 const N = require('../js/nota-pedido-core.js');
 const P = require('../js/produtos-fiscais-core.js');
 const { validar } = require('../servidor/nfe-xsd');
@@ -92,6 +93,8 @@ test('novoCnf: 8 digitos, deterministico, nunca igual ao nNF', () => {
 test('tabelas do XSD: indPres, modFrete e tPag', () => {
     assert.deepStrictEqual(X.IND_PRES.map(o => o.v), ['0', '1', '2', '3', '4', '5', '9']);
     assert.deepStrictEqual(X.MOD_FRETE.map(o => o.v), ['0', '1', '2', '3', '4', '9']);
+    assert.deepStrictEqual(X.TPAG.map(o => o.v), require('../js/tabelas-fiscais/tpag.js').itens.map(i => i.codigo));
+    assert.deepStrictEqual(X.MOD_FRETE.map(o => o.v), require('../js/tabelas-fiscais/mod_frete.js').itens.map(i => i.codigo));
     assert.ok(X.TPAG.some(o => o.v === '01') && X.TPAG.some(o => o.v === '17') && X.TPAG.some(o => o.v === '99'));
 });
 
@@ -284,7 +287,7 @@ test('Regime Normal exige CST/cClassTrib do IBS/CBS, aliquotas e indPres', () =>
     const semPres = gerar(empresa('normal', item, { nfe: { natureza_operacao: 'Venda', emite: true, trib: { p_cbs: '0,9', p_ibs_uf: '0,1', p_ibs_mun: '0' } } })).r;
     assert.strictEqual(semPres.ok, false);
     assert.ok(semPres.erros.some(m => /indPres/.test(m)));
-    const naoSup = gerar(empresa('normal', base({ icms_cod: '00', icms_aliq: '18', ibscbs_cst: '200', cclasstrib: '200001' }))).r;
+    const naoSup = gerar(empresa('normal', base({ icms_cod: '00', icms_aliq: '18', ibscbs_cst: '200', cclasstrib: '200002' }))).r;
     assert.strictEqual(naoSup.ok, false);
     assert.ok(naoSup.erros.some(m => /CST 200 do IBS\/CBS/.test(m)));
 });
@@ -320,7 +323,7 @@ test('grupos de impostos suportados passam no XSD oficial', async () => {
         ['normal', { icms_cod: '41', ibscbs_cst: '000', cclasstrib: '000001' }],
         ['normal', { icms_cod: '60', ibscbs_cst: '000', cclasstrib: '000001' }],
         ['normal', { icms_cod: '90', icms_aliq: '12', ibscbs_cst: '000', cclasstrib: '000001' }],
-        ['normal', { icms_cod: '00', icms_aliq: '18', ibscbs_cst: '010', cclasstrib: '000001', ipi: { usa: true, cst: '99', enq: '999', aliq: '10' } }]
+        ['normal', { icms_cod: '00', icms_aliq: '18', ibscbs_cst: '010', cclasstrib: '010999', ipi: { usa: true, cst: '99', enq: '999', aliq: '10' } }]
     ];
     for (const [regime, extra] of casos) {
         const item = base(Object.assign({ cativ_sn: '01' }, extra));
@@ -476,4 +479,37 @@ test('NfeXmlCore.tipoSvc(uf) == nfe-ws.contingencia(uf) nas 27 UFs', () => {
     const ufs = Object.keys(require('../js/nfe-evento-core.js').UF_COD);
     assert.strictEqual(ufs.length, 27);
     ufs.forEach(uf => assert.strictEqual(X.tipoSvc(uf), NfeWs.contingencia(uf), uf));
+});
+
+test('finalidade diferente de 1 bloqueia com a mensagem das tabelas', () => {
+    const FE = require('../js/fiscal-empresa-core.js');
+    for (const c of ['2', '3', '4', '5', '6']) {
+        const emp = empresa('simples', base()); emp.nfe.finalidade = c;
+        const r = gerar(emp).r;
+        assert.strictEqual(r.ok, false);
+        assert.ok(r.erros.includes(FE.pendenciaFinalidade(c)), c);
+    }
+});
+
+test('tPag: os do sistema continuam; 20-24 e 91 existem na tabela mas bloqueiam ate a parte 4', () => {
+    const emp = empresa('simples', base());
+    const tab = require('../js/tabelas-fiscais/tpag.js').itens;
+    for (const c of X.TPAG_SUPORTADOS) assert.strictEqual(gerar(emp, { pagamento: { tPag: c, xPag: 'Permuta' } }).r.ok, true, c);
+    for (const c of ['20', '21', '22', '23', '24', '91']) {
+        const it = tab.find(i => i.codigo === c);
+        const r = gerar(emp, { pagamento: { tPag: c } }).r;
+        assert.strictEqual(r.ok, false, c);
+        assert.ok(r.erros.includes('Forma de pagamento ' + c + ' — ' + it.descricao + ' ainda não é gerada pelo sistema.'), c);
+    }
+    assert.ok(gerar(emp, { pagamento: { tPag: '06' } }).r.erros.some(m => /escolha uma opção/.test(m)));
+});
+
+test('PIS/COFINS CST oficial ainda nao gerado (50 a 98): mensagem clara, nao "invalido"', () => {
+    const g = gerar(empresa('simples', base({ pis_cst: '50', cofins_cst: '70' })));
+    assert.strictEqual(g.r.ok, false);
+    const pis = g.r.erros.find(e => /PIS CST 50/.test(e));
+    const cof = g.r.erros.find(e => /COFINS CST 70/.test(e));
+    assert.ok(/ — .+ ainda não é gerado pelo sistema\.$/.test(pis), pis);
+    assert.ok(/ainda não é gerado pelo sistema\.$/.test(cof), cof);
+    assert.ok(!g.r.erros.some(e => /inválido/.test(e)));
 });

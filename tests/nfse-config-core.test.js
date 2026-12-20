@@ -267,3 +267,21 @@ test('aliquotaEstimada: ME-EPP usa p_sn; nao optante soma fed+est+mun; MEI = 0; 
     // MEI e ME-EPP ignoram os campos do outro regime
     assert.strictEqual(N.aliquotaEstimada(com('3', '1', '1', { tot_trib: tt({ p_sn: 6, fed: 9, est: 9, mun: 9 }) })), 6);
 });
+
+test('COD_UF vem da tabela oficial uf (campo ibge)', () => {
+    const uf = require('../js/tabelas-fiscais/uf.js').itens;
+    assert.deepStrictEqual(N.COD_UF, Object.fromEntries(uf.map(i => [i.codigo, i.ibge])));
+});
+
+test('sem a tabela uf a validacao da NFS-e reclama em vez de ficar aberta', () => {
+    const cam = require.resolve('../js/tabelas-fiscais/uf.js'), cfg = require.resolve('../js/nfse-config-core.js');
+    const guardado = require.cache[cam];
+    require.cache[cam] = { id: cam, filename: cam, loaded: true, exports: { itens: [] }, children: [], paths: [] };
+    delete require.cache[cfg];
+    try {
+        const M = require('../js/nfse-config-core.js');
+        assert.deepStrictEqual(M.COD_UF, {});
+        const txt = M.validar(completa({ municipio_ibge: '1234567', uf: 'PR' }), { certificado: CERT, hoje: '2026-12-01' }).faltando.join('\n');
+        assert.match(txt, /Não foi possível carregar a tabela UF\. Recarregue a página\./);
+    } finally { require.cache[cam] = guardado; delete require.cache[cfg]; }
+});

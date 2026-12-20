@@ -1,7 +1,9 @@
 // Configurar NF-e > Gerenciar produtos fiscais. Relogio fixo: 17/12/2026. Sem rede real.
 // Os codigos fiscais abaixo sao so dados de teste (NCM 63039200 etc.), nao recomendacao fiscal.
 const { test, expect } = require('@playwright/test');
-const { entrar } = require('./ajuda.js');
+const path = require('path');
+const { entrar, escolherFiscal } = require('./ajuda.js');
+const PF = require(path.join(process.env.TESTDIR || __dirname, '../../js/produtos-fiscais-core.js'));
 
 const BASE = process.env.BASE || 'http://localhost:8131';
 const HOJE = new Date(2026, 11, 17, 10, 0, 0);
@@ -39,13 +41,13 @@ const empresa = page => page.evaluate(() => JSON.parse(localStorage.getItem('sc_
 const linha = (page, nome) => page.locator('#pf-lista tbody tr', { has: page.locator('strong', { hasText: new RegExp('^' + nome + '$') }) });
 async function preencherCortina(page) {
     await page.locator('#pf-unidade').fill('UN');
-    await page.locator('#pf-ncm').fill('63039200');
-    await page.locator('#pf-origem').selectOption('0');
-    await page.locator('#pf-cfop-int').fill('5102');
-    await page.locator('#pf-cfop-ext').fill('6102');
-    await page.locator('#pf-icms-cod').selectOption('102');
-    await page.locator('#pf-pis-cst').selectOption('49');
-    await page.locator('#pf-cofins-cst').selectOption('49');
+    await escolherFiscal(page, 'pf-ncm', '63039200');
+    await escolherFiscal(page, 'pf-origem', '0');
+    await escolherFiscal(page, 'pf-cfop-int', '5102');
+    await escolherFiscal(page, 'pf-cfop-ext', '6102');
+    await escolherFiscal(page, 'pf-icms-cod', '102');
+    await escolherFiscal(page, 'pf-pis-cst', '49');
+    await escolherFiscal(page, 'pf-cofins-cst', '49');
     if (await page.locator('#pf-cativ-sn').count()) await page.locator('#pf-cativ-sn').selectOption('01');   // so no Simples/MEI
 }
 
@@ -82,7 +84,7 @@ test('resumo, lista automatica, preencher, conferir, mudar NCM volta, sem duplic
     expect(c.ncm).toBe('63039200');
 
     // mudar o NCM tira o conferido
-    await page.locator('#pf-ncm').fill('63039100');
+    await escolherFiscal(page, 'pf-ncm', '63039100');
     await expect(page.locator('#pf-conferido')).not.toBeChecked();
     await page.locator('#pf-salvar').click();
     await expect(linha(page, 'Cortina sob medida')).toContainText('⏳ Falta conferir');
@@ -106,24 +108,26 @@ test('CSOSN 101 pede o credito, 201 mostra o aviso de ST; regime normal usa a ta
     await abrir(page);
     await gerenciar(page);
     await linha(page, 'Cortina sob medida').getByRole('button', { name: 'Editar' }).click();
-    await expect(page.locator('#pf-icms-cod option').first()).toHaveText('Escolha…');
-    await expect(page.locator('#pf-icms-cod option[value="101"]')).toHaveCount(1);
-    await expect(page.locator('#pf-icms-cod option[value="00"]')).toHaveCount(0);
+    await expect(page.locator('label[for="pf-icms-cod-busca"]')).toHaveText('CSOSN do ICMS');
+    await expect(page.locator('#pf-icms-cod')).toHaveValue('');
+    await page.locator('#pf-icms-cod-busca').click();
+    await expect(page.locator('#pf-icms-cod-lista .sf-op .sf-cod').first()).toHaveText('101');   // so a tabela CSOSN (Simples)
+    await expect(page.locator('#pf-icms-cod-lista .sf-op .sf-cod', { hasText: /^00$/ })).toHaveCount(0);
     await expect(page.locator('#pf-cred-sn')).toHaveCount(0);
-    await page.locator('#pf-icms-cod').selectOption('101');
+    await escolherFiscal(page, 'pf-icms-cod', '101');
     await expect(page.locator('#pf-cred-sn')).toBeVisible();
     await expect(page.locator('#pf-pendencias')).toContainText('crédito');
-    await page.locator('#pf-icms-cod').selectOption('201');
+    await escolherFiscal(page, 'pf-icms-cod', '201');
     await expect(page.locator('#pf-aviso-st')).toHaveText('Os valores da substituição tributária são informados na emissão.');
-    await page.locator('#pf-icms-cod').selectOption('102');
+    await escolherFiscal(page, 'pf-icms-cod', '102');
     await expect(page.locator('#pf-aviso-st')).toHaveCount(0);
     await expect(page.locator('#pf-cred-sn')).toHaveCount(0);
     // PIS 01 pede a aliquota; IPI so com a caixa
-    await page.locator('#pf-pis-cst').selectOption('01');
+    await escolherFiscal(page, 'pf-pis-cst', '01');
     await expect(page.locator('#pf-pis-aliq')).toBeVisible();
     await expect(page.locator('#pf-ipi-cst')).toHaveCount(0);
     await page.locator('#pf-ipi-usa').check();
-    await expect(page.locator('#pf-ipi-cst')).toBeVisible();
+    await expect(page.locator('#pf-ipi-cst-busca')).toBeVisible();
     await expect(page.locator('#pf-ipi-enq')).toBeVisible();
 });
 
@@ -131,13 +135,14 @@ test('regime normal mostra a tabela CST; sem regime o produto fica pendente com 
     await abrir(page, { sc_empresa: EMPRESA({ regime: 'normal' }) });
     await gerenciar(page);
     await linha(page, 'Cortina sob medida').getByRole('button', { name: 'Editar' }).click();
-    await expect(page.locator('label[for="pf-icms-cod"]')).toHaveText('CST do ICMS');
-    await expect(page.locator('#pf-icms-cod option[value="00"]')).toHaveCount(1);
-    await expect(page.locator('#pf-icms-cod option[value="102"]')).toHaveCount(0);
-    await page.locator('#pf-icms-cod').selectOption('20');
+    await expect(page.locator('label[for="pf-icms-cod-busca"]')).toHaveText('CST do ICMS');
+    await page.locator('#pf-icms-cod-busca').click();
+    await expect(page.locator('#pf-icms-cod-lista .sf-op .sf-cod', { hasText: /^00$/ })).toHaveCount(1);
+    await expect(page.locator('#pf-icms-cod-lista .sf-op .sf-cod', { hasText: /^102$/ })).toHaveCount(0);
+    await escolherFiscal(page, 'pf-icms-cod', '20');
     await expect(page.locator('#pf-icms-aliq')).toBeVisible();
     await expect(page.locator('#pf-icms-red')).toBeVisible();
-    await page.locator('#pf-icms-cod').selectOption('10');
+    await escolherFiscal(page, 'pf-icms-cod', '10');
     await expect(page.locator('#pf-aviso-st')).toBeVisible();
 });
 
@@ -241,4 +246,127 @@ test('conferido some quando o regime muda de Simples para Normal (o CSOSN antigo
     await page.reload();
     await gerenciar(page);
     await expect(linha(page, 'Cortina sob medida')).toContainText('⚠ Pendente');
+});
+
+// ---------- seletores com as tabelas oficiais ----------
+// NCM falso e pequeno (com um codigo que deixou de valer em 30/06/2026), no lugar do arquivo de 4 MB
+const NCM_FALSO = `(function (r, d) { r.TabelasFiscais = r.TabelasFiscais || {}; r.TabelasFiscais['ncm'] = d; })(self, {"meta":{"nome":"ncm","titulo":"NCM","vigente_em":"2026-12-01","gerado_em":"2026-12-01","total":3},"itens":[
+{"codigo":"63039200","descricao":"Cortinas de fibras sinteticas"},{"codigo":"63039100","descricao":"Cortinas de algodao <b>&"},{"codigo":"99999999","descricao":"Codigo antigo","fim":"2026-06-30"}]});`;
+const ncmFalso = page => page.route('**/js/tabelas-fiscais/ncm.js*', r => r.fulfill({ contentType: 'application/javascript', body: NCM_FALSO }));
+const cortinaConferida = (extra, regime) => {
+    const it = PF.normalizarItem(Object.assign({ id: 'cortina', tipo: 'cortina', nome: 'Cortina sob medida', descricao: 'Cortina sob medida', unidade: 'UN', ncm: '63039200', origem: '0',
+        cfop_interno: '5102', cfop_externo: '6102', icms_cod: '102', pis_cst: '49', cofins_cst: '49', cativ_sn: '01' }, extra));
+    return { itens: [PF.conferir(it, 'Contador', new Date(2026, 11, 1))] };   // sem estado/regime: so grava a conferencia (a validacao e da tela)
+};
+
+test('escolher NCM (por descricao), CFOP e CST pelo seletor: so o codigo e gravado; texto da tabela e escapado', async ({ page }) => {
+    await ncmFalso(page);
+    await abrir(page);
+    await gerenciar(page);
+    await linha(page, 'Cortina sob medida').getByRole('button', { name: 'Editar' }).click();
+    await page.locator('#pf-ncm-busca').fill('algodao');
+    await expect(page.locator('#pf-ncm-lista .sf-op')).toHaveCount(1);
+    await expect(page.locator('#pf-ncm-lista .sf-op')).toContainText('Cortinas de algodao <b>&');   // escapado: aparece como texto
+    await page.locator('#pf-ncm-lista .sf-op').click();
+    await expect(page.locator('#pf-ncm')).toHaveValue('63039100');
+    await expect(page.locator('#pf-ncm-atual')).toContainText('63039100 — Cortinas de algodao');
+    // CFOP dentro do estado so oferece 5xxx; fora do estado, 6xxx (o validador exige saida)
+    await page.locator('#pf-cfop-int-busca').fill('6');
+    await expect(page.locator('#pf-cfop-int-lista .sf-msg')).toHaveText('Nenhum resultado');   // 6xxx nao e dentro do estado
+    await page.locator('#pf-cfop-int-busca').fill('1');
+    await expect(page.locator('#pf-cfop-int-lista .sf-msg')).toHaveText('Nenhum resultado');   // 1xxx e entrada
+    await page.locator('#pf-cfop-int-busca').fill('5');
+    await expect(page.locator('#pf-cfop-int-lista .sf-op .sf-cod').first()).toHaveText(/^5/);
+    await page.locator('#pf-cfop-ext-busca').fill('5');
+    await expect(page.locator('#pf-cfop-ext-lista .sf-msg')).toHaveText('Nenhum resultado');   // 5xxx nao e fora do estado
+    await page.locator('#pf-cfop-ext-busca').fill('2');
+    await expect(page.locator('#pf-cfop-ext-lista .sf-msg')).toHaveText('Nenhum resultado');   // 2xxx e entrada
+    await page.locator('#pf-cfop-ext-busca').fill('6');
+    await expect(page.locator('#pf-cfop-ext-lista .sf-op .sf-cod').first()).toHaveText(/^6/);
+    await escolherFiscal(page, 'pf-cfop-int', '5102');
+    await escolherFiscal(page, 'pf-cfop-ext', '6102');
+    await expect(page.locator('#pf-pendencias')).not.toContainText('CFOP');
+    await escolherFiscal(page, 'pf-origem', '0');
+    await escolherFiscal(page, 'pf-icms-cod', '102');
+    await escolherFiscal(page, 'pf-pis-cst', '49');
+    await escolherFiscal(page, 'pf-cofins-cst', '49');
+    await page.locator('#pf-unidade').fill('UN');
+    await page.locator('#pf-cativ-sn').selectOption('01');
+    await expect(page.locator('#pf-pendencias')).toHaveCount(0);
+    await page.locator('#pf-conferido').check();
+    await page.locator('#pf-salvar').click();
+    await expect(linha(page, 'Cortina sob medida')).toContainText('✔ Conferido');
+    const c = (await empresa(page)).produtos_fiscais.itens.find(i => i.id === 'cortina');
+    expect([c.ncm, c.cfop_interno, c.cfop_externo, c.origem, c.icms_cod]).toEqual(['63039100', '5102', '6102', '0', '102']);
+});
+
+test('cClassTrib: lista so os do CST do IBS/CBS liberados na NF-e; trocar o CST remonta a lista sem trocar o codigo', async ({ page }) => {
+    await ncmFalso(page);
+    await abrir(page, { sc_empresa: EMPRESA({ regime: 'normal' }) });
+    await gerenciar(page);
+    await linha(page, 'Cortina sob medida').getByRole('button', { name: 'Editar' }).click();
+    await page.locator('#pf-cclasstrib-busca').click();
+    await expect(page.locator('#pf-cclasstrib-lista .sf-msg')).toHaveText('Nenhum resultado');   // sem CST escolhido nao ha o que oferecer
+    await escolherFiscal(page, 'pf-ibs-cst', '000');
+    await page.locator('#pf-cclasstrib-busca').click();
+    await expect(page.locator('#pf-cclasstrib-lista .sf-op .sf-cod').first()).toHaveText('000001');
+    const todos = await page.locator('#pf-cclasstrib-lista .sf-op .sf-cod').allTextContents();
+    expect(todos.every(x => x.startsWith('000'))).toBe(true);
+    await escolherFiscal(page, 'pf-cclasstrib', '000001');
+    await expect(page.locator('#pf-pendencias')).not.toContainText('cClassTrib 000001');
+    await escolherFiscal(page, 'pf-ibs-cst', '410');
+    await expect(page.locator('#pf-cclasstrib')).toHaveValue('000001');   // o codigo escolhido nao e trocado sozinho
+    await expect(page.locator('#pf-pendencias')).toContainText('cClassTrib 000001 não pertence ao CST 410.');
+    await page.locator('#pf-cclasstrib-busca').click();
+    const outros = await page.locator('#pf-cclasstrib-lista .sf-op .sf-cod').allTextContents();
+    expect(outros.length).toBeGreaterThan(0);
+    expect(outros.every(x => x.startsWith('410'))).toBe(true);
+    // cClassTrib que a NF-e nao aceita (ind_nfe = 0) nao e oferecido, mas se estiver gravado a pendencia explica
+    await escolherFiscal(page, 'pf-ibs-cst', '200');
+    await page.locator('#pf-cclasstrib-busca').fill('200001');
+    await expect(page.locator('#pf-cclasstrib-lista .sf-msg')).toHaveText('Nenhum resultado');
+});
+
+test('conferido com NCM que deixou de valer: aparece pendente com a mensagem e o codigo nao muda', async ({ page }) => {
+    await ncmFalso(page);
+    await abrir(page, { sc_empresa: EMPRESA({ produtos_fiscais: cortinaConferida({ ncm: '99999999' }) }) });
+    await gerenciar(page);
+    await expect(linha(page, 'Cortina sob medida')).toContainText('⚠ Pendente');
+    await expect(linha(page, 'Cortina sob medida')).toContainText('99999999');
+    await linha(page, 'Cortina sob medida').getByRole('button', { name: 'Editar' }).click();
+    await expect(page.locator('#pf-pendencias')).toContainText('NCM 99999999 deixou de valer em 30/06/2026.');
+    await expect(page.locator('#pf-ncm')).toHaveValue('99999999');
+    await expect(page.locator('#pf-conferido')).toHaveCount(0);
+    expect((await empresa(page)).produtos_fiscais.itens[0].ncm).toBe('99999999');
+});
+
+test('NCM com pontos gravado antes continua conferido (assinatura pelo codigo normalizado)', async ({ page }) => {
+    await ncmFalso(page);
+    const est = cortinaConferida({ ncm: '63039200' });
+    est.itens[0].ncm = '6303.92.00';
+    await abrir(page, { sc_empresa: EMPRESA({ produtos_fiscais: est }) });
+    await gerenciar(page);
+    await expect(linha(page, 'Cortina sob medida')).toContainText('✔ Conferido');
+    await expect(linha(page, 'Cortina sob medida')).toContainText('63039200');
+});
+
+test('tabela que nao carrega: uma unica mensagem, nada de codigo inexistente', async ({ page }) => {
+    await page.route('**/js/tabelas-fiscais/ncm.js*', r => r.abort());
+    await abrir(page, { sc_empresa: EMPRESA({ produtos_fiscais: cortinaConferida({}) }) });
+    await gerenciar(page);
+    await expect(page.locator('#pf-aviso-tabelas')).toHaveText('Não foi possível carregar a tabela NCM. Recarregue a página.');
+    await expect(linha(page, 'Cortina sob medida')).toContainText('⚠ Pendente');
+    await linha(page, 'Cortina sob medida').getByRole('button', { name: 'Editar' }).click();
+    await expect(page.locator('#pf-pendencias li')).toHaveText(['Não foi possível carregar a tabela NCM. Recarregue a página.']);
+    await expect(page.locator('#pf-pendencias')).not.toContainText('não existe');
+});
+
+test('enquanto as tabelas carregam aparece o aviso de carregando', async ({ page }) => {
+    await page.route('**/js/tabelas-fiscais/ncm.js*', async r => { await new Promise(ok => setTimeout(ok, 800)); await r.fulfill({ contentType: 'application/javascript', body: NCM_FALSO }); });
+    await abrir(page);
+    await page.locator('#fis-abrir-nfe').click();
+    await page.locator('#nfe-gerenciar-produtos').click();
+    await expect(page.locator('#pf-carregando')).toHaveText('Carregando tabelas fiscais…');
+    await expect(page.locator('#pf-lista tbody tr')).toHaveCount(3);
+    await expect(page.locator('#pf-carregando')).toHaveCount(0);
 });

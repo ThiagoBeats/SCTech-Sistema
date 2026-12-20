@@ -60,4 +60,14 @@ async function acoesDaLinha(page, escopo) {
     return nomes;
 }
 
-module.exports = { entrar, abrirMenuAcoes, acaoMenu, abrirLancamentos, linhasLanc, acaoLanc, acoesDaLinha };
+// Escolhe um codigo num seletor fiscal (SeletorFiscal): digita na busca (#<id>-busca) e confirma com Enter; o valor fica no hidden #<id>.
+async function escolherFiscal(page, id, codigo) {
+    const busca = page.locator('#' + id + '-busca');
+    await busca.fill(codigo);
+    await page.locator('#' + id + '-lista .sf-op').first().waitFor();
+    await page.waitForFunction(([i, c]) => { const o = document.querySelector('#' + i + '-lista .sf-op .sf-cod'); return o && o.textContent === c; }, [id, codigo]);
+    await busca.press('Enter');
+    await page.waitForFunction(([i, c]) => document.getElementById(i).value === c, [id, codigo]);
+}
+
+module.exports = { escolherFiscal, entrar, abrirMenuAcoes, acaoMenu, abrirLancamentos, linhasLanc, acaoLanc, acoesDaLinha };
