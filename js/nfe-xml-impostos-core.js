@@ -87,11 +87,11 @@
 
     // ---------- textos do XML (Latin-1, sem espaco nas pontas) ----------
     // O XSD restringe os textos a Latin-1 (U+0020..U+00FF) sem espaco nas pontas (TString): troca o que sai disso por equivalentes simples.
-    const MAPA = { '—': '-', '–': '-', '−': '-', '‘': "'", '’': "'", '“': '"', '”': '"', '…': '...', '€': 'EUR', '•': '-', ' ': ' ' };
+    const MAPA = { '\u2014': '-', '\u2013': '-', '\u2212': '-', '\u2018': "'", '\u2019': "'", '\u201C': '"', '\u201D': '"', '\u2026': '...', '\u20AC': 'EUR', '\u2022': '-', '\u00A0': ' ' };
     const txt = s => String(s == null ? '' : s)
-        .replace(/[—–−‘’“”…€• ]/g, c => MAPA[c])
+        .replace(/[\u2014\u2013\u2212\u2018\u2019\u201C\u201D\u2026\u20AC\u2022\u00A0]/g, c => MAPA[c])
         .replace(/[\r\n\t]+/g, ' ')
-        .replace(/[^ -~ -ÿ]/gu, c => c.normalize('NFD').replace(/[^ -~ -ÿ]/gu, '') || '?')
+        .replace(/[^\u0020-\u007E\u00A0-\u00FF]/gu, c => c.normalize('NFD').replace(/[^\u0020-\u007E\u00A0-\u00FF]/gu, '') || '?')
         .replace(/ {2,}/g, ' ').trim();
     const escTxt = s => String(s == null ? '' : s)
         .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '')

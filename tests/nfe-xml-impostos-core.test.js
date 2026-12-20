@@ -339,3 +339,23 @@ test('nota completa: IPI, ST, DIFAL e infAdProd no det, na ordem do XSD', async 
     const sem = gerar(empresa('simples', base())).r.xml;
     assert.ok(!sem.includes('infAdProd'));
 });
+
+test('prod: sem qTrib no cálculo cai para a quantidade comercial (só ocorre fora do montar, que exige cálculo sem erro)', () => {
+    const x = I.prodXml(LINHA, PROD, { prod: {} }, 1);
+    assert.ok(x.includes('<qTrib>4.0000</qTrib><vUnTrib>250.0000000000</vUnTrib>'), x);
+});
+
+test('prod: indEscala e CNPJFab não saem sem CEST', () => {
+    const x = I.prodXml(LINHA, Object.assign({}, PROD, { ind_escala: 'S', cnpj_fab: '11222333000181' }), { qTrib: 4, prod: {} }, 1);
+    assert.ok(!/<CEST>|<indEscala>|<CNPJFab>/.test(x), x);
+    const com = I.prodXml(LINHA, Object.assign({}, PROD, { cest: '0100100', ind_escala: 'S', cnpj_fab: '11222333000181' }), { qTrib: 4, prod: {} }, 1);
+    assert.ok(com.includes('<CEST>0100100</CEST><indEscala>S</indEscala><CNPJFab>11222333000181</CNPJFab>'), com);
+});
+
+test('IE do destinatário sem dígitos (abc) bloqueia a nota com a mensagem exata', () => {
+    const dest = Object.assign({}, require('./nfe-xsd-ajuda.js').DEST, { ie: 'abc' });
+    const r = gerar(empresa('simples', base()), { destinatario: dest }).r;
+    assert.strictEqual(r.ok, false);
+    assert.ok(r.erros.includes('Destinatário: inscrição estadual inválida.'), JSON.stringify(r.erros));
+    assert.ok(r.erros.includes('Produto fiscal "Cortina": A inscrição estadual do destinatário deve ser vazia, ISENTO ou ter números.'), JSON.stringify(r.erros));
+});
