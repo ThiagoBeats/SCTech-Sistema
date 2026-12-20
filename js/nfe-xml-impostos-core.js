@@ -85,5 +85,82 @@
         return r.erros.length ? r : { xml: '<ICMS>' + r.xml + '</ICMS>', erros: [] };
     }
 
-    return { grupoXml, icmsXml };
+    // ---------- textos do XML (Latin-1, sem espaco nas pontas) ----------
+    // O XSD restringe os textos a Latin-1 (U+0020..U+00FF) sem espaco nas pontas (TString): troca o que sai disso por equivalentes simples.
+    const MAPA = { '—': '-', '–': '-', '−': '-', '‘': "'", '’': "'", '“': '"', '”': '"', '…': '...', '€': 'EUR', '•': '-', ' ': ' ' };
+    const txt = s => String(s == null ? '' : s)
+        .replace(/[—–−‘’“”…€• ]/g, c => MAPA[c])
+        .replace(/[\r\n\t]+/g, ' ')
+        .replace(/[^ -~ -ÿ]/gu, c => c.normalize('NFD').replace(/[^ -~ -ÿ]/gu, '') || '?')
+        .replace(/ {2,}/g, ' ').trim();
+    const escTxt = s => String(s == null ? '' : s)
+        .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '')
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const el = (n, v) => '<' + n + '>' + escTxt(v) + '</' + n + '>';
+    const dec2 = c => Math.floor(Math.abs(c) / 100) + '.' + String(Math.abs(c) % 100).padStart(2, '0');
+    const t = v => String(v == null ? '' : v).trim();
+
+    // ---------- IPI ----------
+    // calculoIpi: resultado de NfeCalculoCore.calcularIpi ({ grupo, valores, erros }). <IPI> = CNPJProd?, cSelo?, qSelo?, cEnq, IPITrib|IPINT.
+    function ipiXml(calculo) {
+        if (!calculo || !calculo.grupo) return { xml: '', erros: [erro('grupo_desconhecido', 'IPI', 'IPI: grupo não escolhido.')] };
+        if (calculo.erros && calculo.erros.length) return { xml: '', erros: calculo.erros };
+        const v = calculo.valores || {};
+        if (!tem(v.cEnq)) return { xml: '', erros: [erro('campo_obrigatorio', 'cEnq', 'IPI: o campo cEnq é obrigatório no grupo IPI.')] };
+        const r = grupoXml(calculo.grupo, v);
+        if (r.erros.length) return r;
+        const cab = (tem(v.CNPJProd) ? el('CNPJProd', v.CNPJProd) : '') + (tem(v.cSelo) ? el('cSelo', v.cSelo) : '')
+            + (tem(v.qSelo) ? el('qSelo', v.qSelo) : '') + el('cEnq', v.cEnq);
+        return { xml: '<IPI>' + cab + r.xml + '</IPI>', erros: [] };
+    }
+
+    // ---------- PIS / COFINS ----------
+    // nome: 'PIS'|'COFINS'; calculo: { grupo, valores } de calcularItem (pis / cofins)
+    function pisCofinsXml(nome, calculo) {
+        if (!calculo || !calculo.grupo) return { xml: '', erros: [erro('grupo_desconhecido', nome, nome + ': grupo não escolhido.')] };
+        if (calculo.erros && calculo.erros.length) return { xml: '', erros: calculo.erros };
+        const r = grupoXml(calculo.grupo, calculo.valores);
+        return r.erros.length ? r : { xml: '<' + nome + '>' + r.xml + '</' + nome + '>', erros: [] };
+    }
+    // nome: 'PISST'|'COFINSST'; valores: { valores } de calcularItem (pisst / cofinsst). Sem valores = item sem ST (xml vazio).
+    function stXml(nome, valores) {
+        if (!valores || !Object.keys(valores).length) return { xml: '', erros: [] };
+        return grupoXml(nome, valores);
+    }
+    // valores de calcularItem (ufdest). Sem valores = operacao sem DIFAL (xml vazio).
+    function ufDestXml(valores) {
+        if (!valores || !Object.keys(valores).length) return { xml: '', erros: [] };
+        return grupoXml('ICMSUFDest', valores);
+    }
+
+    // ---------- det/prod ----------
+    // l: linha da nota (valor, desconto, frete, seguro, outros em centavos; quantidade; cfop; descricao); p: produto fiscal;
+    // calculo: resultado de NfeCalculoCore.calcularItem (qTrib, prod.cBenef, prod.gCred); crt: 1|2|3.
+    // Ordem do XSD: cProd, cEAN, cBarra?, xProd, NCM, NVE*, [CEST, indEscala?, CNPJFab?], cBenef?, gCred*, EXTIPI?, CFOP, uCom, qCom, vUnCom,
+    // vProd, cEANTrib, uTrib, qTrib, vUnTrib, vFrete?, vSeg?, vDesc?, vOutro?, indTot, cAtivSN?
+    function prodXml(l, p, calculo, crt) {
+        const c = calculo || {};
+        const q = Number(l.quantidade) || 0;
+        const qt = Number.isFinite(c.qTrib) ? c.qTrib : q;
+        const un = t(p.unidade), unT = t(p.unidade_trib) || un;
+        const gtin = t(p.gtin), gtinT = t(p.gtin_trib);
+        const eanTrib = unT === un ? (gtin || 'SEM GTIN') : (gtinT || 'SEM GTIN');
+        const vUnCom = (l.valor / 100 / q).toFixed(10), vUnTrib = (l.valor / 100 / qt).toFixed(10);
+        const nve = (Array.isArray(p.nve) ? p.nve : []).map(t).filter(Boolean);
+        const cest = t(p.cest);
+        const pr = c.prod || {};
+        const gcred = (Array.isArray(pr.gCred) ? pr.gCred : []).map(x => '<gCred>' + el('cCredPresumido', x.cCredPresumido)
+            + el('pCredPresumido', Number(x.pCredPresumido).toFixed(4)) + el('vCredPresumido', dec2(x.vCredPresumido)) + '</gCred>').join('');
+        const din = (n, v) => (Number(v) > 0 ? el(n, dec2(v)) : '');
+        return '<prod>' + el('cProd', p.id) + el('cEAN', gtin || 'SEM GTIN') + (t(p.cbarra) ? el('cBarra', t(p.cbarra)) : '')
+            + el('xProd', txt(l.descricao).slice(0, 120).trim()) + el('NCM', p.ncm) + nve.map(x => el('NVE', x)).join('')
+            + (cest ? el('CEST', cest) + (t(p.ind_escala) ? el('indEscala', t(p.ind_escala)) : '') + (t(p.cnpj_fab) ? el('CNPJFab', t(p.cnpj_fab)) : '') : '')
+            + (t(pr.cBenef) ? el('cBenef', t(pr.cBenef)) : '') + gcred + (t(p.extipi) ? el('EXTIPI', t(p.extipi)) : '')
+            + el('CFOP', l.cfop) + el('uCom', un) + el('qCom', q.toFixed(4)) + el('vUnCom', vUnCom) + el('vProd', dec2(l.valor))
+            + el('cEANTrib', eanTrib) + el('uTrib', unT) + el('qTrib', qt.toFixed(4)) + el('vUnTrib', vUnTrib)
+            + din('vFrete', l.frete) + din('vSeg', l.seguro) + din('vDesc', l.desconto) + din('vOutro', l.outros)
+            + el('indTot', '1') + (crt !== 3 && t(p.cativ_sn) ? el('cAtivSN', p.cativ_sn) : '') + '</prod>';
+    }
+
+    return { grupoXml, icmsXml, ipiXml, pisCofinsXml, stXml, ufDestXml, prodXml, txt, esc: escTxt };
 });

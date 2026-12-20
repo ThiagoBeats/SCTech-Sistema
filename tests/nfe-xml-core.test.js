@@ -143,9 +143,16 @@ test('idDest 1/2 pela UF e CFOP interno/externo; indIEDest 9 sem IE, 1 com IE, 2
     assert.ok(!/<dest>.*<IE>/.test(interno.slice(interno.indexOf('<dest>'), interno.indexOf('</dest>') + 7)));
 
     const sc = Object.assign({}, DEST, { uf: 'SC', ibge: '4205407', cep: '88010-000', cidade: 'Florianopolis' });
-    const g = gerar(emp, { destinatario: sc });
+    // consumidor final nao contribuinte em outra UF exige DIFAL (Task 5): sem ele o item vira erro
+    const semDifal = gerar(emp, { destinatario: sc }).r;
+    assert.strictEqual(semDifal.ok, false);
+    assert.ok(semDifal.erros.some(m => /informe o DIFAL para a UF de destino SC/.test(m)), JSON.stringify(semDifal.erros));
+    const comDifal = base();
+    Object.assign(comDifal.icms, { p_icms_uf_dest: '17', p_icms_inter: '12', difal_base: 'unica' });
+    const g = gerar(empresa('simples', comDifal), { destinatario: sc });
     const ext = g.r.xml;
     assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros));
+    assert.ok(/<ICMSUFDest><vBCUFDest>[\d.]+<\/vBCUFDest><pICMSUFDest>17\.0000<\/pICMSUFDest><pICMSInter>12\.00<\/pICMSInter>/.test(ext), ext);
     assert.strictEqual(val(ext, 'idDest'), '2');
     assert.strictEqual(todos(ext, 'CFOP')[0], '6102');
     await noXsd(ext, g.r.chave);
@@ -337,7 +344,7 @@ test('bloqueios do montar e parametros invalidos viram erros, sem XML', () => {
     assert.strictEqual(X.montar({}).ok, false);
 });
 
-test('pagamento: indPag e xPag (Outros) e 90 sem pagamento passam no XSD; ICMS nao suportado vira erro', async () => {
+test('pagamento: indPag e xPag (Outros) e 90 sem pagamento passam no XSD; ICMS incompleto vira erro', async () => {
     const emp = empresa('simples', base());
     const a = gerar(emp, { pagamento: { tPag: '99', xPag: 'Permuta', indPag: '1' } });
     assert.strictEqual(a.r.ok, true, JSON.stringify(a.r.erros));
@@ -346,11 +353,17 @@ test('pagamento: indPag e xPag (Outros) e 90 sem pagamento passam no XSD; ICMS n
     const b = gerar(emp, { pagamento: { tPag: '90' } });
     assert.ok(b.r.xml.includes('<tPag>90</tPag><vPag>0.00</vPag>'));
     await noXsd(b.r.xml, b.r.chave);
+    // ICMS02 (monofasico) agora e gerado; se o adRemICMS sumir depois da conferencia o calculo recusa e a nota nao sai
     const monofasico = base({ icms_cod: '02', ibscbs_cst: '000', cclasstrib: '000001' });
-    monofasico.icms.ad_rem = '1,2';   // adRemICMS e obrigatorio no grupo ICMS02
-    const c = gerar(empresa('normal', monofasico));
+    monofasico.icms.ad_rem = '1,2';
+    const empN = empresa('normal', monofasico);
+    const d = gerar(empN);
+    assert.strictEqual(d.r.ok, true, JSON.stringify(d.r.erros));
+    assert.ok(d.r.xml.includes('<ICMS02>'));
+    empN.produtos_fiscais.itens[0].icms.ad_rem = '';
+    const c = gerar(empN);
     assert.strictEqual(c.r.ok, false);
-    assert.ok(c.r.erros.some(m => /ICMS 02/.test(m)));
+    assert.ok(c.r.erros.some(m => /^Produto fiscal "Cortina": ICMS/.test(m)), JSON.stringify(c.r.erros));
 });
 
 test('IE ISENTO do emitente segue o XSD (emit/IE aceita ISENTO)', async () => {
@@ -459,12 +472,15 @@ test('tPag: os do sistema continuam; 20-24 e 91 existem na tabela mas bloqueiam 
     assert.ok(gerar(emp, { pagamento: { tPag: '06' } }).r.erros.some(m => /escolha uma opção/.test(m)));
 });
 
-test('PIS/COFINS CST oficial ainda nao gerado (50 a 98): mensagem clara, nao "invalido"', () => {
+test('PIS/COFINS CST 50 a 98 saem como Outr; erro do calculo sai com o nome do produto', async () => {
     const g = gerar(empresa('simples', base({ pis_cst: '50', cofins_cst: '70' })));
-    assert.strictEqual(g.r.ok, false);
-    const pis = g.r.erros.find(e => /PIS CST 50/.test(e));
-    const cof = g.r.erros.find(e => /COFINS CST 70/.test(e));
-    assert.ok(/ — .+ ainda não é gerado pelo sistema\.$/.test(pis), pis);
-    assert.ok(/ainda não é gerado pelo sistema\.$/.test(cof), cof);
-    assert.ok(!g.r.erros.some(e => /inválido/.test(e)));
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros));
+    assert.ok(g.r.xml.includes('<PISOutr><CST>50</CST>') && g.r.xml.includes('<COFINSOutr><CST>70</CST>'));
+    await noXsd(g.r.xml, g.r.chave);
+    // erro do calculo (aqui o CST sumiu depois da conferencia) sai com o nome do produto
+    const emp = empresa('simples', base());
+    emp.produtos_fiscais.itens[0].pis.cst = '10';
+    const ruim = gerar(emp);
+    assert.strictEqual(ruim.r.ok, false);
+    assert.ok(ruim.r.erros.some(e => /^Produto fiscal "Cortina": o CST 10 do PIS não tem grupo conhecido\.$/.test(e)), JSON.stringify(ruim.r.erros));
 });

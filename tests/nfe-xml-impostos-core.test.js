@@ -176,3 +176,166 @@ test('escolha PISST: um ramo completo passa no XSD; vBC (Opc) zero vira erro; va
     assert.deepStrictEqual(cod('PISST', { vBC: 10000, vPIS: 65 }), ['conjunto_incompleto:pPIS']);
     assert.deepStrictEqual(cod('PISST', { vBC: 10000, pPIS: 1, qBCProd: 2, vAliqProd: 1, vPIS: 65 }), ['formato:qBCProd']);
 });
+
+// ---------- Task 7: IPI, PIS/COFINS, ST, DIFAL e det/prod ----------
+const { gerar, empresa, base } = require('./nfe-xsd-ajuda.js');
+const ctxItem = { op: 10000, qTrib: 3 };
+const ipiCalc = (ipi, extra) => C.calcularIpi(Object.assign({ usa: true, cst: '50', enq: '999', tipo: 'aliq', aliq: '5' }, ipi), Object.assign({}, ctxItem, extra));
+const pc = (nome, cfg, extra) => C.calcularPisCofins(nome, cfg, Object.assign({}, ctxItem, extra));
+// troca o <IPI>/<PIS>/... da nota base valida pelo trecho gerado e confere no XSD
+async function imposto(trechoImposto) {
+    const nota = notaComIcms('<ICMS><ICMSSN102><orig>0</orig><CSOSN>102</CSOSN></ICMSSN102></ICMS>');
+    const xml = nota.xml.replace(/<imposto>.*?<\/imposto>/, () => '<imposto>' + trechoImposto + '</imposto>');
+    await noXsd(xml, nota.chave);
+}
+const ICMS102 = '<ICMS><ICMSSN102><orig>0</orig><CSOSN>102</CSOSN></ICMSSN102></ICMS>';
+const PISN = '<PIS><PISNT><CST>04</CST></PISNT></PIS>', COFN = '<COFINS><COFINSNT><CST>04</CST></COFINSNT></COFINS>';
+
+test('IPI por alíquota, por unidade, IPINT e selo/CNPJProd: XML e XSD', async () => {
+    const a = I.ipiXml(ipiCalc({}));
+    assert.deepStrictEqual(a.erros, []);
+    assert.strictEqual(a.xml, '<IPI><cEnq>999</cEnq><IPITrib><CST>50</CST><vBC>100.00</vBC><pIPI>5.0000</pIPI><vIPI>5.00</vIPI></IPITrib></IPI>');
+    const u = I.ipiXml(ipiCalc({ tipo: 'unid', aliq: '', v_unid: '1,5' }));
+    assert.strictEqual(u.xml, '<IPI><cEnq>999</cEnq><IPITrib><CST>50</CST><qUnid>3.0000</qUnid><vUnid>1.5000</vUnid><vIPI>4.50</vIPI></IPITrib></IPI>');
+    const nt = I.ipiXml(ipiCalc({ cst: '53', aliq: '' }));
+    assert.strictEqual(nt.xml, '<IPI><cEnq>999</cEnq><IPINT><CST>53</CST></IPINT></IPI>');
+    const selo = I.ipiXml(ipiCalc({ c_selo: 'AB12', q_selo: '100', cnpj_prod: '11222333000181' }));
+    assert.strictEqual(selo.xml, '<IPI><CNPJProd>11222333000181</CNPJProd><cSelo>AB12</cSelo><qSelo>100</qSelo><cEnq>999</cEnq><IPITrib><CST>50</CST><vBC>100.00</vBC><pIPI>5.0000</pIPI><vIPI>5.00</vIPI></IPITrib></IPI>');
+    for (const r of [a, u, nt, selo]) await imposto(ICMS102 + r.xml + PISN + COFN);
+});
+
+test('IPI: parte com erro não gera XML; sem grupo ou sem cEnq vira erro', () => {
+    const ruim = ipiCalc({ aliq: '' });
+    assert.ok(ruim.erros.length);
+    const r = I.ipiXml(ruim);
+    assert.strictEqual(r.xml, '');
+    assert.deepStrictEqual(r.erros, ruim.erros);
+    assert.strictEqual(I.ipiXml(null).erros[0].codigo, 'grupo_desconhecido');
+    assert.strictEqual(I.ipiXml({ grupo: 'IPINT', valores: { CST: '53' }, erros: [] }).erros[0].campo, 'cEnq');
+});
+
+test('PIS e COFINS: Aliq, Qtde, NT e Outr (alíquota e quantidade), sem vBC constante', async () => {
+    const casos = [
+        ['PIS', { cst: '01', aliq: '0,65' }, '<PIS><PISAliq><CST>01</CST><vBC>100.00</vBC><pPIS>0.6500</pPIS><vPIS>0.65</vPIS></PISAliq></PIS>'],
+        ['PIS', { cst: '03', v_aliq_prod: '1,5' }, '<PIS><PISQtde><CST>03</CST><qBCProd>3.0000</qBCProd><vAliqProd>1.5000</vAliqProd><vPIS>4.50</vPIS></PISQtde></PIS>'],
+        ['PIS', { cst: '04' }, '<PIS><PISNT><CST>04</CST></PISNT></PIS>'],
+        ['PIS', { cst: '49', tipo: 'aliq', aliq: '1' }, '<PIS><PISOutr><CST>49</CST><vBC>100.00</vBC><pPIS>1.0000</pPIS><vPIS>1.00</vPIS></PISOutr></PIS>'],
+        ['PIS', { cst: '49', tipo: 'qtde', v_aliq_prod: '2' }, '<PIS><PISOutr><CST>49</CST><qBCProd>3.0000</qBCProd><vAliqProd>2.0000</vAliqProd><vPIS>6.00</vPIS></PISOutr></PIS>'],
+        ['COFINS', { cst: '02', aliq: '3' }, '<COFINS><COFINSAliq><CST>02</CST><vBC>100.00</vBC><pCOFINS>3.0000</pCOFINS><vCOFINS>3.00</vCOFINS></COFINSAliq></COFINS>'],
+        ['COFINS', { cst: '03', v_aliq_prod: '0,5' }, '<COFINS><COFINSQtde><CST>03</CST><qBCProd>3.0000</qBCProd><vAliqProd>0.5000</vAliqProd><vCOFINS>1.50</vCOFINS></COFINSQtde></COFINS>'],
+        ['COFINS', { cst: '06' }, '<COFINS><COFINSNT><CST>06</CST></COFINSNT></COFINS>'],
+        ['COFINS', { cst: '99', tipo: 'qtde', v_aliq_prod: '1' }, '<COFINS><COFINSOutr><CST>99</CST><qBCProd>3.0000</qBCProd><vAliqProd>1.0000</vAliqProd><vCOFINS>3.00</vCOFINS></COFINSOutr></COFINS>']
+    ];
+    for (const [nome, cfg, esperado] of casos) {
+        const c = pc(nome, cfg);
+        assert.deepStrictEqual(c.erros, [], nome + ' ' + cfg.cst);
+        const r = I.pisCofinsXml(nome, c);
+        assert.deepStrictEqual(r.erros, []);
+        assert.strictEqual(r.xml, esperado);
+        assert.ok(!/<vBC>0\.00<\/vBC>/.test(r.xml));
+        await imposto(ICMS102 + (nome === 'PIS' ? r.xml + COFN : PISN + r.xml));
+    }
+    const sem = I.pisCofinsXml('PIS', { grupo: null, valores: {} });
+    assert.strictEqual(sem.xml, '');
+    assert.strictEqual(sem.erros[0].codigo, 'grupo_desconhecido');
+    const err = pc('PIS', { cst: '01', aliq: '' });
+    assert.deepStrictEqual(I.pisCofinsXml('PIS', err).erros, err.erros);
+});
+
+test('PISST e COFINSST: alíquota e quantidade; indSoma só se preenchido; sem ST = vazio', async () => {
+    const a = pc('PIS', { cst: '04', st: { usa: true, tipo: 'aliq', aliq: '0,65' } });
+    assert.deepStrictEqual(a.erros, []);
+    assert.strictEqual(I.stXml('PISST', a.st.valores).xml, '<PISST><vBC>100.00</vBC><pPIS>0.6500</pPIS><vPIS>0.65</vPIS></PISST>');
+    const b = pc('PIS', { cst: '04', st: { usa: true, tipo: 'aliq', aliq: '0,65', ind_soma: '1' } });
+    assert.strictEqual(I.stXml('PISST', b.st.valores).xml, '<PISST><vBC>100.00</vBC><pPIS>0.6500</pPIS><vPIS>0.65</vPIS><indSomaPISST>1</indSomaPISST></PISST>');
+    const c = pc('COFINS', { cst: '04', st: { usa: true, tipo: 'qtde', v_aliq_prod: '0,5' } });
+    const cx = I.stXml('COFINSST', c.st.valores);
+    assert.deepStrictEqual(cx.erros, []);
+    assert.strictEqual(cx.xml, '<COFINSST><qBCProd>3.0000</qBCProd><vAliqProd>0.5000</vAliqProd><vCOFINS>1.50</vCOFINS></COFINSST>');
+    const d = pc('COFINS', { cst: '04', st: { usa: true, tipo: 'aliq', aliq: '3', ind_soma: '0' } });
+    const dx = I.stXml('COFINSST', d.st.valores);
+    assert.ok(dx.xml.endsWith('<indSomaCOFINSST>0</indSomaCOFINSST></COFINSST>'), dx.xml);
+    await imposto(ICMS102 + PISN + I.stXml('PISST', b.st.valores).xml + COFN + cx.xml);
+    assert.deepStrictEqual(I.stXml('PISST', null), { xml: '', erros: [] });
+    assert.deepStrictEqual(I.stXml('PISST', {}), { xml: '', erros: [] });
+});
+
+test('ICMSUFDest: base única e dupla com FCP, validado no XSD', async () => {
+    const unica = C.calcularDifal({ p_icms_uf_dest: '17', p_icms_inter: '12', difal_base: 'unica' }, { op: 10000, vIPI: 0, ufDest: 'SC' });
+    assert.deepStrictEqual(unica.erros, []);
+    const u = I.ufDestXml(unica.valores);
+    assert.deepStrictEqual(u.erros, []);
+    assert.strictEqual(u.xml, '<ICMSUFDest><vBCUFDest>100.00</vBCUFDest><pICMSUFDest>17.0000</pICMSUFDest><pICMSInter>12.00</pICMSInter><pICMSInterPart>100.0000</pICMSInterPart><vICMSUFDest>5.00</vICMSUFDest><vICMSUFRemet>0.00</vICMSUFRemet></ICMSUFDest>');
+    const dupla = C.calcularDifal({ p_icms_uf_dest: '17', p_icms_inter: '12', difal_base: 'dupla', p_fcp_uf_dest: '2' }, { op: 10000, vIPI: 0, ufDest: 'SC' });
+    assert.deepStrictEqual(dupla.erros, []);
+    const d = I.ufDestXml(dupla.valores);
+    assert.deepStrictEqual(d.erros, []);
+    assert.ok(d.xml.includes('<pICMSInter>12.00</pICMSInter>') && d.xml.includes('<pICMSInterPart>100.0000</pICMSInterPart>') && d.xml.includes('<vICMSUFRemet>0.00</vICMSUFRemet>'), d.xml);
+    assert.ok(d.xml.includes('<vBCFCPUFDest>') && d.xml.includes('<pFCPUFDest>2.0000</pFCPUFDest>') && d.xml.includes('<vFCPUFDest>'), d.xml);
+    await imposto(ICMS102 + PISN + COFN + u.xml);
+    await imposto(ICMS102 + PISN + COFN + d.xml);
+    assert.deepStrictEqual(I.ufDestXml(null), { xml: '', erros: [] });
+});
+
+// ---------- det/prod ----------
+const LINHA = { quantidade: 4, valor: 100000, desconto: 0, cfop: '5102', descricao: 'Cortina - Sala' };
+const PROD = { id: 'cortina', unidade: 'UN', ncm: '63039200' };
+const prodDe = (l, p, extra) => I.prodXml(Object.assign({}, LINHA, l), Object.assign({}, PROD, p), C.calcularItem({ linha: Object.assign({}, LINHA, l), produto: Object.assign({ origem: '0', icms: { cod: '102' } }, PROD, p), regime: 'simples', op: C.operacao({ ufEmit: 'SP', ufDest: 'SP', ie: '' }), ufDest: 'SP' }), (extra && extra.crt) || 1);
+
+test('prod sem campo novo gera o mesmo XML de antes (regressão)', () => {
+    const x = I.prodXml({ quantidade: 1, valor: 110000, desconto: 11000, cfop: '5102', descricao: 'Cortina - Sala - 2,00 × 2,50 m' }, { id: 'cortina', unidade: 'UN', ncm: '63039200', cativ_sn: '01' }, { qTrib: 1, prod: { gCred: [] } }, 1);
+    assert.strictEqual(x, '<prod><cProd>cortina</cProd><cEAN>SEM GTIN</cEAN><xProd>Cortina - Sala - 2,00 × 2,50 m</xProd><NCM>63039200</NCM><CFOP>5102</CFOP><uCom>UN</uCom><qCom>1.0000</qCom><vUnCom>1100.0000000000</vUnCom><vProd>1100.00</vProd><cEANTrib>SEM GTIN</cEANTrib><uTrib>UN</uTrib><qTrib>1.0000</qTrib><vUnTrib>1100.0000000000</vUnTrib><vDesc>110.00</vDesc><indTot>1</indTot><cAtivSN>01</cAtivSN></prod>');
+    assert.ok(!prodXml0().includes('<cAtivSN>'));
+    function prodXml0() { return I.prodXml(LINHA, PROD, { qTrib: 4, prod: {} }, 3); }
+});
+
+test('unidade tributável diferente: qTrib = qCom x fator; gtin_trib só com unidades diferentes', () => {
+    const x = prodDe({}, { unidade_trib: 'M2', fator_trib: '2,5', gtin: '7891000100103', gtin_trib: '17891000100100' });
+    assert.ok(x.includes('<qCom>4.0000</qCom>') && x.includes('<uTrib>M2</uTrib>') && x.includes('<qTrib>10.0000</qTrib>'), x);
+    assert.ok(x.includes('<cEAN>7891000100103</cEAN><xProd>') && x.includes('<cEANTrib>17891000100100</cEANTrib>'), x);
+    assert.ok(x.includes('<vUnCom>250.0000000000</vUnCom>') && x.includes('<vUnTrib>100.0000000000</vUnTrib>'), x);
+    const igual = prodDe({}, { unidade_trib: 'UN', gtin: '7891000100103', gtin_trib: '17891000100100' });
+    assert.ok(igual.includes('<cEANTrib>7891000100103</cEANTrib>') && igual.includes('<qTrib>4.0000</qTrib>'), igual);
+    const semTrib = prodDe({}, { unidade_trib: 'M2', fator_trib: '2,5' });
+    assert.ok(semTrib.includes('<cEANTrib>SEM GTIN</cEANTrib>'));
+});
+
+test('prod completo: todos os campos novos, na ordem do XSD, validado na nota', async () => {
+    const p = { gtin: '7891000100103', cbarra: 'ABC-1', nve: ['AA0001', 'BB0002'], cest: '0100100', ind_escala: 'S', cnpj_fab: '11222333000181', extipi: '01', cativ_sn: '01' };
+    const l = { frete: 50000 };
+    const calc = { qTrib: 4, prod: { cBenef: 'SP000001', gCred: [{ cCredPresumido: 'SP000002', pCredPresumido: 1.5, vCredPresumido: 1500 }] } };
+    const x = I.prodXml(Object.assign({}, LINHA, l), Object.assign({}, PROD, p), calc, 1);
+    const ordem = ['cProd', 'cEAN', 'cBarra', 'xProd', 'NCM', 'NVE', 'NVE', 'CEST', 'indEscala', 'CNPJFab', 'cBenef', 'gCred', 'EXTIPI', 'CFOP', 'uCom', 'qCom', 'vUnCom', 'vProd',
+        'cEANTrib', 'uTrib', 'qTrib', 'vUnTrib', 'vFrete', 'indTot', 'cAtivSN'];
+    const achadas = Array.from(x.replace(/<gCred>.*<\/gCred>/, '<gCred></gCred>').matchAll(/<([A-Za-z]+)>/g), m => m[1]).filter(n => n !== 'prod');
+    assert.deepStrictEqual(achadas, ordem);
+    assert.ok(x.includes('<gCred><cCredPresumido>SP000002</cCredPresumido><pCredPresumido>1.5000</pCredPresumido><vCredPresumido>15.00</vCredPresumido></gCred>'), x);
+    assert.ok(x.includes('<vFrete>500.00</vFrete>') && !/<vSeg>|<vDesc>|<vOutro>/.test(x), x);
+    const nota = notaComIcms(ICMS102);
+    await noXsd(nota.xml.replace(/<prod>.*?<\/prod>/, () => x), nota.chave);
+});
+
+test('prod: vSeg, vDesc e vOutro só se maiores que zero', () => {
+    const x = I.prodXml(Object.assign({}, LINHA, { desconto: 100, seguro: 200, outros: 300, frete: 0 }), PROD, { qTrib: 4, prod: {} }, 1);
+    assert.ok(x.includes('<vSeg>2.00</vSeg><vDesc>1.00</vDesc><vOutro>3.00</vOutro><indTot>1</indTot>') && !x.includes('<vFrete>'), x);
+});
+
+test('nota completa: IPI, ST, DIFAL e infAdProd no det, na ordem do XSD', async () => {
+    const item = base({ inf_ad_prod: 'Cortina & trilho <nota>', gtin: '7891000100103' });
+    item.ipi = { usa: true, cst: '50', enq: '999', tipo: 'aliq', aliq: '5', c_selo: '', q_selo: '', cnpj_prod: '' };
+    item.pis.st = { usa: true, tipo: 'aliq', aliq: '0,65', v_aliq_prod: '', ind_soma: '1' };
+    item.cofins.st = { usa: true, tipo: 'qtde', aliq: '', v_aliq_prod: '0,5', ind_soma: '' };
+    Object.assign(item.icms, { p_icms_uf_dest: '17', p_icms_inter: '12', difal_base: 'unica' });
+    const sc = { uf: 'SC', ibge: '4205407', cep: '88010-000', cidade: 'Florianopolis' };
+    const g = gerar(empresa('simples', item), { destinatario: Object.assign({}, require('./nfe-xsd-ajuda.js').DEST, sc) });
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros));
+    const det = g.r.xml.match(/<det nItem="1">.*?<\/det>/)[0];
+    const ordem = ['prod', 'ICMS', 'IPI', 'PIS', 'PISST', 'COFINS', 'COFINSST', 'ICMSUFDest', 'infAdProd'];
+    const pos = ordem.map(n => det.indexOf('<' + n + '>'));
+    assert.ok(pos.every(x => x >= 0), JSON.stringify(pos));
+    assert.deepStrictEqual(pos, pos.slice().sort((a, b) => a - b));
+    assert.ok(det.indexOf('</imposto><infAdProd>Cortina &amp; trilho &lt;nota&gt;</infAdProd></det>') > 0, det);
+    await noXsd(g.r.xml, g.r.chave);
+    const sem = gerar(empresa('simples', base())).r.xml;
+    assert.ok(!sem.includes('infAdProd'));
+});
