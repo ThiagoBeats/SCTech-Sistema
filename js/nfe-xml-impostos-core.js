@@ -162,5 +162,22 @@
             + el('indTot', '1') + (crt !== 3 && t(p.cativ_sn) ? el('cAtivSN', p.cativ_sn) : '') + '</prod>';
     }
 
-    return { grupoXml, icmsXml, ipiXml, pisCofinsXml, stXml, ufDestXml, prodXml, txt, esc: escTxt };
+    // ---------- total/ICMSTot ----------
+    // totais: NfeCalculoCore.totais. Opcionais do XSD so saem quando algum item os trouxe (DIFAL, monofasico).
+    function icmsTotXml(totais) {
+        const T = totais || {};
+        const v = Object.assign({}, T);
+        const mg = T.monoGrupos || {};
+        const grupos = { mono: ['qBCMono', 'vICMSMono'], reten: ['qBCMonoReten', 'vICMSMonoReten'], ret: ['qBCMonoRet', 'vICMSMonoRet'] };
+        if (!T.temUFDest) ['vFCPUFDest', 'vICMSUFDest', 'vICMSUFRemet'].forEach(k => { delete v[k]; });
+        Object.keys(grupos).forEach(g => {
+            if (!mg[g]) grupos[g].forEach(k => { delete v[k]; });
+            else v[grupos[g][0]] = Math.round(Number(T[grupos[g][0]]) * 100 + 1e-9);   // quantidade em 2 casas (TDec_1302 recebe x100)
+        });
+        ['vBC', 'vICMS', 'vICMSDeson', 'vFCP', 'vBCST', 'vST', 'vFCPST', 'vFCPSTRet', 'vProd', 'vFrete', 'vSeg', 'vDesc', 'vII', 'vIPI',
+            'vIPIDevol', 'vPIS', 'vCOFINS', 'vOutro', 'vNF'].forEach(k => { if (v[k] === undefined) v[k] = 0; });
+        return grupoXml('ICMSTot', v);
+    }
+
+    return { grupoXml, icmsXml, ipiXml, pisCofinsXml, stXml, ufDestXml, prodXml, icmsTotXml, txt, esc: escTxt };
 });

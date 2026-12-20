@@ -640,5 +640,38 @@
         return r;
     }
 
-    return { valorOperacao, calcularIcms, calcularIpi, calcularPisCofins, calcularDifal, operacao, exigeDifal, escolherBloco, qTrib, calcularItem };
+    // ---------- totais da nota (ICMSTot) ----------
+    // linhas: [{ valor, desconto, frete, seguro, outros, calculo }] (centavos); calculo: resultado de calcularItem sem erros.
+    // vNF = vProd - vDesc - vICMSDesonDeduz + vST + vFCPST + vFrete + vSeg + vOutro + vII + vIPI + vIPIDevol + vPISSTsoma + vCOFINSSTsoma
+    // (vICMSDeson do total e a soma de todos os itens; o vICMSSTDeson nao entra). vII e vIPIDevol: o sistema nao gera esses grupos.
+    const MONO = { mono: ['qBCMono', 'vICMSMono'], reten: ['qBCMonoReten', 'vICMSMonoReten'], ret: ['qBCMonoRet', 'vICMSMonoRet'] };
+    function totais(linhas) {
+        const T = { vProd: 0, vDesc: 0, vFrete: 0, vSeg: 0, vOutro: 0, vII: 0, vIPIDevol: 0 };
+        const S = {};
+        SOMAS.forEach(k => { S[k] = 0; });
+        let temUFDest = false;
+        const monoGrupos = { mono: false, reten: false, ret: false };
+        const n = x => (finito(Number(x)) ? Number(x) : 0);
+        (Array.isArray(linhas) ? linhas : []).forEach(l => {
+            T.vProd += n(l.valor); T.vDesc += n(l.desconto); T.vFrete += n(l.frete); T.vSeg += n(l.seguro); T.vOutro += n(l.outros);
+            const c = l.calculo || {};
+            SOMAS.forEach(k => { S[k] += n(c.somas && c.somas[k]); });
+            if (c.ufdest) temUFDest = true;
+            const iv = c.icms && c.icms.valores ? c.icms.valores : {};
+            Object.keys(MONO).forEach(g => { if (MONO[g].some(k => iv[k] !== undefined)) monoGrupos[g] = true; });
+        });
+        const r4 = x => Math.round(x * 10000 + 1e-9) / 10000;
+        const out = Object.assign({}, T);
+        ['vBC', 'vICMS', 'vICMSDeson', 'vFCP', 'vBCST', 'vST', 'vFCPST', 'vFCPSTRet', 'vFCPUFDest', 'vICMSUFDest', 'vICMSUFRemet',
+            'vICMSMono', 'vICMSMonoReten', 'vICMSMonoRet', 'vIPI', 'vPIS', 'vCOFINS'].forEach(k => { out[k] = S[k]; });
+        ['qBCMono', 'qBCMonoReten', 'qBCMonoRet'].forEach(k => { out[k] = r4(S[k]); });
+        out.vNF = out.vProd - out.vDesc - S.vICMSDesonDeduz + out.vST + out.vFCPST + out.vFrete + out.vSeg + out.vOutro + out.vII
+            + out.vIPI + out.vIPIDevol + S.vPISSTsoma + S.vCOFINSSTsoma;
+        out.temUFDest = temUFDest;
+        out.temMono = monoGrupos.mono || monoGrupos.reten || monoGrupos.ret;
+        out.monoGrupos = monoGrupos;
+        return out;
+    }
+
+    return { valorOperacao, calcularIcms, calcularIpi, calcularPisCofins, calcularDifal, operacao, exigeDifal, escolherBloco, qTrib, calcularItem, totais };
 });

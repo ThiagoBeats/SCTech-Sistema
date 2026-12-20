@@ -354,3 +354,84 @@ test('calcularItem: erro numa parte não alimenta somas nem as partes seguintes'
     assert.strictEqual(r.somas.vBC, 0);
     assert.strictEqual(r.somas.vPIS, 165);
 });
+
+// ---------- Task 8: totais ----------
+const pA = extra => prodItem(Object.assign({
+    icms: { cod: '10', mod_bc: '3', p_icms: '18', mod_bc_st: '4', p_mva_st: '40', p_icms_st: '18', p_fcp_st: '2' },
+    ipi: { usa: true, cst: '50', enq: '999', tipo: 'aliq', aliq: '10' },
+    pis: { cst: '04' }, cofins: { cst: '04' }
+}, extra || {}));
+const pB = extra => prodItem(Object.assign({
+    icms: { cod: '40', p_des: '12', base_des: 'operacao', formula_des: 'fora', mot_des: '7', ind_deduz_des: '1' },
+    pis: { cst: '04' }, cofins: { cst: '04' }
+}, extra || {}));
+const linhaT = (produto, linha, over) => {
+    const l = Object.assign({ valor: 10000, quantidade: 1 }, linha || {});
+    const calculo = C.calcularItem(Object.assign({ linha: l, produto, regime: 'normal', op: OPI, ufDest: 'SP' }, over || {}));
+    assert.deepStrictEqual(calculo.erros, []);
+    return { valor: l.valor, desconto: l.desconto, frete: l.frete, seguro: l.seguro, outros: l.outros, calculo };
+};
+const A = (extra, linha) => linhaT(pA(extra), Object.assign({ valor: 10000 }, linha));
+const B = extra => linhaT(pB(extra), { valor: 20000, desconto: 2000 });
+
+test('totais: dois itens, vNF = 30000 - 2000 - 2160 + 972 + 308 + 1000', () => {
+    const t = C.totais([A(), B()]);
+    assert.deepStrictEqual({ vBC: t.vBC, vICMS: t.vICMS, vICMSDeson: t.vICMSDeson, vFCP: t.vFCP, vBCST: t.vBCST, vST: t.vST, vFCPST: t.vFCPST, vFCPSTRet: t.vFCPSTRet },
+        { vBC: 10000, vICMS: 1800, vICMSDeson: 2160, vFCP: 0, vBCST: 15400, vST: 972, vFCPST: 308, vFCPSTRet: 0 });
+    assert.deepStrictEqual({ vProd: t.vProd, vFrete: t.vFrete, vSeg: t.vSeg, vDesc: t.vDesc, vII: t.vII, vIPI: t.vIPI, vIPIDevol: t.vIPIDevol, vPIS: t.vPIS, vCOFINS: t.vCOFINS, vOutro: t.vOutro, vNF: t.vNF },
+        { vProd: 30000, vFrete: 0, vSeg: 0, vDesc: 2000, vII: 0, vIPI: 1000, vIPIDevol: 0, vPIS: 0, vCOFINS: 0, vOutro: 0, vNF: 28120 });
+    assert.strictEqual(t.temUFDest, false);
+    assert.strictEqual(t.temMono, false);
+});
+
+test('totais: desoneração que não deduz fica no vICMSDeson mas não sai do vNF', () => {
+    const t = C.totais([A(), B({ icms: { cod: '40', p_des: '12', base_des: 'operacao', formula_des: 'fora', mot_des: '7' } })]);
+    assert.strictEqual(t.vICMSDeson, 2160);
+    assert.strictEqual(t.vNF, 30280);
+});
+
+test('totais: PIS ST soma no vNF só com indSomaPISST 1; vPIS do total não muda', () => {
+    const st = ind => A({ pis: { cst: '04', st: { usa: true, tipo: 'aliq', aliq: '1.65', ind_soma: ind } } });
+    let t = C.totais([st('1'), B()]);
+    assert.strictEqual(t.vNF, 28285);
+    assert.strictEqual(t.vPIS, 0);
+    t = C.totais([st('0'), B()]);
+    assert.strictEqual(t.vNF, 28120);
+});
+
+test('totais: frete do item entra no vNF e na base do ICMS', () => {
+    const icms00 = { cod: '00', mod_bc: '3', p_icms: '18' };
+    // sem IPI: o vNF sobe exatamente o frete
+    const semIpi = f => linhaT(pA({ icms: icms00, ipi: { usa: false } }), { valor: 10000, frete: f });
+    const t = C.totais([semIpi(500), B()]);
+    assert.strictEqual(t.vFrete, 500);
+    assert.strictEqual(t.vBC, 10500);
+    assert.strictEqual(t.vICMS, 1890);
+    assert.strictEqual(t.vNF - C.totais([semIpi(0), B()]).vNF, 500);
+    // com IPI de 10%: o frete entra na base do IPI (op 10500), por isso vIPI 1050 e o vNF sobe 550
+    const ipi = f => linhaT(pA({ icms: icms00 }), { valor: 10000, frete: f });
+    const u = C.totais([ipi(500), B()]);
+    assert.strictEqual(u.vIPI, 1050);
+    assert.strictEqual(u.vNF, 30000 - 2000 - 2160 + 500 + 1050);
+});
+
+test('totais: DIFAL soma e marca temUFDest; repasse de ST fica fora', () => {
+    const inter = { idDest: '2', indFinal: '1', indIEDest: '9' };
+    const comDifal = prodItem({ icms: { cod: '00', mod_bc: '3', p_icms: '12', p_icms_uf_dest: 18, p_icms_inter: '12.00', difal_base: 'unica', p_fcp_uf_dest: '2' } });
+    const t = C.totais([linhaT(comDifal, {}, { op: inter })]);
+    assert.strictEqual(t.temUFDest, true);
+    assert.strictEqual(t.vICMSUFDest, 600);
+    assert.strictEqual(t.vFCPUFDest, 200);
+    assert.strictEqual(t.vICMSUFRemet, 0);
+    const rep = linhaT(prodItem({ icms: { cod: '41', bc_st_dest: 5000, v_icms_st_dest: 900 } }), {});
+    const tr = C.totais([rep]);
+    assert.strictEqual(tr.vBCST, 0);
+    assert.strictEqual(tr.vST, 0);
+    assert.strictEqual(tr.temUFDest, false);
+});
+
+test('totais: lista vazia e linhas sem cálculo dão zeros', () => {
+    const t = C.totais([]);
+    assert.strictEqual(t.vNF, 0);
+    assert.strictEqual(C.totais([{ valor: 500 }]).vNF, 500);
+});

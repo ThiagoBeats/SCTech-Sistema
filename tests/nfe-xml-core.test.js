@@ -484,3 +484,63 @@ test('PIS/COFINS CST 50 a 98 saem como Outr; erro do calculo sai com o nome do p
     assert.strictEqual(ruim.r.ok, false);
     assert.ok(ruim.r.erros.some(e => /^Produto fiscal "Cortina": o CST 10 do PIS não tem grupo conhecido\.$/.test(e)), JSON.stringify(ruim.r.erros));
 });
+
+// ---------- Task 8: ICMSTot e vNF ----------
+const NCc = require('../js/nfe-calculo-core.js');
+// o cadastro/montagem do pedido ainda bloqueia ST (some na Task 9): o calculo do item entra pronto em linhas[].calculo
+function montarComCalculo(emp, calcular, arg) {
+    const montagem = gerar(emp).montagem;
+    const l = montagem.linhas[0];
+    const op = NCc.operacao({ ufEmit: 'SP', ufDest: 'SP', ie: DEST.ie });
+    const calc = calcular(l, op);
+    assert.deepStrictEqual(calc.erros, []);
+    montagem.linhas[0] = Object.assign({}, l, { calculo: calc });
+    return X.montar(Object.assign({ montagem, destinatario: DEST, pedidoId: 7, empresa: emp, numero: 12, serie: 1, cnf: '40123456', dhEmi: DH, ambiente: 'homologacao',
+        pagamento: { tPag: '01' }, frete: { modFrete: '9' }, versao: '1.0.0' }, arg));
+}
+
+test('ICMSTot: soma real dos itens (ICMS10 com ST e IPI), vNF pela fórmula oficial e vPag = vNF; passa no XSD', async () => {
+    const emp = empresa('normal', base({ icms_cod: '00', icms_aliq: '18', ibscbs_cst: '000', cclasstrib: '000001' }));
+    const r = montarComCalculo(emp, (l, op) => {
+        const prodST = Object.assign({}, l.produto, { icms: { cod: '10', mod_bc: '3', p_icms: '18', mod_bc_st: '4', p_mva_st: '40', p_icms_st: '18', p_fcp_st: '2' },
+            ipi: { usa: true, cst: '50', enq: '999', tipo: 'aliq', aliq: '10' } });
+        return NCc.calcularItem({ linha: l, produto: prodST, regime: 'normal', op, ufDest: 'SP' });
+    });
+    assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
+    const x = r.xml;
+    const tot = x.slice(x.indexOf('<ICMSTot>'), x.indexOf('</ICMSTot>'));
+    const c = tg => Math.round(Number(val(tot, tg)) * 100);
+    const dets = x.split('<det ').slice(1);
+    const somaDet = (grupo, tg) => dets.reduce((s, d) => { const m = new RegExp('<' + grupo + '>.*?</' + grupo + '>').exec(d); const v = m && new RegExp('<' + tg + '>([^<]*)</' + tg + '>').exec(m[0]); return s + (v ? Math.round(Number(v[1]) * 100) : 0); }, 0);
+    assert.ok(c('vBCST') > 0 && c('vST') > 0 && c('vFCPST') > 0 && c('vIPI') > 0);
+    assert.strictEqual(c('vBC'), somaDet('ICMS', 'vBC'));
+    assert.strictEqual(c('vICMS'), somaDet('ICMS', 'vICMS'));
+    assert.strictEqual(c('vBCST'), somaDet('ICMS', 'vBCST'));
+    assert.strictEqual(c('vST'), somaDet('ICMS', 'vICMSST'));
+    assert.strictEqual(c('vFCPST'), somaDet('ICMS', 'vFCPST'));
+    assert.strictEqual(c('vIPI'), somaDet('IPI', 'vIPI'));
+    assert.strictEqual(c('vNF'), c('vProd') - c('vDesc') + c('vST') + c('vFCPST') + c('vFrete') + c('vSeg') + c('vOutro') + c('vIPI'));
+    assert.strictEqual(val(x.slice(x.indexOf('<pag>')), 'vPag'), val(tot, 'vNF'));
+    assert.ok(!/vFCPUFDest|qBCMono/.test(tot), tot);
+    await noXsd(x, r.chave);
+});
+
+test('guarda: o ICMSTot sempre confere com os det; total inconsistente vira erro interno e não sai XML', () => {
+    const ok = gerar(empresa('simples', base()));
+    assert.strictEqual(ok.r.ok, true);
+    const dets = ok.r.xml.split('<det ').slice(1).map(d => '<det ' + d);
+    const totOk = ok.r.xml.slice(ok.r.xml.indexOf('<ICMSTot>'), ok.r.xml.indexOf('</ICMSTot>') + 10);
+    assert.strictEqual(X.conferirTotais(dets, totOk), '');
+    // total com vICMS diferente da soma dos det
+    assert.strictEqual(X.conferirTotais(dets, totOk.replace(/<vICMS>[^<]*<\/vICMS>/, '<vICMS>1.00</vICMS>')), 'vICMS');
+    // calculo inconsistente injetado: somas diferem dos valores que o det emite
+    const emp = empresa('normal', base({ icms_cod: '00', icms_aliq: '18', ibscbs_cst: '000', cclasstrib: '000001' }));
+    const r = montarComCalculo(emp, (l, op) => {
+        const calc = NCc.calcularItem({ linha: l, produto: l.produto, regime: 'normal', op, ufDest: 'SP' });
+        calc.somas.vICMS += 100;
+        return calc;
+    });
+    assert.strictEqual(r.ok, false);
+    assert.ok(r.erros.includes('Erro interno: total da nota não confere com os itens (vICMS).'), JSON.stringify(r.erros));
+    assert.strictEqual(r.xml, undefined);
+});

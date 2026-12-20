@@ -359,3 +359,32 @@ test('IE do destinatário sem dígitos (abc) bloqueia a nota com a mensagem exat
     assert.ok(r.erros.includes('Destinatário: inscrição estadual inválida.'), JSON.stringify(r.erros));
     assert.ok(r.erros.includes('Produto fiscal "Cortina": A inscrição estadual do destinatário deve ser vazia, ISENTO ou ter números.'), JSON.stringify(r.erros));
 });
+
+// ---------- Task 8: icmsTotXml ----------
+const { gerar: gerarNota, empresa: empNota, base: baseNota } = require('./nfe-xsd-ajuda.js');
+const totBase = () => ({ vProd: 30000, vDesc: 2000, vFrete: 0, vSeg: 0, vOutro: 0, vII: 0, vIPIDevol: 0, vBC: 10000, vICMS: 1800, vICMSDeson: 2160, vFCP: 0,
+    vBCST: 15400, vST: 972, vFCPST: 308, vFCPSTRet: 0, vIPI: 1000, vPIS: 0, vCOFINS: 0, vNF: 28120, temUFDest: false, temMono: false,
+    vFCPUFDest: 0, vICMSUFDest: 0, vICMSUFRemet: 0, qBCMono: 0, vICMSMono: 0, qBCMonoReten: 0, vICMSMonoReten: 0, qBCMonoRet: 0, vICMSMonoRet: 0 });
+
+test('icmsTotXml: ordem do XSD, obrigatórias com a soma real, opcionais ausentes sem DIFAL/mono', () => {
+    const r = I.icmsTotXml(totBase());
+    assert.deepStrictEqual(r.erros, []);
+    assert.strictEqual(r.xml, '<ICMSTot><vBC>100.00</vBC><vICMS>18.00</vICMS><vICMSDeson>21.60</vICMSDeson><vFCP>0.00</vFCP><vBCST>154.00</vBCST><vST>9.72</vST>'
+        + '<vFCPST>3.08</vFCPST><vFCPSTRet>0.00</vFCPSTRet><vProd>300.00</vProd><vFrete>0.00</vFrete><vSeg>0.00</vSeg><vDesc>20.00</vDesc><vII>0.00</vII>'
+        + '<vIPI>10.00</vIPI><vIPIDevol>0.00</vIPIDevol><vPIS>0.00</vPIS><vCOFINS>0.00</vCOFINS><vOutro>0.00</vOutro><vNF>281.20</vNF></ICMSTot>');
+});
+
+test('icmsTotXml: DIFAL e monofásico só saem com temUFDest / grupos presentes; quantidade em 2 casas', () => {
+    const t = Object.assign(totBase(), { temUFDest: true, vFCPUFDest: 200, vICMSUFDest: 600, vICMSUFRemet: 0, monoGrupos: { mono: true, reten: false, ret: false }, temMono: true, qBCMono: 12.3456, vICMSMono: 777 });
+    const r = I.icmsTotXml(t);
+    assert.deepStrictEqual(r.erros, []);
+    assert.ok(r.xml.includes('<vICMSDeson>21.60</vICMSDeson><vFCPUFDest>2.00</vFCPUFDest><vICMSUFDest>6.00</vICMSUFDest><vICMSUFRemet>0.00</vICMSUFRemet><vFCP>'), r.xml);
+    assert.ok(r.xml.includes('<vFCPSTRet>0.00</vFCPSTRet><qBCMono>12.35</qBCMono><vICMSMono>7.77</vICMSMono><vProd>'), r.xml);
+    assert.ok(!/qBCMonoRet/.test(r.xml));
+});
+
+test('icmsTotXml: nota completa com ICMSTot gerado passa no XSD', async () => {
+    const g = gerarNota(empNota('simples', baseNota()));
+    assert.strictEqual(g.r.ok, true);
+    await noXsd(g.r.xml, g.r.chave);
+});

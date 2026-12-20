@@ -109,6 +109,25 @@
     }
 
     // ---------- montagem ----------
+    // Guarda: cada campo do ICMSTot deve ser a soma do campo de mesmo nome nos det emitidos (escopo: o grupo do imposto no det).
+    // Devolve o nome da primeira tag que nao confere, ou ''.
+    const CONFERE = [['vBC', 'ICMS', 'vBC'], ['vICMS', 'ICMS', 'vICMS'], ['vICMSDeson', 'ICMS', 'vICMSDeson'], ['vFCP', 'ICMS', 'vFCP'],
+        ['vBCST', 'ICMS', 'vBCST'], ['vST', 'ICMS', 'vICMSST'], ['vFCPST', 'ICMS', 'vFCPST'], ['vFCPSTRet', 'ICMS', 'vFCPSTRet'], ['vIPI', 'IPI', 'vIPI'],
+        ['vPIS', 'PIS', 'vPIS'], ['vCOFINS', 'COFINS', 'vCOFINS'], ['vFCPUFDest', 'ICMSUFDest', 'vFCPUFDest'], ['vICMSUFDest', 'ICMSUFDest', 'vICMSUFDest'],
+        ['vICMSUFRemet', 'ICMSUFDest', 'vICMSUFRemet']];
+    function conferirTotais(dets, icmsTotXml) {
+        const cents = (xml, tg) => { const m = new RegExp('<' + tg + '>([0-9]+\\.[0-9]{2})</' + tg + '>').exec(xml); return m ? Math.round(Number(m[1]) * 100) : 0; };
+        for (const [tagTot, grupo, tagDet] of CONFERE) {
+            let soma = 0;
+            dets.forEach(d => {
+                const g = new RegExp('<' + grupo + '>.*?</' + grupo + '>').exec(d);
+                if (g) { const re = new RegExp('<' + tagDet + '>([0-9]+\\.[0-9]{2})</' + tagDet + '>', 'g'); let x; while ((x = re.exec(g[0]))) soma += Math.round(Number(x[1]) * 100); }
+            });
+            if (cents(icmsTotXml, tagTot) !== soma) return tagTot;
+        }
+        return '';
+    }
+
     // arg: { montagem (resultado de NotaPedidoCore.montar), destinatario, pedidoId, empresa, numero, serie, cnf, dhEmi (Date ou texto),
     //        ambiente ('homologacao'|'producao'), pagamento: { tPag, indPag, xPag }, frete: { modFrete }, versao,
     //        contingencia?: { tpEmis: 6|7, dhCont (Date ou texto), xJust } -> tpEmis na chave e no ide + dhCont/xJust apos verProc; sem ela, tpEmis 1 }
@@ -122,7 +141,6 @@
         const crt = FE.crtDoRegime(regime);
         const nfe = FE.normalizarNfe(emp.nfe);
         const trib = nfe.trib;
-        const csosn = regime === 'mei' || regime === 'simples';
         const erros = [];
         const add = x => { if (!erros.includes(x)) erros.push(x); };
 
@@ -180,7 +198,8 @@
         const op = NC().operacao({ ufEmit: ufEmp, ufDest, ie: dest.ie });
         const aliq = { cbs: trib.p_cbs, uf: trib.p_ibs_uf, mun: trib.p_ibs_mun };
         const itens = [];
-        const tot = { vBC: 0, ibsBc: 0, ibsUf: 0, ibsMun: 0, cbs: 0 };
+        const tot = { ibsBc: 0, ibsUf: 0, ibsMun: 0, cbs: 0 };
+        const linhasTot = [];
         linhas.forEach((l, i) => {
             const p = l.produto;
             const nome = p ? (t(p.descricao) || p.id) : 'item ' + (i + 1);
@@ -201,12 +220,12 @@
                 ibs = ibsCbsItem(l, p, aliq, erros, nome);
                 tot.ibsBc += ibs.bc; tot.ibsUf += ibs.uf; tot.ibsMun += ibs.mun; tot.cbs += ibs.cbs;
             }
-            if (['00', '20', '90'].includes(t(p.icms.cod)) && !csosn) tot.vBC += t(p.icms.cod) === '20' ? tr.bc_icms : tr.base;
             const imposto = tag('imposto', parte(I.icmsXml(calc.icms)), calc.ipi ? parte(I.ipiXml(calc.ipi)) : '',
                 parte(I.pisCofinsXml('PIS', calc.pis)), calc.pisst ? parte(I.stXml('PISST', calc.pisst.valores)) : '',
                 parte(I.pisCofinsXml('COFINS', calc.cofins)), calc.cofinsst ? parte(I.stXml('COFINSST', calc.cofinsst.valores)) : '',
                 calc.ufdest ? parte(I.ufDestXml(calc.ufdest.valores)) : '', ibs.xml);
             const infAd = t(p.inf_ad_prod) ? el('infAdProd', txt(p.inf_ad_prod).slice(0, 500).trim()) : '';
+            linhasTot.push({ valor: l.valor, desconto: l.desconto, frete: l.frete, seguro: l.seguro, outros: l.outros, calculo: calc });
             itens.push('<det nItem="' + (itens.length + 1) + '">' + prod + imposto + infAd + '</det>');
         });
 
@@ -218,9 +237,13 @@
 
         if (erros.length) return { ok: false, erros };
 
-        const ct = m.totais || {};
-        const vProd = ct.valor, vDesc = ct.desconto;
-        const vNF = vProd - vDesc + ct.ipi;                  // vNF = vProd - vDesc + vIPI (sem ST, frete, seguro, outros)
+        // totais: somados dos MESMOS calculos que geraram os det (o det e o total nunca divergem)
+        const tt = NC().totais(linhasTot);
+        const vNF = tt.vNF;
+        const icmsTot = II().icmsTotXml(tt);
+        icmsTot.erros.forEach(e => add(e.mensagem));
+        { const falha = conferirTotais(itens, icmsTot.xml); if (falha) add('Erro interno: total da nota não confere com os itens (' + falha + ').'); }
+        if (erros.length) return { ok: false, erros };
         const cUF = ibge.slice(0, 2);
         const ch = chave({ cUF, aamm: dhEmi.slice(2, 4) + dhEmi.slice(5, 7), cnpj, mod: '55', serie: serieN, nNF: numeroNf, tpEmis, cNF: cnf });
         const cDV = ch.slice(43);
@@ -246,9 +269,7 @@
             t(dest.email) ? el('email', t(dest.email).slice(0, 60)) : '');
 
         const z = '0.00';
-        const total = tag('total', tag('ICMSTot', el('vBC', dec2(tot.vBC)), el('vICMS', dec2(ct.icms)), el('vICMSDeson', z), el('vFCP', z), el('vBCST', z),
-            el('vST', z), el('vFCPST', z), el('vFCPSTRet', z), el('vProd', dec2(vProd)), el('vFrete', z), el('vSeg', z), el('vDesc', dec2(vDesc)),
-            el('vII', z), el('vIPI', dec2(ct.ipi)), el('vIPIDevol', z), el('vPIS', dec2(ct.pis)), el('vCOFINS', dec2(ct.cofins)), el('vOutro', z), el('vNF', dec2(vNF))),
+        const total = tag('total', icmsTot.xml,
             crt === 3 ? tag('IBSCBSTot', el('vBCIBSCBS', dec2(tot.ibsBc)),
                 tag('gIBS', tag('gIBSUF', el('vDif', z), el('vDevTrib', z), el('vIBSUF', dec2(tot.ibsUf))),
                     tag('gIBSMun', el('vDif', z), el('vDevTrib', z), el('vIBSMun', dec2(tot.ibsMun))),
@@ -267,7 +288,7 @@
         return { ok: true, xml, chave: ch };
     }
 
-    const api = { dv, chave, novoCnf, dataHora, montar, tipoSvc, TPEMIS_SVC, TPAG, TPAG_SUPORTADOS, MOD_FRETE, IND_PRES, HOMOLOG_XNOME, esc, txt };
+    const api = { dv, chave, novoCnf, dataHora, montar, conferirTotais, tipoSvc, TPEMIS_SVC, TPAG, TPAG_SUPORTADOS, MOD_FRETE, IND_PRES, HOMOLOG_XNOME, esc, txt };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     raiz.NfeXmlCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);
