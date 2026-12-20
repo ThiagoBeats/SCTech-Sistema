@@ -310,14 +310,20 @@ function procST() {
     Object.assign(it.icms, { mod_bc: '3', mod_bc_st: '4', p_mva_st: '40', p_icms_st: '18' });
     return proc('normal', it).xml;
 }
-// poe valores no ICMSTot (troca a tag se existe; senao a acrescenta antes de </ICMSTot>)
+// poe valores no ICMSTot: troca a tag se existe; senao a insere na ordem do XSD (antes da primeira tag seguinte que ja exista)
+const ORDEM_TOT = ['vBC', 'vICMS', 'vICMSDeson', 'vFCPUFDest', 'vICMSUFDest', 'vICMSUFRemet', 'vFCP', 'vBCST', 'vST', 'vFCPST', 'vFCPSTRet', 'qBCMono', 'vICMSMono', 'qBCMonoReten', 'vICMSMonoReten', 'qBCMonoRet', 'vICMSMonoRet', 'vProd', 'vFrete', 'vSeg', 'vDesc', 'vII', 'vIPI', 'vIPIDevol', 'vPIS', 'vCOFINS', 'vOutro', 'vNF', 'vTotTrib'];
 function noTotal(xml, v) {
     return xml.replace(/<ICMSTot>([\s\S]*?)<\/ICMSTot>/, (_, c) => {
-        Object.keys(v).forEach(k => { const re = new RegExp('<' + k + '>[^<]*</' + k + '>'); c = re.test(c) ? c.replace(re, '<' + k + '>' + v[k] + '</' + k + '>') : c + '<' + k + '>' + v[k] + '</' + k + '>'; });
+        Object.keys(v).forEach(k => {
+            const re = new RegExp('<' + k + '>[^<]*</' + k + '>'), tag = '<' + k + '>' + v[k] + '</' + k + '>';
+            if (re.test(c)) { c = c.replace(re, tag); return; }
+            const depois = ORDEM_TOT.slice(ORDEM_TOT.indexOf(k) + 1).find(o => new RegExp('<' + o + '>').test(c));
+            c = depois ? c.replace('<' + depois + '>', tag + '<' + depois + '>') : c + tag;
+        });
         return '<ICMSTot>' + c + '</ICMSTot>';
     });
 }
-const ROTULOS_NOVOS = ['Valor do FCP', 'Valor do FCP ST', 'DIFAL UF destino', 'FCP UF destino'];
+const ROTULOS_NOVOS = ['Valor do FCP', 'Valor do FCP ST', 'Valor do ICMS desonerado', 'DIFAL UF destino', 'FCP UF destino'];
 
 test('danfeHtml: ICMS10 mostra BC e valor do ICMS ST; sem FCP/DIFAL nenhum rotulo novo aparece', () => {
     const xml = procST();
@@ -332,16 +338,32 @@ test('danfeHtml: ICMS10 mostra BC e valor do ICMS ST; sem FCP/DIFAL nenhum rotul
 
 test('danfeHtml: vFCP, vFCPST, vICMSUFDest e vFCPUFDest > 0 aparecem nos totais; zerados nao', () => {
     let xml = procST();
-    xml = noTotal(xml, { vFCP: '1.10', vFCPST: '0.55', vICMSUFDest: '9.99', vFCPUFDest: '2.22' });
+    xml = noTotal(xml, { vFCP: '1.10', vFCPST: '0.55', vICMSDeson: '3.33', vICMSUFDest: '9.99', vFCPUFDest: '2.22' });
     const d = D.lerNfeProc(xml);
     assert.deepStrictEqual([d.total.vFCP, d.total.vFCPST, d.total.vICMSUFDest, d.total.vFCPUFDest], ['1.10', '0.55', '9.99', '2.22']);
     const h = D.danfeHtml(xml);
     ROTULOS_NOVOS.forEach(r => assert.ok(h.includes('>' + r + '<'), r));
-    ['1,10', '0,55', '9,99', '2,22'].forEach(v => assert.ok(h.includes(v), v));
+    ['1,10', '0,55', '3,33', '9,99', '2,22'].forEach(v => assert.ok(h.includes(v), v));
     const zero = noTotal(xml, { vFCP: '0.00', vFCPUFDest: '0.00' });
     const hz = D.danfeHtml(zero);
     assert.ok(!hz.includes('>Valor do FCP<') && !hz.includes('>FCP UF destino<'));
     assert.ok(hz.includes('>Valor do FCP ST<') && hz.includes('>DIFAL UF destino<'));
+});
+
+test('danfeHtml: com a linha extra de totais a 1a folha cabe 3 itens a menos e a linha tem 5 celulas (borda fecha)', () => {
+    let { xml } = proc('simples', base());
+    const det = /<det nItem="1">[\s\S]*?<\/det>/.exec(xml)[0];
+    const mk = n => Array.from({ length: n }, (_, i) => det.replace('nItem="1"', 'nItem="' + (i + 1) + '"').replace(/<cProd>[^<]*<\/cProd>/, '<cProd>P' + String(i + 1).padStart(3, '0') + '</cProd>')).join('');
+    const doc = (n, v) => noTotal(xml.replace(/<det nItem=[\s\S]*<\/det>/, mk(n)), v);
+    const n = D.ITENS_PRIMEIRA;
+    const sem = D.folhasDoDanfe(D.lerNfeProc(doc(n, {})));
+    const com = D.folhasDoDanfe(D.lerNfeProc(doc(n, { vICMSUFDest: '9.99' })));
+    assert.strictEqual(sem[0].length, n);
+    assert.strictEqual(com[0].length, n - D.RESERVA_EXTRA_TOTAIS);
+    assert.deepStrictEqual([].concat(...com).map(i => i.cProd), [].concat(...sem).map(i => i.cProd), 'nenhum item perdido');
+    const h = D.danfeHtml(doc(n, { vICMSUFDest: '9.99' }));
+    const linha = /<tr>((?:<td[^>]*>(?:(?!<\/tr>)[\s\S])*?)*?DIFAL UF destino(?:(?!<\/tr>)[\s\S])*)<\/tr>/.exec(h)[1];
+    assert.strictEqual((linha.match(/<td /g) || []).length, 5);
 });
 
 test('lerNfeProc: item de ICMS60 imprime vBC e vICMS vazios; CSOSN 101 continua 0101', () => {

@@ -19,7 +19,7 @@
     // (Orcamento reduzido p/ 40/58 apos conferir a impressao real pelo #doc-print-root do doc-modal: folha cheia de itens de 1 linha estourava 6px.)
     // Orcamento de LINHAS de texto da tabela de produtos por folha (1a: com canhoto, destinatario, impostos e transportador; demais: so cabecalho).
     // Calibrado no Chromium (impressao A4, miolo 285 mm): linha de 3,2 mm; fixo da 1a folha ~122 mm, das demais ~50 mm; dados adicionais ~19 mm. RESERVA_ADICIONAIS = linhas reservadas na ultima folha p/ dados adicionais.
-    const ITENS_PRIMEIRA = 40, ITENS_DEMAIS = 58, RESERVA_ADICIONAIS = 6;
+    const ITENS_PRIMEIRA = 40, ITENS_DEMAIS = 58, RESERVA_ADICIONAIS = 6, RESERVA_EXTRA_TOTAIS = 3;   // linhas de item que a 1a folha perde quando ha a linha extra de totais (FCP/DIFAL/desonerado)
     // conferido tambem com descricoes TODAS EM MAIUSCULAS de 3 linhas (Chromium, A4): toda folha cabe na altura impressa
     const CHARS_DESC = 30, CHARS_COD = 10;   // caracteres que cabem por linha na coluna da descricao e na do codigo
 
@@ -191,10 +191,16 @@
         return paginas;
     }
     // Folhas do DANFE: paginar + sobra para os dados adicionais na ultima folha (se nao couber, uma folha final so com eles).
+    function extrasDoTotal(t) {
+        t = t || {};
+        return [['Valor do FCP', t.vFCP], ['Valor do FCP ST', t.vFCPST], ['Valor do ICMS desonerado', t.vICMSDeson], ['DIFAL UF destino', t.vICMSUFDest], ['FCP UF destino', t.vFCPUFDest]]
+            .filter(x => Number(x[1]) > 0);   // so quando > 0
+    }
     function folhasDoDanfe(d) {
-        const paginas = paginar(d.itens);
+        const primeira = ITENS_PRIMEIRA - (extrasDoTotal(d.total).length ? RESERVA_EXTRA_TOTAIS : 0);
+        const paginas = paginar(d.itens, { primeira, demais: ITENS_DEMAIS });
         const ultima = paginas[paginas.length - 1];
-        const orc = paginas.length === 1 ? ITENS_PRIMEIRA : ITENS_DEMAIS;
+        const orc = paginas.length === 1 ? primeira : ITENS_DEMAIS;
         const uso = ultima.reduce((s, i) => s + linhasDoItem(i), 0);
         const adic = RESERVA_ADICIONAIS + Math.ceil(String(d.infCpl || '').length / 90);
         if (ultima.length && uso + adic > orc) paginas.push([]);
@@ -292,8 +298,8 @@
             campo('Endereço', [endTxt(x)].filter(Boolean).join(''), '45%') + campo('Bairro / Distrito', x.xBairro, '25%') + campo('CEP', cepMasc(x.CEP), '12%') + campo('Data de saída/entrada', dia(d.dhSaiEnt), ''),
             campo('Município', x.xMun, '45%') + campo('UF', x.UF, '6%') + campo('Fone / Fax', foneMasc(x.fone), '24%') + campo('Inscrição estadual', x.IE, '')
         ]);
-        const extra = [['Valor do FCP', t.vFCP], ['Valor do FCP ST', t.vFCPST], ['DIFAL UF destino', t.vICMSUFDest], ['FCP UF destino', t.vFCPUFDest]]
-            .filter(x => Number(x[1]) > 0).map(x => campo(x[0], dinheiro(x[1]))).join('');   // so quando > 0
+        const ex = extrasDoTotal(t);
+        const extra = ex.length ? ex.map(x => campo(x[0], dinheiro(x[1]))).join('') + Array(Math.max(0, 5 - ex.length)).fill(campo('', '')).join('') : '';   // completa 5 celulas: a borda direita fecha
         const imp = secao('Cálculo do imposto') + tabela([
             campo('Base de cálc. do ICMS', dinheiro(t.vBC)) + campo('Valor do ICMS', dinheiro(t.vICMS)) + campo('Base de cálc. ICMS ST', dinheiro(t.vBCST))
             + campo('Valor do ICMS ST', dinheiro(t.vST)) + campo('Valor total dos produtos', dinheiro(t.vProd)),
@@ -349,7 +355,7 @@
         return '<div class="danfe">' + css + folhas + '</div>';
     }
 
-    const api = { lerNfeProc, code128c, barrasSvg, paginar, danfeHtml, PADROES, TARJA_HOMOLOG, TARJA_CANCELADA, FRASE_CONSULTA, ROT_FRETE, ITENS_PRIMEIRA, ITENS_DEMAIS, RESERVA_ADICIONAIS, linhasDoItem, folhasDoDanfe, numeroNf, chaveGrupos };
+    const api = { lerNfeProc, code128c, barrasSvg, paginar, danfeHtml, PADROES, TARJA_HOMOLOG, TARJA_CANCELADA, FRASE_CONSULTA, ROT_FRETE, ITENS_PRIMEIRA, ITENS_DEMAIS, RESERVA_ADICIONAIS, RESERVA_EXTRA_TOTAIS, linhasDoItem, folhasDoDanfe, numeroNf, chaveGrupos };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     if (raiz) raiz.DanfeCore = api;
 })(typeof window !== 'undefined' ? window : null);
