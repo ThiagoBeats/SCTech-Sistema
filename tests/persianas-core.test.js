@@ -289,3 +289,44 @@ test('agruparAmbientes: irma nao adjacente entra no grupo do primeiro; vinculo o
     assert.deepStrictEqual(P.agruparAmbientes([]), []);
     assert.deepStrictEqual(P.agruparAmbientes(null), []);
 });
+
+// ---- Detalhes de acabamento: observacoes de compra e proposta, nome na consulta ----
+const ambPers = (extra, pers) => Object.assign({
+    amb: 'Sala', produto_tipo: 'persiana', acionamento: 'com', altura_acionamento: 1.2,
+    persiana: Object.assign({ modelo: 'ROLÔ', nome: 'BLACKOUT', cor: 'Branco', largura: 1.5, altura: 2, quantidade: 2,
+        com_bando: true, com_guia: false, observacoes: '' }, pers || {})
+}, extra || {});
+
+test('medidaBR: virgula e 2 casas; vazio vira traco', () => {
+    assert.strictEqual(P.medidaBR(1.2), '1,20');
+    assert.strictEqual(P.medidaBR('2,5'), '2,50');
+    assert.strictEqual(P.medidaBR(null), '—');
+});
+
+test('detalhes: comando so com acionamento e altura; bando e guia vem dos marcadores', () => {
+    assert.deepStrictEqual(P.detalhesPersiana(ambPers()), { bando: true, guia: false, comando: 1.2 });
+    assert.strictEqual(P.detalhesPersiana(ambPers({ acionamento: 'sem' })).comando, null);
+    assert.strictEqual(P.detalhesPersiana(ambPers({ altura_acionamento: null })).comando, null);
+});
+
+test('observacao da proposta: comando, guia e bando', () => {
+    assert.strictEqual(P.observacaoProposta(ambPers()), 'Comando: 1,20 m · Sem guia niveladora · Com bandô');
+    assert.strictEqual(P.observacaoProposta(ambPers({ acionamento: 'sem' }, { com_guia: true, com_bando: false })),
+        'Com guia niveladora · Sem bandô');
+});
+
+test('observacao de compra: linha do ambiente, detalhes e obs. da persiana', () => {
+    const t = P.observacaoCompra(ambPers(), 'Abertura A — Rec. Esq., Cmd. Esq.').split('\n');
+    assert.strictEqual(t[0], 'Sala — Persiana ROLÔ BLACKOUT (Branco): 1,50 × 2,00 m · 2 un');
+    assert.strictEqual(t[1], '  Com bandô · Sem guia niveladora · Comando 1,20 m · Abertura A — Rec. Esq., Cmd. Esq.');
+    assert.strictEqual(t.length, 2);
+    const u = P.observacaoCompra(ambPers({ acionamento: 'sem' }, { cor: '', observacoes: ' Fixar no teto ' }), 'Abertura B').split('\n');
+    assert.strictEqual(u[0], 'Sala — Persiana ROLÔ BLACKOUT: 1,50 × 2,00 m · 2 un');
+    assert.strictEqual(u[1], '  Com bandô · Sem guia niveladora · Abertura B');
+    assert.strictEqual(u[2], '  Obs.: Fixar no teto');
+});
+
+test('nome na consulta de estoque: modelo antes do nome; sem modelo, so o nome', () => {
+    assert.strictEqual(P.nomeConsultaEstoque({ modelo: 'ROLÔ', nome: 'BLACKOUT' }), 'ROLÔ — BLACKOUT');
+    assert.strictEqual(P.nomeConsultaEstoque({ modelo: '', nome: 'BLACKOUT' }), 'BLACKOUT');
+});

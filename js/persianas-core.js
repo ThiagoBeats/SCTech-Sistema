@@ -234,7 +234,57 @@
         return grupos;
     }
 
-    const api = { UNIDADE, MODELOS_PADRAO, normalizarPersiana, validarPersiana, textoAreaMinima, calcularItemPersiana,
+    // ---- Detalhes de acabamento da persiana no ambiente (observacoes de compra e proposta) ----
+
+    // 1.2 -> '1,20' (medida brasileira, 2 casas); vazio ou ilegivel -> '—'.
+    function medidaBR(v) {
+        const n = numero(v);
+        return n === null ? '—' : n.toFixed(2).replace('.', ',');
+    }
+
+    // Verdade do que foi escolhido no pedido: com/sem bando e guia niveladora (mesmo quando o
+    // adicional nao e cobrado) e a altura do comando (so com acionamento e altura informada).
+    function detalhesPersiana(a) {
+        const p = (a && a.persiana) || {};
+        const alt = numero(a && a.altura_acionamento);
+        return {
+            bando: !!p.com_bando,
+            guia: !!p.com_guia,
+            comando: a && a.acionamento === 'com' && alt !== null && alt > 0 ? alt : null
+        };
+    }
+
+    // Linha de observacao da proposta: 'Comando: 1,20 m · Com guia niveladora · Sem bandô'.
+    function observacaoProposta(a) {
+        const d = detalhesPersiana(a);
+        return [d.comando !== null ? 'Comando: ' + medidaBR(d.comando) + ' m' : '',
+            d.guia ? 'Com guia niveladora' : 'Sem guia niveladora',
+            d.bando ? 'Com bandô' : 'Sem bandô'].filter(Boolean).join(' · ');
+    }
+
+    // Observacao do pedido de compra para um ambiente de persiana (2 ou 3 linhas).
+    // rotuloAbertura: texto da abertura (a tela passa o rotulo completo).
+    function observacaoCompra(a, rotuloAbertura) {
+        const p = (a && a.persiana) || {};
+        const d = detalhesPersiana(a);
+        const nome = [texto(p.modelo), texto(p.nome)].filter(Boolean).join(' ');
+        const cor = texto(p.cor) ? ' (' + texto(p.cor) + ')' : '';
+        const qtd = numero(p.quantidade);
+        const linhas = [(texto(a && a.amb) || 'Ambiente') + ' — Persiana ' + nome + cor + ': ' +
+            medidaBR(p.largura) + ' × ' + medidaBR(p.altura) + ' m · ' + (qtd === null ? 1 : qtd) + ' un'];
+        linhas.push('  ' + [d.bando ? 'Com bandô' : 'Sem bandô', d.guia ? 'Com guia niveladora' : 'Sem guia niveladora',
+            d.comando !== null ? 'Comando ' + medidaBR(d.comando) + ' m' : '', texto(rotuloAbertura)].filter(Boolean).join(' · '));
+        if (texto(p.observacoes)) linhas.push('  Obs.: ' + texto(p.observacoes));
+        return linhas.join('\n');
+    }
+
+    // Nome na Consulta de estoque: 'MODELO — Nome' (sem modelo, so o nome). Somente exibicao.
+    function nomeConsultaEstoque(p) {
+        if (!p) return '';
+        return [texto(p.modelo), texto(p.nome)].filter(Boolean).join(' — ');
+    }
+
+    const api = { medidaBR, detalhesPersiana, observacaoProposta, observacaoCompra, nomeConsultaEstoque, UNIDADE, MODELOS_PADRAO, normalizarPersiana, validarPersiana, textoAreaMinima, calcularItemPersiana,
         normalizaBusca, normalizaCodigo, acharPorCodigo, sugerirPorCodigo, buscarPorNome, rotuloPersiana,
         maiusculo, juntarCorAoNome, acharPorReferencia, migrarCorParaNome, agruparAmbientes };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;

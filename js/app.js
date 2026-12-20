@@ -1820,7 +1820,8 @@ function renderSidebar() {
         return lista.some(mod => temAcessoAlgumaSub(mod, 'visualizar', usuarioAtual));
     }).map(m => {
         const active = m.href.toLowerCase() === currentFile;
-        const selo = m.href === 'fornecedores.html' ? `<span class="nav-selo" id="nav-selo-carrinhos"${contarCarrinhosNovos() ? '' : ' hidden'}>${contarCarrinhosNovos()}</span>` : '';
+        const selo = m.href === 'fornecedores.html' ? `<span class="nav-selo" id="nav-selo-carrinhos"${contarCarrinhosNovos() ? '' : ' hidden'}>${contarCarrinhosNovos()}</span>`
+            : m.href === 'pcp.html' ? (n => `<span class="nav-selo" id="nav-selo-producao"${n ? '' : ' hidden'}>${n}</span>`)(contarPedidosNovosProducao()) : '';
         return `<a href="${m.href}" class="nav-item${active ? ' active' : ''}" title="${escapeHtml(m.label)}">${navIcon(m.icon)}<span class="nav-text">${escapeHtml(m.label)}</span>${selo}</a>`;
     }).join('');
 
@@ -4018,7 +4019,9 @@ function normalizarAmbientes(ped) {
 }
 
 // --- DASHBOARD: ações sobre pedidos ---
-async function editarPedido(id) {
+async function editarPedido(id, origem) {
+    // Aberto pelo card da Producao: o selo "novo" sai, mesmo que a edicao seja negada em seguida.
+    if (origem === 'card') marcarPedidoProducaoVisto(id);
     if (!await exigirPermissao('pedidos', 'completo')) return;
     localStorage.setItem('sc_editando_id', id);
     window.location.href = 'pedido.html';
@@ -9247,10 +9250,12 @@ function renderKanban() {
     if (resEl) resEl.textContent = filtroAtivo ? `${totalFiltrado} pedido(s) encontrado(s)` : '';
     const modo = _pcpModo();
     _pcpMarcarModo(modo);
+    const novos = _idsPedidosNovosProducao();
+    atualizarContagemProducao();
     const lista = document.getElementById('kanban-lista');
     board.hidden = modo === 'lista';
     if (lista) lista.hidden = modo !== 'lista';
-    if (modo === 'lista' && lista) { lista.innerHTML = _pcpListaHTML(grupos, filtroAtivo); return; }
+    if (modo === 'lista' && lista) { lista.innerHTML = _pcpListaHTML(grupos, filtroAtivo, novos); return; }
     board.innerHTML = grupos.map(({ col, pedidos: pedidosCol }) => {
         const idx = STATUS_PIPELINE.indexOf(col.status);
         const isInstalado = col.status === 'Instalado';
@@ -9278,7 +9283,7 @@ function renderKanban() {
                     const dataInst = p.data_instalado ? new Date(p.data_instalado).toLocaleDateString('pt-BR') : (dias + 'd atrás');
                     return `<div class="kanban-card${cardAtrasado}" data-pedido-id="${p.id}" style="padding:8px 10px">
                         <div class="kanban-card-top">
-                            <span class="kanban-card-id" style="cursor:pointer;text-decoration:underline" onclick="editarPedido(${p.id})" title="Editar pedido">#${formatPedidoId(p.id)}</span>
+                            <span class="kanban-card-id" style="cursor:pointer;text-decoration:underline" onclick="editarPedido(${p.id},'card')" title="Editar pedido">#${formatPedidoId(p.id)}</span>${_seloNovoProducao(p, novos)}
                             <span class="kanban-card-age">${dataInst}</span>
                             ${_menuAcoesCardPedido(p, { podeVoltar })}
                         </div>
@@ -9323,7 +9328,7 @@ function renderKanban() {
                     : '';
                 return `<div class="kanban-card${cardAtrasado}" data-pedido-id="${p.id}">
                     <div class="kanban-card-top">
-                        <span class="kanban-card-id" style="cursor:pointer;text-decoration:underline" onclick="editarPedido(${p.id})" title="Editar pedido">#${formatPedidoId(p.id)}</span>
+                        <span class="kanban-card-id" style="cursor:pointer;text-decoration:underline" onclick="editarPedido(${p.id},'card')" title="Editar pedido">#${formatPedidoId(p.id)}</span>${_seloNovoProducao(p, novos)}
                         <span class="kanban-card-age${dias >= 30 ? ' kanban-card-age-critical' : dias >= 14 ? ' kanban-card-age-warning' : ''}">${dias === 0 ? 'hoje' : dias + 'd'}</span>
                         ${_menuAcoesCardPedido(p, { podeVoltar, podeAvancar: podeAvancarMenu })}
                     </div>
@@ -9431,6 +9436,31 @@ function _pcpLer(nome, padrao) {
 function _pcpGravar(nome, valor) {
     try { localStorage.setItem(_pcpChave(nome), JSON.stringify(valor)); } catch (e) {}
 }
+// Pedidos novos na Producao, por usuario neste navegador: a linha de base e gravada na primeira
+// vez que o recurso roda (o que ja estava no painel nao fica novo) e "vistos" guarda os que o
+// usuario abriu pelo card. Sem acesso ao modulo Producao: nada e novo.
+function _idsPedidosNovosProducao() {
+    const u = getUsuarioLogado();
+    if (!u || typeof ProducaoNovosCore === 'undefined' || !temAcessoAlgumaSub('producao', 'visualizar', u)) return [];
+    let base = Number(_pcpLer('novos_base', null));
+    if (!(base > 0)) { base = Date.now(); _pcpGravar('novos_base', base); }
+    return ProducaoNovosCore.idsNovos(db.pedidos, base, _pcpLer('novos_vistos', []), p => normalizarStatus(p.status) !== 'Orçamento');
+}
+function contarPedidosNovosProducao() { return _idsPedidosNovosProducao().length; }
+function atualizarContagemProducao() {
+    const n = contarPedidosNovosProducao();
+    document.querySelectorAll('#nav-selo-producao').forEach(el => { el.textContent = n; el.hidden = !n; });
+}
+function marcarPedidoProducaoVisto(id) {
+    if (typeof ProducaoNovosCore === 'undefined' || !getUsuarioLogado()) return;
+    const v = _pcpLer('novos_vistos', []);
+    _pcpGravar('novos_vistos', ProducaoNovosCore.marcarVisto(Array.isArray(v) ? v : [], id, db.pedidos.map(p => p.id)));
+    atualizarContagemProducao();
+    document.querySelectorAll(`[data-pedido-id="${id}"] .selo-novo-card`).forEach(el => el.remove());
+}
+function _seloNovoProducao(p, novos) {
+    return novos && novos.some(id => String(id) === String(p.id)) ? '<span class="selo-novo-card" title="Pedido novo na produção">novo</span>' : '';
+}
 function _pcpModo() { return _pcpLer('modo', 'kanban') === 'lista' ? 'lista' : 'kanban'; }
 
 function _pcpMarcarModo(modo) {
@@ -9461,7 +9491,7 @@ function alternarBlocoPCP(status) {
     renderKanban();
 }
 
-function _pcpListaHTML(grupos, filtroAtivo) {
+function _pcpListaHTML(grupos, filtroAtivo, novos) {
     const fechados = _pcpFechados();
     // Com filtro, bloco sem resultado some; sem filtro, aparece com a contagem 0.
     const visiveis = filtroAtivo ? grupos.filter(g => g.pedidos.length) : grupos;
@@ -9471,7 +9501,7 @@ function _pcpListaHTML(grupos, filtroAtivo) {
         const idx = STATUS_PIPELINE.indexOf(col.status);
         const linhas = !pedidos.length
             ? `<div class="pcp-lista-nada">Nenhum pedido nesta etapa</div>`
-            : pedidos.map(p => _pcpLinhaHTML(p, col, idx)).join('');
+            : pedidos.map(p => _pcpLinhaHTML(p, col, idx, novos)).join('');
         const statusJs = escapeHtml(JSON.stringify(col.status));
         return `<section class="pcp-bloco${aberto ? ' aberto' : ''}" data-status="${escapeHtml(col.status)}" style="--bloco-cor:${col.cor};--bloco-bg:${col.bg}">
             <button type="button" class="pcp-bloco-head" onclick="alternarBlocoPCP(${statusJs})" aria-expanded="${aberto}">
@@ -9501,13 +9531,15 @@ function msgEtiquetaBloqueada(ped) {
 // Mesmas acoes e ordem dos antigos botoes; voltar/avancar so quando a etapa permite.
 function _menuAcoesCardPedido(p, { podeVoltar, podeAvancar } = {}) {
     const etiquetaOk = podeImprimirEtiquetas(p);
+    // Agir sobre o card (OS, etiquetas, timeline, notas) conta como abri-lo: o selo "novo" sai. Mover de etapa nao.
+    const visto = `marcarPedidoProducaoVisto(${p.id});`;
     return menuAcoesHtml([
-        { icone: '📋', rotulo: 'Ver Ordem de Serviço', onclick: `abrirOS(${p.id})` },
+        { icone: '📋', rotulo: 'Ver Ordem de Serviço', onclick: `${visto}abrirOS(${p.id})` },
         etiquetaOk
-            ? { icone: '🏷️', rotulo: 'Imprimir etiquetas', onclick: `abrirImpressaoEtiquetas(${p.id})` }
+            ? { icone: '🏷️', rotulo: 'Imprimir etiquetas', onclick: `${visto}abrirImpressaoEtiquetas(${p.id})` }
             : { icone: '🏷️', rotulo: 'Imprimir etiquetas', bloqueado: true, dica: 'Liberado a partir de "Pronto p/ Instalação"', onclick: `toast(msgEtiquetaBloqueada(db.pedidos.find(x => x.id == ${p.id})), 'warning', 4500)` },
-        { icone: '⏱', rotulo: 'Ver timeline', onclick: `verTimeline(${p.id})` },
-        { icone: '🧾', rotulo: 'Notas fiscais', onclick: `abrirNfseDoPedido(${p.id})`, oculto: (normalizarStatus(p.status) === 'Orçamento' && !_pedidoTemNota(p.id)) || typeof abrirNfseDoPedido !== 'function' },
+        { icone: '⏱', rotulo: 'Ver timeline', onclick: `${visto}verTimeline(${p.id})` },
+        { icone: '🧾', rotulo: 'Notas fiscais', onclick: `${visto}abrirNfseDoPedido(${p.id})`, oculto: (normalizarStatus(p.status) === 'Orçamento' && !_pedidoTemNota(p.id)) || typeof abrirNfseDoPedido !== 'function' },
         { icone: '←', rotulo: 'Voltar etapa', onclick: `moverStatus(${p.id},-1)`, oculto: !podeVoltar },
         { icone: '→', rotulo: 'Avançar etapa', onclick: `moverStatus(${p.id},1)`, oculto: !podeAvancar }
     ]);
@@ -9517,7 +9549,7 @@ function _badgeConferencia(p) {
     return m ? `<span class="${m.cls}">${m.texto}</span>` : '';
 }
 
-function _pcpLinhaHTML(p, col, idx) {
+function _pcpLinhaHTML(p, col, idx, novos) {
     const podeVoltar  = idx > 1;
     const podeAvancar = idx < STATUS_PIPELINE.length - 1;
     const prontoSemAgenda = col.status === 'Pronto p/ Instalação' && !_instAgendada(p);
@@ -9530,10 +9562,10 @@ function _pcpLinhaHTML(p, col, idx) {
             ? `<button class="btn btn-sm kanban-btn-agendar" onclick="irParaAgendaInstalacao(${p.id})" title="Agendar instalação">📅 Agendar</button>`
             : '';
     const menu = _menuAcoesCardPedido(p, { podeVoltar, podeAvancar: podeAvancar && !agFin && !prontoSemAgenda });
-    return `<div class="pcp-linha">
-        <button type="button" class="pcp-linha-num" onclick="editarPedido(${p.id})" title="Abrir pedido">#${formatPedidoId(p.id)}</button>
+    return `<div class="pcp-linha" data-pedido-id="${p.id}">
+        <button type="button" class="pcp-linha-num" onclick="editarPedido(${p.id},'card')" title="Abrir pedido">#${formatPedidoId(p.id)}</button>
         <div class="pcp-linha-cli">
-            <span class="pcp-linha-nome">${escapeHtml(p.clienteNome || '')}${obs}${p.baixa_realizada ? '<span class="badge-baixa">✔ Baixa OK</span>' : ''}${_tagPersianaPedido(p)}${_badgeConferencia(p)}</span>
+            <span class="pcp-linha-nome">${escapeHtml(p.clienteNome || '')}${_seloNovoProducao(p, novos)}${obs}${p.baixa_realizada ? '<span class="badge-baixa">✔ Baixa OK</span>' : ''}${_tagPersianaPedido(p)}${_badgeConferencia(p)}</span>
             ${p.amb ? `<span class="pcp-linha-amb">${escapeHtml(p.amb)}</span>` : ''}
             ${agFin ? _kanbanFinanceiroHTML(p) : _badgeSaldoEmAberto(p)}
         </div>
@@ -10019,7 +10051,8 @@ function _htmlProposta(ped, cliente, diasValidade, layout) {
             <td>
                 <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px">
                     <div>
-                        <strong>Persiana</strong> ${escapeHtml(p.modelo||'')} — ${escapeHtml(p.nome||'')}${p.cor ? ' ('+escapeHtml(p.cor)+')' : ''} | ${escapeHtml(rotuloAbertura(letra))} | ${escapeHtml(p.local_instalacao || m.local_instalacao || 'Parede')}${(p.adicionais || []).map(x => ' | ' + escapeHtml(x.texto)).join('')}
+                        <strong>Persiana</strong> ${escapeHtml(p.modelo||'')} — ${escapeHtml(p.nome||'')}${p.cor ? ' ('+escapeHtml(p.cor)+')' : ''} | ${escapeHtml(rotuloAbertura(letra))} | ${escapeHtml(p.local_instalacao || m.local_instalacao || 'Parede')}
+                        <br><small>${escapeHtml(PersianasCore.observacaoProposta(m))}</small>
                         <br><small>${p.largura||'—'}m × ${p.altura||'—'}m | ${p.quantidade||0} un | Área faturável: ${_fmtAreaPersiana(p.area_faturavel)} m² | Valor: R$ ${(Number(p.total)||0).toFixed(2)}</small>
                     </div>
                     <img src="${urlAberturaPersiana(letra)}" alt="${escapeHtml(rotuloAbertura(letra))}"
@@ -12917,8 +12950,18 @@ async function gerarCompraDoPedidoVenda() {
 function _pcLerOrigem() {
     try { return JSON.parse(localStorage.getItem('sc_pc_origem') || 'null'); } catch { return null; }
 }
-function _pcObsDaOrigem(o) {
-    return o ? `Compra para o pedido #${formatPedidoId(o.pedido_venda_id)}${o.cliente ? ' — ' + o.cliente : ''}` : '';
+// itens: os itens que chegam ao formulario; persianas desse pedido de venda entram com os detalhes.
+function _pcObsDaOrigem(o, itens) {
+    if (!o) return '';
+    let txt = `Compra para o pedido #${formatPedidoId(o.pedido_venda_id)}${o.cliente ? ' — ' + o.cliente : ''}`;
+    const ped = db.pedidos.find(x => x.id == o.pedido_venda_id);
+    const idsPers = new Set((itens || []).filter(i => i && i.tipo === 'persiana').map(i => String(i.item_id)));
+    if (ped && idsPers.size && typeof PersianasCore !== 'undefined') {
+        normalizarAmbientes(ped).filter(a => ehPersiana(a) && a.persiana && idsPers.has(String(a.persiana.persianaId))).forEach(a => {
+            txt += '\n' + PersianasCore.observacaoCompra(a, rotuloAbertura(a.persiana.abertura || a.abertura));
+        });
+    }
+    return txt;
 }
 
 function mostrarTabFornecedores(tab) {
@@ -15758,7 +15801,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (prefillItem) {
                 const obsEl = document.getElementById('pc-obs');
                 const o = _pcLerOrigem();
-                if (o && obsEl && !obsEl.value) obsEl.value = _pcObsDaOrigem(o);
+                if (o && obsEl && !obsEl.value) obsEl.value = _pcObsDaOrigem(o, [].concat(JSON.parse(prefillItem)));
             }
             renderBannerFilaPC();
         } else {
@@ -16204,6 +16247,7 @@ function _consultaItens() {
             unidade: 'm²',
             codigo: p.referencia || '',
             nome: p.nome || '',
+            nomeExibicao: PersianasCore.nomeConsultaEstoque(p),
             precoTxt: p.preco > 0 ? _consultaMoeda(p.preco) + '/m²' : '—',
             estoqueTxt: temEstoqueInfinito(p) ? '∞' : _consultaNum(p.estoque_atual) + ' m²',
             abaixoMin: !temEstoqueInfinito(p) && p.min_estoque > 0 && (p.estoque_atual || 0) < p.min_estoque,
@@ -16251,7 +16295,7 @@ function _consultaFiltrar(itens) {
     return itens.filter(i =>
         (!tipo   || i.tipo === tipo) &&
         (!codigo || _consultaNormaliza(i.codigo).includes(codigo)) &&
-        (!nome   || _consultaNormaliza(i.nome).includes(nome)));
+        (!nome   || _consultaNormaliza(i.nomeExibicao || i.nome).includes(nome)));
 }
 
 function _consultaChave(item) { return item.tipo + '-' + item.id; }
@@ -16340,7 +16384,7 @@ function renderConsultaEstoque() {
             : '<span class="consulta-tag mat">MAT</span>';
         return `<div class="consulta-linha ${aberto ? 'aberta' : ''}" onclick="toggleConsultaDetalhe('${chave}')">
                 <span class="consulta-cod">${escapeHtml(item.codigo || '—')}</span>
-                <span class="consulta-nome">${tag}${escapeHtml(item.nome)}</span>
+                <span class="consulta-nome">${tag}${escapeHtml(item.nomeExibicao || item.nome)}</span>
                 <span class="consulta-un">${escapeHtml(item.unidade || '—')}</span>
                 <span class="consulta-preco">${item.precoTxt}</span>
                 <span class="consulta-qtd ${item.abaixoMin ? 'baixo' : ''}">${item.estoqueTxt}${item.abaixoMin ? ' ⚠' : ''}</span>
@@ -16388,7 +16432,7 @@ function consultaSugerir(campo) {
     const tipo = document.getElementById('consulta-tipo')?.value || '';
     const achados = _consultaItens().filter(i =>
         (!tipo || i.tipo === tipo) &&
-        _consultaNormaliza(campo === 'codigo' ? i.codigo : i.nome).includes(termo)
+        _consultaNormaliza(campo === 'codigo' ? i.codigo : (i.nomeExibicao || i.nome)).includes(termo)
     ).slice(0, 12);
 
     if (!achados.length) { caixa.classList.remove('aberta'); caixa.innerHTML = ''; return; }
@@ -16396,7 +16440,7 @@ function consultaSugerir(campo) {
     caixa.innerHTML = achados.map(i => `
         <div class="consulta-sug-item" onclick="consultaEscolherSugestao('${_consultaChave(i)}')">
             <span class="consulta-sug-cod">${escapeHtml(i.codigo || '—')}</span>
-            <span class="consulta-sug-nome">${escapeHtml(i.nome)}</span>
+            <span class="consulta-sug-nome">${escapeHtml(i.nomeExibicao || i.nome)}</span>
         </div>`).join('');
     caixa.classList.add('aberta');
 }
