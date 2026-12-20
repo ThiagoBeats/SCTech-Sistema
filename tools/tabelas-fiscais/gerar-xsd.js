@@ -249,7 +249,7 @@ function gerar(opcoes) {
     return caminhos;
 }
 
-module.exports = { extrair, gerar, REGRAS };
+module.exports = { extrair, gerar, REGRAS, analisarXml, percorrer, montarContexto, enumeracoes, descricaoDe, documentacao, versaoDoPacote };
 
 if (require.main === module) {
     const caminhos = gerar();
