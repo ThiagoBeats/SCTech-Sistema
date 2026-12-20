@@ -12,7 +12,7 @@
 {"codigo":"40","descricao":"Isenta","grupos":["ICMS40"]},
 {"codigo":"41","descricao":"Não tributada","grupos":["ICMS40","ICMSST"]},
 {"codigo":"50","descricao":"Suspensão","grupos":["ICMS40"]},
-{"codigo":"51","descricao":"","grupos":["ICMS51"]},
+{"codigo":"51","descricao":"Tributação com Diferimento","grupos":["ICMS51"]},
 {"codigo":"53","descricao":"Tributação monofásica sobre combustíveis com recolhimento diferido","grupos":["ICMS53"]},
 {"codigo":"60","descricao":"ICMS cobrado anteriormente por substituição tributária","grupos":["ICMS60","ICMSST"]},
 {"codigo":"61","descricao":"Tributação monofásica sobre combustíveis cobrada anteriormente","grupos":["ICMS61"]},

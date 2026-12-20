@@ -1,6 +1,6 @@
 'use strict';
-// Leitor minimo de .xlsx, usado SOMENTE pelos testes. O navegador usa SheetJS;
-// aqui o Node precisa abrir a planilha real sem nenhuma dependencia instalada.
+// Leitor minimo de .xlsx para Node (testes e geradores de tabelas fiscais em tools/tabelas-fiscais).
+// O navegador usa SheetJS; aqui o Node abre a planilha sem nenhuma dependencia instalada.
 const fs = require('node:fs');
 const zlib = require('node:zlib');
 

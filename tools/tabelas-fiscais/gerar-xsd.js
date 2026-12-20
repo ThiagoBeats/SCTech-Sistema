@@ -28,7 +28,7 @@ function analisarXml(texto) {
         }
         const attrs = {};
         m[3].replace(/([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g, (_, k, a, b) => { attrs[k] = decodificar(a !== undefined ? a : b); return ''; });
-        const no = { tag: m[2], attrs, filhos: [], texto: '' };
+        const no = { tag: m[2], attrs, filhos: [], texto: '', pai: pilha[pilha.length - 1] };
         pilha[pilha.length - 1].filhos.push(no);
         if (!m[4]) pilha.push(no);
     }
@@ -64,6 +64,8 @@ function enumeracoes(ctx, elemento) {
         tipo = ctx.tipos[elemento.attrs.type.replace(/^.*:/, '')] || null;
         if (!tipo) throw new Error('Tipo nao encontrado no XSD: ' + elemento.attrs.type);
     } else tipo = elemento.filhos.find(f => f.tag === 'xs:simpleType') || null;
+    // documentacao dos grupos que contem o elemento (usada so como ultimo recurso)
+    for (let p = elemento.pai; p && p.tag !== '#raiz'; p = p.pai) if (p.tag === 'xs:element') docs.push(documentacao(p));
     const valores = [];
     if (tipo) {
         if (tipo !== elemento) docs.push(documentacao(tipo));
@@ -83,6 +85,15 @@ function descricaoDe(valor, docs) {
                 const t = m[2].replace(/\s+/g, ' ').replace(/[.;]+$/, '').trim();
                 if (t) return t;
             }
+        }
+    }
+    // segunda passada: "Tributacao pelo ICMS 51 - Texto" (sem dois-pontos antes do codigo)
+    const esc = valor.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const re = new RegExp('(?:^|\\s)' + esc + '\\s+[-=\\u2013]\\s+(.+?)\\s*$');
+    for (const d of docs) {
+        for (const seg of d.split(/[\n;]/)) {
+            const m = seg.match(re);
+            if (m) { const t = m[1].replace(/\s+/g, ' ').replace(/[.;]+$/, '').trim(); if (t) return t; }
         }
     }
     return '';
@@ -179,6 +190,8 @@ function extrair(xsdTextos) {
     const cofins = mesclarGrupos(ctx, ['COFINSAliq', 'COFINSQtde', 'COFINSNT', 'COFINSOutr'], 'CST');
     const a = Array.from(pis.keys()).sort().join(','), b = Array.from(cofins.keys()).sort().join(',');
     if (a !== b) throw new Error('CST de PIS e COFINS divergem no XSD: PIS=' + a + ' COFINS=' + b);
+    // PIS e COFINS tem os mesmos codigos; a lista completa de descricoes esta na documentacao do COFINS
+    cofins.forEach((v, k) => pis.get(k).docs.push(...v.docs));
     saida.cst_pis_cofins = paraItens(pis);
 
     const fin = ctx.tipos.TFinNFe;
@@ -226,6 +239,8 @@ function gerar(opcoes) {
     const ler = n => fs.readFileSync(path.join(DIR_XSD, n), 'utf8');
     const versao = versaoDoPacote(ler('LEIA-ME.txt'));
     const tabelas = extrair([ler('leiauteNFe_v4.00.xsd'), ler('tiposBasico_v4.00.xsd')]);
+    // valida tudo antes de gravar qualquer arquivo (sem escrita parcial)
+    for (const nome of Object.keys(REGRAS)) comum.validarTabela(nome, tabelas[nome], REGRAS[nome]);
     const caminhos = [];
     for (const nome of Object.keys(REGRAS)) {
         const meta = { titulo: TITULOS[nome], fonte: FONTE, url: URL_PORTAL, ato_ou_versao: versao, vigente_em: '', gerador: 'gerar-xsd' };

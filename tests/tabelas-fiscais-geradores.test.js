@@ -87,3 +87,42 @@ test('gerar: escreve as 11 tabelas num diretorio temporario e todas carregam', (
         assert.ok(t.meta.titulo && t.meta.ato_ou_versao);
     }
 });
+
+const desc = (n, c) => tab[n].find(i => i.codigo === c).descricao;
+
+test('extrair: descricoes oficiais vindas da documentacao do grupo', () => {
+    assert.strictEqual(desc('cst_pis_cofins', '49'), 'Outras Operações de Saída');
+    assert.strictEqual(desc('cst_pis_cofins', '75'), 'Operação de Aquisição por Substituição Tributária');
+    assert.strictEqual(desc('cst_pis_cofins', '98'), 'Outras Operações de Entrada');
+    assert.strictEqual(desc('cst_icms', '51'), 'Tributação com Diferimento');
+    assert.ok(desc('csosn', '900'));
+    // um codigo nao recebe o paragrafo inteiro de varios codigos
+    assert.ok(desc('cst_pis_cofins', '49').length < 60);
+});
+
+test('extrair: conteudo de mod_bc, mod_bc_st e mot_des_icms', () => {
+    assert.deepStrictEqual(cods('mod_bc'), ['0', '1', '2', '3']);
+    assert.deepStrictEqual(cods('mod_bc_st'), ['0', '1', '2', '3', '4', '5', '6']);
+    assert.strictEqual(desc('mod_bc', '3'), 'Valor da Operação');
+    assert.ok(cods('mot_des_icms').includes('9') && cods('mot_des_icms').includes('90'));
+    assert.ok(tab.mot_des_icms.every(i => i.descricao));
+});
+
+test('extrair: CST de PIS e COFINS divergentes lancam erro', () => {
+    const leiaute = xsd[0];
+    const ini = leiaute.indexOf('name="COFINSOutr"');
+    const pos = leiaute.indexOf('<xs:enumeration value="98"/>', ini);
+    assert.ok(ini > 0 && pos > ini);
+    const alterado = leiaute.slice(0, pos) + '<xs:enumeration value="97"/>' + leiaute.slice(pos + '<xs:enumeration value="98"/>'.length);
+    assert.throws(() => gerarXsd.extrair([alterado, xsd[1]]), /divergem/);
+});
+
+test('gerar: falha de validacao em qualquer tabela nao escreve nenhuma', () => {
+    const dir = tmp();
+    const orig = gerarXsd.REGRAS.mod_frete.minimo;
+    gerarXsd.REGRAS.mod_frete.minimo = 99;
+    try {
+        assert.throws(() => gerarXsd.gerar({ dir }), /minimo/);
+    } finally { gerarXsd.REGRAS.mod_frete.minimo = orig; }
+    assert.deepStrictEqual(fs.readdirSync(dir), []);
+});

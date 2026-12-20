@@ -12,5 +12,5 @@
 {"codigo":"300","descricao":"Imune","grupos":["ICMSSN102"]},
 {"codigo":"400","descricao":"Não tributda pelo Simples Nacional (v.2.0) (v.2.0)","grupos":["ICMSSN102"]},
 {"codigo":"500","descricao":"ICMS cobrado anterirmente por substituição tributária (substituído) ou por antecipação","grupos":["ICMSSN500"]},
-{"codigo":"900","descricao":"","grupos":["ICMSSN900"]}
+{"codigo":"900","descricao":"Outros(v2.0)","grupos":["ICMSSN900"]}
 ]});

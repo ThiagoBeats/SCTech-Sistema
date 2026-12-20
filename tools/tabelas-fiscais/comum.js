@@ -14,8 +14,8 @@ function hojeISO() {
     return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
 }
 
-// opcoes: { formato: RegExp, minimo: number, dir?: string (so testes) }
-function escreverTabela(nome, meta, itens, opcoes) {
+// Valida sem escrever (usado por escreverTabela e por geradores que validam tudo antes de gravar).
+function validarTabela(nome, itens, opcoes) {
     const { formato, minimo } = opcoes || {};
     if (!(formato instanceof RegExp)) throw new Error(nome + ': formato de codigo nao informado');
     if (!Array.isArray(itens)) throw new Error(nome + ': itens invalidos');
@@ -28,6 +28,11 @@ function escreverTabela(nome, meta, itens, opcoes) {
         if (typeof it.descricao !== 'string') throw new Error(nome + ': descricao ausente no codigo ' + c);
     }
     if (itens.length < (minimo || 0)) throw new Error(nome + ': ' + itens.length + ' itens, minimo esperado ' + minimo + ' (estrutura da fonte mudou?)');
+}
+
+// opcoes: { formato: RegExp, minimo: number, dir?: string (so testes) }
+function escreverTabela(nome, meta, itens, opcoes) {
+    validarTabela(nome, itens, opcoes);
     const ordenados = itens.slice().sort((a, b) => colador.compare(a.codigo, b.codigo));
     const m = Object.assign({}, meta, { nome, gerado_em: hojeISO(), total: ordenados.length });
     const gerador = m.gerador || nome;
@@ -78,4 +83,4 @@ function baixar(url, destino, limite) {
     });
 }
 
-module.exports = { RAIZ, DIR_SAIDA, hojeISO, escreverTabela, lerCsv, exigirColunas, baixar };
+module.exports = { validarTabela, RAIZ, DIR_SAIDA, hojeISO, escreverTabela, lerCsv, exigirColunas, baixar };
