@@ -46,8 +46,8 @@ async function preencherCortina(page) {
     await escolherFiscal(page, 'pf-cfop-int', '5102');
     await escolherFiscal(page, 'pf-cfop-ext', '6102');
     await escolherFiscal(page, 'pf-icms-cod', '102');
-    await escolherFiscal(page, 'pf-pis-cst', '49');
-    await escolherFiscal(page, 'pf-cofins-cst', '49');
+    await escolherFiscal(page, 'pf-pis-cst', '07');
+    await escolherFiscal(page, 'pf-cofins-cst', '07');
     if (await page.locator('#pf-cativ-sn').count()) await page.locator('#pf-cativ-sn').selectOption('01');   // so no Simples/MEI
 }
 
@@ -255,7 +255,7 @@ const NCM_FALSO = `(function (r, d) { r.TabelasFiscais = r.TabelasFiscais || {};
 const ncmFalso = page => page.route('**/js/tabelas-fiscais/ncm.js*', r => r.fulfill({ contentType: 'application/javascript', body: NCM_FALSO }));
 const cortinaConferida = (extra, regime) => {
     const it = PF.normalizarItem(Object.assign({ id: 'cortina', tipo: 'cortina', nome: 'Cortina sob medida', descricao: 'Cortina sob medida', unidade: 'UN', ncm: '63039200', origem: '0',
-        cfop_interno: '5102', cfop_externo: '6102', icms_cod: '102', pis_cst: '49', cofins_cst: '49', cativ_sn: '01' }, extra));
+        cfop_interno: '5102', cfop_externo: '6102', icms_cod: '102', pis_cst: '07', cofins_cst: '07', cativ_sn: '01' }, extra));
     return { itens: [PF.conferir(it, 'Contador', new Date(2026, 11, 1))] };   // sem estado/regime: so grava a conferencia (a validacao e da tela)
 };
 
@@ -288,8 +288,8 @@ test('escolher NCM (por descricao), CFOP e CST pelo seletor: so o codigo e grava
     await expect(page.locator('#pf-pendencias')).not.toContainText('CFOP');
     await escolherFiscal(page, 'pf-origem', '0');
     await escolherFiscal(page, 'pf-icms-cod', '102');
-    await escolherFiscal(page, 'pf-pis-cst', '49');
-    await escolherFiscal(page, 'pf-cofins-cst', '49');
+    await escolherFiscal(page, 'pf-pis-cst', '07');
+    await escolherFiscal(page, 'pf-cofins-cst', '07');
     await page.locator('#pf-unidade').fill('UN');
     await page.locator('#pf-cativ-sn').selectOption('01');
     await expect(page.locator('#pf-pendencias')).toHaveCount(0);

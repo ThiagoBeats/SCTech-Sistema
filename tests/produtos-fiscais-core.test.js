@@ -9,7 +9,8 @@ const M = require('../js/modelos-cortina-core.js');
 // campos planos antigos -> blocos novos (a saida de normalizarItem nao tem mais as chaves planas)
 const aplicar = (item, extra) => {
     const m = { icms_cod: ['icms', 'cod'], icms_aliq: ['icms', 'p_icms'], icms_red_bc: ['icms', 'p_red_bc'], cred_sn: ['icms', 'p_cred_sn'],
-        pis_cst: ['pis', 'cst'], pis_aliq: ['pis', 'aliq'], cofins_cst: ['cofins', 'cst'], cofins_aliq: ['cofins', 'aliq'] };
+        pis_cst: ['pis', 'cst'], pis_aliq: ['pis', 'aliq'], cofins_cst: ['cofins', 'cst'], cofins_aliq: ['cofins', 'aliq'],
+        mod_bc: ['icms', 'mod_bc'], pis_tipo: ['pis', 'tipo'], cofins_tipo: ['cofins', 'tipo'] };
     const out = JSON.parse(JSON.stringify(item));
     Object.keys(extra || {}).forEach(k => { if (m[k]) out[m[k][0]][m[k][1]] = extra[k]; else out[k] = extra[k]; });
     // CST 03 guarda o valor por unidade em v_aliq_prod; os demais, o percentual em aliq
@@ -19,7 +20,7 @@ const aplicar = (item, extra) => {
 // valores de teste apenas (nao sao recomendacao fiscal)
 const completo = (extra) => aplicar(P.normalizarItem({
     id: 'cortina', tipo: 'cortina', nome: 'Cortina sob medida', descricao: 'Cortina sob medida', unidade: 'UN', ncm: '63039200', origem: '0',
-    cfop_interno: '5102', cfop_externo: '6102', icms_cod: '102', pis_cst: '49', cofins_cst: '49', cativ_sn: '01'
+    cfop_interno: '5102', cfop_externo: '6102', icms_cod: '102', pis: { cst: '49', tipo: 'aliq', aliq: '1,65' }, cofins: { cst: '49', tipo: 'aliq', aliq: '7,6' }, cativ_sn: '01'
 }), extra);
 const estadoCom = (...itens) => ({ itens: itens.map(P.normalizarItem) });
 
@@ -33,7 +34,7 @@ test('validacao usa as tabelas oficiais (codigos da tabela passam, fora dela nao
     assert.ok(P.pendencias(completo({ cfop_interno: '5999' }), e, 'simples').some(m => /^CFOP dentro do estado 5999 não existe/.test(m)));
     assert.ok(P.pendencias(completo({ cfop_externo: '6999' }), e, 'simples').some(m => /^CFOP fora do estado 6999 não existe/.test(m)));
     assert.ok(P.pendencias(completo({ cest: '7654321' }), e, 'simples').some(m => /^CEST 7654321 não existe/.test(m)));
-    assert.deepStrictEqual(P.tabelasDoRegime('simples'), ['ncm', 'cest', 'cfop', 'origem', 'csosn', 'cst_ipi', 'cst_pis_cofins', 'cst_ibscbs', 'cclasstrib']);
+    assert.deepStrictEqual(P.tabelasDoRegime('simples'), ['ncm', 'cest', 'cfop', 'origem', 'cst_icms', 'csosn', 'mod_bc', 'mod_bc_st', 'mot_des_icms', 'cst_ipi', 'cst_pis_cofins', 'cst_ibscbs', 'cclasstrib']);
     assert.ok(P.tabelasDoRegime('normal').includes('cst_icms'));
 });
 
@@ -187,21 +188,39 @@ test('ICMS: codigo fora da tabela do regime e campos condicionais', () => {
     assert.ok(P.pendencias(completo({ icms_cod: '101', cred_sn: '101' }), e, 'simples').some(m => /crédito/.test(m)));
     const c20 = completo({ icms_cod: '20' });
     const p20 = P.pendencias(c20, e, 'normal').join(' | ');
-    assert.match(p20, /% de ICMS/);
-    assert.match(p20, /redução da base/);
-    assert.deepStrictEqual(P.pendencias(completo({ icms_cod: '20', icms_aliq: '18', icms_red_bc: '33,33' }), e, 'normal'), []);
+    assert.match(p20, /ICMS: informe a modalidade da base de cálculo \(modBC\)\./);
+    assert.match(p20, /\(pICMS\)/);
+    assert.match(p20, /\(pRedBC\)/);
+    assert.deepStrictEqual(P.pendencias(completo({ icms_cod: '20', mod_bc: '3', icms_aliq: '18', icms_red_bc: '33,33' }), e, 'normal'), []);
     assert.deepStrictEqual(P.pendencias(completo({ icms_cod: '40' }), e, 'normal'), []);
-    assert.ok(P.pendencias(completo({ icms_cod: '00', icms_aliq: '-1' }), e, 'normal').some(m => /% de ICMS/.test(m)));
+    assert.ok(P.pendencias(completo({ icms_cod: '00', mod_bc: '3', icms_aliq: '-1' }), e, 'normal').some(m => /\(pICMS\) deve ser um número de 0 a 100/.test(m)));
 });
 
 test('PIS/COFINS: aliquota por codigo', () => {
     const e = estadoCom(completo());
-    assert.ok(P.pendencias(completo({ pis_cst: '01' }), e, 'simples').some(m => /% de PIS/.test(m)));
-    assert.ok(P.pendencias(completo({ cofins_cst: '02' }), e, 'simples').some(m => /% de COFINS/.test(m)));
+    assert.ok(P.pendencias(completo({ pis_cst: '01', pis_aliq: '' }), e, 'simples').includes('PIS: informe o percentual de PIS (pPIS).'));
+    assert.ok(P.pendencias(completo({ cofins_cst: '02', cofins_aliq: '' }), e, 'simples').includes('COFINS: informe o percentual de COFINS (pCOFINS).'));
     assert.deepStrictEqual(P.pendencias(completo({ pis_cst: '01', pis_aliq: '0,65' }), e, 'simples'), []);
-    assert.ok(P.pendencias(completo({ pis_cst: '01', pis_aliq: '150' }), e, 'simples').some(m => /% de PIS/.test(m)));
-    assert.ok(P.pendencias(completo({ pis_cst: '03' }), e, 'simples').some(m => /R\$ por unidade/.test(m)));
+    assert.ok(P.pendencias(completo({ pis_cst: '01', pis_aliq: '150' }), e, 'simples').some(m => /\(pPIS\) deve ser um número de 0 a 100/.test(m)));
+    assert.ok(P.pendencias(completo({ pis_cst: '03', pis_aliq: '' }), e, 'simples').some(m => /R\$ por unidade \(vAliqProd\)/.test(m)));
     assert.deepStrictEqual(P.pendencias(completo({ pis_cst: '03', pis_aliq: '150' }), e, 'simples'), []);
+    // CST 04 a 09 nao tem campos; 49 a 99 (Outr) exigem escolher aliquota ou valor por unidade
+    assert.deepStrictEqual(P.pendencias(completo({ pis_cst: '04', pis_aliq: '' }), e, 'simples'), []);
+    assert.ok(P.pendencias(completo({ pis_cst: '99', pis_tipo: '', pis_aliq: '' }), e, 'simples').includes('PIS: escolha alíquota ou valor por unidade (tipo).'));
+    assert.ok(P.pendencias(completo({ cofins_cst: '99', cofins_tipo: '', cofins_aliq: '' }), e, 'simples').includes('COFINS: escolha alíquota ou valor por unidade (tipo).'));
+    assert.deepStrictEqual(P.pendencias(completo({ pis_cst: '99', pis_tipo: 'aliq', pis_aliq: '0' }), e, 'simples'), []);
+    assert.ok(P.pendencias(completo({ pis_cst: '99', pis_tipo: 'aliq', pis_aliq: '' }), e, 'simples').includes('PIS: informe o percentual de PIS (pPIS).'));
+    const qt = completo({ pis_cst: '99', pis_tipo: 'qtde', pis_aliq: '' });
+    assert.ok(P.pendencias(qt, e, 'simples').some(m => /vAliqProd/.test(m)));
+    qt.pis.v_aliq_prod = '0';
+    assert.deepStrictEqual(P.pendencias(qt, e, 'simples'), []);
+    // ST do PIS: exige o tipo; zero e aceito (tipos sem Opc)
+    const st = completo(); st.pis.st = { usa: true, tipo: '', aliq: '', v_aliq_prod: '', ind_soma: '' };
+    assert.ok(P.pendencias(st, e, 'simples').some(m => /^PIS ST: escolha/.test(m)));
+    st.pis.st.tipo = 'aliq'; st.pis.st.aliq = '0';
+    assert.deepStrictEqual(P.pendencias(st, e, 'simples'), []);
+    st.pis.st.tipo = 'qtde'; st.pis.st.v_aliq_prod = '0';
+    assert.deepStrictEqual(P.pendencias(st, e, 'simples'), []);
     assert.ok(P.pendencias(completo({ pis_cst: '' }), e, 'simples').some(m => /CST do PIS/.test(m)));
     assert.ok(P.pendencias(completo({ cofins_cst: '10' }), e, 'simples').some(m => /CST do COFINS/.test(m)));
 });
@@ -212,7 +231,17 @@ test('IPI: so confere quando usa', () => {
     const sem = P.pendencias(completo({ ipi: { usa: true, cst: '50', enq: '', aliq: '5' } }), e, 'simples');
     assert.ok(sem.some(m => /enquadramento/.test(m)));
     assert.ok(P.pendencias(completo({ ipi: { usa: true, cst: '', enq: '999', aliq: '' } }), e, 'simples').some(m => /CST do IPI/.test(m)));
-    assert.ok(P.pendencias(completo({ ipi: { usa: true, cst: '50', enq: '999', aliq: '' } }), e, 'simples').some(m => /% de IPI/.test(m)));
+    assert.ok(P.pendencias(completo({ ipi: { usa: true, cst: '50', enq: '999', aliq: '' } }), e, 'simples').includes('IPI: escolha se o IPI é por alíquota ou por unidade (tipo).'));
+    // item legado (tipo vazio, aliquota preenchida) vale como aliquota, sem gravar o tipo
+    assert.deepStrictEqual(P.pendencias(completo({ ipi: { usa: true, cst: '50', enq: '999', aliq: '5' } }), e, 'simples'), []);
+    assert.strictEqual(P.normalizarItem(completo({ ipi: { usa: true, cst: '50', enq: '999', aliq: '5' } })).ipi.tipo, '');
+    assert.ok(P.pendencias(completo({ ipi: { usa: true, cst: '50', enq: '999', tipo: 'aliq' } }), e, 'simples').includes('IPI: informe o percentual do IPI (pIPI).'));
+    assert.ok(P.pendencias(completo({ ipi: { usa: true, cst: '50', enq: '999', tipo: 'unid' } }), e, 'simples').includes('IPI: informe o valor do IPI por unidade (vUnid).'));
+    assert.deepStrictEqual(P.pendencias(completo({ ipi: { usa: true, cst: '50', enq: '999', tipo: 'unid', v_unid: '0' } }), e, 'simples'), []);
+    // IPINT (CST 01): nada alem do enquadramento
+    assert.deepStrictEqual(P.pendencias(completo({ ipi: { usa: true, cst: '01', enq: '999' } }), e, 'simples'), []);
+    assert.ok(P.pendencias(completo({ ipi: { usa: true, cst: '01', enq: '99' } }), e, 'simples').some(m => /enquadramento/.test(m)));
+    assert.ok(P.pendencias(completo({ ipi: { usa: true, cst: '01', enq: '999', q_selo: 'x', cnpj_prod: '123', c_selo: 'a'.repeat(61) } }), e, 'simples').length === 3);
     assert.deepStrictEqual(P.pendencias(completo({ ipi: { usa: true, cst: '52', enq: '999', aliq: '' } }), e, 'simples'), []);
 });
 
@@ -352,7 +381,7 @@ test('cAtivSN: o Simples (CRT 1 e 2) exige o codigo; regime normal e MEI nao exi
     assert.ok(P.pendencias(sem, e, 'simples').some(m => /cAtivSN/.test(m)));
     assert.ok(P.pendencias(sem, e, 'simples_excesso').some(m => /cAtivSN/.test(m)));
     assert.deepStrictEqual(P.pendencias(sem, e, 'mei'), []);
-    assert.deepStrictEqual(P.pendencias(aplicar(sem, { icms_cod: '00', icms_aliq: '18' }), e, 'normal'), []);
+    assert.deepStrictEqual(P.pendencias(aplicar(sem, { icms_cod: '00', mod_bc: '3', icms_aliq: '18' }), e, 'normal'), []);
     assert.deepStrictEqual(P.pendencias(completo({ cativ_sn: '90' }), e, 'simples'), []);
     assert.ok(P.pendencias(completo({ cativ_sn: '07' }), e, 'simples').some(m => /cAtivSN/.test(m)));
     assert.ok(P.pendencias(completo({ cativ_sn: '07' }), e, 'normal').some(m => /tabela oficial/.test(m)));
@@ -452,4 +481,143 @@ test('item migrado conferido antes continua conferido (assinatura estavel)', () 
     const antigo = Object.assign({}, f101(), { conferido: { por: 'ana', em: '2026-12-01T10:00:00.000Z', assinatura: SIG_CSOSN101 } });
     assert.strictEqual(P.situacao(antigo, estadoCom(antigo), 'simples'), 'conferido');
     assert.ok(e);
+});
+
+// ---------------------------------------------------------------- validacao por grupo (NF-e parte 2a, Task 3)
+const detalhe = (item, regime) => P.pendenciasDetalhe(item, estadoCom(item), regime || 'normal');
+const msgs = (item, regime) => detalhe(item, regime).map(x => x.mensagem);
+const comIcms = (bloco, extra) => { const i = completo(extra); i.icms = Object.assign(P.blocoVazio(), bloco); return i; };
+
+test('pendenciasDetalhe: pendencias() sao as mensagens; codigos estruturados e CODIGOS_TABELA', () => {
+    const i = completo({ ncm: '11112222', cfop_interno: '5999' });
+    const d = P.pendenciasDetalhe(i, estadoCom(i), 'simples');
+    assert.deepStrictEqual(d.map(x => x.mensagem), P.pendencias(i, estadoCom(i), 'simples'));
+    assert.ok(d.every(x => typeof x.codigo === 'string' && typeof x.campo === 'string' && typeof x.mensagem === 'string'));
+    assert.strictEqual(d.find(x => x.campo === 'ncm').codigo, 'codigo_inexistente');
+    assert.strictEqual(completo({ ncm: '99999999' }) && P.pendenciasDetalhe(completo({ ncm: '99999999' }), estadoCom(completo()), 'simples')[0].codigo, 'codigo_fora_de_vigencia');
+    assert.deepStrictEqual(P.CODIGOS_TABELA, ['codigo_inexistente', 'codigo_fora_de_vigencia', 'cst_cclasstrib_incompativel', 'cclasstrib_fora_da_nfe']);
+    const v = completo({ ibscbs_cst: '410', cclasstrib: '000001' });
+    assert.strictEqual(P.pendenciasDetalhe(v, estadoCom(v), 'normal').find(x => /não pertence/.test(x.mensagem)).codigo, 'cst_cclasstrib_incompativel');
+    assert.strictEqual(P.pendenciasDetalhe(completo({ ibscbs_cst: '200', cclasstrib: '200001' }), estadoCom(completo()), 'normal').find(x => /NF-e/.test(x.mensagem)).codigo, 'cclasstrib_fora_da_nfe');
+    assert.strictEqual(P.pendenciasDetalhe(completo(), estadoCom(completo()), '')[0].codigo, 'regime');
+    assert.strictEqual(P.pendenciasDetalhe(completo({ usa_produto: 'x' }), estadoCom(completo()), 'normal')[0].codigo, 'vinculo');
+});
+
+test('ICMS00: modBC obrigatorio; pFCP sozinho vale; zero em campo Opc e pendencia', () => {
+    const base = { cod: '00', p_icms: '18' };
+    let d = detalhe(comIcms(base));
+    assert.deepStrictEqual(d.map(x => [x.codigo, x.mensagem]), [['campo_obrigatorio', 'ICMS: informe a modalidade da base de cálculo (modBC).']]);
+    assert.deepStrictEqual(msgs(comIcms(Object.assign({ mod_bc: '3' }, base))), []);
+    assert.deepStrictEqual(msgs(comIcms(Object.assign({ mod_bc: '3', p_fcp: '2' }, base))), []);
+    d = detalhe(comIcms(Object.assign({ mod_bc: '3', p_fcp: '0' }, base)));
+    assert.deepStrictEqual(d.map(x => [x.codigo, x.mensagem]), [['zero_nao_permitido', 'ICMS: o percentual do FCP (pFCP) não pode ser 0; deixe em branco se não se aplica.']]);
+    assert.ok(msgs(comIcms({ cod: '00', mod_bc: '3', p_icms: '18', p_fcp: 'x' })).some(m => /\(pFCP\) deve ser um número de 0 a 100/.test(m)));
+    assert.ok(msgs(comIcms({ cod: '00', mod_bc: '9', p_icms: '18' })).some(m => /\(modBC\)/.test(m)));
+    // modBC 0 e 1 pedem os campos que alimentam o vBC
+    assert.ok(msgs(comIcms({ cod: '00', mod_bc: '0', p_icms: '18' })).includes('ICMS: informe a margem de valor agregado do ICMS próprio.'));
+    assert.ok(msgs(comIcms({ cod: '00', mod_bc: '1', p_icms: '18' })).includes('ICMS: informe o valor de pauta ou preço tabelado máximo, por unidade.'));
+});
+
+test('ICMS10 e ST: modBCST, pMVAST quando modBCST 4, zero em pRedBCST; CST 30 e CSOSN 201 pedem o ICMS proprio', () => {
+    const b10 = { cod: '10', mod_bc: '3', p_icms: '18' };
+    assert.ok(msgs(comIcms(b10)).includes('ICMS: informe a modalidade da base de cálculo do ST (modBCST).'));
+    const st = Object.assign({ mod_bc_st: '4', p_icms_st: '18' }, b10);
+    assert.deepStrictEqual(msgs(comIcms(st)), ['ICMS: informe a margem de valor agregado do ST (pMVAST).']);
+    assert.deepStrictEqual(msgs(comIcms(Object.assign({ p_mva_st: '40' }, st))), []);
+    const z = detalhe(comIcms(Object.assign({ p_mva_st: '40', p_red_bc_st: '0' }, st)));
+    assert.deepStrictEqual(z.map(x => x.codigo), ['zero_nao_permitido']);
+    assert.match(z[0].mensagem, /\(pRedBCST\) não pode ser 0/);
+    assert.ok(msgs(comIcms({ cod: '30', mod_bc_st: '4', p_mva_st: '40', p_icms_st: '18' })).includes('ICMS: informe o ICMS próprio usado para deduzir do ST (alíquota).'));
+    assert.deepStrictEqual(msgs(comIcms({ cod: '30', mod_bc_st: '4', p_mva_st: '40', p_icms_st: '18', p_icms_proprio_st: '12' })), []);
+    const sn = completo({ icms_cod: '201', cred_sn: '1,5' }); sn.icms.mod_bc_st = '4'; sn.icms.p_mva_st = '40'; sn.icms.p_icms_st = '18';
+    assert.ok(msgs(sn, 'simples').includes('ICMS: informe o ICMS próprio usado para deduzir do ST (alíquota).'));
+    sn.icms.p_icms_proprio_st = '12';
+    assert.deepStrictEqual(msgs(sn, 'simples'), []);
+});
+
+test('desoneracao: conjunto, motivo fora do subconjunto do grupo (ruling B)', () => {
+    const d = detalhe(comIcms({ cod: '40', p_des: '12' }));
+    assert.ok(d.some(x => x.codigo === 'conjunto_incompleto' && x.mensagem === 'ICMS: o percentual da desoneração exige o motivo da desoneração (motDesICMS); preencha os dois ou deixe os dois em branco.'));
+    const f = detalhe(comIcms({ cod: '40', p_des: '12', mot_des: '2', base_des: 'operacao', formula_des: 'fora' }));
+    assert.deepStrictEqual(f.map(x => [x.codigo, x.mensagem]), [['formato', 'ICMS: motivo da desoneração 2 não é aceito no CST 40.']]);
+    assert.deepStrictEqual(msgs(comIcms({ cod: '40', p_des: '12', mot_des: '1', base_des: 'operacao', formula_des: 'fora' })), []);
+    assert.deepStrictEqual(msgs(comIcms({ cod: '40' })), []);
+});
+
+test('ICMS90: conjunto externo (so a aliquota pede o modBC); vazio total vale', () => {
+    assert.deepStrictEqual(msgs(comIcms({ cod: '90' })), []);
+    const d = detalhe(comIcms({ cod: '90', p_icms: '18' }));
+    assert.deepStrictEqual(d.map(x => x.codigo), ['conjunto_incompleto']);
+    assert.match(d[0].mensagem, /\(modBC\)/);
+    assert.deepStrictEqual(msgs(comIcms({ cod: '90', p_icms: '18', mod_bc: '3' })), []);
+    // vICMSSubstituto (min 0) nao e exigido no CST 60
+    assert.deepStrictEqual(msgs(comIcms({ cod: '60', v_bc_st_ret_un: '10', p_st: '18', v_icms_st_ret_un: '1,8' })), []);
+    assert.ok(msgs(comIcms({ cod: '60', v_bc_st_ret_un: '10' })).some(m => /exige/.test(m)));
+    // SN900: pMVAST dependente (modBCST 4) dentro do conjunto
+    const sn = completo({ icms_cod: '900' }); sn.icms.mod_bc_st = '4'; sn.icms.p_icms_st = '18';
+    assert.ok(msgs(sn, 'simples').some(m => /\(pMVAST\)/.test(m)));
+});
+
+test('grupo especial: partilha (ICMSPart) pede ST e UF; so existe nos CST 10, 20 e 90', () => {
+    assert.deepStrictEqual(msgs(comIcms({ cod: '00', mod_bc: '3', p_icms: '18', grupo_especial: 'part' })), ['ICMS: a partilha (ICMSPart) só existe nos CST 10, 20 e 90.']);
+    const p = msgs(comIcms({ cod: '10', mod_bc: '3', p_icms: '18', grupo_especial: 'part' }));
+    ['(pBCOp)', '(UFST)', '(modBCST)', '(pICMSST)'].forEach(tag => assert.ok(p.some(m => m.includes(tag)), tag));
+    assert.deepStrictEqual(msgs(comIcms({ cod: '10', mod_bc: '3', p_icms: '18', grupo_especial: 'part', p_bc_op: '50', uf_st: 'SP', mod_bc_st: '6', p_icms_st: '18' })), []);
+    assert.ok(msgs(comIcms({ cod: '10', mod_bc: '3', p_icms: '18', grupo_especial: 'part', p_bc_op: '50', uf_st: 'XX', mod_bc_st: '6', p_icms_st: '18' })).some(m => /\(UFST\)/.test(m)));
+});
+
+test('bloco por UF e interestadual: so valem preenchidos; exigem o CST', () => {
+    const i = comIcms({ cod: '00', mod_bc: '3', p_icms: '18' });
+    assert.deepStrictEqual(msgs(i), []);                                  // icms_inter vazio nao gera pendencia
+    i.icms_uf = { SP: Object.assign(P.blocoVazio(), { p_icms: '12' }) };
+    assert.deepStrictEqual(detalhe(i).map(x => [x.codigo, x.campo, x.mensagem]), [['campo_obrigatorio', 'icms_uf.SP.cod', 'ICMS para SP: escolha o CST do ICMS.']]);
+    i.icms_uf.SP.cod = '00'; i.icms_uf.SP.mod_bc = '3';
+    assert.deepStrictEqual(msgs(i), []);
+    i.icms_inter = Object.assign(P.blocoVazio(), { cod: '99', p_icms: '12' });
+    assert.ok(msgs(i).some(m => /^CST do ICMS interestadual 99 não existe/.test(m)));
+    i.icms_inter.cod = '00';
+    assert.ok(msgs(i).includes('ICMS interestadual: informe a modalidade da base de cálculo (modBC).'));
+});
+
+test('DIFAL, cbenef e gcred: so formato', () => {
+    const b = { cod: '00', mod_bc: '3', p_icms: '18' };
+    assert.deepStrictEqual(msgs(comIcms(Object.assign({ p_icms_uf_dest: '18', p_fcp_uf_dest: '2', p_icms_inter: '12', difal_base: 'dupla', cbenef: 'SEM CBENEF' }, b))), []);
+    assert.ok(msgs(comIcms(Object.assign({ p_icms_inter: '10' }, b))).some(m => /\(pICMSInter\)/.test(m)));
+    assert.ok(msgs(comIcms(Object.assign({ p_fcp_uf_dest: '0' }, b))).some(m => /\(pFCPUFDest\) não pode ser 0/.test(m)));
+    assert.ok(msgs(comIcms(Object.assign({ difal_base: 'x' }, b))).some(m => /DIFAL/.test(m)));
+    const d = detalhe(comIcms(Object.assign({ cbenef: 'ABC' }, b)));
+    assert.deepStrictEqual(d.map(x => x.codigo), ['formato']);
+    assert.deepStrictEqual(msgs(comIcms(Object.assign({ cbenef: 'AB123456' }, b))), []);
+    const g = comIcms(b); g.icms.gcred = [{ codigo: 'ABC', p: '2' }];
+    assert.ok(msgs(g).some(m => /\(cCredPresumido\) deve ter 8 ou 10/.test(m)));
+    g.icms.gcred = [{ codigo: 'AB123456', p: '2' }];
+    assert.deepStrictEqual(msgs(g), []);
+});
+
+test('det/prod: fator, GTIN, NVE, EX TIPI, escala, cBenef', () => {
+    const u = completo({ unidade_trib: 'M2', unidade: 'UN' });
+    const d = P.pendenciasDetalhe(u, estadoCom(u), 'simples');
+    assert.deepStrictEqual(d.map(x => [x.codigo, x.mensagem]), [['fator_trib', 'Informe o fator de conversão da unidade tributável (quantas M2 há em 1 UN).']]);
+    u.fator_trib = '2,5';
+    assert.deepStrictEqual(P.pendencias(u, estadoCom(u), 'simples'), []);
+    const um = (extra) => P.pendenciasDetalhe(Object.assign(completo(), extra), estadoCom(completo()), 'simples');
+    assert.strictEqual(um({ gtin: '123' })[0].codigo, 'formato');
+    ['12345678', '123456789012', '1234567890123', '12345678901234'].forEach(g => assert.deepStrictEqual(um({ gtin: g }), []));
+    assert.strictEqual(um({ nve: ['AB12'] })[0].codigo, 'formato');
+    assert.deepStrictEqual(um({ nve: ['AB1234'] }), []);
+    assert.strictEqual(um({ extipi: '1' })[0].codigo, 'formato');
+    assert.deepStrictEqual(um({ extipi: '01' }), []);
+    assert.deepStrictEqual(um({ ind_escala: 'S' }).map(x => x.mensagem), ['CEST: informe o CEST para usar indicador de escala e CNPJ do fabricante.']);
+    assert.deepStrictEqual(um({ ind_escala: 'S', cest: '1234567', cnpj_fab: '12345678000199' }), []);
+    assert.deepStrictEqual(um({ cnpj_fab: '123', cest: '1234567' }).map(x => x.codigo), ['formato']);
+});
+
+test('tabelasDoItem: so as tabelas dos campos usados; tabelasDoRegime traz as duas de ICMS', () => {
+    ['simples', 'normal'].forEach(r => ['csosn', 'cst_icms', 'mod_bc', 'mot_des_icms'].forEach(n => assert.ok(P.tabelasDoRegime(r).includes(n), n)));
+    const i = comIcms({ cod: '00', mod_bc: '3', p_icms: '18' });
+    assert.deepStrictEqual(P.tabelasDoItem(i, 'normal'), ['ncm', 'cfop', 'origem', 'cst_icms', 'mod_bc', 'cst_pis_cofins']);
+    const j = comIcms({ cod: '10', mod_bc: '3', mod_bc_st: '4', mot_des: '3' });
+    const t = P.tabelasDoItem(j, 'normal');
+    ['mod_bc', 'mod_bc_st', 'mot_des_icms'].forEach(n => assert.ok(t.includes(n), n));
+    assert.ok(!P.tabelasDoItem(comIcms({ cod: '40' }), 'normal').includes('mod_bc'));
 });

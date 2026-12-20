@@ -7,10 +7,16 @@ registrarTabelasDeTeste();
 const P = require('../js/produtos-fiscais-core.js');
 
 // valores de teste apenas (nao sao recomendacao fiscal)
-const base = (extra) => Object.assign({
-    id: 'cortina', tipo: 'cortina', nome: 'Cortina sob medida', descricao: 'Cortina', unidade: 'UN', ncm: '63039200', origem: '0',
-    cfop_interno: '5102', cfop_externo: '6102', icms_cod: '102', pis_cst: '49', cofins_cst: '49', cativ_sn: '01'
-}, extra);
+// PIS/COFINS Outr (49 a 99) pedem `tipo` e CST 00/20/90 pedem modBC (NF-e parte 2a): o fixture os informa, como o contador faria
+const base = (extra) => {
+    const i = P.normalizarItem(Object.assign({
+        id: 'cortina', tipo: 'cortina', nome: 'Cortina sob medida', descricao: 'Cortina', unidade: 'UN', ncm: '63039200', origem: '0',
+        cfop_interno: '5102', cfop_externo: '6102', icms_cod: '102', pis_cst: '49', cofins_cst: '49', cativ_sn: '01'
+    }, extra));
+    ['pis', 'cofins'].forEach(n => { if (Number(i[n].cst) >= 49 && !i[n].tipo) { i[n].tipo = 'aliq'; if (i[n].aliq === '') i[n].aliq = '0'; } });
+    if (['00', '20', '70', '90'].includes(i.icms.cod) && !i.icms.mod_bc) i.icms.mod_bc = '3';
+    return i;
+};
 const estadoCom = (regime, ...itens) => {
     const todos = { itens: itens.map(P.normalizarItem) };
     return { itens: todos.itens.map(i => i.usa_produto ? i : P.conferir(i, 'teste', new Date('2026-12-17T10:00:00Z'), todos, regime)) };
@@ -148,7 +154,9 @@ test('montar: bloqueios — produto nao conferido, ST, CST 51, regime ausente, d
     const naoConf = Object.assign({}, EMPRESA, { produtos_fiscais: { itens: [P.normalizarItem(base())] } });
     assert.ok(N.montar({ pedido: PEDIDO, empresa: naoConf, destinatario: DEST }).bloqueios.some(b => /não está conferido/.test(b)));
 
-    const st = Object.assign({}, EMPRESA, { produtos_fiscais: estadoCom('simples', base({ icms_cod: '201', cred_sn: '1' })) });
+    const item201 = base({ icms_cod: '201', cred_sn: '1' });
+    Object.assign(item201.icms, { mod_bc_st: '4', p_mva_st: '40', p_icms_st: '18', p_icms_proprio_st: '12' });   // campos do grupo ICMSSN201
+    const st = Object.assign({}, EMPRESA, { produtos_fiscais: estadoCom('simples', item201) });
     assert.ok(N.montar({ pedido: PEDIDO, empresa: st, destinatario: DEST }).bloqueios.some(b => /substituição tributária/.test(b) && /contador/.test(b)));
 
     const cst51 = Object.assign({}, EMPRESA, { regime: 'normal', produtos_fiscais: estadoCom('normal', base({ icms_cod: '51', icms_aliq: '12' })) });

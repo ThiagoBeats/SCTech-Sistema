@@ -9,10 +9,16 @@ const N = require('../js/nota-pedido-core.js');
 const P = require('../js/produtos-fiscais-core.js');
 
 // ---------- fixtures (valores de teste) ----------
-const base = (extra) => Object.assign({
-    id: 'cortina', tipo: 'cortina', nome: 'Cortina sob medida', descricao: 'Cortina', unidade: 'UN', ncm: '63039200', origem: '0',
-    cfop_interno: '5102', cfop_externo: '6102', icms_cod: '102', pis_cst: '49', cofins_cst: '49', cativ_sn: '01'
-}, extra);
+// PIS/COFINS Outr (49 a 99) pedem `tipo` e CST 00/20/90 pedem modBC (NF-e parte 2a): o fixture os informa, como o contador faria
+const base = (extra) => {
+    const i = P.normalizarItem(Object.assign({
+        id: 'cortina', tipo: 'cortina', nome: 'Cortina sob medida', descricao: 'Cortina', unidade: 'UN', ncm: '63039200', origem: '0',
+        cfop_interno: '5102', cfop_externo: '6102', icms_cod: '102', pis_cst: '49', cofins_cst: '49', cativ_sn: '01'
+    }, extra));
+    ['pis', 'cofins'].forEach(n => { if (Number(i[n].cst) >= 49 && !i[n].tipo) { i[n].tipo = 'aliq'; if (i[n].aliq === '') i[n].aliq = '0'; } });
+    if (['00', '20', '70', '90'].includes(i.icms.cod) && !i.icms.mod_bc) i.icms.mod_bc = '3';
+    return i;
+};
 const estadoCom = (regime, ...itens) => {
     const todos = { itens: itens.map(P.normalizarItem) };
     return { itens: todos.itens.map(i => i.usa_produto ? i : P.conferir(i, 'teste', new Date('2026-12-17T10:00:00Z'), todos, regime)) };
