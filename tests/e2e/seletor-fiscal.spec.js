@@ -121,3 +121,61 @@ test('390 px sem rolagem horizontal e tema escuro com fundo nao branco', async (
     expect(r.campo).not.toBe('rgb(255, 255, 255)');
     expect(r.lista).not.toBe('rgb(255, 255, 255)');
 });
+
+test('remontar no mesmo id preserva o hidden e o ouvinte direto; a instancia antiga nao reage', async ({ page }) => {
+    await abrir(page);
+    await page.evaluate(() => {
+        const el = document.createElement('div'); el.id = 'sf-el'; document.getElementById('teste-sf').appendChild(el);
+        SeletorFiscal.montar(el, { id: 'sf-ncm', tabela: 'ncm', rotulo: 'NCM' });
+        window.__hid = document.getElementById('sf-ncm');
+        window.__hid.addEventListener('change', ev => window.__mudou.push(ev.target.value));
+        SeletorFiscal.montar(el, { id: 'sf-ncm', tabela: 'ncm', rotulo: 'NCM', valor: '94039900' });
+    });
+    expect(await page.evaluate(() => document.getElementById('sf-ncm') === window.__hid)).toBe(true);
+    await expect(page.locator('#sf-el #sf-ncm-busca')).toHaveCount(1);
+    await expect(hid(page)).toHaveValue('94039900');
+    const campo = page.locator('#sf-ncm-busca');
+    await campo.fill('venez');
+    await expect(page.locator('#sf-ncm-lista [role=option]')).toHaveCount(1);
+    await campo.press('Enter');
+    await expect(hid(page)).toHaveValue('39253000');
+    expect(await page.evaluate(() => window.__mudou)).toEqual(['39253000']);
+    // instancia antiga: nenhum temporizador seu mexe no novo DOM
+    await page.waitForTimeout(400);
+    await expect(page.locator('#sf-ncm-lista')).toBeHidden();
+});
+
+test('carga lenta que termina depois do blur deixa a lista fechada', async ({ page }) => {
+    await abrir(page);
+    await page.route(/tabelas-fiscais\/cest\.js/, async r => {
+        await new Promise(res => setTimeout(res, 800));
+        await r.fulfill({ status: 200, contentType: 'application/javascript', body: "window.TabelasFiscais=window.TabelasFiscais||{};window.TabelasFiscais.cest={meta:{nome:'cest',titulo:'CEST',gerado_em:'2026-12-01'},itens:[{codigo:'1000100',descricao:'Teste'}]};" });
+    });
+    await page.evaluate(() => {
+        const el = document.createElement('div'); document.getElementById('teste-sf').appendChild(el);
+        SeletorFiscal.montar(el, { id: 'sf-c', tabela: 'cest', rotulo: 'CEST' });
+    });
+    await page.locator('#sf-c-busca').focus();
+    await page.locator('#sf-c-busca').blur();
+    await page.waitForFunction(() => window.TabelasFiscaisCore.disponivel('cest'));
+    await page.waitForTimeout(200);
+    await expect(page.locator('#sf-c-busca')).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.locator('#sf-c-lista')).toBeHidden();
+});
+
+test('filtro e data sao respeitados', async ({ page }) => {
+    await abrir(page);
+    await page.evaluate(() => {
+        TabelasFiscaisCore.registrar('cfop', { meta: { nome: 'cfop', titulo: 'CFOP', gerado_em: '2026-12-01' }, itens: [
+            { codigo: '5101', descricao: 'Venda producao' }, { codigo: '6101', descricao: 'Venda interestadual' },
+            { codigo: '5102', descricao: 'Venda antiga', fim: '2020-12-31' }
+        ] });
+        const el = document.createElement('div'); document.getElementById('teste-sf').appendChild(el);
+        SeletorFiscal.montar(el, { id: 'sf-f', tabela: 'cfop', rotulo: 'CFOP', filtro: i => i.codigo.startsWith('5'), data: '2026-12-20' });
+    });
+    await page.locator('#sf-f-busca').fill('venda');
+    const ops = page.locator('#sf-f-lista [role=option]');
+    await expect(ops).toHaveCount(1);
+    await expect(ops.first()).toContainText('5101');
+    await expect(page.locator('#sf-f-lista')).toHaveAttribute('aria-label', 'CFOP');
+});
