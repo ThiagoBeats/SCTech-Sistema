@@ -21,11 +21,11 @@
         const id = o.id, tabela = o.tabela;
         const vazio = o.vazio == null ? 'Digite o código ou parte da descrição' : o.vazio;
         const C = nucleo();
-        let ativo = -1, resultados = [], timer = null, aberta = false, falhou = false, seq = 0, morto = false, tBlur = null;
+        let ativo = -1, resultados = [], timer = null, aberta = false, falhou = false, seq = 0, pendente = false, morto = false, tBlur = null;
 
         // Remontar no mesmo id: desmonta a instancia anterior e preserva o hidden (ouvintes diretos de change sobrevivem).
         const anterior = instancias[id];
-        if (anterior) anterior.destruir();
+        if (anterior) { anterior.destruir(); if (anterior.el !== el) anterior.el.textContent = ''; }
         const hiddenExistente = Array.from(el.children).find(n => n.tagName === 'INPUT' && n.type === 'hidden' && n.id === id) || null;
         if (hiddenExistente) el.removeChild(hiddenExistente);
         el.textContent = '';
@@ -78,7 +78,7 @@
             if (!silencioso && antes !== hidden.value) hidden.dispatchEvent(new raiz.Event('change', { bubbles: true }));
         }
         function fechar() {
-            seq++;
+            seq++; pendente = false;
             aberta = false; ativo = -1;
             lista.classList.remove('aberta');
             busca.setAttribute('aria-expanded', 'false');
@@ -135,8 +135,10 @@
         }
         function abrir() {
             const meu = ++seq;
+            pendente = true;
             garantir().then(ok => {
                 if (morto || meu !== seq) return;
+                pendente = false;
                 if (!ok) { falhou = true; resultados = []; desenhar(); } else { falhou = false; pesquisar(); } });
         }
 
@@ -161,7 +163,10 @@
                     escolher(ativo);
                 }
             } else if (e.key === 'Escape') {
-                if (aberta) { e.preventDefault(); e.stopPropagation(); fechar(); }
+                const consome = aberta || pendente || timer;
+                clearTimeout(timer); timer = null;
+                fechar();
+                if (consome) { e.preventDefault(); e.stopPropagation(); }
             }
         });
         busca.addEventListener('blur', () => { clearTimeout(timer); timer = null; tBlur = setTimeout(() => { tBlur = null; if (!morto) fechar(); }, 0); });
@@ -173,7 +178,7 @@
             timer = tBlur = null;
             if (instancias[id] === inst) delete instancias[id];
         }
-        const inst = { definir, busca, fechar, destruir };
+        const inst = { el, definir, busca, fechar, destruir };
         instancias[id] = inst;
         definir(o.valor == null ? '' : o.valor, true);
         if (hidden.value && !C.disponivel(tabela)) {

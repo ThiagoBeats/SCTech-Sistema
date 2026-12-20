@@ -179,3 +179,54 @@ test('filtro e data sao respeitados', async ({ page }) => {
     await expect(ops.first()).toContainText('5101');
     await expect(page.locator('#sf-f-lista')).toHaveAttribute('aria-label', 'CFOP');
 });
+
+const CEST_LENTO = "window.TabelasFiscais=window.TabelasFiscais||{};window.TabelasFiscais.cest={meta:{nome:'cest',titulo:'CEST',gerado_em:'2026-12-01'},itens:[{codigo:'1000100',descricao:'Teste'}]};";
+
+test('Esc durante a carga lenta cancela: a lista nao abre quando a carga termina', async ({ page }) => {
+    await abrir(page);
+    await page.route(/tabelas-fiscais\/cest\.js/, async r => {
+        await new Promise(res => setTimeout(res, 800));
+        await r.fulfill({ status: 200, contentType: 'application/javascript', body: CEST_LENTO });
+    });
+    await page.evaluate(() => {
+        const el = document.createElement('div'); document.getElementById('teste-sf').appendChild(el);
+        SeletorFiscal.montar(el, { id: 'sf-c', tabela: 'cest', rotulo: 'CEST' });
+    });
+    await page.locator('#sf-c-busca').focus();
+    await page.locator('#sf-c-busca').press('Escape');
+    await page.waitForFunction(() => window.TabelasFiscaisCore.disponivel('cest'));
+    await page.waitForTimeout(200);
+    await expect(page.locator('#sf-c-busca')).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.locator('#sf-c-lista')).toBeHidden();
+});
+
+test('remontar com debounce pendente: o temporizador antigo nao roda', async ({ page }) => {
+    await abrir(page);
+    await page.evaluate(() => {
+        const el = document.createElement('div'); el.id = 'sf-el'; document.getElementById('teste-sf').appendChild(el);
+        SeletorFiscal.montar(el, { id: 'sf-ncm', tabela: 'ncm', rotulo: 'NCM' });
+        window.__antigaLista = document.getElementById('sf-ncm-lista');
+        window.__buscas = 0;
+        const orig = TabelasFiscaisCore.buscar;
+        TabelasFiscaisCore.buscar = function () { window.__buscas++; return orig.apply(this, arguments); };
+        const b = document.getElementById('sf-ncm-busca');
+        b.value = 'cortinas';
+        b.dispatchEvent(new Event('input', { bubbles: true }));
+        SeletorFiscal.montar(el, { id: 'sf-ncm', tabela: 'ncm', rotulo: 'NCM' });
+    });
+    await page.waitForTimeout(500);
+    expect(await page.evaluate(() => window.__buscas)).toBe(0);
+    expect(await page.evaluate(() => window.__antigaLista.children.length)).toBe(0);
+});
+
+test('montar o mesmo id em outro container remove o DOM antigo (sem ids duplicados)', async ({ page }) => {
+    await abrir(page);
+    await page.evaluate(() => {
+        const a = document.createElement('div'), b = document.createElement('div');
+        document.getElementById('teste-sf').append(a, b);
+        SeletorFiscal.montar(a, { id: 'sf-ncm', tabela: 'ncm', rotulo: 'NCM' });
+        SeletorFiscal.montar(b, { id: 'sf-ncm', tabela: 'ncm', rotulo: 'NCM' });
+    });
+    await expect(page.locator('#sf-ncm-busca')).toHaveCount(1);
+    await expect(page.locator('input[id="sf-ncm"]')).toHaveCount(1);
+});
