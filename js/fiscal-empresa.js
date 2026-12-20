@@ -34,7 +34,25 @@
             else setv(CAMPOS[k], k === 'uf' ? String(d[k] || '').toUpperCase() : d[k]);
         });
         const st = el('fis-cep-status'); if (st) st.textContent = '';
+        montarMunicipio();
         if (typeof _enderecoBotaoCep === 'function') _enderecoBotaoCep('fis');
+    }
+
+    // Seletor de municipio (tabela oficial do IBGE) filtrado pela UF escolhida; escolher preenche a cidade e o codigo IBGE.
+    // Remonta quando UF, cidade ou IBGE mudam (a mao, pelo CEP ou pela consulta do CNPJ) para refletir o que esta nos campos.
+    function montarMunicipio() {
+        const alvo = el('fis-mun-sel');
+        if (!alvo || !raiz.SeletorFiscal || !raiz.TabelasFiscaisCore) return;
+        const uf = val('fis-uf').toUpperCase();
+        raiz.SeletorFiscal.montar(alvo, { id: 'fis-mun', tabela: 'municipios', rotulo: 'Buscar município', valor: val('fis-ibge'),
+            filtro: m => m.uf === uf, vazio: uf ? 'Digite o nome do município' : 'Escolha o estado primeiro' });
+    }
+    function municipioEscolhido(ev) {
+        if (!ev.target || ev.target.id !== 'fis-mun' || !ev.target.value) return;
+        const it = raiz.TabelasFiscaisCore.obter('municipios', ev.target.value);
+        if (!it) return;
+        setv('fis-cidade', it.descricao);
+        setv('fis-ibge', it.codigo);
     }
 
     function mensagem(html) { const m = el('fis-dados-msg'); if (m) m.innerHTML = html || ''; }
@@ -394,6 +412,7 @@
             set('fis-cidade', est.cidade && est.cidade.nome || '');
             set('fis-uf', est.estado && est.estado.sigla || '');
             set('fis-ibge', est.cidade && est.cidade.ibge_id ? String(est.cidade.ibge_id) : '');
+            montarMunicipio();
             if (typeof _enderecoBotaoCep === 'function') _enderecoBotaoCep('fis');
             if (st) { st.innerHTML = '<span style="color:var(--primary-text)">✅ Dados preenchidos!</span>'; setTimeout(() => { st.innerHTML = ''; }, 4000); }
         } catch (e) {
@@ -422,13 +441,20 @@
         if (fin) fin.innerHTML = FC.FINALIDADES.map(f => '<option value="' + f.v + '">' + esc(f.l) + '</option>').join('');
         const ip = el('nfe-ind-pres');
         if (ip) ip.innerHTML = '<option value="">Escolha…</option>' + FC.IND_PRES.map(o => '<option value="' + esc(o.v) + '">' + esc(o.l) + '</option>').join('');
+        const ufSel = el('fis-uf');
+        if (ufSel && raiz.TabelasFiscais && raiz.TabelasFiscais.uf) {
+            ufSel.innerHTML = '<option value=""></option>' + raiz.TabelasFiscais.uf.itens.map(u => '<option value="' + esc(u.codigo) + '">' + esc(u.codigo) + '</option>').join('');
+        }
         preencher(lerEmpresa());
         preencherNfe();
         if (typeof enderecoAnexar === 'function') enderecoAnexar('fis');
         // municipio ou UF mudados a mao: o IBGE antigo nao vale mais e precisa ser refeito (pelo CEP ou digitado)
-        const limparIbge = () => setv('fis-ibge', '');
+        const limparIbge = () => { setv('fis-ibge', ''); montarMunicipio(); };
         el('fis-cidade').addEventListener('input', limparIbge);
         el('fis-uf').addEventListener('change', limparIbge);
+        el('fis-ibge').addEventListener('input', montarMunicipio);
+        const munSel = el('fis-mun-sel');
+        if (munSel) munSel.addEventListener('change', municipioEscolhido);
         atualizarCartoes();
         const lista = el('inut-lista');
         if (lista) lista.addEventListener('click', ev => { const b = ev.target.closest && ev.target.closest('.inut-baixar'); if (b) baixarInutilizacao(Number(b.dataset.i)); });

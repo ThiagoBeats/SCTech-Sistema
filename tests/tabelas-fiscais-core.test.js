@@ -52,3 +52,11 @@ test('indAtivo', () => {
     for (const v of ['0', 'N', '', null, undefined, false, 'nao']) assert.equal(indAtivo(v), false);
 });
 test('TITULOS tem os 21 nomes', () => assert.equal(Object.keys(T.TITULOS).length, 21));
+
+test('buscar: tabela alfanumerica (uf) acha pela sigla digitada, a sigla vem primeiro', () => {
+    const C = require('../js/tabelas-fiscais-core.js');
+    C.registrar('uf', require('../js/tabelas-fiscais/uf.js'));
+    const r = C.buscar('uf', 'sp');
+    assert.strictEqual(r[0].codigo, 'SP');
+    assert.ok(r.some(i => i.codigo === 'ES'));
+});

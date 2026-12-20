@@ -13,7 +13,13 @@
     const brl = c => { const a = Math.abs(c); return String(Math.floor(a / 100)).replace(/\B(?=(\d{3})+(?!\d))/g, '.') + ',' + String(a % 100).padStart(2, '0'); };
     const dinheiro = c => (c < 0 ? '-R$ ' : 'R$ ') + brl(c);
     const metros = v => { const n = Number(String(v == null ? '' : v).replace(',', '.')); return Number.isFinite(n) && n > 0 ? n.toFixed(2).replace('.', ',') : ''; };
-    const COD_UF = ['RO', 'AC', 'AM', 'RR', 'PA', 'AP', 'TO', 'MA', 'PI', 'CE', 'RN', 'PB', 'PE', 'AL', 'SE', 'BA', 'MG', 'ES', 'RJ', 'SP', 'PR', 'SC', 'RS', 'MS', 'MT', 'GO', 'DF'];
+    // siglas das UF, da tabela oficial "uf": no Node por require, no navegador pela pagina (script js/tabelas-fiscais/uf.js antes deste)
+    const COD_UF = (function () {
+        let tab = null;
+        if (typeof require === 'function') { try { tab = require('./tabelas-fiscais/uf.js'); } catch (e) { /* cai no global */ } }
+        if (!tab) tab = raiz.TabelasFiscais && raiz.TabelasFiscais.uf;
+        return ((tab && tab.itens) || []).map(i => i.codigo);
+    })();
     const MSG_VALORES = 'Os valores do pedido não fecham com as peças, a mão de obra e o desconto; salve o pedido de novo.';
 
     // percentual/valor com virgula ou ponto; vazio ou invalido -> NaN

@@ -1,7 +1,7 @@
 // Configurar Empresa > Configuracao Fiscal: dados fiscais compartilhados (NFS-e e NF-e), certificado dentro dos dados e cartoes.
 // Relogio fixo: 01/12/2026. Sem rede real: CNPJ, ViaCEP e BrasilAPI sao interceptados.
 const { test, expect } = require('@playwright/test');
-const { entrar } = require('./ajuda.js');
+const { entrar, escolherFiscal } = require('./ajuda.js');
 
 const BASE = process.env.BASE || 'http://localhost:8131';
 const HOJE = new Date(2026, 11, 1, 10, 0, 0);
@@ -69,6 +69,23 @@ test('CEP preenche rua, cidade, UF e IBGE (ViaCEP); mudar a cidade a mao limpa o
     await expect(page.locator('#fis-ibge')).toHaveValue('4106902');
     await page.locator('#fis-cidade').fill('Outra');
     await expect(page.locator('#fis-ibge')).toHaveValue('');
+});
+
+test('municipio escolhido no seletor (UF PR, Curitiba) preenche cidade e IBGE e grava 4106902', async ({ page }) => {
+    await abrir(page, { sc_empresa: EMPRESA_ANTIGA() });
+    await expect(page.locator('#fis-uf option')).toHaveCount(28);   // vazio + 27 da tabela
+    await page.locator('#fis-uf').selectOption('');
+    await expect(page.locator('#fis-mun-busca')).toHaveAttribute('placeholder', 'Escolha o estado primeiro');
+    await page.locator('#fis-uf').selectOption('PR');
+    await expect(page.locator('#fis-ibge')).toHaveValue('');
+    await escolherFiscal(page, 'fis-mun', '4106902');
+    await expect(page.locator('#fis-cidade')).toHaveValue('Curitiba');
+    await expect(page.locator('#fis-ibge')).toHaveValue('4106902');
+    await page.locator('#fis-fantasia').fill('Loja'); await page.locator('#fis-rua').fill('Rua das Flores'); await page.locator('#fis-numero').fill('55');
+    await page.locator('#fis-bairro').fill('Centro'); await page.locator('#fis-ie').fill('isento'); await page.locator('#fis-regime').selectOption('simples');
+    await page.locator('#fis-salvar').click();
+    const e = await empresa(page);
+    expect(e).toMatchObject({ uf: 'PR', municipio_ibge: '4106902' });
 });
 
 test('salvar grava no topo da empresa, preserva o fiscal e a razao social aparece igual em Dados da Empresa', async ({ page }) => {
@@ -216,7 +233,7 @@ test('NF-e: abre com os padroes, salva em sc_empresa.nfe sem tocar em fiscal', a
     await expect(page.locator('#nfe-serie')).toHaveValue('1');
     await expect(page.locator('#nfe-proximo')).toHaveValue('1');
     await expect(page.locator('#nfe-ambiente option:checked')).toHaveText('Homologação');
-    await expect(page.locator('#nfe-finalidade option:checked')).toHaveText('1 — Normal');
+    await expect(page.locator('#nfe-finalidade option:checked')).toHaveText('1 — NFe normal');
     await expect(page.locator('#fis-nfe')).toContainText('A forma de pagamento e o frete são escolhidos na hora de emitir');
     await expect(page.locator('#nfe-ind-pres')).toHaveValue('');
     expect((await empresa(page)).nfe).toBeUndefined();   // abrir nao grava

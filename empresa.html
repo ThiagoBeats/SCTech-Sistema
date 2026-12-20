@@ -160,9 +160,10 @@
                 <div class="form-group"><label for="fis-complemento">Complemento</label><input type="text" id="fis-complemento"></div>
                 <div class="form-group"><label for="fis-bairro">Bairro</label><input type="text" id="fis-bairro"></div>
                 <div class="form-group"><label for="fis-cidade">Município</label><input type="text" id="fis-cidade" placeholder="Ex.: Curitiba"></div>
-                <div class="form-group"><label for="fis-uf">Estado</label><select id="fis-uf"><option value=""></option><option value="AC">AC</option><option value="AL">AL</option><option value="AM">AM</option><option value="AP">AP</option><option value="BA">BA</option><option value="CE">CE</option><option value="DF">DF</option><option value="ES">ES</option><option value="GO">GO</option><option value="MA">MA</option><option value="MG">MG</option><option value="MS">MS</option><option value="MT">MT</option><option value="PA">PA</option><option value="PB">PB</option><option value="PE">PE</option><option value="PI">PI</option><option value="PR">PR</option><option value="RJ">RJ</option><option value="RN">RN</option><option value="RO">RO</option><option value="RR">RR</option><option value="RS">RS</option><option value="SC">SC</option><option value="SE">SE</option><option value="SP">SP</option><option value="TO">TO</option></select></div>
+                <div class="form-group"><label for="fis-uf">Estado</label><select id="fis-uf"><option value=""></option></select></div>
             </div>
             <div class="grid" style="margin-bottom:0">
+                <div class="form-group" id="fis-mun-sel"></div>
                 <div class="form-group">
                     <label for="fis-ibge">Código IBGE do município <span class="info-tag">7 dígitos</span></label>
                     <input type="text" id="fis-ibge" inputmode="numeric" maxlength="7" placeholder="Ex.: 4106902">
@@ -687,6 +688,11 @@
     <script src="js/nfse-diagnostico.js?v=20261247a"></script>
     <script src="js/nfse-envio-core.js?v=20261247a"></script>
     <script src="js/nfse-servidor.js?v=20261247a"></script>
+    <script src="js/tabelas-fiscais/uf.js?v=20261247a"></script>
+    <script src="js/tabelas-fiscais/ind_pres.js?v=20261247a"></script>
+    <script src="js/tabelas-fiscais/fin_nfe.js?v=20261247a"></script>
+    <script src="js/tabelas-fiscais/tpag.js?v=20261247a"></script>
+    <script src="js/tabelas-fiscais/mod_frete.js?v=20261247a"></script>
     <script src="js/nfse-config-core.js?v=20261247a"></script>
     <script src="js/fiscal-empresa-core.js?v=20261247a"></script>
     <script src="js/nfe-xml-core.js?v=20261247a"></script>

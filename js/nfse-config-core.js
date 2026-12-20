@@ -19,8 +19,14 @@
 
     const REG_ESP = ['0', '1', '2', '3', '4', '5', '6', '9'];
     // Codigo IBGE da UF = 2 primeiros digitos do codigo do municipio
-    const COD_UF = { RO: '11', AC: '12', AM: '13', RR: '14', PA: '15', AP: '16', TO: '17', MA: '21', PI: '22', CE: '23', RN: '24', PB: '25',
-        PE: '26', AL: '27', SE: '28', BA: '29', MG: '31', ES: '32', RJ: '33', SP: '35', PR: '41', SC: '42', RS: '43', MS: '50', MT: '51', GO: '52', DF: '53' };
+    // vem da tabela oficial "uf": no Node por require, no navegador pela pagina (script js/tabelas-fiscais/uf.js antes deste)
+    const COD_UF = {};
+    (function () {
+        let tab = null;
+        if (typeof require === 'function') { try { tab = require('./tabelas-fiscais/uf.js'); } catch (e) { /* cai no global */ } }
+        if (!tab) tab = raiz.TabelasFiscais && raiz.TabelasFiscais.uf;
+        ((tab && tab.itens) || []).forEach(i => { COD_UF[i.codigo] = i.ibge; });
+    })();
     const ibgeDaUf = (ibge, uf) => !COD_UF[uf] || String(ibge).slice(0, 2) === COD_UF[uf];
     const PROX_MAX = 999999999999999;
     const ALIQ_MAX = 5;            // E0595

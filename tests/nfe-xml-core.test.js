@@ -93,6 +93,8 @@ test('novoCnf: 8 digitos, deterministico, nunca igual ao nNF', () => {
 test('tabelas do XSD: indPres, modFrete e tPag', () => {
     assert.deepStrictEqual(X.IND_PRES.map(o => o.v), ['0', '1', '2', '3', '4', '5', '9']);
     assert.deepStrictEqual(X.MOD_FRETE.map(o => o.v), ['0', '1', '2', '3', '4', '9']);
+    assert.deepStrictEqual(X.TPAG.map(o => o.v), require('../js/tabelas-fiscais/tpag.js').itens.map(i => i.codigo));
+    assert.deepStrictEqual(X.MOD_FRETE.map(o => o.v), require('../js/tabelas-fiscais/mod_frete.js').itens.map(i => i.codigo));
     assert.ok(X.TPAG.some(o => o.v === '01') && X.TPAG.some(o => o.v === '17') && X.TPAG.some(o => o.v === '99'));
 });
 

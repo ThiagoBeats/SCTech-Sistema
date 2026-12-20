@@ -267,3 +267,8 @@ test('aliquotaEstimada: ME-EPP usa p_sn; nao optante soma fed+est+mun; MEI = 0; 
     // MEI e ME-EPP ignoram os campos do outro regime
     assert.strictEqual(N.aliquotaEstimada(com('3', '1', '1', { tot_trib: tt({ p_sn: 6, fed: 9, est: 9, mun: 9 }) })), 6);
 });
+
+test('COD_UF vem da tabela oficial uf (campo ibge)', () => {
+    const uf = require('../js/tabelas-fiscais/uf.js').itens;
+    assert.deepStrictEqual(N.COD_UF, Object.fromEntries(uf.map(i => [i.codigo, i.ibge])));
+});

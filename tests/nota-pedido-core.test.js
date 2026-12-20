@@ -243,3 +243,9 @@ test('produto conferido antes do cAtivSN existir: o bloqueio explica que falta o
     const novo = P.conferir(preenchido, 'x', new Date(), { itens: [preenchido] }, 'simples');
     assert.strictEqual(P.faltaCativSn(novo, { itens: [novo] }, 'simples'), false);
 });
+
+test('UF do destinatario: aceita toda sigla da tabela oficial uf e recusa a que nao existe nela', () => {
+    const uf = require('../js/tabelas-fiscais/uf.js').itens.map(i => i.codigo);
+    for (const u of uf) assert.ok(!N.montar({ pedido: PEDIDO, empresa: EMPRESA, destinatario: Object.assign({}, DEST, { uf: u }) }).bloqueios.some(b => /informe a UF/.test(b)), u);
+    assert.ok(N.montar({ pedido: PEDIDO, empresa: EMPRESA, destinatario: Object.assign({}, DEST, { uf: 'XX' }) }).bloqueios.some(b => /informe a UF/.test(b)));
+});
