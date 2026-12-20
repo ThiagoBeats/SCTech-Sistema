@@ -75,10 +75,18 @@ function baixar(url, destino, limite) {
             }
             if (res.statusCode !== 200) { res.resume(); return reject(new Error('HTTP ' + res.statusCode + ' em ' + url)); }
             fs.mkdirSync(path.dirname(destino), { recursive: true });
-            const saida = fs.createWriteStream(destino);
+            const tmp = destino + '.tmp';
+            const saida = fs.createWriteStream(tmp);
+            const falhar = e => { saida.destroy(); fs.rmSync(tmp, { force: true }); reject(e); };
             res.pipe(saida);
-            saida.on('finish', () => saida.close(() => resolve(destino)));
-            saida.on('error', reject);
+            res.on('error', falhar);
+            res.on('aborted', () => falhar(new Error('Download interrompido: ' + url)));
+            saida.on('finish', () => saida.close(() => {
+                if (res.complete === false) return falhar(new Error('Download incompleto: ' + url));
+                fs.renameSync(tmp, destino);
+                resolve(destino);
+            }));
+            saida.on('error', falhar);
         }).on('error', reject);
     });
 }

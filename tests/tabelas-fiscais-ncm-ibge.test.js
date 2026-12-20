@@ -84,3 +84,45 @@ test('Paises: planilha oficial local (sem internet) gera tabela valida', () => {
     assert.strictEqual(t.itens.find(i => i.codigo === '1058').descricao, 'BRASIL');
     assert.ok(t.itens.length >= 200);
 });
+
+test('NCM textoPuro: sup, sub, i, entidades e espacos', () => {
+    const t = gerarNcm.textoPuro;
+    assert.strictEqual(t('de área até 140 cm<sup>2</sup>'), 'de área até 140 cm²');
+    assert.strictEqual(t('m<sup>3</sup> e x<sup>(+2)</sup>'), 'm³ e x⁽⁺²⁾');
+    assert.strictEqual(t('CO<sub>2</sub> e H<sub>2</sub>O'), 'CO₂ e H₂O');
+    assert.strictEqual(t('a<sup>n</sup> b<sub>x</sub>'), 'an bx');
+    assert.strictEqual(t('<i>Nome</i>  científico'), 'Nome científico');
+    assert.strictEqual(t('A &amp; B &lt;C&gt; &quot;D&quot; &#39;E&#39;&nbsp;F &#xE9;'), 'A & B <C> "D" \'E\' F é');
+    assert.strictEqual(t('&desconhecida;'), '&desconhecida;');
+});
+
+test('NCM montar: descricao sem HTML', () => {
+    const itens = gerarNcm.montar({ Ato: 'x', Data_Ultima_Atualizacao_NCM: 'Vigente em 01/01/2026', Nomenclaturas: [
+        { Codigo: '84', Descricao: 'Máquinas', Data_Inicio: '01/01/2022', Data_Fim: '31/12/9999' },
+        { Codigo: '8471.30.12', Descricao: '-- <i>Tablet</i> de até 140 cm<sup>2</sup>', Data_Inicio: '01/01/2022', Data_Fim: '31/12/9999' }] });
+    assert.strictEqual(itens[0].descricao, 'Máquinas › Tablet de até 140 cm²');
+});
+
+test('NCM: ncm.js gerado nao tem HTML nas descricoes', () => {
+    const arq = path.join(__dirname, '..', 'js', 'tabelas-fiscais', 'ncm.js');
+    if (!fs.existsSync(arq)) return;
+    const t = require(arq);
+    assert.ok(t.itens.length > 9000);
+    assert.ok(t.itens.every(i => !/[<>]|&[a-z#0-9]+;/i.test(i.descricao)));
+});
+
+test('gerar NCM e IBGE em modo local com fixtures e saida temporaria', () => {
+    const dirFontes = fs.mkdtempSync(path.join(os.tmpdir(), 'fontes-'));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tabfisc-'));
+    fs.copyFileSync(path.join(FX, 'ncm-amostra.json'), path.join(dirFontes, 'ncm-2026-12-20.json'));
+    fs.copyFileSync(path.join(FX, 'ibge-municipios-amostra.json'), path.join(dirFontes, 'ibge-municipios-2026-12-20.json'));
+    fs.copyFileSync(path.join(FX, 'ibge-estados-amostra.json'), path.join(dirFontes, 'ibge-estados-2026-12-20.json'));
+    const ncm = require(gerarNcm.gerar({ dirFontes, dir, minimo: 1 }));
+    assert.strictEqual(ncm.meta.vigente_em, '2026-12-19');
+    assert.match(ncm.meta.fonte, /baixado em 2026-12-20/);
+    assert.ok(ncm.itens.find(i => i.codigo === '63039200'));
+    const [ufCam, munCam] = gerarIbge.gerar({ dirFontes, dir, minimos: { uf: 1, municipios: 1 } });
+    assert.strictEqual(require(ufCam).itens.length, 3);
+    assert.match(require(munCam).meta.fonte, /baixada em 2026-12-20/);
+    assert.ok(require(munCam).itens.find(i => i.codigo === '3550308'));
+});

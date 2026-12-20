@@ -14,7 +14,24 @@ function isoDeBr(s) {
     if (!m) throw new Error('Data fora do formato dd/mm/aaaa na fonte NCM: ' + JSON.stringify(s));
     return m[3] + '-' + m[2] + '-' + m[1];
 }
-const semTracos = d => String(d).replace(/^[\s-]+/, '').trim();
+const SUP = { 0: '⁰', 1: '¹', 2: '²', 3: '³', 4: '⁴', 5: '⁵', 6: '⁶', 7: '⁷', 8: '⁸', 9: '⁹', '+': '⁺', '-': '⁻', '(': '⁽', ')': '⁾' };
+const SUB = { 0: '₀', 1: '₁', 2: '₂', 3: '₃', 4: '₄', 5: '₅', 6: '₆', 7: '₇', 8: '₈', 9: '₉' };
+const ENTIDADES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+
+// A fonte traz HTML (<i>, <sup>, <sub>); a tabela guarda texto puro.
+function textoPuro(s) {
+    return String(s)
+        .replace(/<sup>([\s\S]*?)<\/sup>/gi, (_, x) => /^[0-9+()-]+$/.test(x) ? x.replace(/./g, c => SUP[c]) : x)
+        .replace(/<sub>([\s\S]*?)<\/sub>/gi, (_, x) => /^[0-9]+$/.test(x) ? x.replace(/./g, c => SUB[c]) : x)
+        .replace(/<[^>]*>/g, '')
+        .replace(/&(?:#(\d+)|#x([0-9a-f]+)|([a-z]+));/gi, (m, d, h, n) => {
+            if (d) return String.fromCodePoint(Number(d));
+            if (h) return String.fromCodePoint(parseInt(h, 16));
+            return Object.prototype.hasOwnProperty.call(ENTIDADES, n.toLowerCase()) ? ENTIDADES[n.toLowerCase()] : m;
+        })
+        .replace(/\s+/g, ' ');
+}
+const semTracos = d => textoPuro(d).replace(/^[\s-]+/, '').trim();
 
 // json: conteudo do download do Siscomex -> itens { codigo, descricao, inicio, fim? }
 function montar(json) {
@@ -52,22 +69,23 @@ function metaDe(json, dataDownload, nomeArquivo) {
     };
 }
 
-function maisRecente() {
-    const arqs = fs.readdirSync(DIR_FONTES).filter(f => /^ncm-\d{4}-\d{2}-\d{2}\.json$/.test(f)).sort();
+function maisRecente(dirFontes) {
+    const arqs = fs.readdirSync(dirFontes).filter(f => /^ncm-\d{4}-\d{2}-\d{2}\.json$/.test(f)).sort();
     if (!arqs.length) throw new Error('Nenhuma fonte fontes/ncm-AAAA-MM-DD.json encontrada');
     return arqs[arqs.length - 1];
 }
 
 function gerar(opcoes) {
     opcoes = opcoes || {};
-    const arquivo = opcoes.arquivo || maisRecente();
-    const json = JSON.parse(fs.readFileSync(path.join(DIR_FONTES, arquivo), 'utf8'));
+    const dirFontes = opcoes.dirFontes || DIR_FONTES;
+    const arquivo = opcoes.arquivo || maisRecente(dirFontes);
+    const json = JSON.parse(fs.readFileSync(path.join(dirFontes, arquivo), 'utf8'));
     const itens = montar(json);
     const meta = metaDe(json, arquivo.slice(4, 14), arquivo);
-    return comum.escreverTabela('ncm', meta, itens, Object.assign({ dir: opcoes.dir }, REGRA));
+    return comum.escreverTabela('ncm', meta, itens, Object.assign({ dir: opcoes.dir }, REGRA, opcoes.minimo != null ? { minimo: opcoes.minimo } : {}));
 }
 
-module.exports = { montar, metaDe, gerar, URL_FONTE, REGRA };
+module.exports = { textoPuro, montar, metaDe, gerar, URL_FONTE, REGRA };
 
 if (require.main === module) {
     (async () => {

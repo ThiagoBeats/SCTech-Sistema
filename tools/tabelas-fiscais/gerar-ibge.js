@@ -36,25 +36,28 @@ function montarUfs(json) {
     });
 }
 
-function maisRecente(prefixo) {
-    const arqs = fs.readdirSync(DIR_FONTES).filter(f => new RegExp('^' + prefixo + '-\\d{4}-\\d{2}-\\d{2}\\.json$').test(f)).sort();
+function maisRecente(prefixo, dirFontes) {
+    const arqs = fs.readdirSync(dirFontes).filter(f => new RegExp('^' + prefixo + '-\\d{4}-\\d{2}-\\d{2}\\.json$').test(f)).sort();
     if (!arqs.length) throw new Error('Nenhuma fonte fontes/' + prefixo + '-AAAA-MM-DD.json encontrada');
     return arqs[arqs.length - 1];
 }
 
 function gerar(opcoes) {
     opcoes = opcoes || {};
-    const aM = opcoes.arquivoMunicipios || maisRecente('ibge-municipios');
-    const aE = opcoes.arquivoEstados || maisRecente('ibge-estados');
-    const ler = a => JSON.parse(fs.readFileSync(path.join(DIR_FONTES, a), 'utf8'));
+    const dirFontes = opcoes.dirFontes || DIR_FONTES;
+    const aM = opcoes.arquivoMunicipios || maisRecente('ibge-municipios', dirFontes);
+    const aE = opcoes.arquivoEstados || maisRecente('ibge-estados', dirFontes);
+    const ler = a => JSON.parse(fs.readFileSync(path.join(dirFontes, a), 'utf8'));
+    const regras = {};
+    for (const n of Object.keys(REGRAS)) regras[n] = Object.assign({}, REGRAS[n], opcoes.minimos && opcoes.minimos[n] != null ? { minimo: opcoes.minimos[n] } : {});
     const tabelas = { uf: montarUfs(ler(aE)), municipios: montarMunicipios(ler(aM)) };
-    for (const n of Object.keys(REGRAS)) comum.validarTabela(n, tabelas[n], REGRAS[n]);
+    for (const n of Object.keys(REGRAS)) comum.validarTabela(n, tabelas[n], regras[n]);
     const origem = { uf: [aE, URL_ESTADOS], municipios: [aM, URL_MUNICIPIOS] };
     return Object.keys(REGRAS).map(n => comum.escreverTabela(n, {
         titulo: TITULOS[n],
         fonte: 'IBGE - API de localidades, baixada em ' + origem[n][0].slice(-15, -5) + ' (fontes/' + origem[n][0] + ')',
         url: origem[n][1], ato_ou_versao: 'API de localidades do IBGE v1', vigente_em: '', gerador: 'gerar-ibge'
-    }, tabelas[n], Object.assign({ dir: opcoes.dir }, REGRAS[n])));
+    }, tabelas[n], Object.assign({ dir: opcoes.dir }, regras[n])));
 }
 
 module.exports = { montarMunicipios, montarUfs, gerar, REGRAS };
