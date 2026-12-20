@@ -357,7 +357,7 @@ test('IE do destinatário sem dígitos (abc) bloqueia a nota com a mensagem exat
     const r = gerar(empresa('simples', base()), { destinatario: dest }).r;
     assert.strictEqual(r.ok, false);
     assert.ok(r.erros.includes('Destinatário: inscrição estadual inválida.'), JSON.stringify(r.erros));
-    assert.ok(r.erros.includes('Produto fiscal "Cortina": A inscrição estadual do destinatário deve ser vazia, ISENTO ou ter números.'), JSON.stringify(r.erros));
+    assert.strictEqual(r.erros.filter(m => /inscrição estadual/i.test(m)).length, 1, JSON.stringify(r.erros));   // uma vez so, sem repetir por produto
 });
 
 // ---------- Task 8: icmsTotXml ----------

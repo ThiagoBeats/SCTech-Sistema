@@ -6,6 +6,8 @@
 
     const PF = typeof require === 'function' ? require('./produtos-fiscais-core.js') : raiz.ProdutosFiscaisCore;
     const FE = typeof require === 'function' ? require('./fiscal-empresa-core.js') : raiz.FiscalEmpresaCore;
+    // calculo unico da NF-e (js/nfe-calculo-core.js); resolvido na hora do uso
+    const NC = () => (typeof require === 'function' ? require('./nfe-calculo-core.js') : raiz.NfeCalculoCore);
 
     const t = v => String(v == null ? '' : v).trim();
     const soDig = v => String(v == null ? '' : v).replace(/\D/g, '');
@@ -21,13 +23,6 @@
         return ((tab && tab.itens) || []).map(i => i.codigo);
     })();
     const MSG_VALORES = 'Os valores do pedido não fecham com as peças, a mão de obra e o desconto; salve o pedido de novo.';
-
-    // percentual/valor com virgula ou ponto; vazio ou invalido -> NaN
-    function numero(v) {
-        const s = t(v).replace(',', '.');
-        return /^\d+(\.\d+)?$/.test(s) ? Number(s) : NaN;
-    }
-    const arred = x => Math.round(x + 1e-9);
 
     function cpfValido(d) {
         if (!/^\d{11}$/.test(d) || /^(\d)\1{10}$/.test(d)) return false;
@@ -178,52 +173,28 @@
         return out;
     }
 
-    // ST ainda nao suportada (a Task 3 troca por regras por grupo): CSOSN 201/202/203, CST 10/30/70
-    function temST(produto, regime) {
-        const tab = PF.tabelaIcms(regime);
-        const c = t(produto && produto.icms && produto.icms.cod);
-        return tab === 'csosn' ? ['201', '202', '203'].includes(c) : tab === 'cst' ? ['10', '30', '70'].includes(c) : false;
+    // ---------- tributos ----------
+    // Resumo compativel do calculo unico (centavos). base = valor da operacao (calculo.op); bc_icms = vBC do ICMS proprio.
+    const OP_INTERNA = { idDest: '1', indFinal: '1', indIEDest: '9' };
+    function resumoDe(calculo) {
+        const S = calculo.somas || {};
+        const sn = calculo.icms && calculo.icms.valores ? Number(calculo.icms.valores.vCredICMSSN) : NaN;
+        return {
+            base: calculo.op, icms: S.vICMS || 0, bc_icms: S.vBC || 0, cred_sn: Number.isFinite(sn) ? sn : 0,
+            ipi: S.vIPI || 0, pis: S.vPIS || 0, cofins: S.vCOFINS || 0, st: S.vST || 0, fcp: S.vFCP || 0, difal: S.vICMSUFDest || 0
+        };
+    }
+    // op: operacao da nota (NfeCalculoCore.operacao); sem ela, operacao interna a consumidor sem IE
+    function tributos(linha, produto, regime, op, ufDest) {
+        linha = linha || {};
+        if (!produto) return { base: (Number(linha.valor) || 0) - (Number(linha.desconto) || 0), icms: 0, bc_icms: 0, cred_sn: 0, ipi: 0, pis: 0, cofins: 0, st: 0, fcp: 0, difal: 0 };
+        return resumoDe(NC().calcularItem({ linha, produto: PF.normalizarItem(produto), regime, op: op || OP_INTERNA, ufDest }));
     }
 
-    // ---------- tributos ----------
-    // base = valor - desconto. bc_icms = base do ICMS já reduzida (só CST 20), em centavos.
-    function tributos(linha, produto, regime) {
-        const r = { base: 0, icms: 0, bc_icms: 0, cred_sn: 0, ipi: 0, pis: 0, cofins: 0 };
-        linha = linha || {};
-        r.base = (Number(linha.valor) || 0) - (Number(linha.desconto) || 0);
-        if (!produto) return r;
-        const base = r.base;
-        const tab = PF.tabelaIcms(regime);
-        produto = PF.normalizarItem(produto);
-        const cod = t(produto.icms.cod);
-        const aliq = numero(produto.icms.p_icms);
-        if (tab === 'csosn') {
-            const c = numero(produto.icms.p_cred_sn);
-            if (cod === '101' && !Number.isNaN(c)) r.cred_sn = arred(base * c / 100);
-        } else if (tab === 'cst') {
-            if ((cod === '00' || cod === '90') && !Number.isNaN(aliq)) r.icms = arred(base * aliq / 100);
-            else if (cod === '20' && !Number.isNaN(aliq)) {
-                const red = numero(produto.icms.p_red_bc);
-                if (!Number.isNaN(red)) {
-                    r.bc_icms = arred(base * (100 - red) / 100);
-                    r.icms = arred(base * (100 - red) * aliq / 10000);
-                }
-            }
-        }
-        if (produto.ipi && produto.ipi.usa) {
-            const p = numero(produto.ipi.aliq);
-            if (!Number.isNaN(p)) r.ipi = arred(base * p / 100);
-        }
-        const piscof = (cst, al) => {
-            const n = numero(al);
-            if (Number.isNaN(n)) return 0;
-            if (cst === '01' || cst === '02') return arred(base * n / 100);
-            if (cst === '03') return arred((Number(linha.quantidade) || 0) * n * 100);
-            return 0;
-        };
-        r.pis = piscof(t(produto.pis.cst), t(produto.pis.cst) === '03' ? produto.pis.v_aliq_prod : produto.pis.aliq);
-        r.cofins = piscof(t(produto.cofins.cst), t(produto.cofins.cst) === '03' ? produto.cofins.v_aliq_prod : produto.cofins.aliq);
-        return r;
+    // totais: os de NfeCalculoCore.totais + as chaves antigas (valor, desconto, icms, ipi, pis, cofins)
+    function totaisDe(linhas) {
+        const T = NC().totais(linhas);
+        return Object.assign(T, { valor: T.vProd, desconto: T.vDesc, icms: T.vICMS, ipi: T.vIPI, pis: T.vPIS, cofins: T.vCOFINS, st: T.vST });
     }
 
     // ---------- montagem da NF-e ----------
@@ -242,7 +213,7 @@
 
         const grupos = agrupar(divisao.linhas);
         if (!grupos.length) {
-            return { divisao, linhas: [], totais: { valor: 0, desconto: 0, icms: 0, ipi: 0, pis: 0, cofins: 0 }, bloqueios: bloq };
+            return { divisao, linhas: [], totais: totaisDe([]), operacao: null, bloqueios: bloq };
         }
 
         FE.validarDados(dados).filter(m => m !== 'Escolha o regime tributário.').forEach(m => add('Dados fiscais: ' + m));
@@ -251,35 +222,48 @@
 
         const ufEmp = t(dados.uf).toUpperCase();
         const ufDest = t(dest.uf).toUpperCase();
+        const operacao = NC().operacao({ ufEmit: ufEmp, ufDest, ie: dest.ie });
+        const temRegime = !!PF.tabelaIcms(regime);
         const vistos = new Set();
         const linhas = grupos.map(l => {
             const produto = l.produto_id ? itemFiscal(estado, l.produto_id) : null;
             const amb = l.origem === 'ambiente' ? ambientesDoPedido(ped)[l.ambienteIdx] : null;
             const nomeAmb = amb ? (t(amb.amb) || 'ambiente ' + (l.ambienteIdx + 1)) : '';
+            let calculo = null;
             if (!produto) {
                 if (amb && amb.produto_tipo === 'persiana') {
                     const modelo = t(amb.persiana && amb.persiana.modelo);
                     add(modelo ? 'Ambiente ' + nomeAmb + ': a persiana modelo ' + modelo + ' não tem produto fiscal cadastrado.'
                         : 'Ambiente ' + nomeAmb + ': persiana sem modelo; escolha o modelo para achar o produto fiscal.');
                 } else add('Ambiente ' + nomeAmb + ': não há produto fiscal cadastrado para esta peça.');
-            } else if (!vistos.has(produto.id)) {
-                vistos.add(produto.id);
+            } else {
                 const nome = t(produto.descricao) || produto.id;
-                const proprio = amb ? proprioDoAmbiente(estado, amb) : produto;
-                // tabela fiscal nao carregada (pagina sem o script/arquivo): avisa isso, em vez de dizer que o produto nao esta conferido
-                const semTabela = PF.tabelasFaltando ? PF.tabelasFaltando(PF.tabelasDoItem(PF.normalizarItem(proprio || produto), regime)) : [];
-                if (semTabela.length) semTabela.forEach(m => add('Produto fiscal "' + nome + '": ' + m));
-                else if (PF.faltaCativSn && PF.faltaCativSn(proprio || produto, estado, regime)) add('Produto fiscal "' + nome + '": ' + PF.MSG_FALTA_CATIV);
-                else if (PF.situacao(proprio || produto, estado, regime) !== 'conferido') add('Produto fiscal "' + nome + '" não está conferido (Produtos fiscais: ✔ Conferido).');
-                // codigo fiscal que nao existe / deixou de valer: mostra a mensagem exata da tabela (o codigo do produto nao muda sozinho)
-                if (!semTabela.length && PF.situacao(proprio || produto, estado, regime) === 'pendente') {
-                    PF.pendencias(proprio || produto, estado, regime).filter(m => /deixou de valer em|não existe na tabela|não pertence ao CST|não pode ser usado na NF-e/.test(m)).forEach(m => add('Produto fiscal "' + nome + '": ' + m));
+                calculo = NC().calcularItem({ linha: l, produto, regime, op: operacao, ufDest });
+                if (!vistos.has(produto.id)) {
+                    vistos.add(produto.id);
+                    const proprio = amb ? proprioDoAmbiente(estado, amb) : produto;
+                    // tabela fiscal nao carregada (pagina sem o script/arquivo): avisa isso, em vez de dizer que o produto nao esta conferido
+                    const semTabela = PF.tabelasFaltando ? PF.tabelasFaltando(PF.tabelasDoItem(PF.normalizarItem(proprio || produto), regime)) : [];
+                    if (semTabela.length) semTabela.forEach(m => add('Produto fiscal "' + nome + '": ' + m));
+                    else if (PF.faltaCativSn && PF.faltaCativSn(proprio || produto, estado, regime)) add('Produto fiscal "' + nome + '": ' + PF.MSG_FALTA_CATIV);
+                    else if (PF.situacao(proprio || produto, estado, regime) !== 'conferido') add('Produto fiscal "' + nome + '" não está conferido (Produtos fiscais: ✔ Conferido).');
+                    // codigo fiscal que nao existe / deixou de valer: mensagem exata da tabela, escolhida pelo codigo da pendencia (o codigo do produto nao muda sozinho)
+                    if (!semTabela.length) {
+                        PF.pendenciasDetalhe(proprio || produto, estado, regime).filter(x => PF.CODIGOS_TABELA.includes(x.codigo))
+                            .forEach(x => add('Produto fiscal "' + nome + '": ' + x.mensagem));
+                    }
                 }
-                if (temST(produto, regime)) add('Produto fiscal "' + nome + '": substituição tributária (ICMS ' + t(produto.icms.cod) + ') ainda não suportada; fale com o contador.');
-                if (PF.tabelaIcms(regime) === 'cst' && t(produto.icms.cod) === '51') add('Produto fiscal "' + nome + '": diferimento (CST 51) ainda não suportado; fale com o contador.');
+                // erros do calculo (uma vez por mensagem). A IE do destinatario e o regime tem aviso proprio, dado uma vez so.
+                calculo.erros.forEach(e => {
+                    if (e.codigo === 'ie_invalida' || (e.codigo === 'regime' && !temRegime)) return;
+                    add('Produto fiscal "' + nome + '": ' + e.mensagem);
+                });
             }
             const cfop = !produto || !ufDest ? '' : (ufDest === ufEmp ? t(produto.cfop_interno) : t(produto.cfop_externo));
-            return Object.assign({}, l, { produto, cfop, tributos: tributos(l, produto, regime) });
+            return Object.assign({}, l, {
+                produto, cfop, calculo, bloco: calculo ? calculo.bloco : null, origemBloco: calculo ? calculo.origemBloco : null,
+                tributos: calculo ? resumoDe(calculo) : tributos(l, null, regime)
+            });
         });
 
         // destinatário
@@ -295,12 +279,9 @@
         if (!COD_UF.includes(ufDest)) add('Destinatário: informe a UF.');
         if (!/^\d{7}$/.test(soDig(dest.ibge))) add('Destinatário: informe o código IBGE do município (7 dígitos).');
 
-        const soma = k => linhas.reduce((s, l) => s + l.tributos[k], 0);
-        const totais = {
-            valor: linhas.reduce((s, l) => s + l.valor, 0), desconto: linhas.reduce((s, l) => s + l.desconto, 0),
-            icms: soma('icms'), ipi: soma('ipi'), pis: soma('pis'), cofins: soma('cofins')
-        };
-        return { divisao, linhas, totais, bloqueios: bloq };
+        if (operacao.indIEDest === null) add('Destinatário: inscrição estadual inválida.');
+        const totais = totaisDe(linhas);
+        return { divisao, linhas, totais, operacao, bloqueios: bloq };
     }
 
     // ---------- NFS-e ----------

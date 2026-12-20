@@ -209,9 +209,10 @@
             const q = Number(l.quantidade) || 0;
             if (!(q > 0) || !(l.valor > 0)) { add('Item ' + (i + 1) + ': quantidade e valor devem ser maiores que zero.'); return; }
             if (!/^[56]\d{3}$/.test(t(l.cfop))) add('Item ' + (i + 1) + ': CFOP não definido.');
-            // calculo do item: o que veio em l.calculo; senao (ponte temporaria, sai na Task 9) calcula aqui com a operacao da nota
-            const calc = l.calculo || NC().calcularItem({ linha: l, produto: p, regime, op, ufDest });
-            const errosItem = (calc.erros || []).map(e => e.mensagem);
+            // calculo do item: vem de NotaPedidoCore.montar (l.calculo); aqui nada e recalculado. A IE invalida do destinatario e avisada uma vez, abaixo.
+            const calc = l.calculo;
+            if (!calc) { add('Item ' + (i + 1) + ': a nota do pedido veio sem o cálculo dos impostos.'); return; }
+            const errosItem = (calc.erros || []).filter(e => e.codigo !== 'ie_invalida').map(e => e.mensagem);
             if (errosItem.length) { errosItem.forEach(m => add('Produto fiscal "' + nome + '": ' + m)); return; }
             const I = II();
             const parte = r => { (r.erros || []).forEach(e => add('Produto fiscal "' + nome + '": ' + e.mensagem)); return r.xml; };

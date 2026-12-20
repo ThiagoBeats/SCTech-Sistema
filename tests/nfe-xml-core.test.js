@@ -577,3 +577,35 @@ test('monofásico (CST 02, 15, 53, 61): totais do calculo ao XML, ICMSTot = soma
     const dets = x.split('<det ').slice(1).map(d => '<det ' + d);
     assert.strictEqual(X.conferirTotais(dets, tot.replace(/<vICMSMonoReten>[^<]*</, '<vICMSMonoReten>9.99<') + '</ICMSTot>'), 'vICMSMonoReten');
 });
+
+// ---------- Task 9: ST e DIFAL ponta a ponta (NotaPedidoCore.montar -> NfeXmlCore.montar -> XSD) ----------
+test('nota com ST (CST 10): passa no XSD e vNF = totais.vNF', async () => {
+    const it = base({ icms_cod: '10', icms_aliq: '18', ibscbs_cst: '000', cclasstrib: '000001' });
+    Object.assign(it.icms, { mod_bc: '3', mod_bc_st: '4', p_mva_st: '40', p_icms_st: '18' });
+    const g = gerar(empresa('normal', it));
+    assert.deepStrictEqual(g.montagem.bloqueios, []);
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros));
+    assert.ok(g.montagem.totais.vST > 0);
+    assert.strictEqual(g.r.xml.match(/<vNF>([0-9.]+)<\/vNF>/)[1], (g.montagem.totais.vNF / 100).toFixed(2));
+    await noXsd(g.r.xml, g.r.chave);
+});
+
+test('nota interestadual a consumidor com DIFAL: passa no XSD e vNF = totais.vNF', async () => {
+    const it = base();
+    it.icms_uf = { RJ: Object.assign({}, it.icms, { p_icms_uf_dest: '20', p_icms_inter: '12', difal_base: 'unica' }) };
+    const g = gerar(empresa('simples', it), { destinatario: Object.assign({}, DEST, { uf: 'RJ', ibge: '3304557' }) });
+    assert.deepStrictEqual(g.montagem.bloqueios, []);
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros));
+    assert.ok(g.montagem.totais.vICMSUFDest > 0);
+    assert.strictEqual(g.r.xml.match(/<vNF>([0-9.]+)<\/vNF>/)[1], (g.montagem.totais.vNF / 100).toFixed(2));
+    assert.ok(g.r.xml.includes('<ICMSUFDest>'));
+    await noXsd(g.r.xml, g.r.chave);
+});
+
+test('montar sem l.calculo (montagem feita a mao) vira erro, sem recalcular', () => {
+    const g = gerar(empresa('simples', base()));
+    const m = Object.assign({}, g.montagem, { linhas: g.montagem.linhas.map(l => Object.assign({}, l, { calculo: undefined })) });
+    const r = X.montar({ montagem: m, destinatario: DEST, empresa: empresa('simples', base()), numero: 12, serie: 1, cnf: '40123456', dhEmi: DH, pagamento: { tPag: '01' }, versao: '1' });
+    assert.strictEqual(r.ok, false);
+    assert.ok(r.erros.some(e => /sem o cálculo/.test(e)));
+});

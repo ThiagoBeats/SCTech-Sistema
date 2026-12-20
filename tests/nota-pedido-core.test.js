@@ -130,7 +130,7 @@ test('tributos', () => {
     assert.strictEqual(N.tributos(l, cst({ pis_cst: '01', pis_aliq: '1,65' }), 'simples').pis, 165);
     assert.strictEqual(N.tributos({ valor: 10000, desconto: 0, quantidade: 3 }, cst({ pis_cst: '03', pis_aliq: '0,50', cofins_cst: '03', cofins_aliq: '0,50' }), 'simples').pis, 150);
     assert.strictEqual(N.tributos({ valor: 10000, desconto: 2000, quantidade: 1 }, cst({ icms_cod: '00', icms_aliq: '10' }), 'normal').icms, 800);
-    assert.deepStrictEqual(N.tributos(l, null, 'simples'), { base: 10000, icms: 0, bc_icms: 0, cred_sn: 0, ipi: 0, pis: 0, cofins: 0 });
+    assert.deepStrictEqual(N.tributos(l, null, 'simples'), { base: 10000, icms: 0, bc_icms: 0, cred_sn: 0, ipi: 0, pis: 0, cofins: 0, st: 0, fcp: 0, difal: 0 });
 });
 
 test('montar: nota completa, CFOP pela UF, totais, sem bloqueios', () => {
@@ -150,17 +150,9 @@ test('montar: sem produtos nao ha linhas nem bloqueios', () => {
     assert.deepStrictEqual(r.bloqueios, []);
 });
 
-test('montar: bloqueios — produto nao conferido, ST, CST 51, regime ausente, destinatario, dados', () => {
+test('montar: bloqueios — produto nao conferido, regime ausente, destinatario, dados', () => {
     const naoConf = Object.assign({}, EMPRESA, { produtos_fiscais: { itens: [P.normalizarItem(base())] } });
     assert.ok(N.montar({ pedido: PEDIDO, empresa: naoConf, destinatario: DEST }).bloqueios.some(b => /não está conferido/.test(b)));
-
-    const item201 = base({ icms_cod: '201', cred_sn: '1' });
-    Object.assign(item201.icms, { mod_bc_st: '4', p_mva_st: '40', p_icms_st: '18', p_icms_proprio_st: '12' });   // campos do grupo ICMSSN201
-    const st = Object.assign({}, EMPRESA, { produtos_fiscais: estadoCom('simples', item201) });
-    assert.ok(N.montar({ pedido: PEDIDO, empresa: st, destinatario: DEST }).bloqueios.some(b => /substituição tributária/.test(b) && /contador/.test(b)));
-
-    const cst51 = Object.assign({}, EMPRESA, { regime: 'normal', produtos_fiscais: estadoCom('normal', base({ icms_cod: '51', icms_aliq: '12' })) });
-    assert.ok(N.montar({ pedido: PEDIDO, empresa: cst51, destinatario: DEST }).bloqueios.some(b => /CST 51/.test(b)));
 
     const semRegime = Object.assign({}, EMPRESA, { regime: '' });
     const bs = N.montar({ pedido: PEDIDO, empresa: semRegime, destinatario: DEST }).bloqueios;
@@ -256,4 +248,76 @@ test('UF do destinatario: aceita toda sigla da tabela oficial uf e recusa a que 
     const uf = require('../js/tabelas-fiscais/uf.js').itens.map(i => i.codigo);
     for (const u of uf) assert.ok(!N.montar({ pedido: PEDIDO, empresa: EMPRESA, destinatario: Object.assign({}, DEST, { uf: u }) }).bloqueios.some(b => /informe a UF/.test(b)), u);
     assert.ok(N.montar({ pedido: PEDIDO, empresa: EMPRESA, destinatario: Object.assign({}, DEST, { uf: 'XX' }) }).bloqueios.some(b => /informe a UF/.test(b)));
+});
+
+// ---------- Task 9: o montar usa o calculo unico ----------
+const empresaCom = (regime, ...itens) => Object.assign({}, EMPRESA, { regime, produtos_fiscais: estadoCom(regime, ...itens) });
+const pedidoUm = { id: 8, valor: 100, maoObra: 0, desconto_valor: 0, ambientes: [amb('Sala', 100)] };
+
+test('montar: produto com ST (CST 10) emite sem bloqueio e soma o ICMS ST', () => {
+    const it = base({ icms_cod: '10', icms_aliq: '18' });
+    Object.assign(it.icms, { mod_bc: '3', mod_bc_st: '4', p_mva_st: '40', p_icms_st: '18' });
+    const emp = empresaCom('normal', it);
+    const r = N.montar({ pedido: pedidoUm, empresa: emp, destinatario: DEST });
+    assert.deepStrictEqual(r.bloqueios, []);
+    assert.strictEqual(r.totais.st, 720);
+    assert.strictEqual(r.totais.vST, 720);
+    assert.strictEqual(r.linhas[0].calculo.icms.valores.vICMSST, 720);
+    assert.strictEqual(r.linhas[0].tributos.st, 720);
+    assert.strictEqual(r.operacao.idDest, '1');
+    assert.strictEqual(r.linhas[0].origemBloco, 'interno');
+    assert.strictEqual(r.linhas[0].bloco, r.linhas[0].calculo.bloco);
+    // chaves antigas dos totais continuam
+    assert.deepStrictEqual([r.totais.valor, r.totais.vProd, r.totais.icms, r.totais.vICMS, r.totais.desconto, r.totais.vDesc], [10000, 10000, r.totais.vICMS, r.totais.icms, 0, 0]);
+});
+
+test('montar: diferimento CST 51 sem bloqueio', () => {
+    const it = base({ icms_cod: '51', icms_aliq: '12' });
+    Object.assign(it.icms, { mod_bc: '3', p_dif: '33,3333' });
+    const r = N.montar({ pedido: pedidoUm, empresa: empresaCom('normal', it), destinatario: DEST });
+    assert.ok(!r.bloqueios.some(b => /CST 51|diferimento/.test(b)), r.bloqueios.join(' | '));
+});
+
+test('montar: interestadual a consumidor sem IE exige DIFAL; com DIFAL ou com IE passa', () => {
+    const nomeSob = { descricao: 'Cortina sob medida' };
+    const rj = Object.assign({}, DEST, { uf: 'RJ' });
+    const sem = N.montar({ pedido: pedidoUm, empresa: empresaCom('simples', base(nomeSob)), destinatario: rj });
+    assert.deepStrictEqual(sem.bloqueios, ['Produto fiscal "Cortina sob medida": informe o DIFAL para a UF de destino RJ.']);
+    assert.strictEqual(sem.operacao.idDest, '2');
+    const it = base(nomeSob);
+    it.icms_uf = { RJ: Object.assign({}, it.icms, { p_icms_uf_dest: '20', p_icms_inter: '12', difal_base: 'unica' }) };
+    const com = N.montar({ pedido: pedidoUm, empresa: empresaCom('simples', it), destinatario: rj });
+    assert.deepStrictEqual(com.bloqueios, []);
+    assert.strictEqual(com.linhas[0].origemBloco, 'uf');
+    assert.strictEqual(com.totais.vICMSUFDest, 800);
+    assert.strictEqual(com.linhas[0].tributos.difal, 800);
+    assert.strictEqual(com.totais.temUFDest, true);
+    const ie = N.montar({ pedido: pedidoUm, empresa: empresaCom('simples', base(nomeSob)), destinatario: Object.assign({}, rj, { ie: '123456789' }) });
+    assert.deepStrictEqual(ie.bloqueios, []);
+});
+
+test('montar: codigo vencido/inexistente aparece pelo codigo, sem regex, e o codigo do produto nao muda', () => {
+    const vencido = estadoCom('simples', base());
+    vencido.itens[0].ncm = '99999999';
+    const det = P.pendenciasDetalhe(vencido.itens[0], vencido, 'simples').filter(x => P.CODIGOS_TABELA.includes(x.codigo));
+    assert.ok(det.length >= 1);
+    const emp = Object.assign({}, EMPRESA, { produtos_fiscais: vencido });
+    const bs = N.montar({ pedido: PEDIDO, empresa: emp, destinatario: DEST }).bloqueios;
+    det.forEach(x => assert.ok(bs.includes('Produto fiscal "Cortina": ' + x.mensagem), bs.join(' | ')));
+    assert.strictEqual(vencido.itens[0].ncm, '99999999');
+});
+
+test('montar: unidade tributavel diferente sem fator bloqueia (conferencia e fator)', () => {
+    const it = base({ unidade_trib: 'M2' });
+    const emp = Object.assign({}, EMPRESA, { produtos_fiscais: { itens: [it] } });
+    const bs = N.montar({ pedido: pedidoUm, empresa: emp, destinatario: DEST }).bloqueios;
+    assert.ok(bs.some(b => /não está conferido/.test(b)), bs.join(' | '));
+    assert.ok(bs.some(b => /fator de conversão da unidade tributável/.test(b)), bs.join(' | '));
+});
+
+test('montar: IE invalida aparece uma vez, como erro do destinatario', () => {
+    const r = N.montar({ pedido: PEDIDO, empresa: EMPRESA, destinatario: Object.assign({}, DEST, { ie: 'abc' }) });
+    const ies = r.bloqueios.filter(b => /inscrição estadual/i.test(b));
+    assert.strictEqual(ies.length, 1, ies.join(' | '));
+    assert.ok(ies[0].startsWith('Destinatário:'));
 });
