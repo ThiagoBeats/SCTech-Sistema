@@ -1,0 +1,81 @@
+'use strict';
+// Infra comum dos geradores de tabelas fiscais (so Node, sem dependencias).
+const fs = require('node:fs');
+const path = require('node:path');
+const https = require('node:https');
+
+const RAIZ = path.join(__dirname, '..', '..');
+const DIR_SAIDA = path.join(RAIZ, 'js', 'tabelas-fiscais');
+const colador = new Intl.Collator('en', { numeric: true });
+
+function hojeISO() {
+    const d = new Date();
+    const p = n => String(n).padStart(2, '0');
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+}
+
+// opcoes: { formato: RegExp, minimo: number, dir?: string (so testes) }
+function escreverTabela(nome, meta, itens, opcoes) {
+    const { formato, minimo } = opcoes || {};
+    if (!(formato instanceof RegExp)) throw new Error(nome + ': formato de codigo nao informado');
+    if (!Array.isArray(itens)) throw new Error(nome + ': itens invalidos');
+    const vistos = new Set();
+    for (const it of itens) {
+        const c = it && it.codigo;
+        if (typeof c !== 'string' || !formato.test(c)) throw new Error(nome + ': codigo fora do formato esperado: ' + JSON.stringify(c));
+        if (vistos.has(c)) throw new Error(nome + ': codigo duplicado: ' + c);
+        vistos.add(c);
+        if (typeof it.descricao !== 'string') throw new Error(nome + ': descricao ausente no codigo ' + c);
+    }
+    if (itens.length < (minimo || 0)) throw new Error(nome + ': ' + itens.length + ' itens, minimo esperado ' + minimo + ' (estrutura da fonte mudou?)');
+    const ordenados = itens.slice().sort((a, b) => colador.compare(a.codigo, b.codigo));
+    const m = Object.assign({}, meta, { nome, gerado_em: hojeISO(), total: ordenados.length });
+    const gerador = m.gerador || nome;
+    delete m.gerador;
+    const corpo = '// GERADO por tools/tabelas-fiscais/' + gerador + '.js — nao editar a mao\n' +
+        '(function (raiz, dados) {\n' +
+        "    if (typeof module === 'object' && module.exports) module.exports = dados;\n" +
+        "    else { raiz.TabelasFiscais = raiz.TabelasFiscais || {}; raiz.TabelasFiscais['" + nome + "'] = dados; }\n" +
+        "})(typeof self !== 'undefined' ? self : this, {\"meta\":" + JSON.stringify(m) + ',"itens":[\n' +
+        ordenados.map(i => JSON.stringify(i)).join(',\n') + '\n]});\n';
+    const dir = opcoes.dir || DIR_SAIDA;
+    fs.mkdirSync(dir, { recursive: true });
+    const destino = path.join(dir, nome + '.js');
+    fs.writeFileSync(destino, corpo.replace(/\n/g, '\r\n'), 'utf8');
+    return destino;
+}
+
+function lerCsv(caminho) {
+    const texto = fs.readFileSync(caminho, 'utf8').replace(/^﻿/, '');
+    const linhas = texto.split(/\r?\n/).filter(l => l.trim() !== '' && !l.startsWith('#')).map(l => l.split(';').map(c => c.trim()));
+    if (!linhas.length) throw new Error('CSV vazio: ' + caminho);
+    return { cabecalho: linhas[0], linhas: linhas.slice(1) };
+}
+
+function exigirColunas(cabecalho, nomes) {
+    for (const n of nomes) {
+        if (cabecalho.indexOf(n) === -1) throw new Error('Coluna ausente na fonte: ' + n);
+    }
+}
+
+// So uso manual (download das fontes oficiais); nunca chamado pelos testes.
+function baixar(url, destino, limite) {
+    limite = limite == null ? 5 : limite;
+    return new Promise((resolve, reject) => {
+        https.get(url, { headers: { 'User-Agent': 'sctech-tabelas-fiscais' } }, res => {
+            if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+                res.resume();
+                if (limite <= 0) return reject(new Error('Redirecionamentos demais: ' + url));
+                return resolve(baixar(new URL(res.headers.location, url).href, destino, limite - 1));
+            }
+            if (res.statusCode !== 200) { res.resume(); return reject(new Error('HTTP ' + res.statusCode + ' em ' + url)); }
+            fs.mkdirSync(path.dirname(destino), { recursive: true });
+            const saida = fs.createWriteStream(destino);
+            res.pipe(saida);
+            saida.on('finish', () => saida.close(() => resolve(destino)));
+            saida.on('error', reject);
+        }).on('error', reject);
+    });
+}
+
+module.exports = { RAIZ, DIR_SAIDA, hojeISO, escreverTabela, lerCsv, exigirColunas, baixar };
