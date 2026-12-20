@@ -8,60 +8,7 @@ const N = require('../js/nota-pedido-core.js');
 const P = require('../js/produtos-fiscais-core.js');
 const { validar } = require('../servidor/nfe-xsd');
 
-// ---------- assinatura FICTICIA (so respeita o XSD; mesma ideia de tests/nfe-xsd.test.js) ----------
-function comAssinatura(xml, chave) {
-    const ass = '<Signature xmlns="http://www.w3.org/2000/09/xmldsig#"><SignedInfo>'
-        + '<CanonicalizationMethod Algorithm="http://www.w3.org/TR/2001/REC-xml-c14n-20010315"/>'
-        + '<SignatureMethod Algorithm="http://www.w3.org/2000/09/xmldsig#rsa-sha1"/>'
-        + '<Reference URI="#NFe' + chave + '"><Transforms>'
-        + '<Transform Algorithm="http://www.w3.org/2000/09/xmldsig#enveloped-signature"/>'
-        + '<Transform Algorithm="http://www.w3.org/TR/2001/REC-xml-c14n-20010315"/></Transforms>'
-        + '<DigestMethod Algorithm="http://www.w3.org/2000/09/xmldsig#sha1"/><DigestValue>' + Buffer.alloc(20, 1).toString('base64') + '</DigestValue></Reference>'
-        + '</SignedInfo><SignatureValue>' + Buffer.alloc(128, 2).toString('base64') + '</SignatureValue>'
-        + '<KeyInfo><X509Data><X509Certificate>' + Buffer.alloc(300, 3).toString('base64') + '</X509Certificate></X509Data></KeyInfo></Signature>';
-    return '<?xml version="1.0" encoding="UTF-8"?>' + xml.replace('</infNFe></NFe>', '</infNFe>' + ass + '</NFe>');
-}
-async function noXsd(xml, chave) {
-    const r = await validar(comAssinatura(xml, chave), 'nfe');
-    assert.deepStrictEqual(r.erros, []);
-    assert.strictEqual(r.ok, true);
-}
-
-// ---------- fixtures (valores de teste, nao sao recomendacao fiscal) ----------
-// PIS/COFINS Outr (49 a 99) pedem `tipo` e CST 00/20/90 pedem modBC (NF-e parte 2a): o fixture os informa, como o contador faria
-const base = (extra) => {
-    const i = P.normalizarItem(Object.assign({
-        id: 'cortina', tipo: 'cortina', nome: 'Cortina sob medida', descricao: 'Cortina', unidade: 'UN', ncm: '63039200', origem: '0',
-        cfop_interno: '5102', cfop_externo: '6102', icms_cod: '102', pis_cst: '49', cofins_cst: '49', cativ_sn: '01'
-    }, extra));
-    ['pis', 'cofins'].forEach(n => { if (Number(i[n].cst) >= 49 && !i[n].tipo) { i[n].tipo = 'aliq'; if (i[n].aliq === '') i[n].aliq = '0'; } });
-    if ((['00', '20', '70'].includes(i.icms.cod) || (i.icms.cod === '90' && i.icms.p_icms !== '')) && !i.icms.mod_bc) i.icms.mod_bc = '3';
-    return i;
-};
-const estadoCom = (regime, ...itens) => {
-    const todos = { itens: itens.map(P.normalizarItem) };
-    return { itens: todos.itens.map(i => i.usa_produto ? i : P.conferir(i, 'teste', new Date('2026-12-17T10:00:00Z'), todos, regime)) };
-};
-const TRIB = { ind_pres: '1', p_cbs: '0,9', p_ibs_uf: '0,1', p_ibs_mun: '0' };
-const empresa = (regime, item, extra) => Object.assign({
-    cnpj: '11222333000181', razao_social: 'Cortinas LTDA', nome_fantasia: 'Cortinas', cep: '01001000', logradouro: 'Rua A', numero: '10', bairro: 'Centro',
-    cidade: 'Sao Paulo', uf: 'SP', municipio_ibge: '3550308', inscricao_estadual: '123456789012', regime,
-    nfe: { natureza_operacao: 'Venda de mercadoria', emite: true, trib: TRIB }, produtos_fiscais: estadoCom(regime, item)
-}, extra);
-const DEST = { nome: 'Maria da Silva', doc: '529.982.247-25', ie: '', cep: '01001-000', rua: 'Rua B', numero: '5', complemento: '', bairro: 'Centro', cidade: 'Sao Paulo', uf: 'SP', ibge: '3550308' };
-const amb = (nome, valor) => ({ amb: nome, largura: 2, altura: 2.5, tecidos: [{ total_material: valor }] });
-const PEDIDO = { id: 7, valor: 4500, maoObra: 600, desconto_valor: 500, ambientes: [amb('Sala', 1000), amb('Quarto', 3000)], itens: [{ materialId: 'm1', nome: 'Trilho', quantidade: 1, unidade: 'un', subtotal: 400 }] };
-const DH = new Date('2026-12-17T13:00:00Z');   // 2026-12-17T09:58:00-03:00
-
-function gerar(emp, extra) {
-    const dest = (extra && extra.destinatario) || DEST;
-    const montagem = N.montar({ pedido: (extra && extra.pedido) || PEDIDO, empresa: emp, destinatario: dest });
-    const r = X.montar(Object.assign({
-        montagem, destinatario: dest, pedidoId: 7, empresa: emp, numero: 12, serie: 1, cnf: '40123456', dhEmi: DH, ambiente: 'homologacao',
-        pagamento: { tPag: '01' }, frete: { modFrete: '9' }, versao: '1.0.0'
-    }, extra));
-    return { montagem, r };
-}
+const { comAssinatura, noXsd, base, estadoCom, TRIB, empresa, DEST, amb, PEDIDO, DH, gerar } = require('./nfe-xsd-ajuda.js');
 const val = (xml, tg) => { const m = new RegExp('<' + tg + '>([^<]*)</' + tg + '>').exec(xml); return m ? m[1] : null; };
 const todos = (xml, tg) => Array.from(xml.matchAll(new RegExp('<' + tg + '>([^<]*)</' + tg + '>', 'g')), m => m[1]);
 
