@@ -15,7 +15,7 @@ async function confere(grupo, bloco, extra, trecho) {
     const r = I.icmsXml(calc(bloco, grupo, extra));
     assert.deepStrictEqual(r.erros, []);
     assert.strictEqual(r.xml, '<ICMS>' + trecho + '</ICMS>');
-    const nota = notaComIcms('simples', r.xml);
+    const nota = notaComIcms(r.xml);
     await noXsd(nota.xml, nota.chave);
 }
 
@@ -122,4 +122,57 @@ test('ausência nunca vira zero; erros do cálculo passam adiante; envolver e gr
     assert.strictEqual(I.grupoXml('ICMS51', { orig: '0', CST: '51' }, { envolver: 'X' }).xml, '<X><orig>0</orig><CST>51</CST></X>');
     assert.strictEqual(I.grupoXml('ICMS51', { orig: '0', CST: '51' }, { envolver: '' }).xml, '<orig>0</orig><CST>51</CST>');
     assert.strictEqual(I.grupoXml('NAOEXISTE', {}).erros[0].codigo, 'grupo_desconhecido');
+});
+
+// ---------- escolhas (um ramo ou outro): PISOutr, IPITrib e PISST ----------
+const cod = (g, v) => I.grupoXml(g, v).erros.map(e => e.codigo + ':' + e.campo);
+// injeta o grupo gerado numa nota base valida e confere no XSD
+async function escolhaNoXsd(xmlGrupo, antes, envolve) {
+    const nota = notaComIcms('<ICMS><ICMSSN102><orig>0</orig><CSOSN>102</CSOSN></ICMSSN102></ICMS>');
+    // antes: tag onde inserir antes dela; ou 'PIS' para trocar o <PIS> existente
+    const xml = antes === 'PIS' ? nota.xml.replace(/<PIS>.*?<\/PIS>/, () => envolve(xmlGrupo)) : nota.xml.replace(antes, () => envolve(xmlGrupo) + antes);
+    assert.notStrictEqual(xml, nota.xml);
+    await noXsd(xml, nota.chave);
+}
+
+test('escolha PISOutr: um ramo completo passa no XSD; vazio, meio ramo e dois ramos viram erro', async () => {
+    const a = I.grupoXml('PISOutr', { CST: '49', vBC: 10000, pPIS: 0.65, vPIS: 65 });
+    assert.deepStrictEqual(a.erros, []);
+    assert.strictEqual(a.xml, '<PISOutr><CST>49</CST><vBC>100.00</vBC><pPIS>0.6500</pPIS><vPIS>0.65</vPIS></PISOutr>');
+    const b = I.grupoXml('PISOutr', { CST: '49', qBCProd: 2, vAliqProd: 1.5, vPIS: 300 });
+    assert.deepStrictEqual(b.erros, []);
+    assert.strictEqual(b.xml, '<PISOutr><CST>49</CST><qBCProd>2.0000</qBCProd><vAliqProd>1.5000</vAliqProd><vPIS>3.00</vPIS></PISOutr>');
+    for (const r of [a, b]) await escolhaNoXsd(r.xml, 'PIS', x => '<PIS>' + x + '</PIS>');
+    assert.deepStrictEqual(cod('PISOutr', { CST: '49', vPIS: 0 }), ['campo_obrigatorio:vBC']);
+    assert.deepStrictEqual(cod('PISOutr', { CST: '49', vBC: 10000, vPIS: 65 }), ['conjunto_incompleto:pPIS']);
+    assert.deepStrictEqual(cod('PISOutr', { CST: '49', qBCProd: 2, vPIS: 65 }), ['conjunto_incompleto:vAliqProd']);
+    assert.deepStrictEqual(cod('PISOutr', { CST: '49', vBC: 10000, pPIS: 1, qBCProd: 2, vAliqProd: 1, vPIS: 65 }), ['formato:qBCProd']);
+    assert.match(I.grupoXml('PISOutr', { CST: '49', vPIS: 0 }).erros[0].mensagem, /vBC \+ pPIS ou qBCProd \+ vAliqProd/);
+});
+
+test('escolha IPITrib: um ramo completo passa no XSD; vazio, meio ramo e dois ramos viram erro', async () => {
+    const a = I.grupoXml('IPITrib', { CST: '50', vBC: 10000, pIPI: 5, vIPI: 500 });
+    assert.deepStrictEqual(a.erros, []);
+    assert.strictEqual(a.xml, '<IPITrib><CST>50</CST><vBC>100.00</vBC><pIPI>5.0000</pIPI><vIPI>5.00</vIPI></IPITrib>');
+    const b = I.grupoXml('IPITrib', { CST: '50', qUnid: 3, vUnid: 2, vIPI: 600 });
+    assert.deepStrictEqual(b.erros, []);
+    assert.strictEqual(b.xml, '<IPITrib><CST>50</CST><qUnid>3.0000</qUnid><vUnid>2.0000</vUnid><vIPI>6.00</vIPI></IPITrib>');
+    for (const r of [a, b]) await escolhaNoXsd(r.xml, '<PIS>', x => '<IPI><cEnq>999</cEnq>' + x + '</IPI>');
+    assert.deepStrictEqual(cod('IPITrib', { CST: '50', vIPI: 0 }), ['campo_obrigatorio:vBC']);
+    assert.deepStrictEqual(cod('IPITrib', { CST: '50', vBC: 10000, vIPI: 5 }), ['conjunto_incompleto:pIPI']);
+    assert.deepStrictEqual(cod('IPITrib', { CST: '50', vBC: 10000, pIPI: 5, qUnid: 3, vUnid: 2, vIPI: 5 }), ['formato:qUnid']);
+});
+
+test('escolha PISST: um ramo completo passa no XSD; vBC (Opc) zero vira erro; vazio e dois ramos viram erro', async () => {
+    const a = I.grupoXml('PISST', { vBC: 10000, pPIS: 0.65, vPIS: 65, indSomaPISST: '1' });
+    assert.deepStrictEqual(a.erros, []);
+    assert.strictEqual(a.xml, '<PISST><vBC>100.00</vBC><pPIS>0.6500</pPIS><vPIS>0.65</vPIS><indSomaPISST>1</indSomaPISST></PISST>');
+    const b = I.grupoXml('PISST', { qBCProd: 2, vAliqProd: 1.5, vPIS: 300 });
+    assert.deepStrictEqual(b.erros, []);
+    assert.strictEqual(b.xml, '<PISST><qBCProd>2.0000</qBCProd><vAliqProd>1.5000</vAliqProd><vPIS>3.00</vPIS></PISST>');
+    for (const r of [a, b]) await escolhaNoXsd(r.xml, '<COFINS>', x => x);
+    assert.deepStrictEqual(cod('PISST', { vBC: 0, pPIS: 1, vPIS: 0 }), ['zero_nao_permitido:vBC']);
+    assert.deepStrictEqual(cod('PISST', { vPIS: 0 }), ['campo_obrigatorio:vBC']);
+    assert.deepStrictEqual(cod('PISST', { vBC: 10000, vPIS: 65 }), ['conjunto_incompleto:pPIS']);
+    assert.deepStrictEqual(cod('PISST', { vBC: 10000, pPIS: 1, qBCProd: 2, vAliqProd: 1, vPIS: 65 }), ['formato:qBCProd']);
 });

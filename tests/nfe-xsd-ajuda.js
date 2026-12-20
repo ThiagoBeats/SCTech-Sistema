@@ -64,13 +64,12 @@ function gerar(emp, extra) {
 
 // Nota completa e valida (montada pelo codigo atual) com o <ICMS> do item trocado pelo XML informado.
 // So o XSD e testado aqui: o XSD nao liga o grupo de ICMS ao regime.
-function notaComIcms(regime, icmsXml, itemOverrides) {
-    const g = gerar(empresa(regime, base(itemOverrides || {})));
+function notaComIcms(icmsXml, itemOverrides) {
+    const g = gerar(empresa('simples', base(itemOverrides || {})));
     if (!g.r.ok) throw new Error('nota base invalida: ' + JSON.stringify(g.r.erros));
     if (!/<ICMS>.*?<\/ICMS>/.test(g.r.xml)) throw new Error('nota base sem <ICMS>');
     const xml = g.r.xml.replace(/<ICMS>.*?<\/ICMS>/, () => icmsXml);
     return { xml, chave: g.r.chave };
 }
-function montaNota(regime, itemOverrides) { return gerar(empresa(regime, base(itemOverrides || {}))); }
 
-module.exports = { comAssinatura, noXsd, base, estadoCom, TRIB, empresa, DEST, amb, PEDIDO, DH, gerar, montaNota, notaComIcms };
+module.exports = { comAssinatura, noXsd, base, estadoCom, TRIB, empresa, DEST, amb, PEDIDO, DH, gerar, notaComIcms };

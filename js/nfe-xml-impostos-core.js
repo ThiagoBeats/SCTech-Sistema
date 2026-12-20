@@ -31,11 +31,32 @@
         const ativo = {};
         for (const id of ids) ativo[id] = nos.some(n => n.conj.includes(id) && tem(v[n.tag]));
 
+        // escolhas (um ramo ou outro): cada ramo e um conjunto implicito, ativo quando alguma tag dele tem valor
+        const escolhas = {};
+        for (const n of nos) if (n.escolha) {
+            const e = escolhas[n.escolha.id] = escolhas[n.escolha.id] || { ramos: {}, min: 0 };
+            (e.ramos[n.escolha.ramo] = e.ramos[n.escolha.ramo] || []).push(n);
+            if (n.min >= 1) e.min = 1;   // o mapa nao guarda o minimo da escolha: vale o das tags de seus ramos
+        }
+        const ramoAtivo = {};
+        for (const id of Object.keys(escolhas)) {
+            const e = escolhas[id];
+            const ativos = Object.keys(e.ramos).filter(r => e.ramos[r].some(n => tem(v[n.tag])));
+            const descr = Object.keys(e.ramos).map(r => e.ramos[r].map(n => n.tag).join(' + ')).join(' ou ');
+            if (ativos.length > 1) erros.push(erro('formato', e.ramos[ativos[1]][0].tag, rot + ': informe só um dos modos no grupo ' + nome + ' (' + descr + '), não os dois.'));
+            else if (!ativos.length && e.min) erros.push(erro('campo_obrigatorio', e.ramos[Object.keys(e.ramos)[0]][0].tag, rot + ': informe um dos modos no grupo ' + nome + ': ' + descr + '.'));
+            ramoAtivo[id] = ativos.length === 1 ? ativos[0] : null;
+        }
+
         let miolo = '';
         for (const n of nos) {
             const x = v[n.tag];
             if (!tem(x)) {
-                if (n.min < 1 || n.escolha) continue;
+                if (n.min < 1) continue;
+                if (n.escolha) {
+                    if (ramoAtivo[n.escolha.id] === String(n.escolha.ramo)) erros.push(erro('conjunto_incompleto', n.tag, rot + ': o campo ' + n.tag + ' precisa ser informado junto com os demais do mesmo modo no grupo ' + nome + '.'));
+                    continue;
+                }
                 const conj = n.conj.length ? n.conj[n.conj.length - 1] : null;
                 if (conj === null) erros.push(erro('campo_obrigatorio', n.tag, rot + ': o campo ' + n.tag + ' é obrigatório no grupo ' + nome + '.'));
                 else if (ativo[conj]) erros.push(erro('conjunto_incompleto', n.tag, rot + ': o campo ' + n.tag + ' precisa ser informado junto com os demais do mesmo conjunto no grupo ' + nome + '.'));
