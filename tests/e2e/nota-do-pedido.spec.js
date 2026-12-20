@@ -4,6 +4,7 @@ const { test, expect } = require('@playwright/test');
 const path = require('path');
 const { entrar, escolherFiscal } = require('./ajuda.js');
 const PF = require(path.join(process.env.TESTDIR || __dirname, '../../js/produtos-fiscais-core.js'));
+const { completarItem } = require(path.join(process.env.TESTDIR || __dirname, '../tabelas-fiscais-teste.js'));
 require(path.join(process.env.TESTDIR || __dirname, '../tabelas-fiscais-teste.js')).registrarTabelasDeTeste();   // tabelas fiscais no Node (PF.conferir valida os codigos)
 
 const BASE = process.env.BASE || 'http://localhost:8298';
@@ -31,7 +32,7 @@ function cortina(conferida) {
     const regime = 'simples';
     let it = PF.normalizarItem({ id: 'cortina', tipo: 'cortina', nome: 'Cortina sob medida', descricao: 'Cortina sob medida', unidade: 'UN', ncm: '63039200', origem: '0',
         cfop_interno: '5102', cfop_externo: '6102', icms_cod: '102', pis_cst: '49', cofins_cst: '49', ibscbs_cst: '000', cclasstrib: '000001', cativ_sn: '01' });
-    if (conferida) it = PF.conferir(it, 'Contador', new Date(2026, 11, 17), { itens: [it] }, regime);
+    if (conferida) it = PF.conferir(completarItem(it, { difal: true }), 'Contador', new Date(2026, 11, 17), { itens: [it] }, regime);
     return { itens: [it] };
 }
 const EMPRESA = (extra, conferida) => Object.assign({ razao_social: 'CORTINAS EXEMPLO LTDA', nome_fantasia: 'Cortinas Exemplo', cnpj: '12.345.678/0001-95',

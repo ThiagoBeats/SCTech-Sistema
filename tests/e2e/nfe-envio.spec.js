@@ -5,6 +5,7 @@ const { test, expect } = require('@playwright/test');
 const path = require('path');
 const { entrar } = require('./ajuda.js');
 const PF = require(path.join(process.env.TESTDIR || __dirname, '../../js/produtos-fiscais-core.js'));
+const { completarItem } = require(path.join(process.env.TESTDIR || __dirname, '../tabelas-fiscais-teste.js'));
 require(path.join(process.env.TESTDIR || __dirname, '../tabelas-fiscais-teste.js')).registrarTabelasDeTeste();   // tabelas fiscais no Node (PF.conferir valida os codigos)
 
 const BASE = process.env.BASE || 'http://localhost:8298';
@@ -27,7 +28,7 @@ function cortina(regime) {
     let it = PF.normalizarItem({ id: 'cortina', tipo: 'cortina', nome: 'Cortina sob medida', descricao: 'Cortina sob medida', unidade: 'UN', ncm: '63039200', origem: '0',
         cfop_interno: '5102', cfop_externo: '6102', icms_cod: regime === 'normal' || regime === 'simples_excesso' ? '00' : '102', icms_aliq: regime === 'normal' || regime === 'simples_excesso' ? '18' : '', pis_cst: '49', cofins_cst: '49',
         ibscbs_cst: '000', cclasstrib: '000001', cativ_sn: '01' });
-    it = PF.conferir(it, 'Contador', new Date(2026, 11, 17), { itens: [it] }, regime);
+    it = PF.conferir(completarItem(it, { difal: true }), 'Contador', new Date(2026, 11, 17), { itens: [it] }, regime);
     return { itens: [it] };
 }
 const NFE = extra => Object.assign({ modelo: '55', serie: 1, proximo_numero: 1, ambiente: 'homologacao', finalidade: '1', natureza_operacao: 'Venda de mercadoria', emite: true,
@@ -465,6 +466,7 @@ test('Simples com excesso de sublimite: o campo cAtivSN aparece (o core o exige)
 test('produto conferido ANTES do cAtivSN: a conferencia e a lista explicam o que falta', async ({ page }) => {
     const it = PF.normalizarItem({ id: 'cortina', tipo: 'cortina', nome: 'Cortina sob medida', descricao: 'Cortina sob medida', unidade: 'UN', ncm: '63039200', origem: '0',
         cfop_interno: '5102', cfop_externo: '6102', icms_cod: '102', pis_cst: '49', cofins_cst: '49', ibscbs_cst: '000', cclasstrib: '000001' });
+    completarItem(it);
     const antigo = Object.assign({}, it, { conferido: { por: 'Contador', em: '2026-12-01T00:00:00.000Z', assinatura: PF.assinatura(it) } });
     await abrirPedidos(page, EMPRESA({ produtos_fiscais: { itens: [antigo] } }));
     await conferencia(page);

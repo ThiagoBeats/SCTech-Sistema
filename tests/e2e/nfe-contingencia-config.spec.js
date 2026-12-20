@@ -4,6 +4,7 @@ const { test, expect } = require('@playwright/test');
 const path = require('path');
 const { entrar } = require('./ajuda.js');
 const PF = require(path.join(process.env.TESTDIR || __dirname, '../../js/produtos-fiscais-core.js'));
+const { completarItem } = require(path.join(process.env.TESTDIR || __dirname, '../tabelas-fiscais-teste.js'));
 require(path.join(process.env.TESTDIR || __dirname, '../tabelas-fiscais-teste.js')).registrarTabelasDeTeste();   // tabelas fiscais no Node (PF.conferir valida os codigos)
 
 const BASE = process.env.BASE || 'http://localhost:8298';
@@ -18,7 +19,7 @@ const CLIENTES = [{ id: 1, nome: 'Maria da Silva', cpf: '123.456.789-09', rua: '
 function cortina() {
     let it = PF.normalizarItem({ id: 'cortina', tipo: 'cortina', nome: 'Cortina sob medida', descricao: 'Cortina sob medida', unidade: 'UN', ncm: '63039200', origem: '0',
         cfop_interno: '5102', cfop_externo: '6102', icms_cod: '102', pis_cst: '49', cofins_cst: '49', ibscbs_cst: '000', cclasstrib: '000001', cativ_sn: '01' });
-    it = PF.conferir(it, 'Contador', new Date(2026, 11, 17), { itens: [it] }, 'simples');
+    it = PF.conferir(completarItem(it), 'Contador', new Date(2026, 11, 17), { itens: [it] }, 'simples');
     return { itens: [it] };
 }
 const NFE = extra => Object.assign({ modelo: '55', serie: 1, proximo_numero: 1, ambiente: 'homologacao', finalidade: '1', natureza_operacao: 'Venda de mercadoria', emite: true,

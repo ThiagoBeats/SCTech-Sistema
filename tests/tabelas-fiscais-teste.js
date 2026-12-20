@@ -21,4 +21,12 @@ function registrarTabelasDeTeste() {
     TC.registrar('cclasstrib', { meta: ct.meta, itens: ct.itens.concat([Object.assign({}, cc, { codigo: '010999', cst: '010', nome: 'sintetico de teste', descricao: 'sintetico de teste' })]) });
     return TC;
 }
-module.exports = { registrarTabelasDeTeste, TC };
+// Completa o item como o contador faria pelas regras da parte 2a: PIS/COFINS Outr (49 a 99) pedem tipo (aliquota) e CST 00/20/70/90 pedem modBC.
+// opcoes.difal: como o contador configura quando ha venda a consumidor final de outra UF (DIFAL na UF de destino)
+function completarItem(i, opcoes) {
+    if (opcoes && opcoes.difal) Object.assign(i.icms, { p_icms_uf_dest: '18', p_icms_inter: '12', difal_base: 'unica' });
+    ['pis', 'cofins'].forEach(n => { if (Number(i[n].cst) >= 49 && !i[n].tipo) { i[n].tipo = 'aliq'; if (i[n].aliq === '') i[n].aliq = '0'; } });
+    if ((['00', '20', '70'].includes(i.icms.cod) || (i.icms.cod === '90' && i.icms.p_icms !== '')) && !i.icms.mod_bc) i.icms.mod_bc = '3';
+    return i;
+}
+module.exports = { registrarTabelasDeTeste, completarItem, TC };
