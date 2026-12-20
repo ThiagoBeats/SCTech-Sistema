@@ -503,3 +503,13 @@ test('tPag: os do sistema continuam; 20-24 e 91 existem na tabela mas bloqueiam 
     }
     assert.ok(gerar(emp, { pagamento: { tPag: '06' } }).r.erros.some(m => /escolha uma opção/.test(m)));
 });
+
+test('PIS/COFINS CST oficial ainda nao gerado (50 a 98): mensagem clara, nao "invalido"', () => {
+    const g = gerar(empresa('simples', base({ pis_cst: '50', cofins_cst: '70' })));
+    assert.strictEqual(g.r.ok, false);
+    const pis = g.r.erros.find(e => /PIS CST 50/.test(e));
+    const cof = g.r.erros.find(e => /COFINS CST 70/.test(e));
+    assert.ok(/ — .+ ainda não é gerado pelo sistema\.$/.test(pis), pis);
+    assert.ok(/ainda não é gerado pelo sistema\.$/.test(cof), cof);
+    assert.ok(!g.r.erros.some(e => /inválido/.test(e)));
+});

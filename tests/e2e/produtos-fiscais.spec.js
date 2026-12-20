@@ -270,17 +270,19 @@ test('escolher NCM (por descricao), CFOP e CST pelo seletor: so o codigo e grava
     await page.locator('#pf-ncm-lista .sf-op').click();
     await expect(page.locator('#pf-ncm')).toHaveValue('63039100');
     await expect(page.locator('#pf-ncm-atual')).toContainText('63039100 — Cortinas de algodao');
-    // CFOP dentro do estado so oferece 1xxx/5xxx; fora do estado, 2xxx/6xxx
+    // CFOP dentro do estado so oferece 5xxx; fora do estado, 6xxx (o validador exige saida)
     await page.locator('#pf-cfop-int-busca').fill('6');
     await expect(page.locator('#pf-cfop-int-lista .sf-msg')).toHaveText('Nenhum resultado');   // 6xxx nao e dentro do estado
     await page.locator('#pf-cfop-int-busca').fill('1');
-    await expect(page.locator('#pf-cfop-int-lista .sf-op .sf-cod').first()).toHaveText(/^1/);
+    await expect(page.locator('#pf-cfop-int-lista .sf-msg')).toHaveText('Nenhum resultado');   // 1xxx e entrada
     await page.locator('#pf-cfop-int-busca').fill('5');
     await expect(page.locator('#pf-cfop-int-lista .sf-op .sf-cod').first()).toHaveText(/^5/);
     await page.locator('#pf-cfop-ext-busca').fill('5');
     await expect(page.locator('#pf-cfop-ext-lista .sf-msg')).toHaveText('Nenhum resultado');   // 5xxx nao e fora do estado
     await page.locator('#pf-cfop-ext-busca').fill('2');
-    await expect(page.locator('#pf-cfop-ext-lista .sf-op .sf-cod').first()).toHaveText(/^2/);
+    await expect(page.locator('#pf-cfop-ext-lista .sf-msg')).toHaveText('Nenhum resultado');   // 2xxx e entrada
+    await page.locator('#pf-cfop-ext-busca').fill('6');
+    await expect(page.locator('#pf-cfop-ext-lista .sf-op .sf-cod').first()).toHaveText(/^6/);
     await escolherFiscal(page, 'pf-cfop-int', '5102');
     await escolherFiscal(page, 'pf-cfop-ext', '6102');
     await expect(page.locator('#pf-pendencias')).not.toContainText('CFOP');

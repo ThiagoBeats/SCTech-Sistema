@@ -52,6 +52,12 @@ test('CEST montar: capitulos ficam fora das NCM; estrutura inesperada lanca erro
     assert.throws(() => gerarCest.dividirAnexos('<html></html>'), /nenhum anexo/);
 });
 
+test('CEST montar: CEST com redacoes diferentes une as NCM de todas as linhas (fonte oficial salva)', () => {
+    const html = fs.readFileSync(path.join(__dirname, '..', 'tools', 'tabelas-fiscais', 'fontes', 'cest', 'cv142-18-2026-12-20.html'), 'utf8');
+    const it = gerarCest.montar(gerarCest.dividirAnexos(html)).find(i => i.codigo === '0301000');
+    assert.ok(it.ncms.includes('2202'), 'CEST 03.010.00 deve incluir a NCM 2202');
+});
+
 test('CEST gerar: total abaixo do minimo nao escreve arquivo', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cest-'));
     const dirFontes = fs.mkdtempSync(path.join(os.tmpdir(), 'cestf-'));

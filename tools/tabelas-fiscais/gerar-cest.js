@@ -80,10 +80,11 @@ function montar(htmlAnexos) {
     for (const [codigo, linhas] of porCest) {
         const segmento = seg[codigo.slice(0, 2)];
         if (!segmento) throw new Error('CEST ' + codigo + ': segmento ' + codigo.slice(0, 2) + ' nao existe no anexo I');
-        // varias linhas do mesmo CEST (uma por grupo de NCM, e o anexo XXVII repete os demais): 1a descricao vence
+        // varias linhas do mesmo CEST (uma por grupo de NCM, e o anexo XXVII repete os demais): 1a descricao vence,
+        // mas os NCMs e capitulos de todas as linhas do CEST entram (algumas linhas trazem redacao diferente)
         const descricao = linhas[0].descricao;
         const ncms = [], caps = [];
-        for (const l of linhas.filter(x => x.descricao === descricao)) {
+        for (const l of linhas) {
             for (const n of l.ncms) if (!ncms.includes(n)) ncms.push(n);
             if (l.capitulos && !caps.includes(l.capitulos)) caps.push(l.capitulos);
         }

@@ -64,7 +64,24 @@
         e.className = 'fis-cartao-estado ' + (ok ? 'fis-ok' : 'fis-pend');
         e.textContent = (ok ? '✔ ' : '⚠ ') + texto;
     }
-    let _carregandoTabelas = false, _tabelasTentadas = false;
+    function cartaoNeutro(id, texto) {
+        const e = el(id);
+        if (!e) return;
+        e.className = 'fis-cartao-estado';
+        e.textContent = texto;
+    }
+    // As tabelas grandes (NCM 4 MB, CEST, CFOP, cClassTrib) NAO carregam ao abrir a pagina: so quando o usuario abre Configurar NF-e
+    // (carregarTabelasDosProdutos). Ate la, e depois de uma troca de regime que pede a outra tabela de ICMS, o cartao fica neutro.
+    const versaoTabelas = (() => { const sc = document.currentScript; const m = sc && /[?&]v=([^&]+)/.exec(sc.src || ''); return m ? decodeURIComponent(m[1]) : ''; })();
+    let _carregandoTabelas = false;
+    function carregarTabelasDosProdutos() {
+        const TFC = raiz.TabelasFiscaisCore, PFC = raiz.ProdutosFiscaisCore;
+        if (!TFC || !PFC) return;
+        const lista = PFC.tabelasDoRegime(FC.dadosFiscais(lerEmpresa()).regime);
+        if (!PFC.tabelasFaltando(lista).length) return;
+        _carregandoTabelas = true;
+        TFC.carregar(lista, { versao: versaoTabelas }).then(() => { _carregandoTabelas = false; atualizarCartoes(); });
+    }
     function atualizarCartoes() {
         avisoTabelas();
         const dadosOk = FC.validarDados(FC.dadosFiscais(lerEmpresa())).length === 0;
@@ -72,24 +89,20 @@
         cartao('fis-estado-nfse', nfseOk, nfseOk ? 'Pronta para emitir' : (dadosOk ? 'Falta configurar' : 'Dados fiscais pendentes'));
         const nfeOk = dadosOk && !!String(((lerEmpresa().nfe) || {}).natureza_operacao || '').trim() && !FC.pendenciaFinalidade(FC.normalizarNfe(lerEmpresa().nfe).finalidade);
         // produtos fiscais ainda sem conferencia do contador (so o que ja foi gravado; abrir Configurar NF-e cria a lista)
-        let semConf = 0;
+        let semConf = 0, aConferir = false;
         const PFC = raiz.ProdutosFiscaisCore;
         if (nfeOk && PFC) {
             const rg = FC.dadosFiscais(lerEmpresa()).regime;
             const estadoPf = PFC.normalizarEstado(lerEmpresa().produtos_fiscais);
-            // tabelas fiscais oficiais ainda nao carregadas: carrega e recalcula (sem isso todo produto pareceria pendente)
-            const TFC = raiz.TabelasFiscaisCore;
-            const falta = !!(TFC && estadoPf.itens.length && PFC.tabelasFaltando(PFC.tabelasDoRegime(rg)).length);
-            if (falta && !_carregandoTabelas && !_tabelasTentadas) {
-                _carregandoTabelas = true;
-                TFC.carregar(PFC.tabelasDoRegime(rg)).then(() => { _carregandoTabelas = false; _tabelasTentadas = true; atualizarCartoes(); });
-            }
-            if (!_carregandoTabelas) {
+            // tabelas oficiais deste regime ainda nao carregadas: sem elas todo produto pareceria pendente, entao nao conta (estado neutro)
+            aConferir = !!(raiz.TabelasFiscaisCore && estadoPf.itens.length && PFC.tabelasFaltando(PFC.tabelasDoRegime(rg)).length);
+            if (!aConferir) {
                 const r = PFC.resumo(estadoPf, rg);
                 semConf = r.pendentes + r.falta_conferir;
             }
         }
-        if (nfeOk && semConf > 0) cartao('fis-estado-nfe', false, semConf + ' produto(s) fiscal(is) sem conferência');
+        if (nfeOk && aConferir) cartaoNeutro('fis-estado-nfe', _carregandoTabelas ? 'Carregando tabelas fiscais…' : 'Dados da emissão preenchidos · abra Configurar NF-e para conferir os produtos fiscais');
+        else if (nfeOk && semConf > 0) cartao('fis-estado-nfe', false, semConf + ' produto(s) fiscal(is) sem conferência');
         else cartao('fis-estado-nfe', nfeOk, nfeOk ? 'Dados da emissão completos' : (dadosOk ? (FC.pendenciaFinalidade(FC.normalizarNfe(lerEmpresa().nfe).finalidade) ? 'Finalidade ainda não gerada pelo sistema' : 'Falta a natureza da operação') : 'Dados fiscais pendentes'));
     }
 
@@ -458,6 +471,7 @@
         const alvo = { inicio: 'fis-dados', nfse: 'fis-nfse', nfe: 'fis-nfe', 'nfe-produtos': 'fis-nfe-produtos' };
         Object.keys(alvo).forEach(a => { const e = el(alvo[a]); if (e) e.style.display = a === area ? '' : 'none'; });
         if (area === 'nfse' && raiz.NfseConfig) raiz.NfseConfig.atualizar();
+        if (area === 'nfe' || area === 'nfe-produtos') carregarTabelasDosProdutos();
         if (area === 'nfe') { preencherNfe(); if (raiz.ProdutosFiscais) raiz.ProdutosFiscais.atualizarResumo(); }
         if (area === 'nfe-produtos' && raiz.ProdutosFiscais) raiz.ProdutosFiscais.abrir();
         if (area === 'inicio') atualizarCartoes();

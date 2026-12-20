@@ -151,8 +151,8 @@
             + '<div class="form-row">' + sfCampo('pf-ncm', 'ncm', 'NCM (8 dígitos)', i.ncm)
             + sfCampo('pf-cest', 'cest', 'CEST (7 dígitos, opcional)', i.cest)
             + sfCampo('pf-origem', 'origem', 'Origem da mercadoria', i.origem) + '</div>'
-            + '<div class="form-row">' + sfCampo('pf-cfop-int', 'cfop', 'CFOP dentro do estado (começa com 5)', i.cfop_interno, { filtro: c => /^[15]/.test(c.codigo) })
-            + sfCampo('pf-cfop-ext', 'cfop', 'CFOP fora do estado (começa com 6)', i.cfop_externo, { filtro: c => /^[26]/.test(c.codigo) }) + '</div>';
+            + '<div class="form-row">' + sfCampo('pf-cfop-int', 'cfop', 'CFOP dentro do estado (começa com 5)', i.cfop_interno, { filtro: c => /^5/.test(c.codigo) })
+            + sfCampo('pf-cfop-ext', 'cfop', 'CFOP fora do estado (começa com 6)', i.cfop_externo, { filtro: c => /^6/.test(c.codigo) }) + '</div>';
 
         h += '<h4 class="pf-sec">ICMS</h4>';
         if (!tab) {

@@ -168,6 +168,10 @@ test('ICMS: codigo fora da tabela do regime e campos condicionais', () => {
     const e = estadoCom(completo());
     assert.ok(P.pendencias(completo({ icms_cod: '00' }), e, 'simples').some(m => /CSOSN/.test(m)));
     assert.ok(P.pendencias(completo({ icms_cod: '102' }), e, 'normal').some(m => /CST/.test(m)));
+    // codigo existe na tabela do outro regime: a mensagem diz qual tabela o regime atual pede; codigo que nao existe em nenhuma, sem a dica
+    assert.ok(P.pendencias(completo({ icms_cod: '00' }), e, 'simples').some(m => /^CSOSN do ICMS 00 não existe.*\(o regime pede CSOSN\)$/.test(m)));
+    assert.ok(P.pendencias(completo({ icms_cod: '102' }), e, 'normal').some(m => /^CST do ICMS 102 não existe.*\(o regime pede CST\)$/.test(m)));
+    assert.ok(P.pendencias(completo({ icms_cod: '999' }), e, 'simples').every(m => !/o regime pede/.test(m)));
     assert.ok(P.pendencias(completo({ icms_cod: '101' }), e, 'simples').some(m => /crédito/.test(m)));
     assert.deepStrictEqual(P.pendencias(completo({ icms_cod: '101', cred_sn: '1,5' }), e, 'mei'), []);
     assert.ok(P.pendencias(completo({ icms_cod: '101', cred_sn: '101' }), e, 'simples').some(m => /crédito/.test(m)));

@@ -165,8 +165,12 @@
         else if (cod === '') p.push(tab === 'csosn' ? 'Escolha o CSOSN do ICMS.' : 'Escolha o CST do ICMS.');
         else {
             const m = vc(tab === 'csosn' ? 'csosn' : 'cst_icms', cod, tab === 'csosn' ? 'CSOSN do ICMS' : 'CST do ICMS');
-            if (m) p.push(m);
-            else if (tab === 'csosn') {
+            if (m) {
+                // o codigo existe na tabela do outro regime: avisa qual tabela o regime atual pede
+                const outra = tab === 'csosn' ? 'cst_icms' : 'csosn';
+                const naOutra = !!(c.obter && c.obter(outra, cod));
+                p.push(naOutra ? m + ' (o regime pede ' + (tab === 'csosn' ? 'CSOSN' : 'CST') + ')' : m);
+            } else if (tab === 'csosn') {
                 if (ICMS_CRED.includes(cod) && !porcento(i.cred_sn)) p.push('Informe o % de crédito do Simples (0 a 100).');
             } else {
                 if (ICMS_ALIQ.includes(cod) && !porcento(i.icms_aliq)) p.push('Informe o % de ICMS (0 a 100).');

@@ -132,7 +132,10 @@
         if (cst === '03') return g('Qtde', el('qBCProd', (Number(l.quantidade) || 0).toFixed(4)), el('vAliqProd', numero(aliq).toFixed(4)), el('v' + nome, dec2(valor)));
         if (['04', '05', '06', '07', '08', '09'].includes(cst)) return g('NT');
         if (cst === '49' || cst === '99') return g('Outr', el('vBC', '0.00'), el('p' + nome, '0.0000'), el('v' + nome, '0.00'));
-        erros.push('Produto fiscal "' + nomeProd + '": ' + nome + ' CST ' + cst + ' inválido.');
+        // CST oficial que o gerador ainda nao monta (50 a 98): mensagem clara, nao 'invalido'
+        const of = tabela('cst_pis_cofins').itens.find(i => i.codigo === cst);
+        if (of) erros.push('Produto fiscal "' + nomeProd + '": ' + nome + ' CST ' + cst + ' — ' + of.descricao + ' ainda não é gerado pelo sistema.');
+        else erros.push('Produto fiscal "' + nomeProd + '": ' + nome + ' CST ' + cst + ' inválido.');
         return '';
     }
     // IBS/CBS (so Regime Normal; MEI nao informa; Simples sem opcao pelo regime regular nao exige gIBSCBS)

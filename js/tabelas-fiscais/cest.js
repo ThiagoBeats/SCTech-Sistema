@@ -170,7 +170,7 @@
 {"codigo":"0300600","descricao":"Outras águas minerais, gasosa ou não, ou potável, naturais; exceto as classificadas no CEST 03.003.00, 03.003.01, 03.005.00, 03.005.01 a 03.005.05, 03.024.00 e 03.025.00","segmento":"Cervejas, chopes, refrigerantes, águas e outras bebidas","ncms":["2201"]},
 {"codigo":"0300700","descricao":"Água aromatizada artificialmente, exceto os refrescos e refrigerantes","segmento":"Cervejas, chopes, refrigerantes, águas e outras bebidas","ncms":["22021000"]},
 {"codigo":"0300800","descricao":"Outras águas minerais, gasosa ou não, ou potável, naturais, inclusive gaseificadas ou aromatizadas artificialmente, exceto os refrescos e refrigerantes","segmento":"Cervejas, chopes, refrigerantes, águas e outras bebidas","ncms":["22029900"]},
-{"codigo":"0301000","descricao":"Refrigerante em vidro descartável","segmento":"Cervejas, chopes, refrigerantes, águas e outras bebidas","ncms":["22021000","22029900"]},
+{"codigo":"0301000","descricao":"Refrigerante em vidro descartável","segmento":"Cervejas, chopes, refrigerantes, águas e outras bebidas","ncms":["22021000","22029900","2202"]},
 {"codigo":"0301001","descricao":"Refrigerante em embalagem pet","segmento":"Cervejas, chopes, refrigerantes, águas e outras bebidas","ncms":["22021000","22029900"]},
 {"codigo":"0301002","descricao":"Refrigerante em lata","segmento":"Cervejas, chopes, refrigerantes, águas e outras bebidas","ncms":["22021000","22029900"]},
 {"codigo":"0301100","descricao":"Demais refrigerantes, exceto os classificados no CEST 03.010.00, 03.010.01, 03.010.02 e 03.011.01","segmento":"Cervejas, chopes, refrigerantes, águas e outras bebidas","ncms":["22021000","22029900"]},
