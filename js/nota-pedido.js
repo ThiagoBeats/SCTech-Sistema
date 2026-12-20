@@ -3,6 +3,7 @@
 // "Enviar NF-e à SEFAZ" envia em HOMOLOGACAO (NfeXmlCore monta, NfeEnvio envia pelo servidor local, sem duplicidade). Calculos: NotaPedidoCore.
 const NotaPedido = (() => {
     const ID = 'nota-pedido';
+    const versaoTabelas = (() => { const sc = document.currentScript; const m = sc && /[?&]v=([^&]+)/.exec(sc.src || ''); return m ? decodeURIComponent(m[1]) : ''; })();
     const esc = s => (typeof _nfEsc === 'function' ? _nfEsc(s) : escapeHtml(String(s == null ? '' : s)));
     const soDig = s => String(s == null ? '' : s).replace(/\D/g, '');
     const v = id => { const e = document.getElementById(id); return e ? e.value : ''; };
@@ -129,8 +130,17 @@ const NotaPedido = (() => {
         if (lista.length) mostrarResultado(NfeEnvio.htmlTentativa(lista[lista.length - 1], ped.id));
     }
 
-    function abrir(pedidoId) {
+    // As tabelas fiscais oficiais (NCM, CFOP, CST...) ficam em arquivos a parte: carrega as do regime antes de conferir os produtos.
+    // Se alguma nao carregar, a conferencia mostra "Nao foi possivel carregar a tabela X" (e nao um bloqueio por outro motivo).
+    function carregarTabelas() {
+        if (typeof TabelasFiscaisCore === 'undefined' || typeof ProdutosFiscaisCore === 'undefined') return Promise.resolve();
+        const regime = FiscalEmpresaCore.dadosFiscais(getEmpresa()).regime;
+        return TabelasFiscaisCore.carregar(ProdutosFiscaisCore.tabelasDoRegime(regime), { versao: versaoTabelas });
+    }
+    async function abrir(pedidoId) {
         if (typeof _nfPodeVer === 'function' && !_nfPodeVer()) return;
+        if (!pedidoDe(pedidoId)) return;
+        try { await carregarTabelas(); } catch (e) { /* a conferencia mostra o aviso da tabela */ }
         const ped = pedidoDe(pedidoId);
         if (!ped) return;
         const emp = getEmpresa();

@@ -46,6 +46,7 @@
         e.className = 'fis-cartao-estado ' + (ok ? 'fis-ok' : 'fis-pend');
         e.textContent = (ok ? '✔ ' : '⚠ ') + texto;
     }
+    let _carregandoTabelas = false, _tabelasTentadas = false;
     function atualizarCartoes() {
         const dadosOk = FC.validarDados(FC.dadosFiscais(lerEmpresa())).length === 0;
         const nfseOk = dadosOk && !!(raiz.NfseConfig && raiz.NfseConfig.pronto());
@@ -55,8 +56,19 @@
         let semConf = 0;
         const PFC = raiz.ProdutosFiscaisCore;
         if (nfeOk && PFC) {
-            const r = PFC.resumo(PFC.normalizarEstado(lerEmpresa().produtos_fiscais), FC.dadosFiscais(lerEmpresa()).regime);
-            semConf = r.pendentes + r.falta_conferir;
+            const rg = FC.dadosFiscais(lerEmpresa()).regime;
+            const estadoPf = PFC.normalizarEstado(lerEmpresa().produtos_fiscais);
+            // tabelas fiscais oficiais ainda nao carregadas: carrega e recalcula (sem isso todo produto pareceria pendente)
+            const TFC = raiz.TabelasFiscaisCore;
+            const falta = !!(TFC && estadoPf.itens.length && PFC.tabelasFaltando(PFC.tabelasDoRegime(rg)).length);
+            if (falta && !_carregandoTabelas && !_tabelasTentadas) {
+                _carregandoTabelas = true;
+                TFC.carregar(PFC.tabelasDoRegime(rg)).then(() => { _carregandoTabelas = false; _tabelasTentadas = true; atualizarCartoes(); });
+            }
+            if (!_carregandoTabelas) {
+                const r = PFC.resumo(estadoPf, rg);
+                semConf = r.pendentes + r.falta_conferir;
+            }
         }
         if (nfeOk && semConf > 0) cartao('fis-estado-nfe', false, semConf + ' produto(s) fiscal(is) sem conferência');
         else cartao('fis-estado-nfe', nfeOk, nfeOk ? 'Dados da emissão completos' : (dadosOk ? 'Falta a natureza da operação' : 'Dados fiscais pendentes'));

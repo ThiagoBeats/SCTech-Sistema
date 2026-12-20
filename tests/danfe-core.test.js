@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const D = require('../js/danfe-core.js');
+require('./tabelas-fiscais-teste.js').registrarTabelasDeTeste();
 const X = require('../js/nfe-xml-core.js');
 const N = require('../js/nota-pedido-core.js');
 const P = require('../js/produtos-fiscais-core.js');

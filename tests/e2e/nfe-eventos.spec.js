@@ -7,6 +7,7 @@ const RAIZ = process.env.TESTDIR ? path.join(process.env.TESTDIR, '../..') : pat
 const X = require(path.join(RAIZ, 'js/nfe-xml-core.js'));
 const N = require(path.join(RAIZ, 'js/nota-pedido-core.js'));
 const P = require(path.join(RAIZ, 'js/produtos-fiscais-core.js'));
+require(path.join(RAIZ, 'tests/tabelas-fiscais-teste.js')).registrarTabelasDeTeste();   // tabelas fiscais no Node (PF.conferir valida os codigos)
 const EV = require(path.join(RAIZ, 'js/nfe-evento-core.js'));
 
 const BASE = process.env.BASE || 'http://localhost:8298';

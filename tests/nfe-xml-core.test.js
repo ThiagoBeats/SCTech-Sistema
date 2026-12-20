@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const X = require('../js/nfe-xml-core.js');
+require('./tabelas-fiscais-teste.js').registrarTabelasDeTeste();
 const N = require('../js/nota-pedido-core.js');
 const P = require('../js/produtos-fiscais-core.js');
 const { validar } = require('../servidor/nfe-xsd');
@@ -284,7 +285,7 @@ test('Regime Normal exige CST/cClassTrib do IBS/CBS, aliquotas e indPres', () =>
     const semPres = gerar(empresa('normal', item, { nfe: { natureza_operacao: 'Venda', emite: true, trib: { p_cbs: '0,9', p_ibs_uf: '0,1', p_ibs_mun: '0' } } })).r;
     assert.strictEqual(semPres.ok, false);
     assert.ok(semPres.erros.some(m => /indPres/.test(m)));
-    const naoSup = gerar(empresa('normal', base({ icms_cod: '00', icms_aliq: '18', ibscbs_cst: '200', cclasstrib: '200001' }))).r;
+    const naoSup = gerar(empresa('normal', base({ icms_cod: '00', icms_aliq: '18', ibscbs_cst: '200', cclasstrib: '200002' }))).r;
     assert.strictEqual(naoSup.ok, false);
     assert.ok(naoSup.erros.some(m => /CST 200 do IBS\/CBS/.test(m)));
 });
@@ -320,7 +321,7 @@ test('grupos de impostos suportados passam no XSD oficial', async () => {
         ['normal', { icms_cod: '41', ibscbs_cst: '000', cclasstrib: '000001' }],
         ['normal', { icms_cod: '60', ibscbs_cst: '000', cclasstrib: '000001' }],
         ['normal', { icms_cod: '90', icms_aliq: '12', ibscbs_cst: '000', cclasstrib: '000001' }],
-        ['normal', { icms_cod: '00', icms_aliq: '18', ibscbs_cst: '010', cclasstrib: '000001', ipi: { usa: true, cst: '99', enq: '999', aliq: '10' } }]
+        ['normal', { icms_cod: '00', icms_aliq: '18', ibscbs_cst: '010', cclasstrib: '010999', ipi: { usa: true, cst: '99', enq: '999', aliq: '10' } }]
     ];
     for (const [regime, extra] of casos) {
         const item = base(Object.assign({ cativ_sn: '01' }, extra));

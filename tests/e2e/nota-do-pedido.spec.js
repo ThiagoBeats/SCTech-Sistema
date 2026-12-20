@@ -4,6 +4,7 @@ const { test, expect } = require('@playwright/test');
 const path = require('path');
 const { entrar } = require('./ajuda.js');
 const PF = require(path.join(process.env.TESTDIR || __dirname, '../../js/produtos-fiscais-core.js'));
+require(path.join(process.env.TESTDIR || __dirname, '../tabelas-fiscais-teste.js')).registrarTabelasDeTeste();   // tabelas fiscais no Node (PF.conferir valida os codigos)
 
 const BASE = process.env.BASE || 'http://localhost:8298';
 const HOJE = new Date(2026, 11, 17, 10, 0, 0);

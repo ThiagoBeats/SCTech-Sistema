@@ -2,6 +2,8 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const N = require('../js/nota-pedido-core.js');
+const { registrarTabelasDeTeste, TC } = require('./tabelas-fiscais-teste.js');
+registrarTabelasDeTeste();
 const P = require('../js/produtos-fiscais-core.js');
 
 // valores de teste apenas (nao sao recomendacao fiscal)
@@ -164,6 +166,22 @@ test('montar: bloqueios — produto nao conferido, ST, CST 51, regime ausente, d
     const bf = N.montar({ pedido: PEDIDO, empresa: dadosRuins, destinatario: DEST }).bloqueios;
     assert.ok(bf.some(b => b.startsWith('Dados fiscais: ')));
     assert.ok(bf.some(b => b.startsWith('Dados da emissão: ')));
+});
+
+test('montar: NCM que deixou de valer e tabela nao carregada aparecem como bloqueio (codigo do produto nao muda)', () => {
+    const vencido = estadoCom('simples', base());
+    vencido.itens[0].ncm = '99999999';
+    const emp = Object.assign({}, EMPRESA, { produtos_fiscais: vencido });
+    const bs = N.montar({ pedido: PEDIDO, empresa: emp, destinatario: DEST }).bloqueios;
+    assert.ok(bs.includes('Produto fiscal "Cortina": NCM 99999999 deixou de valer em 01/01/2020.'), bs.join(' | '));
+    assert.ok(bs.some(b => /não está conferido/.test(b)));
+    assert.strictEqual(emp.produtos_fiscais.itens[0].ncm, '99999999');
+    TC.registrar('ncm', null);
+    try {
+        const sem = N.montar({ pedido: PEDIDO, empresa: EMPRESA, destinatario: DEST }).bloqueios;
+        assert.ok(sem.includes('Produto fiscal "Cortina": Não foi possível carregar a tabela NCM. Recarregue a página.'), sem.join(' | '));
+        assert.ok(!sem.some(b => /não está conferido/.test(b)));
+    } finally { registrarTabelasDeTeste(); }
 });
 
 test('montar: persiana sem modelo bloqueia', () => {
