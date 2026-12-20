@@ -32,6 +32,8 @@ https://www.nfe.fazenda.gov.br/portal/listaConteudo.aspx?tipoConteudo=/NJarYc9nu
 
 O gerador usa o arquivo mais recente de cada nome. Não apague as planilhas antigas (ficam como histórico).
 
+As fontes automáticas (ncm, ibge, cest) são salvas com a data do dia (ex.: `ncm-AAAA-MM-DD.json`). Depois de uma geração bem-sucedida, apague a cópia datada anterior de cada uma, para `fontes/` guardar só a mais recente.
+
 Tabelas que vêm do **esquema (XSD) oficial** da NF-e: origem, cst_icms, csosn, mod_bc, mod_bc_st, mot_des_icms, cst_ipi,
 cst_pis_cofins, fin_nfe, ind_pres e mod_frete. Para atualizar, baixe o novo pacote de leiaute no Portal da
 NF-e (https://www.nfe.fazenda.gov.br/portal/listaConteudo.aspx?tipoConteudo=BMPFMBoln3w=) e copie os `.xsd` para
@@ -48,11 +50,11 @@ npm run tabelas-fiscais -- --local # não baixa nada: usa só o que já está em
 ```
 
 O gerador **para com erro e não escreve nada** se a fonte mudou de estrutura (coluna ausente, poucos códigos, código fora do formato,
-duplicado). Nesse caso, não force: veja o que mudou na fonte e ajuste o gerador (`tools/tabelas-fiscais/gerar-*.js`) com teste.
+duplicado). O `npm run tabelas-fiscais` também **para no primeiro gerador que falhar** (os seguintes não rodam); confira `git status` antes de continuar. Nesse caso, não force: veja o que mudou na fonte e ajuste o gerador (`tools/tabelas-fiscais/gerar-*.js`) com teste.
 
 ## 3. Conferir
 
-1. `git diff --stat js/tabelas-fiscais`: só devem mudar as tabelas cuja fonte mudou (mais a data `gerado_em` das regeneradas).
+1. `git diff --stat js/tabelas-fiscais`: só devem mudar as tabelas cuja fonte mudou (mais a data `gerado_em` das regeneradas) e o `_metas.js`, que o gerador refaz sozinho a cada tabela escrita (resumo usado pela tela para o aviso de tabela antiga).
 2. Abra o diff das tabelas pequenas e confira se as mudanças fazem sentido (códigos novos, `fim` de vigência, descrições).
 3. `npm test` tem de passar inteiro. Se algum produto fiscal conferido passar a usar código que deixou de valer, a tela mostra a
    pendência na hora (o sistema nunca troca o código sozinho).
@@ -64,5 +66,5 @@ duplicado). Nesse caso, não force: veja o que mudou na fonte e ajuste o gerador
 1. Suba o cache-bust: troque o `?v=AAAAMMDDNNx` atual pelo novo em **todos os `.html` da raiz**, em `js/nfse-emissao.js` e em
    `tests/e2e/nfse-diagnostico.spec.js` (inclusive as asserções). Sem isso o navegador do cliente continua com a tabela antiga.
 2. Faça o commit (tabelas geradas, fontes novas em `tools/tabelas-fiscais/fontes`, cache-bust) e abra o pull request.
-3. Depois do merge, publique como de costume. No cartão "Tabelas fiscais" a data "Gerada em" deve ser a nova e o aviso de tabela
+3. Depois do merge, publique como de costume. Em Configuração Fiscal > Configurar NF-e > "Tabelas fiscais" a data "Gerada em" deve ser a nova e o aviso de tabela
    antiga some.

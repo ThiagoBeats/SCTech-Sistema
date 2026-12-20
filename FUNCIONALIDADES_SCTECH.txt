@@ -2989,9 +2989,10 @@ Configuração Fiscal (aba "🧾 Configuração Fiscal" de Configurar Empresa, a
     enquanto só a finalidade 1 e os meios já suportados são gerados. Escolher outro bloqueia cedo (na configuração, no cartão e na
     emissão) com "Finalidade <cod> — <descrição> ainda não é gerada pelo sistema. Por enquanto use 1 — ..." e
     "Forma de pagamento <cod> — <descrição> ainda não é gerada pelo sistema."
-  - Configurar NF-e › Tabelas fiscais: botão "Ver tabelas fiscais" (carrega as tabelas só ao abrir; a NCM é grande) e lista com as
+  - Configurar NF-e › Tabelas fiscais: "Ver tabelas fiscais" abre a lista (vem de js/tabelas-fiscais/_metas.js, pequeno; não carrega a NCM) com as
     21 tabelas: nome, fonte (link que abre em nova aba), ato ou versão, "Vigente em", "Gerada em" e total de códigos. Quando a NCM
-    ou o cClassTrib foi gerada há mais de 90 dias aparece, em vermelho acima do botão: "Esta versão do sistema tem tabelas de
+    ou o cClassTrib foi gerada há mais de 90 dias aparece, em vermelho, sem abrir a lista (na tela inicial da Configuração Fiscal e
+    em Configurar NF-e): "Esta versão do sistema tem tabelas de
     dd/mm/aaaa. Atualize o sistema."
   - O cartão "Configurar NF-e" mostra "⚠ N produto(s) fiscal(is) sem conferência" quando a natureza da
     operação está preenchida mas há produtos pendentes ou sem conferência

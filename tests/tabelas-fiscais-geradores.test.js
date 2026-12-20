@@ -126,3 +126,26 @@ test('gerar: falha de validacao em qualquer tabela nao escreve nenhuma', () => {
     } finally { gerarXsd.REGRAS.mod_frete.minimo = orig; }
     assert.deepStrictEqual(fs.readdirSync(dir), []);
 });
+
+test('_metas.js: igual aos metas das 21 tabelas geradas (sem carregar itens)', () => {
+    const dir = path.join(__dirname, '..', 'js', 'tabelas-fiscais');
+    const metas = require(path.join(dir, '_metas.js'));
+    const { TITULOS } = require('../js/tabelas-fiscais-core.js');
+    assert.deepStrictEqual(Object.keys(metas).sort(), Object.keys(TITULOS).sort());
+    for (const nome of Object.keys(TITULOS)) assert.deepStrictEqual(metas[nome], require(path.join(dir, nome + '.js')).meta, nome);
+});
+
+test('escreverTabela refaz o _metas.js do diretorio', () => {
+    const dir = tmp();
+    comum.escreverTabela('x', META, [{ codigo: '1', descricao: 'a' }], Object.assign({ dir }, OPC));
+    comum.escreverTabela('y', META, [{ codigo: '2', descricao: 'b' }], Object.assign({ dir }, OPC));
+    const metas = require(path.join(dir, '_metas.js'));
+    assert.deepStrictEqual(Object.keys(metas).sort(), ['x', 'y']);
+    assert.strictEqual(metas.y.total, 1);
+});
+
+test('gerar-todas para no primeiro gerador que falha', () => {
+    const t = fs.readFileSync(path.join(__dirname, '..', 'tools', 'tabelas-fiscais', 'gerar-todas.js'), 'utf8');
+    assert.match(t, /process\.exit\(1\)/);
+    assert.doesNotMatch(t, /falhas\+\+/);
+});

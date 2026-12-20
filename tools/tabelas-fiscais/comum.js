@@ -47,6 +47,29 @@ function escreverTabela(nome, meta, itens, opcoes) {
     fs.mkdirSync(dir, { recursive: true });
     const destino = path.join(dir, nome + '.js');
     fs.writeFileSync(destino, corpo.replace(/\n/g, '\r\n'), 'utf8');
+    escreverMetas(dir);
+    return destino;
+}
+
+// _metas.js: so o meta de cada tabela gerada (pequeno), para a tela avisar de tabela antiga sem carregar a NCM.
+// Refeito a partir dos arquivos existentes em dir a cada tabela escrita, entao nunca fica fora de sincronia.
+function escreverMetas(dir) {
+    const alvo = dir || DIR_SAIDA;
+    const metas = {};
+    for (const f of fs.readdirSync(alvo).filter(x => /\.js$/.test(x) && x !== '_metas.js').sort()) {
+        const caminho = path.join(alvo, f);
+        delete require.cache[require.resolve(caminho)];
+        const t = require(caminho);
+        delete require.cache[require.resolve(caminho)];
+        if (t && t.meta && t.meta.nome) metas[t.meta.nome] = t.meta;
+    }
+    const corpo = '// GERADO por tools/tabelas-fiscais/comum.js — nao editar a mao\n' +
+        '(function (raiz, dados) {\n' +
+        "    if (typeof module === 'object' && module.exports) module.exports = dados;\n" +
+        "    else raiz.TabelasFiscaisMetas = dados;\n" +
+        "})(typeof self !== 'undefined' ? self : this, " + JSON.stringify(metas, null, 0).replace(/"\},"/g, '"},\n"') + ');\n';
+    const destino = path.join(alvo, '_metas.js');
+    fs.writeFileSync(destino, corpo.replace(/\n/g, '\r\n'), 'utf8');
     return destino;
 }
 
@@ -117,4 +140,4 @@ function baixar(url, destino, limite) {
     });
 }
 
-module.exports = { isoDeSerial, textoPuro, validarTabela, RAIZ, DIR_SAIDA, hojeISO, escreverTabela, lerCsv, exigirColunas, baixar };
+module.exports = { isoDeSerial, textoPuro, validarTabela, RAIZ, DIR_SAIDA, hojeISO, escreverTabela, escreverMetas, lerCsv, exigirColunas, baixar };

@@ -203,6 +203,7 @@
                     <span class="fis-cartao-estado" id="fis-estado-nfe"></span>
                 </button>
             </div>
+            <div id="fis-aviso-tabelas" role="status" style="color:#F43927;font-size:13px;margin-top:10px"></div>
         </div>
         </div>
 
@@ -479,8 +480,8 @@
             <h4 style="margin:18px 0 8px">Tabelas fiscais</h4>
             <div class="nf-dica" style="margin-bottom:8px">Os códigos oficiais (NCM, CFOP, CST, tPag, municípios...) que o sistema confere vêm de tabelas publicadas pelo governo e embutidas nesta versão.</div>
             <div id="nfe-tabelas-aviso" role="status" style="color:#F43927;font-size:13px;margin-bottom:8px"></div>
-            <button type="button" class="btn btn-outline" id="nfe-tabelas-toggle" aria-expanded="false" onclick="FiscalEmpresa.alternarTabelas()">Ver tabelas fiscais</button>
-            <div id="nfe-tabelas-lista" style="margin-top:8px;font-size:13px"></div>
+            <details id="nfe-tabelas-det"><summary class="btn btn-outline" style="display:inline-block;cursor:pointer">Ver tabelas fiscais</summary>
+            <div id="nfe-tabelas-lista" style="margin-top:8px;font-size:13px"></div></details>
             <div class="nf-dica" style="margin-top:14px">A forma de pagamento e o frete são escolhidos na hora de emitir, no pedido. O envio à SEFAZ é só em homologação por enquanto: a emissão em produção é liberada depois do teste em homologação.</div>
         </div>
         </div>
@@ -699,6 +700,7 @@
     <script src="js/tabelas-fiscais/tpag.js?v=20261248a"></script>
     <script src="js/tabelas-fiscais/mod_frete.js?v=20261248a"></script>
     <script src="js/nfse-config-core.js?v=20261248a"></script>
+    <script src="js/tabelas-fiscais/_metas.js?v=20261248a"></script>
     <script src="js/fiscal-empresa-core.js?v=20261248a"></script>
     <script src="js/nfe-xml-core.js?v=20261248a"></script>
     <script src="js/nfe-evento-core.js?v=20261248a"></script>

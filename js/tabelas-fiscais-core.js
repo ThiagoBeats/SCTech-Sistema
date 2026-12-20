@@ -58,7 +58,13 @@
         return null;
     }
     function disponivel(nome) { return !!tabela(nome); }
-    function meta(nome) { const t = tabela(nome); return (t && t.meta) || null; }
+    // meta da tabela carregada; sem ela, o resumo leve de _metas.js (so no navegador), que evita carregar a NCM so para ler a data
+    function meta(nome) {
+        const t = tabela(nome);
+        if (t && t.meta) return t.meta;
+        const m = raiz && raiz.TabelasFiscaisMetas;
+        return (m && m[nome]) || null;
+    }
 
     function indice(nome) {
         if (indices[nome]) return indices[nome];

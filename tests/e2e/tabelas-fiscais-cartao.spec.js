@@ -1,5 +1,5 @@
 // Configurar NF-e > cartao "Tabelas fiscais": lista as 21 tabelas oficiais (fonte, versao, datas, total) e avisa quando a versao do sistema
-// tem tabelas com mais de 90 dias. As tabelas so sao carregadas ao abrir o cartao. Sem rede real.
+// tem tabelas com mais de 90 dias. Lista e aviso vem de _metas.js (nao dependem de carregar as tabelas). Sem rede real.
 const { test, expect } = require('@playwright/test');
 const path = require('path');
 const { entrar } = require('./ajuda.js');
@@ -24,7 +24,6 @@ async function abrirCartao(page, relogio) {
     await page.goto(BASE + '/empresa.html#fiscal');
     await page.locator('#fis-abrir-nfe').click();
     await expect(page.locator('#fis-nfe')).toBeVisible();
-    await page.locator('#nfe-tabelas-toggle').click();
 }
 
 test('cartao mostra as 21 tabelas com fonte, versao, datas e total', async ({ page }) => {
@@ -51,7 +50,10 @@ test('cartao mostra as 21 tabelas com fonte, versao, datas e total', async ({ pa
 test('aviso de tabela antiga: 91 dias avisa, 89 nao', async ({ page }) => {
     const antiga = ['ncm', 'cclasstrib'].map(geradoEm).sort()[0];
     await abrirCartao(page, maisDias(antiga, 91));
-    await expect(page.locator('#nfe-tabelas-aviso')).toHaveText('Esta versão do sistema tem tabelas de ' + dataBr(antiga) + '. Atualize o sistema.');
+    const aviso = 'Esta versão do sistema tem tabelas de ' + dataBr(antiga) + '. Atualize o sistema.';
+    await expect(page.locator('#nfe-tabelas-aviso')).toHaveText(aviso);   // sem abrir a lista
+    await page.locator('#fis-voltar-nfe').click();
+    await expect(page.locator('#fis-aviso-tabelas')).toHaveText(aviso);   // e na tela inicial dos cartoes
 });
 
 test('sem aviso com 89 dias', async ({ page }) => {
