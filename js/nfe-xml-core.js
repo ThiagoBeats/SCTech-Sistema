@@ -114,7 +114,9 @@
     const CONFERE = [['vBC', 'ICMS', 'vBC'], ['vICMS', 'ICMS', 'vICMS'], ['vICMSDeson', 'ICMS', 'vICMSDeson'], ['vFCP', 'ICMS', 'vFCP'],
         ['vBCST', 'ICMS', 'vBCST'], ['vST', 'ICMS', 'vICMSST'], ['vFCPST', 'ICMS', 'vFCPST'], ['vFCPSTRet', 'ICMS', 'vFCPSTRet'], ['vIPI', 'IPI', 'vIPI'],
         ['vPIS', 'PIS', 'vPIS'], ['vCOFINS', 'COFINS', 'vCOFINS'], ['vFCPUFDest', 'ICMSUFDest', 'vFCPUFDest'], ['vICMSUFDest', 'ICMSUFDest', 'vICMSUFDest'],
-        ['vICMSUFRemet', 'ICMSUFDest', 'vICMSUFRemet']];
+        ['vICMSUFRemet', 'ICMSUFDest', 'vICMSUFRemet'],
+        ['vICMSMono', 'ICMS', 'vICMSMono'], ['vICMSMonoReten', 'ICMS', 'vICMSMonoReten'], ['vICMSMonoRet', 'ICMS', 'vICMSMonoRet']];
+    // qBCMono, qBCMonoReten e qBCMonoRet ficam fora da guarda: no det sao TDec_1104v (4 casas) e no total TDec_1302 (2 casas), entao nao ha soma exata a comparar.
     function conferirTotais(dets, icmsTotXml) {
         const cents = (xml, tg) => { const m = new RegExp('<' + tg + '>([0-9]+\\.[0-9]{2})</' + tg + '>').exec(xml); return m ? Math.round(Number(m[1]) * 100) : 0; };
         for (const [tagTot, grupo, tagDet] of CONFERE) {
@@ -204,7 +206,6 @@
             const p = l.produto;
             const nome = p ? (t(p.descricao) || p.id) : 'item ' + (i + 1);
             if (!p) return;                                   // o bloqueio do montar ja explica
-            const tr = l.tributos || {};
             const q = Number(l.quantidade) || 0;
             if (!(q > 0) || !(l.valor > 0)) { add('Item ' + (i + 1) + ': quantidade e valor devem ser maiores que zero.'); return; }
             if (!/^[56]\d{3}$/.test(t(l.cfop))) add('Item ' + (i + 1) + ': CFOP não definido.');

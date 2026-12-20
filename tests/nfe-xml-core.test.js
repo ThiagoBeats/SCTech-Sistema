@@ -544,3 +544,36 @@ test('guarda: o ICMSTot sempre confere com os det; total inconsistente vira erro
     assert.ok(r.erros.includes('Erro interno: total da nota não confere com os itens (vICMS).'), JSON.stringify(r.erros));
     assert.strictEqual(r.xml, undefined);
 });
+
+test('monofásico (CST 02, 15, 53, 61): totais do calculo ao XML, ICMSTot = soma dos det, passa no XSD', async () => {
+    const emp = empresa('normal', base({ icms_cod: '00', icms_aliq: '18', ibscbs_cst: '000', cclasstrib: '000001' }));
+    const montagem = gerar(emp).montagem;
+    const l0 = montagem.linhas[0];
+    const op = NCc.operacao({ ufEmit: 'SP', ufDest: 'SP', ie: DEST.ie });
+    const blocos = [{ cod: '02', ad_rem: '1,2' }, { cod: '15', ad_rem: '1,2', ad_rem_reten: '0,5', p_red_ad_rem: '10', mot_red_ad_rem: '1' },
+        { cod: '53', ad_rem: '1,2', p_dif_mono: '50' }, { cod: '61', ad_rem_ret: '0,5' }];
+    const calcs = blocos.map(b => {
+        const c = NCc.calcularItem({ linha: l0, produto: Object.assign({}, l0.produto, { icms: b }), regime: 'normal', op, ufDest: 'SP' });
+        assert.deepStrictEqual(c.erros, []);
+        return c;
+    });
+    montagem.linhas = calcs.map(c => Object.assign({}, l0, { calculo: c }));
+    const r = X.montar({ montagem, destinatario: DEST, pedidoId: 7, empresa: emp, numero: 12, serie: 1, cnf: '40123456', dhEmi: DH, ambiente: 'homologacao',
+        pagamento: { tPag: '01' }, frete: { modFrete: '9' }, versao: '1.0.0' });
+    assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
+    const x = r.xml;
+    const tot = x.slice(x.indexOf('<ICMSTot>'), x.indexOf('</ICMSTot>'));
+    const cents = s => Math.round(Number(s) * 100);
+    const somaDet = tg => x.split('<det ').slice(1).map(d => d.slice(0, d.indexOf('</det>'))).reduce((s, d) => s + todos(d, tg).reduce((a, v) => a + cents(v), 0), 0);
+    ['vICMSMono', 'vICMSMonoReten', 'vICMSMonoRet'].forEach(tg => {
+        assert.ok(somaDet(tg) > 0, tg);
+        assert.strictEqual(cents(val(tot, tg)), somaDet(tg), tg);
+    });
+    const q = tg => x.split('<det ').slice(1).map(d => d.slice(0, d.indexOf('</det>'))).reduce((s, d) => s + todos(d, tg).reduce((a, v) => a + Number(v), 0), 0);
+    ['qBCMono', 'qBCMonoReten', 'qBCMonoRet'].forEach(tg => assert.strictEqual(val(tot, tg), q(tg).toFixed(2), tg));
+    assert.ok(tot.includes('<qBCMono>') && tot.includes('<vICMSMonoRet>'), tot);
+    await noXsd(x, r.chave);
+    // a guarda cobre o monofasico: total adulterado vira erro
+    const dets = x.split('<det ').slice(1).map(d => '<det ' + d);
+    assert.strictEqual(X.conferirTotais(dets, tot.replace(/<vICMSMonoReten>[^<]*</, '<vICMSMonoReten>9.99<') + '</ICMSTot>'), 'vICMSMonoReten');
+});

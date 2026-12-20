@@ -371,6 +371,7 @@ const linhaT = (produto, linha, over) => {
     assert.deepStrictEqual(calculo.erros, []);
     return { valor: l.valor, desconto: l.desconto, frete: l.frete, seguro: l.seguro, outros: l.outros, calculo };
 };
+const pSem = extra => prodItem(Object.assign({ pis: { cst: '04' }, cofins: { cst: '04' } }, extra || {}));
 const A = (extra, linha) => linhaT(pA(extra), Object.assign({ valor: 10000 }, linha));
 const B = extra => linhaT(pB(extra), { valor: 20000, desconto: 2000 });
 
@@ -434,4 +435,16 @@ test('totais: lista vazia e linhas sem cálculo dão zeros', () => {
     const t = C.totais([]);
     assert.strictEqual(t.vNF, 0);
     assert.strictEqual(C.totais([{ valor: 500 }]).vNF, 500);
+});
+
+test('totais: vSeg, vOutro e COFINS ST (indSomaCOFINSST 1) entram no vNF', () => {
+    const base0 = C.totais([linhaT(pSem(), { valor: 20000, desconto: 2000 })]).vNF;
+    const t = C.totais([linhaT(pSem(), { valor: 20000, desconto: 2000, seguro: 300, outros: 70 })]);
+    assert.strictEqual(t.vSeg, 300);
+    assert.strictEqual(t.vOutro, 70);
+    assert.strictEqual(t.vNF - base0, 370);
+    const cof = ind => linhaT(pSem({ cofins: { cst: '04', st: { usa: true, tipo: 'aliq', aliq: '7.6', ind_soma: ind } } }), { valor: 20000, desconto: 2000 });
+    assert.strictEqual(C.totais([cof('1')]).vNF - base0, 1368);
+    assert.strictEqual(C.totais([cof('0')]).vNF - base0, 0);
+    assert.strictEqual(C.totais([cof('1')]).vCOFINS, 0);
 });
