@@ -60,3 +60,11 @@ test('buscar: tabela alfanumerica (uf) acha pela sigla digitada, a sigla vem pri
     assert.strictEqual(r[0].codigo, 'SP');
     assert.ok(r.some(i => i.codigo === 'ES'));
 });
+
+test('buscar: tabela numerica nao acha pelo codigo quando o texto tem palavras fora da descricao', () => {
+    const C = require('../js/tabelas-fiscais-core.js');
+    C.registrar('mod_frete', require('../js/tabelas-fiscais/mod_frete.js'));
+    assert.deepStrictEqual(C.buscar('mod_frete', 'abc 1'), []);
+    assert.deepStrictEqual(C.buscar('mod_frete', 'frete 9'), []);
+    assert.strictEqual(C.buscar('mod_frete', '9')[0].codigo, '9');
+});

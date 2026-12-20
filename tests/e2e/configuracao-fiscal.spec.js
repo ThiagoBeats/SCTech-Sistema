@@ -240,17 +240,38 @@ test('NF-e: abre com os padroes, salva em sc_empresa.nfe sem tocar em fiscal', a
     await page.locator('#nfe-serie').fill('2');
     await page.locator('#nfe-proximo').fill('15');
     await page.locator('#nfe-ambiente').selectOption('producao');
-    await page.locator('#nfe-finalidade').selectOption('4');
     await page.locator('#nfe-natureza').fill('Venda de mercadoria');
     await page.locator('#nfe-salvar').click();
     const e = await empresa(page);
-    expect(e.nfe).toEqual({ modelo: '55', serie: 2, proximo_numero: 15, ambiente: 'producao', finalidade: '4', natureza_operacao: 'Venda de mercadoria', emite: false,
+    expect(e.nfe).toEqual({ modelo: '55', serie: 2, proximo_numero: 15, ambiente: 'producao', finalidade: '1', natureza_operacao: 'Venda de mercadoria', emite: false,
         trib: { ind_pres: '', p_cbs: '', p_ibs_uf: '', p_ibs_mun: '' } });
     expect(e.fiscal).toEqual(antes);
     await page.locator('#fis-voltar-nfe').click();
     await page.locator('#fis-abrir-nfe').click();
     await expect(page.locator('#nfe-serie')).toHaveValue('2');
     await expect(page.locator('#nfe-ambiente')).toHaveValue('producao');
+});
+
+test('NF-e: finalidade diferente de 1 mostra o aviso na hora, bloqueia o salvar e o cartao fica pendente', async ({ page }) => {
+    await abrir(page, { sc_empresa: EMPRESA_ANTIGA() });
+    await page.locator('#fis-abrir-nfe').click();
+    await expect(page.locator('#nfe-finalidade option')).toHaveCount(6);
+    await expect(page.locator('#nfe-finalidade-aviso')).toHaveText('');
+    await page.locator('#nfe-finalidade').selectOption('4');
+    const msg = 'Finalidade 4 — Devolução/Retorno ainda não é gerada pelo sistema. Por enquanto use 1 — NFe normal.';
+    await expect(page.locator('#nfe-finalidade-aviso')).toHaveText(msg);
+    await page.locator('#nfe-natureza').fill('Devolucao');
+    await page.locator('#nfe-salvar').click();
+    await expect(page.locator('#fis-nfe-pendencias')).toContainText(msg);
+    expect((await empresa(page)).nfe).toBeUndefined();
+    await page.locator('#nfe-finalidade').selectOption('1');
+    await expect(page.locator('#nfe-finalidade-aviso')).toHaveText('');
+});
+
+test('cartao Configurar NF-e fica pendente quando a finalidade gravada antes nao e a 1', async ({ page }) => {
+    const emp = EMPRESA_COMPLETA(); emp.nfe = { modelo: '55', serie: 1, proximo_numero: 1, ambiente: 'homologacao', finalidade: '4', natureza_operacao: 'Venda', emite: false, trib: { ind_pres: '', p_cbs: '', p_ibs_uf: '', p_ibs_mun: '' } };
+    await abrir(page, { sc_empresa: emp });
+    await expect(page.locator('#fis-estado-nfe')).toContainText('Finalidade ainda não gerada pelo sistema');
 });
 
 test('NF-e: serie 1000 mostra erro e nao grava', async ({ page }) => {

@@ -109,7 +109,7 @@
                 else if (e.cod.startsWith(dig)) ordem = 1;
                 else continue;
             } else {
-                const igualCodigo = e.cod !== '' && e.cod === normCodigo(nome, bruto);   // sigla da UF digitada
+                const igualCodigo = NAO_NUMERICAS[nome] && e.cod !== '' && e.cod === normCodigo(nome, bruto);   // sigla da UF digitada
                 if (!igualCodigo && !palavras.every(p => e.desc.indexOf(p) >= 0)) continue;
                 ordem = igualCodigo ? 0 : 2;
             }

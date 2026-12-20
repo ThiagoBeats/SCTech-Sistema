@@ -69,7 +69,7 @@
         const dadosOk = FC.validarDados(FC.dadosFiscais(lerEmpresa())).length === 0;
         const nfseOk = dadosOk && !!(raiz.NfseConfig && raiz.NfseConfig.pronto());
         cartao('fis-estado-nfse', nfseOk, nfseOk ? 'Pronta para emitir' : (dadosOk ? 'Falta configurar' : 'Dados fiscais pendentes'));
-        const nfeOk = dadosOk && !!String(((lerEmpresa().nfe) || {}).natureza_operacao || '').trim();
+        const nfeOk = dadosOk && !!String(((lerEmpresa().nfe) || {}).natureza_operacao || '').trim() && !FC.pendenciaFinalidade(FC.normalizarNfe(lerEmpresa().nfe).finalidade);
         // produtos fiscais ainda sem conferencia do contador (so o que ja foi gravado; abrir Configurar NF-e cria a lista)
         let semConf = 0;
         const PFC = raiz.ProdutosFiscaisCore;
@@ -89,14 +89,14 @@
             }
         }
         if (nfeOk && semConf > 0) cartao('fis-estado-nfe', false, semConf + ' produto(s) fiscal(is) sem conferência');
-        else cartao('fis-estado-nfe', nfeOk, nfeOk ? 'Dados da emissão completos' : (dadosOk ? 'Falta a natureza da operação' : 'Dados fiscais pendentes'));
+        else cartao('fis-estado-nfe', nfeOk, nfeOk ? 'Dados da emissão completos' : (dadosOk ? (FC.pendenciaFinalidade(FC.normalizarNfe(lerEmpresa().nfe).finalidade) ? 'Finalidade ainda não gerada pelo sistema' : 'Falta a natureza da operação') : 'Dados fiscais pendentes'));
     }
 
     // ---------- NF-e: dados da emissao ----------
     function preencherNfe() {
         const n = FC.normalizarNfe(lerEmpresa().nfe);
         setv('nfe-modelo', n.modelo); setv('nfe-serie', n.serie); setv('nfe-proximo', n.proximo_numero);
-        setv('nfe-ambiente', n.ambiente); setv('nfe-finalidade', n.finalidade); setv('nfe-natureza', n.natureza_operacao);
+        setv('nfe-ambiente', n.ambiente); setv('nfe-finalidade', n.finalidade); avisoFinalidade(); setv('nfe-natureza', n.natureza_operacao);
         const em = el('nfe-emite'); if (em) em.checked = n.emite === true;
         setv('nfe-ind-pres', n.trib.ind_pres); setv('nfe-p-cbs', n.trib.p_cbs); setv('nfe-p-ibs-uf', n.trib.p_ibs_uf); setv('nfe-p-ibs-mun', n.trib.p_ibs_mun);
         const al = el('nfe-trib-aliq'); if (al) al.style.display = regimeAtual() === 'normal' ? '' : 'none';
@@ -104,11 +104,17 @@
         renderInutilizacoes();
         renderContingencia();
     }
+    function avisoFinalidade() {
+        const a = el('nfe-finalidade-aviso');
+        if (a) a.textContent = FC.pendenciaFinalidade(val('nfe-finalidade'));
+    }
     const regimeAtual = () => String(FC.dadosFiscais(lerEmpresa()).regime || '');
     // Configuracao tributaria: com "A empresa emite NF-e" ligada tudo e exigido (indPres; e, no Regime Normal, as aliquotas do IBS/CBS);
     // desligada, so o que foi preenchido e conferido (campo vazio nao reclama).
     function pendenciasTrib(n) {
         const p = FC.validarNfe(n, regimeAtual());
+        const pf = FC.pendenciaFinalidade(n.finalidade);
+        if (pf) p.push(pf);
         if (n.emite) return p;
         const vazio = { indPres: !n.trib.ind_pres, CBS: !n.trib.p_cbs, 'IBS estadual': !n.trib.p_ibs_uf, 'IBS municipal': !n.trib.p_ibs_mun };
         return p.filter(t => !Object.keys(vazio).some(k => vazio[k] && t.indexOf(k) >= 0 && /^Configuração tributária/.test(t)));
@@ -438,7 +444,8 @@
         const sel = el('fis-regime');
         sel.innerHTML = '<option value="">Escolha…</option>' + FC.REGIMES.map(r => '<option value="' + r.v + '">' + esc(r.l) + '</option>').join('');
         const fin = el('nfe-finalidade');
-        if (fin) fin.innerHTML = FC.FINALIDADES.map(f => '<option value="' + f.v + '">' + esc(f.l) + '</option>').join('');
+        if (fin) fin.innerHTML = FC.FINALIDADES.map(f => '<option value="' + esc(f.v) + '">' + esc(f.l) + '</option>').join('');
+        if (fin) fin.addEventListener('change', avisoFinalidade);
         const ip = el('nfe-ind-pres');
         if (ip) ip.innerHTML = '<option value="">Escolha…</option>' + FC.IND_PRES.map(o => '<option value="' + esc(o.v) + '">' + esc(o.l) + '</option>').join('');
         const ufSel = el('fis-uf');

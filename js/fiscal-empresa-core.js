@@ -12,7 +12,8 @@
         const g = raiz.TabelasFiscais;
         return (g && g[nome]) || { itens: [] };
     };
-    const vigentes = nome => { const h = new Date().toISOString().slice(0, 10); return tabela(nome).itens.filter(i => (!i.inicio || h >= i.inicio) && (!i.fim || h <= i.fim)); };
+    const hojeLocal = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); };
+    const vigentes = nome => { const h = hojeLocal(); return tabela(nome).itens.filter(i => (!i.inicio || h >= i.inicio) && (!i.fim || h <= i.fim)); };
     const lista = nome => vigentes(nome).map(i => ({ v: i.codigo, l: i.codigo + ' \u2014 ' + i.descricao }));
     // codigo IBGE da UF (2 digitos), da tabela oficial "uf"
     const COD_UF = {};
@@ -197,7 +198,15 @@
         return p;
     }
 
-    const api = { REGIMES, FINALIDADES, IND_PRES, opSimplesDoRegime, regimeDoOpSimples, crtDoRegime, dadosFiscais, normalizarDados, validarDados, aplicarNaEmpresa, normalizarNfe, validarNfe, entrarContingencia, sairContingencia };
+    // Por enquanto so a finalidade 1 e gerada (parte 1 das tabelas); as demais sao oficiais mas ainda sem leiaute proprio.
+    const descFin = cod => { const i = tabela('fin_nfe').itens.find(x => x.codigo === cod); return i ? i.descricao : ''; };
+    function pendenciaFinalidade(cod) {
+        const c = t(cod);
+        if (c === '' || c === '1') return '';
+        return 'Finalidade ' + c + ' \u2014 ' + descFin(c) + ' ainda n\u00e3o \u00e9 gerada pelo sistema. Por enquanto use 1 \u2014 ' + descFin('1') + '.';
+    }
+
+    const api = { pendenciaFinalidade, REGIMES, FINALIDADES, IND_PRES, opSimplesDoRegime, regimeDoOpSimples, crtDoRegime, dadosFiscais, normalizarDados, validarDados, aplicarNaEmpresa, normalizarNfe, validarNfe, entrarContingencia, sairContingencia };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     raiz.FiscalEmpresaCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);

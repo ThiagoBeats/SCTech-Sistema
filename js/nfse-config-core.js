@@ -27,7 +27,9 @@
         if (!tab) tab = raiz.TabelasFiscais && raiz.TabelasFiscais.uf;
         ((tab && tab.itens) || []).forEach(i => { COD_UF[i.codigo] = i.ibge; });
     })();
-    const ibgeDaUf = (ibge, uf) => !COD_UF[uf] || String(ibge).slice(0, 2) === COD_UF[uf];
+    const MSG_SEM_UF = 'Não foi possível carregar a tabela UF. Recarregue a página.';
+    // sem a tabela uf nada e validado como certo: a validacao reclama (nunca fica aberta)
+    const ibgeDaUf = (ibge, uf) => Object.keys(COD_UF).length > 0 && (!COD_UF[uf] || String(ibge).slice(0, 2) === COD_UF[uf]);
     const PROX_MAX = 999999999999999;
     const ALIQ_MAX = 5;            // E0595
     const ALIQ_MIN_SN_RETIDO = 1.8; // E0621 (ME/EPP, regApTribSN=1, com retencao)
@@ -197,7 +199,7 @@
         if (f.ambiente !== 'testes' && f.ambiente !== 'producao') falta.push('Escolha o ambiente (Testes ou Produção).');
         if (!/^\d{7}$/.test(f.municipio_ibge)) falta.push('Município da empresa: informe o código IBGE de 7 dígitos (preenchido pelo CEP).');
         if (!/^[A-Z]{2}$/.test(f.uf)) falta.push('Município da empresa: informe a UF.');
-        else if (/^\d{7}$/.test(f.municipio_ibge) && !ibgeDaUf(f.municipio_ibge, f.uf)) falta.push('Município da empresa: o código IBGE não é da UF informada.');
+        else if (/^\d{7}$/.test(f.municipio_ibge) && !ibgeDaUf(f.municipio_ibge, f.uf)) falta.push(Object.keys(COD_UF).length ? 'Município da empresa: o código IBGE não é da UF informada.' : MSG_SEM_UF);
         if (!['1', '2', '3'].includes(f.op_simples)) falta.push('Escolha a situação no Simples Nacional.');
         if (r.regApTribSN === 'obrigatorio' && !f.reg_ap_trib_sn) falta.push('Informe como a empresa paga os tributos no Simples Nacional.');
         if (!/^\d{6}$/.test(f.servico.c_trib_nac)) falta.push('Serviço padrão: o código de tributação nacional tem 6 dígitos.');
@@ -236,7 +238,7 @@
         f.por_municipio.forEach((m, i) => {
             const rot = 'Ajuste do município ' + (m.nome || m.ibge || (i + 1)) + ': ';
             if (!/^\d{7}$/.test(m.ibge)) falta.push(rot + 'informe o código IBGE de 7 dígitos.');
-            else if (m.uf && !ibgeDaUf(m.ibge, m.uf)) falta.push(rot + 'o código IBGE não é da UF informada.');
+            else if (m.uf && !ibgeDaUf(m.ibge, m.uf)) falta.push(Object.keys(COD_UF).length ? rot + 'o código IBGE não é da UF informada.' : MSG_SEM_UF);
             if (m.c_trib_mun && !/^\d{3}$/.test(m.c_trib_mun)) falta.push(rot + 'o código municipal tem 3 dígitos.');
             if (m.aliquota != null) { const e = faixaAliq(m.aliquota, { aliquotaMin: 0, aliquotaMax: ALIQ_MAX }); if (e) falta.push(rot + 'alíquota ' + e + '.'); }
         });

@@ -480,3 +480,26 @@ test('NfeXmlCore.tipoSvc(uf) == nfe-ws.contingencia(uf) nas 27 UFs', () => {
     assert.strictEqual(ufs.length, 27);
     ufs.forEach(uf => assert.strictEqual(X.tipoSvc(uf), NfeWs.contingencia(uf), uf));
 });
+
+test('finalidade diferente de 1 bloqueia com a mensagem das tabelas', () => {
+    const FE = require('../js/fiscal-empresa-core.js');
+    for (const c of ['2', '3', '4', '5', '6']) {
+        const emp = empresa('simples', base()); emp.nfe.finalidade = c;
+        const r = gerar(emp).r;
+        assert.strictEqual(r.ok, false);
+        assert.ok(r.erros.includes(FE.pendenciaFinalidade(c)), c);
+    }
+});
+
+test('tPag: os do sistema continuam; 20-24 e 91 existem na tabela mas bloqueiam ate a parte 4', () => {
+    const emp = empresa('simples', base());
+    const tab = require('../js/tabelas-fiscais/tpag.js').itens;
+    for (const c of X.TPAG_SUPORTADOS) assert.strictEqual(gerar(emp, { pagamento: { tPag: c, xPag: 'Permuta' } }).r.ok, true, c);
+    for (const c of ['20', '21', '22', '23', '24', '91']) {
+        const it = tab.find(i => i.codigo === c);
+        const r = gerar(emp, { pagamento: { tPag: c } }).r;
+        assert.strictEqual(r.ok, false, c);
+        assert.ok(r.erros.includes('Forma de pagamento ' + c + ' — ' + it.descricao + ' ainda não é gerada pelo sistema.'), c);
+    }
+    assert.ok(gerar(emp, { pagamento: { tPag: '06' } }).r.erros.some(m => /escolha uma opção/.test(m)));
+});

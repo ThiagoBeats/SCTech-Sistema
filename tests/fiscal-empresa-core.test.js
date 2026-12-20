@@ -115,7 +115,7 @@ test('normalizarNfe / validarNfe', () => {
     assert.ok(F.validarNfe(F.normalizarNfe({ serie: 'abc' })).length >= 1);
     assert.ok(F.validarNfe(F.normalizarNfe({ proximo_numero: 0 })).length >= 1);
     assert.ok(F.validarNfe(F.normalizarNfe({ natureza_operacao: 'a'.repeat(61) })).length >= 1);
-    assert.deepStrictEqual(F.validarNfe(F.normalizarNfe({ serie: '0', proximo_numero: '999999999', natureza_operacao: 'a'.repeat(60), ambiente: 'producao', finalidade: '4' })), []);
+    assert.deepStrictEqual(F.validarNfe(F.normalizarNfe({ serie: '0', proximo_numero: '999999999', natureza_operacao: 'a'.repeat(60), ambiente: 'producao', finalidade: '1' })), []);
     assert.strictEqual(F.normalizarNfe({ ambiente: 'x', finalidade: '9' }).ambiente, 'homologacao');
 });
 
@@ -185,4 +185,12 @@ test('contingencia: entrar de novo depois de sair grava um dh_entrada novo', () 
     n = F.entrarContingencia(n, { uf: 'SC', justificativa: J, agora: new Date('2026-12-17T15:00:00Z') }).nfe;
     assert.strictEqual(n.contingencia.dh_entrada, '2026-12-17T15:00:00.000Z');
     assert.deepStrictEqual(n.contingencia.historico.map(h => h.acao), ['entrada', 'saida', 'entrada']);
+});
+
+test('pendenciaFinalidade: so a finalidade 1 e gerada; mensagem com as descricoes da tabela', () => {
+    const t = require('../js/tabelas-fiscais/fin_nfe.js').itens;
+    const d = c => t.find(i => i.codigo === c).descricao;
+    assert.strictEqual(F.pendenciaFinalidade('1'), '');
+    assert.strictEqual(F.pendenciaFinalidade(''), '');
+    for (const c of ['2', '3', '4', '5', '6']) assert.strictEqual(F.pendenciaFinalidade(c), 'Finalidade ' + c + ' — ' + d(c) + ' ainda não é gerada pelo sistema. Por enquanto use 1 — ' + d('1') + '.');
 });

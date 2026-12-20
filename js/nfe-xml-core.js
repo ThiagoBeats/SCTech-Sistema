@@ -42,10 +42,14 @@
         return (g && g[nome]) || { itens: [] };
     };
     const vigenteEm = (i, d) => (!i.inicio || d >= i.inicio) && (!i.fim || d <= i.fim);
-    const opcoesDe = nome => tabela(nome).itens.filter(i => vigenteEm(i, new Date().toISOString().slice(0, 10))).map(i => ({ v: i.codigo, l: i.codigo + ' \u2014 ' + i.descricao }));
+    const hojeLocal = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); };
+    const opcoesDe = nome => tabela(nome).itens.filter(i => vigenteEm(i, hojeLocal())).map(i => ({ v: i.codigo, l: i.codigo + ' \u2014 ' + i.descricao }));
     const codigoValeEm = (nome, cod, dataISO) => tabela(nome).itens.some(i => i.codigo === cod && vigenteEm(i, dataISO));
     // tPag: tabela oficial tpag; modFrete: tabela oficial mod_frete
     const TPAG = opcoesDe('tpag');
+    // Formas de pagamento que o sistema ja gera (as de antes da tabela oficial). As outras da tabela (20 a 24 e 91) so entram
+    // depois que a parte 4 (pagamento) conferir as regras de cada uma.
+    const TPAG_SUPORTADOS = ['01', '02', '03', '04', '05', '10', '11', '12', '13', '14', '15', '16', '17', '18', '19', '90', '99'];
     const MOD_FRETE = opcoesDe('mod_frete');
     const IND_PRES = FE.IND_PRES;                          // enumeracao do XSD (ide/indPres)
     const IPI_TRIB = ['00', '49', '50', '99'];             // CST do IPI que usam IPITrib; os demais, IPINT
@@ -172,7 +176,7 @@
         if (!linhas.length) add('O pedido não tem peças para a NF-e.');
         FE.validarNfe(nfe, regime).forEach(add);
         if (!crt) add('Regime tributário não informado: escolha o regime em Dados fiscais da empresa.');
-        if (nfe.finalidade !== '1') add('Só a finalidade "1 — Normal" é gerada por enquanto.');
+        { const pf = FE.pendenciaFinalidade(nfe.finalidade); if (pf) add(pf); }
         if (!nfe.natureza_operacao) add('Dados da emissão: informe a natureza da operação.');
 
         const numeroNf = Number(arg.numero), serieN = Number(arg.serie);
@@ -203,6 +207,10 @@
         const pag = arg.pagamento || {};
         const dataEmi = dhEmi.slice(0, 10);
         if (!codigoValeEm('tpag', t(pag.tPag), dataEmi)) add('Forma de pagamento: escolha uma opção.');
+        else if (!TPAG_SUPORTADOS.includes(t(pag.tPag))) {
+            const it = tabela('tpag').itens.find(i => i.codigo === t(pag.tPag));
+            add('Forma de pagamento ' + t(pag.tPag) + ' \u2014 ' + (it ? it.descricao : '') + ' ainda n\u00e3o \u00e9 gerada pelo sistema.');
+        }
         else if (t(pag.tPag) === '99' && (t(pag.xPag).length < 2 || t(pag.xPag).length > 60)) add('Forma de pagamento "Outros": descreva o meio de pagamento (2 a 60 caracteres).');
         if (pag.indPag != null && t(pag.indPag) !== '' && !['0', '1'].includes(t(pag.indPag))) add('Forma de pagamento: indicador (à vista/a prazo) inválido.');
         const modFrete = t(arg.frete && arg.frete.modFrete) || '9';
@@ -302,7 +310,7 @@
         return { ok: true, xml, chave: ch };
     }
 
-    const api = { dv, chave, novoCnf, dataHora, montar, tipoSvc, TPEMIS_SVC, TPAG, MOD_FRETE, IND_PRES, HOMOLOG_XNOME, esc, txt };
+    const api = { dv, chave, novoCnf, dataHora, montar, tipoSvc, TPEMIS_SVC, TPAG, TPAG_SUPORTADOS, MOD_FRETE, IND_PRES, HOMOLOG_XNOME, esc, txt };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     raiz.NfeXmlCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);
