@@ -21,6 +21,8 @@
     const ICMS_ALIQ = ['00', '10', '20', '51', '70', '90'];
     const ICMS_RED = ['20', '70'];
     const IPI_ALIQ = ['00', '49', '50', '99'];
+    // ST ainda nao suportada (a Task 10 reescreve o formulario): CSOSN 201/202/203, CST 10/30/70
+    const temST = (i, regime) => { const tb = PC.tabelaIcms(regime), c = i.icms.cod; return tb === 'csosn' ? ['201', '202', '203'].includes(c) : tb === 'cst' ? ['10', '30', '70'].includes(c) : false; };
     const ESTRUTURAIS = ['pf-icms-cod', 'pf-ipi-usa', 'pf-ipi-cst', 'pf-pis-cst', 'pf-cofins-cst', 'pf-usa-produto'];
 
     let rasc = null;       // rascunho em edicao (item) ou null
@@ -158,16 +160,16 @@
         if (!tab) {
             h += '<div class="nf-dica" id="pf-aviso-regime">Escolha o regime tributário em Dados fiscais da empresa.</div>';
         } else {
-            h += '<div class="form-row">' + sfCampo('pf-icms-cod', tab === 'csosn' ? 'csosn' : 'cst_icms', tab === 'csosn' ? 'CSOSN do ICMS' : 'CST do ICMS', i.icms_cod);
-            if (tab === 'csosn' && ['101', '201'].includes(i.icms_cod)) h += campo('pf-cred-sn', '% de crédito do Simples', i.cred_sn, 'inputmode="decimal"');
-            if (tab === 'cst' && ICMS_ALIQ.includes(i.icms_cod)) h += campo('pf-icms-aliq', '% de ICMS', i.icms_aliq, 'inputmode="decimal"');
-            if (tab === 'cst' && ICMS_RED.includes(i.icms_cod)) h += campo('pf-icms-red', '% de redução da base de cálculo', i.icms_red_bc, 'inputmode="decimal"');
+            h += '<div class="form-row">' + sfCampo('pf-icms-cod', tab === 'csosn' ? 'csosn' : 'cst_icms', tab === 'csosn' ? 'CSOSN do ICMS' : 'CST do ICMS', i.icms.cod);
+            if (tab === 'csosn' && ['101', '201'].includes(i.icms.cod)) h += campo('pf-cred-sn', '% de crédito do Simples', i.icms.p_cred_sn, 'inputmode="decimal"');
+            if (tab === 'cst' && ICMS_ALIQ.includes(i.icms.cod)) h += campo('pf-icms-aliq', '% de ICMS', i.icms.p_icms, 'inputmode="decimal"');
+            if (tab === 'cst' && ICMS_RED.includes(i.icms.cod)) h += campo('pf-icms-red', '% de redução da base de cálculo', i.icms.p_red_bc, 'inputmode="decimal"');
             h += '</div>';
             if (PC.exigeCativSn(regime()) || regime() === 'mei') {
                 h += '<div class="form-row">' + seletor('pf-cativ-sn', 'Código de atividade do Simples Nacional (cAtivSN)', PC.CATIV_SN, i.cativ_sn, 'Escolha…') + '</div>'
                     + '<div class="nf-dica" id="pf-dica-cativ">A NF-e do Simples Nacional leva este código em cada item. Produtos já conferidos antes dele existir precisam escolher o código e ser conferidos de novo.</div>';
             }
-            if (PC.temST(i, regime())) h += '<div class="nf-dica" id="pf-aviso-st">Os valores da substituição tributária são informados na emissão.</div>';
+            if (temST(i, regime())) h += '<div class="nf-dica" id="pf-aviso-st">Os valores da substituição tributária são informados na emissão.</div>';
         }
 
         h += '<h4 class="pf-sec">IPI</h4>'
@@ -179,7 +181,8 @@
             h += '</div>';
         }
 
-        [['PIS', 'pis', i.pis_cst, i.pis_aliq], ['COFINS', 'cofins', i.cofins_cst, i.cofins_aliq]].forEach(([nome, k, cst, aliq]) => {
+        [['PIS', 'pis', i.pis], ['COFINS', 'cofins', i.cofins]].forEach(([nome, k, bl]) => {
+            const cst = bl.cst, aliq = cst === '03' ? bl.v_aliq_prod : bl.aliq;
             h += '<h4 class="pf-sec">' + nome + '</h4><div class="form-row">' + sfCampo('pf-' + k + '-cst', 'cst_pis_cofins', 'CST do ' + nome, cst);
             if (cst === '01' || cst === '02') h += campo('pf-' + k + '-aliq', '% de ' + nome, aliq, 'inputmode="decimal"');
             if (cst === '03') h += campo('pf-' + k + '-aliq', 'R$ por unidade de ' + nome, aliq, 'inputmode="decimal"');
@@ -238,22 +241,24 @@
         if (base.tipo === 'avulso') { base.nome = t(v('pf-nome')); base.material_id = v('pf-material'); }
         if (!el('pf-descricao')) return base;   // classificacao de outro produto: sem campos proprios na tela
         const ipiUsa = !!(el('pf-ipi-usa') && el('pf-ipi-usa').checked);
+        const cstPis = v('pf-pis-cst'), cstCof = v('pf-cofins-cst');
         Object.assign(base, {
             descricao: t(v('pf-descricao')), unidade: t(v('pf-unidade')), unidade_trib: t(v('pf-unidade-trib')),
             ncm: dig('pf-ncm'), cest: dig('pf-cest'), origem: v('pf-origem'), cfop_interno: dig('pf-cfop-int'), cfop_externo: dig('pf-cfop-ext'),
-            icms_cod: v('pf-icms-cod'), icms_aliq: t(v('pf-icms-aliq')), icms_red_bc: t(v('pf-icms-red')), cred_sn: t(v('pf-cred-sn')),
-            ipi: { usa: ipiUsa, cst: ipiUsa ? v('pf-ipi-cst') : '', enq: ipiUsa ? dig('pf-ipi-enq') : '', aliq: ipiUsa ? t(v('pf-ipi-aliq')) : '' },
-            pis_cst: v('pf-pis-cst'), pis_aliq: t(v('pf-pis-aliq')), cofins_cst: v('pf-cofins-cst'), cofins_aliq: t(v('pf-cofins-aliq')),
+            icms: Object.assign({}, base.icms, { cod: v('pf-icms-cod'), p_icms: t(v('pf-icms-aliq')), p_red_bc: t(v('pf-icms-red')), p_cred_sn: t(v('pf-cred-sn')) }),
+            ipi: Object.assign({}, base.ipi, { usa: ipiUsa, cst: ipiUsa ? v('pf-ipi-cst') : '', enq: ipiUsa ? dig('pf-ipi-enq') : '', aliq: ipiUsa ? t(v('pf-ipi-aliq')) : '' }),
+            pis: Object.assign({}, base.pis, { cst: cstPis, aliq: cstPis === '03' ? '' : t(v('pf-pis-aliq')), v_aliq_prod: cstPis === '03' ? t(v('pf-pis-aliq')) : '' }),
+            cofins: Object.assign({}, base.cofins, { cst: cstCof, aliq: cstCof === '03' ? '' : t(v('pf-cofins-aliq')), v_aliq_prod: cstCof === '03' ? t(v('pf-cofins-aliq')) : '' }),
             ibscbs_cst: dig('pf-ibs-cst'), cclasstrib: dig('pf-cclasstrib')
         });
         if (el('pf-cativ-sn')) base.cativ_sn = v('pf-cativ-sn');
         // o que a tela escondeu (porque o codigo escolhido nao pede) nao fica guardado
         const tab = PC.tabelaIcms(regime());
-        if (!(tab === 'csosn' && ['101', '201'].includes(base.icms_cod))) base.cred_sn = '';
-        if (!(tab === 'cst' && ICMS_ALIQ.includes(base.icms_cod))) base.icms_aliq = '';
-        if (!(tab === 'cst' && ICMS_RED.includes(base.icms_cod))) base.icms_red_bc = '';
-        if (!['01', '02', '03'].includes(base.pis_cst)) base.pis_aliq = '';
-        if (!['01', '02', '03'].includes(base.cofins_cst)) base.cofins_aliq = '';
+        if (!(tab === 'csosn' && ['101', '201'].includes(base.icms.cod))) base.icms.p_cred_sn = '';
+        if (!(tab === 'cst' && ICMS_ALIQ.includes(base.icms.cod))) base.icms.p_icms = '';
+        if (!(tab === 'cst' && ICMS_RED.includes(base.icms.cod))) base.icms.p_red_bc = '';
+        if (!['01', '02', '03'].includes(base.pis.cst)) { base.pis.aliq = ''; base.pis.v_aliq_prod = ''; }
+        if (!['01', '02', '03'].includes(base.cofins.cst)) { base.cofins.aliq = ''; base.cofins.v_aliq_prod = ''; }
         if (base.ipi.usa && !IPI_ALIQ.includes(base.ipi.cst)) base.ipi.aliq = '';
         return base;
     }

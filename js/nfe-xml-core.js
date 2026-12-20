@@ -100,19 +100,19 @@
     // Cada funcao devolve o XML do grupo; o que a NF-e ainda nao suporta vai para erros (nada e inventado).
     function icmsXml(l, p, csosn, erros, nome) {
         const orig = el('orig', p.origem);
-        const cod = t(p.icms_cod);
+        const cod = t(p.icms.cod);
         const tr = l.tributos;
         if (csosn) {
-            if (cod === '101') return tag('ICMS', tag('ICMSSN101', orig, el('CSOSN', cod), el('pCredSN', pct4(p.cred_sn)), el('vCredICMSSN', dec2(tr.cred_sn))));
+            if (cod === '101') return tag('ICMS', tag('ICMSSN101', orig, el('CSOSN', cod), el('pCredSN', pct4(p.icms.p_cred_sn)), el('vCredICMSSN', dec2(tr.cred_sn))));
             if (['102', '103', '300', '400'].includes(cod)) return tag('ICMS', tag('ICMSSN102', orig, el('CSOSN', cod)));
             if (cod === '500') return tag('ICMS', tag('ICMSSN500', orig, el('CSOSN', cod)));
             if (cod === '900') return tag('ICMS', tag('ICMSSN900', orig, el('CSOSN', cod)));
         } else {
-            if (cod === '00') return tag('ICMS', tag('ICMS00', orig, el('CST', cod), el('modBC', '3'), el('vBC', dec2(tr.base)), el('pICMS', pct4(p.icms_aliq)), el('vICMS', dec2(tr.icms))));
-            if (cod === '20') return tag('ICMS', tag('ICMS20', orig, el('CST', cod), el('modBC', '3'), el('pRedBC', pct4(p.icms_red_bc)), el('vBC', dec2(tr.bc_icms)), el('pICMS', pct4(p.icms_aliq)), el('vICMS', dec2(tr.icms))));
+            if (cod === '00') return tag('ICMS', tag('ICMS00', orig, el('CST', cod), el('modBC', '3'), el('vBC', dec2(tr.base)), el('pICMS', pct4(p.icms.p_icms)), el('vICMS', dec2(tr.icms))));
+            if (cod === '20') return tag('ICMS', tag('ICMS20', orig, el('CST', cod), el('modBC', '3'), el('pRedBC', pct4(p.icms.p_red_bc)), el('vBC', dec2(tr.bc_icms)), el('pICMS', pct4(p.icms.p_icms)), el('vICMS', dec2(tr.icms))));
             if (['40', '41', '50'].includes(cod)) return tag('ICMS', tag('ICMS40', orig, el('CST', cod)));
             if (cod === '60') return tag('ICMS', tag('ICMS60', orig, el('CST', cod)));
-            if (cod === '90') return tag('ICMS', tag('ICMS90', orig, el('CST', cod), el('modBC', '3'), el('vBC', dec2(tr.base)), el('pICMS', pct4(p.icms_aliq)), el('vICMS', dec2(tr.icms))));
+            if (cod === '90') return tag('ICMS', tag('ICMS90', orig, el('CST', cod), el('modBC', '3'), el('vBC', dec2(tr.base)), el('pICMS', pct4(p.icms.p_icms)), el('vICMS', dec2(tr.icms))));
         }
         erros.push('Produto fiscal "' + nome + '": o ICMS ' + cod + ' ainda não é gerado no XML da NF-e; fale com o contador.');
         return '';
@@ -249,10 +249,10 @@
                 ibs = ibsCbsItem(l, p, aliq, erros, nome);
                 tot.ibsBc += ibs.bc; tot.ibsUf += ibs.uf; tot.ibsMun += ibs.mun; tot.cbs += ibs.cbs;
             }
-            if (['00', '20', '90'].includes(t(p.icms_cod)) && !csosn) tot.vBC += t(p.icms_cod) === '20' ? tr.bc_icms : tr.base;
+            if (['00', '20', '90'].includes(t(p.icms.cod)) && !csosn) tot.vBC += t(p.icms.cod) === '20' ? tr.bc_icms : tr.base;
             const imposto = tag('imposto', icmsXml(l, p, csosn, erros, nome), ipiXml(l, p, erros, nome),
-                pisCofinsXml('PIS', t(p.pis_cst), p.pis_aliq, tr.pis, l, erros, nome),
-                pisCofinsXml('COFINS', t(p.cofins_cst), p.cofins_aliq, tr.cofins, l, erros, nome), ibs.xml);
+                pisCofinsXml('PIS', t(p.pis.cst), t(p.pis.cst) === '03' ? p.pis.v_aliq_prod : p.pis.aliq, tr.pis, l, erros, nome),
+                pisCofinsXml('COFINS', t(p.cofins.cst), t(p.cofins.cst) === '03' ? p.cofins.v_aliq_prod : p.cofins.aliq, tr.cofins, l, erros, nome), ibs.xml);
             itens.push('<det nItem="' + (itens.length + 1) + '">' + prod + imposto + '</det>');
         });
 

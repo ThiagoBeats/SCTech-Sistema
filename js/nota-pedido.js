@@ -69,9 +69,9 @@ const NotaPedido = (() => {
             const p = l.produto, t = l.tributos;
             const sem = '<span style="color:#8a8a8a">—</span>';
             const ipi = p && p.ipi && p.ipi.usa ? esc(p.ipi.cst) + ' · ' + brl(t.ipi) : sem;
-            const pis = p && p.pis_cst ? esc(p.pis_cst) + ' · ' + brl(t.pis) : sem;
-            const cof = p && p.cofins_cst ? esc(p.cofins_cst) + ' · ' + brl(t.cofins) : sem;
-            const icms = p && p.icms_cod ? esc(p.icms_cod) + ' · ' + brl(t.icms) : sem;
+            const pis = p && p.pis.cst ? esc(p.pis.cst) + ' · ' + brl(t.pis) : sem;
+            const cof = p && p.cofins.cst ? esc(p.cofins.cst) + ' · ' + brl(t.cofins) : sem;
+            const icms = p && p.icms.cod ? esc(p.icms.cod) + ' · ' + brl(t.icms) : sem;
             const ibs = p && (p.ibscbs_cst || p.cclasstrib) ? esc(p.ibscbs_cst) + ' / ' + esc(p.cclasstrib) : sem;
             return `<tr class="np-linha"><td>${p ? esc(p.nome || p.descricao) : sem}</td><td>${esc(l.descricao)}</td><td>${esc(l.quantidade)}</td>
                 <td>${p ? esc(p.unidade) : ''}</td><td>${brl(l.valor)}</td><td>${brl(l.desconto)}</td><td>${p ? esc(p.ncm) : ''}</td>

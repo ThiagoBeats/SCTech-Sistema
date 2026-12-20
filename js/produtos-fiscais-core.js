@@ -6,6 +6,8 @@
 
     // tabelas oficiais (TabelasFiscaisCore): em Node vem por require; no navegador, do script tabelas-fiscais-core.js (resolvido na hora do uso)
     const TC = () => (typeof module !== 'undefined' && module.exports && typeof require === 'function' ? require('./tabelas-fiscais-core.js') : raiz.TabelasFiscaisCore);
+    // mapa de grupos da NF-e (NfeGruposCore): lista de campos do bloco de ICMS
+    const NG = () => (typeof module !== 'undefined' && module.exports && typeof require === 'function' ? require('./nfe-grupos-core.js') : raiz.NfeGruposCore);
     const t = v => String(v == null ? '' : v).trim();
     const lista = (...pares) => pares.map(p => ({ v: p[0], l: p[1] }));
 
@@ -19,17 +21,72 @@
 
     const MSG_REGIME = 'Escolha o regime tributário em Dados fiscais da empresa.';
     const MSG_MATERIAL = 'Este material já está ligado a outro produto fiscal.';
+    // regras de hoje (a Task 3 as troca pelas regras por grupo do XSD)
     const ICMS_CRED = ['101', '201'];
     const ICMS_ALIQ = ['00', '10', '20', '51', '70', '90'];
     const ICMS_RED = ['20', '70'];
-    const ST_CSOSN = ['201', '202', '203'];
-    const ST_CST = ['10', '30', '70'];
     const IPI_ALIQ = ['00', '49', '50', '99'];
 
-    // campos que entram na assinatura (tudo, menos id/tipo/chave/nome/material_id/conferido)
+    // campos que entram na assinatura desde sempre (tudo, menos id/tipo/chave/nome/material_id/conferido); os valores saem dos blocos
+    // (icms_cod <- icms.cod, pis_aliq <- pis.cst === '03' ? pis.v_aliq_prod : pis.aliq ...). Nomes e ordem NAO mudam: a conferencia do contador depende deles.
     const CAMPOS_ASSINATURA = ['descricao', 'unidade', 'unidade_trib', 'ncm', 'cest', 'origem', 'cfop_interno', 'cfop_externo', 'icms_cod',
         'icms_aliq', 'icms_red_bc', 'cred_sn', 'ipi.usa', 'ipi.cst', 'ipi.enq', 'ipi.aliq', 'pis_cst', 'pis_aliq', 'cofins_cst', 'cofins_aliq',
         'ibscbs_cst', 'cclasstrib', 'cativ_sn', 'usa_produto'];
+
+    // campos novos do item e dos blocos: entram na assinatura SO quando preenchidos (booleano so quando true), nesta ordem fixa
+    const CAMPOS_ITEM_NOVOS = ['gtin', 'gtin_trib', 'cbarra', 'fator_trib', 'nve', 'extipi', 'ind_escala', 'cnpj_fab', 'inf_ad_prod'];
+    const CAMPOS_BLOCO_EXTRA = ['cbenef', 'p_icms_uf_dest', 'p_fcp_uf_dest', 'p_icms_inter', 'difal_base'];
+    const BLOCO_BOOL = ['ipi_na_base'];
+    // campos do bloco que a assinatura antiga ja cobria (so no bloco interno)
+    const BLOCO_LEGADO = ['cod', 'p_icms', 'p_red_bc', 'p_cred_sn'];
+    const IPI_NOVOS = ['tipo', 'v_unid', 'c_selo', 'q_selo', 'cnpj_prod'];
+    const PISCOF_NOVOS = ['tipo', 'excluir_icms', 'st.usa', 'st.tipo', 'st.aliq', 'st.v_aliq_prod', 'st.ind_soma'];
+
+    // --- modelo dos blocos de ICMS ---
+    // ordem: cod, campos do mapa de grupos (NfeGruposCore.CAMPOS_BLOCO), cbenef, DIFAL, ipi_na_base, gcred
+    function camposDoBlocoTexto() {
+        const g = NG();
+        const doMapa = g && Array.isArray(g.CAMPOS_BLOCO) ? g.CAMPOS_BLOCO.map(c => c.campo) : [];
+        return ['cod'].concat(doMapa.filter(k => k !== 'cod' && !CAMPOS_BLOCO_EXTRA.includes(k)), CAMPOS_BLOCO_EXTRA);
+    }
+    function blocoVazio() {
+        const b = {};
+        camposDoBlocoTexto().forEach(k => { b[k] = ''; });
+        BLOCO_BOOL.forEach(k => { b[k] = false; });
+        b.gcred = [];
+        return b;
+    }
+    function normalizarBloco(x) {
+        x = x && typeof x === 'object' ? x : {};
+        const b = blocoVazio();
+        Object.keys(b).forEach(k => {
+            if (BLOCO_BOOL.includes(k)) b[k] = x[k] === true;
+            else if (k === 'gcred') b.gcred = (Array.isArray(x.gcred) ? x.gcred : []).filter(g => g && typeof g === 'object').map(g => ({ codigo: t(g.codigo), p: t(g.p) })).slice(0, 4);
+            else b[k] = t(x[k]);
+        });
+        return b;
+    }
+    function normalizarIpi(x) {
+        x = x && typeof x === 'object' ? x : {};
+        const o = { usa: x.usa === true };
+        ['cst', 'enq', 'tipo', 'aliq', 'v_unid', 'c_selo', 'q_selo', 'cnpj_prod'].forEach(k => { o[k] = t(x[k]); });
+        return o;
+    }
+    function normalizarPisCofins(x, cst, aliq) {
+        const n = x && typeof x === 'object' ? x : null;
+        const o = { cst: '', tipo: '', aliq: '', v_aliq_prod: '', excluir_icms: false, st: { usa: false, tipo: '', aliq: '', v_aliq_prod: '', ind_soma: '' } };
+        if (n) {
+            ['cst', 'tipo', 'aliq', 'v_aliq_prod'].forEach(k => { o[k] = t(n[k]); });
+            o.excluir_icms = n.excluir_icms === true;
+            const st = n.st && typeof n.st === 'object' ? n.st : {};
+            o.st = { usa: st.usa === true, tipo: t(st.tipo), aliq: t(st.aliq), v_aliq_prod: t(st.v_aliq_prod), ind_soma: t(st.ind_soma) };
+        } else {
+            // item antigo (campos planos): CST 03 e valor por unidade, os demais sao percentual
+            o.cst = t(cst);
+            if (o.cst === '03') o.v_aliq_prod = t(aliq); else o.aliq = t(aliq);
+        }
+        return o;
+    }
 
     // --- modelos de persiana ---
     function chaveModelo(s) {
@@ -52,15 +109,24 @@
     // --- normalizacao ---
     function normalizarItem(x) {
         x = x && typeof x === 'object' ? x : {};
-        const ipi = x.ipi && typeof x.ipi === 'object' ? x.ipi : {};
         const c = x.conferido && typeof x.conferido === 'object' ? x.conferido : null;
         const out = {};
-        ['id', 'tipo', 'chave', 'nome', 'descricao', 'unidade', 'unidade_trib', 'ncm', 'cest', 'origem', 'cfop_interno', 'cfop_externo',
-            'icms_cod', 'icms_aliq', 'icms_red_bc', 'cred_sn'].forEach(k => { out[k] = t(x[k]); });
+        ['id', 'tipo', 'chave', 'nome', 'descricao', 'unidade', 'unidade_trib', 'ncm', 'cest', 'origem', 'cfop_interno', 'cfop_externo'].forEach(k => { out[k] = t(x[k]); });
         // NCM, CEST e CFOP: pontos e espacos saem (6303.92.00 vira 63039200), para a assinatura da conferencia valer pelo codigo
         ['ncm', 'cest', 'cfop_interno', 'cfop_externo'].forEach(k => { out[k] = out[k].replace(/[.\s]/g, ''); });
-        out.ipi = { usa: ipi.usa === true, cst: t(ipi.cst), enq: t(ipi.enq), aliq: t(ipi.aliq) };
-        ['pis_cst', 'pis_aliq', 'cofins_cst', 'cofins_aliq', 'ibscbs_cst', 'cclasstrib', 'cativ_sn', 'usa_produto', 'material_id'].forEach(k => { out[k] = t(x[k]); });
+        CAMPOS_ITEM_NOVOS.filter(k => k !== 'nve').forEach(k => { out[k] = t(x[k]); });
+        out.nve = (Array.isArray(x.nve) ? x.nve : []).map(t).filter(v => v !== '').slice(0, 8);
+        // blocos: item novo traz icms/ipi/pis/cofins; item antigo (campos planos) e migrado aqui
+        if (x.icms && typeof x.icms === 'object') out.icms = normalizarBloco(x.icms);
+        else out.icms = Object.assign(blocoVazio(), { cod: t(x.icms_cod), p_icms: t(x.icms_aliq), p_red_bc: t(x.icms_red_bc), p_cred_sn: t(x.cred_sn) });
+        out.icms_inter = normalizarBloco(x.icms_inter);
+        out.icms_uf = {};
+        const ufs = x.icms_uf && typeof x.icms_uf === 'object' ? x.icms_uf : {};
+        Object.keys(ufs).sort().forEach(uf => { if (/^[A-Z]{2}$/.test(uf) && ufs[uf] && typeof ufs[uf] === 'object') out.icms_uf[uf] = normalizarBloco(ufs[uf]); });
+        out.ipi = normalizarIpi(x.ipi);
+        out.pis = normalizarPisCofins(x.pis, x.pis_cst, x.pis_aliq);
+        out.cofins = normalizarPisCofins(x.cofins, x.cofins_cst, x.cofins_aliq);
+        ['ibscbs_cst', 'cclasstrib', 'cativ_sn', 'usa_produto', 'material_id'].forEach(k => { out[k] = t(x[k]); });
         out.conferido = c ? { por: t(c.por), em: t(c.em), assinatura: t(c.assinatura) } : null;
         return out;
     }
@@ -103,12 +169,6 @@
     function porcento(v) { const n = numeroAliq(v); return !Number.isNaN(n) && n <= 100; }
     function naTabela(tab, v) { return tab.some(o => o.v === v); }
 
-    function temST(item, regime) {
-        const tab = tabelaIcms(regime);
-        const c = t(item && item.icms_cod);
-        return tab === 'csosn' ? ST_CSOSN.includes(c) : tab === 'cst' ? ST_CST.includes(c) : false;
-    }
-
     // tabelas oficiais que o regime usa (a tela e as paginas de nota carregam estas antes de conferir produtos)
     function tabelasDoRegime(regime) {
         const tab = tabelaIcms(regime);
@@ -119,7 +179,7 @@
         const n = ['ncm', 'cfop', 'origem'];
         if (i.cest !== '') n.push('cest');
         const tab = tabelaIcms(regime);
-        if (tab && t(i.icms_cod) !== '') n.push(tab === 'csosn' ? 'csosn' : 'cst_icms');
+        if (tab && t(i.icms.cod) !== '') n.push(tab === 'csosn' ? 'csosn' : 'cst_icms');
         if (i.ipi && i.ipi.usa) n.push('cst_ipi');
         n.push('cst_pis_cofins');
         if (t(i.ibscbs_cst) !== '' || t(i.cclasstrib) !== '') n.push('cst_ibscbs', 'cclasstrib');
@@ -160,7 +220,7 @@
 
         // ICMS
         const tab = tabelaIcms(regime);
-        const cod = t(i.icms_cod);
+        const cod = t(i.icms.cod);
         if (!tab) p.push(MSG_REGIME);
         else if (cod === '') p.push(tab === 'csosn' ? 'Escolha o CSOSN do ICMS.' : 'Escolha o CST do ICMS.');
         else {
@@ -171,10 +231,10 @@
                 const naOutra = !!(c.obter && c.obter(outra, cod));
                 p.push(naOutra ? m + ' (o regime pede ' + (tab === 'csosn' ? 'CSOSN' : 'CST') + ')' : m);
             } else if (tab === 'csosn') {
-                if (ICMS_CRED.includes(cod) && !porcento(i.cred_sn)) p.push('Informe o % de crédito do Simples (0 a 100).');
+                if (ICMS_CRED.includes(cod) && !porcento(i.icms.p_cred_sn)) p.push('Informe o % de crédito do Simples (0 a 100).');
             } else {
-                if (ICMS_ALIQ.includes(cod) && !porcento(i.icms_aliq)) p.push('Informe o % de ICMS (0 a 100).');
-                if (ICMS_RED.includes(cod) && !porcento(i.icms_red_bc)) p.push('Informe o % de redução da base de cálculo (0 a 100).');
+                if (ICMS_ALIQ.includes(cod) && !porcento(i.icms.p_icms)) p.push('Informe o % de ICMS (0 a 100).');
+                if (ICMS_RED.includes(cod) && !porcento(i.icms.p_red_bc)) p.push('Informe o % de redução da base de cálculo (0 a 100).');
             }
         }
 
@@ -187,8 +247,9 @@
         }
 
         // PIS e COFINS
-        [['PIS', i.pis_cst, i.pis_aliq], ['COFINS', i.cofins_cst, i.cofins_aliq]].forEach(([nome, cst, aliq]) => {
-            const cs = t(cst);
+        [['PIS', i.pis], ['COFINS', i.cofins]].forEach(([nome, bl]) => {
+            const cs = t(bl.cst);
+            const aliq = cs === '03' ? bl.v_aliq_prod : bl.aliq;
             if (cs === '') { p.push('Escolha o CST do ' + nome + '.'); return; }
             const m = vc('cst_pis_cofins', cs, 'CST do ' + nome);
             if (m) { p.push(m); return; }
@@ -239,12 +300,47 @@
         return pendenciasProprias(i, estado, regime, op);
     }
 
+    // valor de um campo legado lido do modelo em blocos
+    function valorLegado(i, k) {
+        switch (k) {
+            case 'icms_cod': return i.icms.cod;
+            case 'icms_aliq': return i.icms.p_icms;
+            case 'icms_red_bc': return i.icms.p_red_bc;
+            case 'cred_sn': return i.icms.p_cred_sn;
+            case 'pis_cst': return i.pis.cst;
+            case 'pis_aliq': return i.pis.cst === '03' ? i.pis.v_aliq_prod : i.pis.aliq;
+            case 'cofins_cst': return i.cofins.cst;
+            case 'cofins_aliq': return i.cofins.cst === '03' ? i.cofins.v_aliq_prod : i.cofins.aliq;
+            default: return k.startsWith('ipi.') ? i.ipi[k.slice(4)] : i[k];
+        }
+    }
+    // linhas dos campos novos: so valor preenchido (booleano so quando true)
+    function linhasNovas(i) {
+        const out = [];
+        const add = (nome, v) => {
+            if (v === true) out.push(nome + '=true');
+            else if (typeof v === 'string' && v !== '') out.push(nome + '=' + v);
+        };
+        CAMPOS_ITEM_NOVOS.forEach(k => { if (k === 'nve') { if (i.nve.length) out.push('nve=' + i.nve.join(',')); } else add(k, i[k]); });
+        const bloco = (pref, b, legado) => {
+            camposDoBlocoTexto().forEach(k => { if (!(legado && BLOCO_LEGADO.includes(k))) add(pref + '.' + k, b[k]); });
+            BLOCO_BOOL.forEach(k => add(pref + '.' + k, b[k]));
+            if (b.gcred.length) out.push(pref + '.gcred=' + b.gcred.map(g => g.codigo + ':' + g.p).join(','));
+        };
+        bloco('icms', i.icms, true);
+        bloco('icms_inter', i.icms_inter, false);
+        Object.keys(i.icms_uf).sort().forEach(uf => bloco('icms_uf.' + uf, i.icms_uf[uf], false));
+        IPI_NOVOS.forEach(k => add('ipi.' + k, i.ipi[k]));
+        [['pis', i.pis], ['cofins', i.cofins]].forEach(([n, b]) => {
+            PISCOF_NOVOS.forEach(k => { const v = k.startsWith('st.') ? b.st[k.slice(3)] : b[k]; add(n + '.' + k, v); });
+            // o valor que a assinatura antiga ignora (CST 03 usa v_aliq_prod; os demais, aliq)
+            add(n + (b.cst === '03' ? '.aliq' : '.v_aliq_prod'), b.cst === '03' ? b.aliq : b.v_aliq_prod);
+        });
+        return out;
+    }
     function assinatura(item) {
         const i = normalizarItem(item);
-        return CAMPOS_ASSINATURA.map(k => {
-            const v = k.startsWith('ipi.') ? i.ipi[k.slice(4)] : i[k];
-            return k + '=' + String(v);
-        }).join('|');
+        return CAMPOS_ASSINATURA.map(k => k + '=' + String(valorLegado(i, k))).concat(linhasNovas(i)).join('|');
     }
 
     // O regime exige cAtivSN no item (Simples e Simples com excesso de sublimite)?
@@ -333,7 +429,7 @@
     }
 
     const api = { exigeCativSn, faltaCativSn, MSG_FALTA_CATIV, CATIV_SN, tabelasDoRegime, tabelasFaltando, tabelasDoItem, chaveModelo, nomeModelo, modelosDasPersianas, normalizarItem, normalizarEstado,
-        sincronizar, tabelaIcms, temST, pendencias, assinatura, situacao, conferir, salvarItem, novoAvulso, excluir, ordenar,
+        sincronizar, tabelaIcms, blocoVazio, pendencias, assinatura, situacao, conferir, salvarItem, novoAvulso, excluir, ordenar,
         produtoDoAmbiente, produtoDoMaterial, resumo };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     raiz.ProdutosFiscaisCore = api;

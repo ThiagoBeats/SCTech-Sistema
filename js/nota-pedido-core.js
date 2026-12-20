@@ -178,6 +178,13 @@
         return out;
     }
 
+    // ST ainda nao suportada (a Task 3 troca por regras por grupo): CSOSN 201/202/203, CST 10/30/70
+    function temST(produto, regime) {
+        const tab = PF.tabelaIcms(regime);
+        const c = t(produto && produto.icms && produto.icms.cod);
+        return tab === 'csosn' ? ['201', '202', '203'].includes(c) : tab === 'cst' ? ['10', '30', '70'].includes(c) : false;
+    }
+
     // ---------- tributos ----------
     // base = valor - desconto. bc_icms = base do ICMS já reduzida (só CST 20), em centavos.
     function tributos(linha, produto, regime) {
@@ -187,15 +194,16 @@
         if (!produto) return r;
         const base = r.base;
         const tab = PF.tabelaIcms(regime);
-        const cod = t(produto.icms_cod);
-        const aliq = numero(produto.icms_aliq);
+        produto = PF.normalizarItem(produto);
+        const cod = t(produto.icms.cod);
+        const aliq = numero(produto.icms.p_icms);
         if (tab === 'csosn') {
-            const c = numero(produto.cred_sn);
+            const c = numero(produto.icms.p_cred_sn);
             if (cod === '101' && !Number.isNaN(c)) r.cred_sn = arred(base * c / 100);
         } else if (tab === 'cst') {
             if ((cod === '00' || cod === '90') && !Number.isNaN(aliq)) r.icms = arred(base * aliq / 100);
             else if (cod === '20' && !Number.isNaN(aliq)) {
-                const red = numero(produto.icms_red_bc);
+                const red = numero(produto.icms.p_red_bc);
                 if (!Number.isNaN(red)) {
                     r.bc_icms = arred(base * (100 - red) / 100);
                     r.icms = arred(base * (100 - red) * aliq / 10000);
@@ -213,8 +221,8 @@
             if (cst === '03') return arred((Number(linha.quantidade) || 0) * n * 100);
             return 0;
         };
-        r.pis = piscof(t(produto.pis_cst), produto.pis_aliq);
-        r.cofins = piscof(t(produto.cofins_cst), produto.cofins_aliq);
+        r.pis = piscof(t(produto.pis.cst), t(produto.pis.cst) === '03' ? produto.pis.v_aliq_prod : produto.pis.aliq);
+        r.cofins = piscof(t(produto.cofins.cst), t(produto.cofins.cst) === '03' ? produto.cofins.v_aliq_prod : produto.cofins.aliq);
         return r;
     }
 
@@ -267,8 +275,8 @@
                 if (!semTabela.length && PF.situacao(proprio || produto, estado, regime) === 'pendente') {
                     PF.pendencias(proprio || produto, estado, regime).filter(m => /deixou de valer em|não existe na tabela|não pertence ao CST|não pode ser usado na NF-e/.test(m)).forEach(m => add('Produto fiscal "' + nome + '": ' + m));
                 }
-                if (PF.temST(produto, regime)) add('Produto fiscal "' + nome + '": substituição tributária (ICMS ' + t(produto.icms_cod) + ') ainda não suportada; fale com o contador.');
-                if (PF.tabelaIcms(regime) === 'cst' && t(produto.icms_cod) === '51') add('Produto fiscal "' + nome + '": diferimento (CST 51) ainda não suportado; fale com o contador.');
+                if (temST(produto, regime)) add('Produto fiscal "' + nome + '": substituição tributária (ICMS ' + t(produto.icms.cod) + ') ainda não suportada; fale com o contador.');
+                if (PF.tabelaIcms(regime) === 'cst' && t(produto.icms.cod) === '51') add('Produto fiscal "' + nome + '": diferimento (CST 51) ainda não suportado; fale com o contador.');
             }
             const cfop = !produto || !ufDest ? '' : (ufDest === ufEmp ? t(produto.cfop_interno) : t(produto.cfop_externo));
             return Object.assign({}, l, { produto, cfop, tributos: tributos(l, produto, regime) });

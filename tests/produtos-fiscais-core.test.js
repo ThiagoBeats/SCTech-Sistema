@@ -6,8 +6,18 @@ const { registrarTabelasDeTeste, TC } = require('./tabelas-fiscais-teste.js');
 registrarTabelasDeTeste();
 const M = require('../js/modelos-cortina-core.js');
 
+// campos planos antigos -> blocos novos (a saida de normalizarItem nao tem mais as chaves planas)
+const aplicar = (item, extra) => {
+    const m = { icms_cod: ['icms', 'cod'], icms_aliq: ['icms', 'p_icms'], icms_red_bc: ['icms', 'p_red_bc'], cred_sn: ['icms', 'p_cred_sn'],
+        pis_cst: ['pis', 'cst'], pis_aliq: ['pis', 'aliq'], cofins_cst: ['cofins', 'cst'], cofins_aliq: ['cofins', 'aliq'] };
+    const out = JSON.parse(JSON.stringify(item));
+    Object.keys(extra || {}).forEach(k => { if (m[k]) out[m[k][0]][m[k][1]] = extra[k]; else out[k] = extra[k]; });
+    // CST 03 guarda o valor por unidade em v_aliq_prod; os demais, o percentual em aliq
+    ['pis', 'cofins'].forEach(n => { if (out[n].cst === '03' && out[n].aliq !== '') { out[n].v_aliq_prod = out[n].aliq; out[n].aliq = ''; } });
+    return out;
+};
 // valores de teste apenas (nao sao recomendacao fiscal)
-const completo = (extra) => Object.assign(P.normalizarItem({
+const completo = (extra) => aplicar(P.normalizarItem({
     id: 'cortina', tipo: 'cortina', nome: 'Cortina sob medida', descricao: 'Cortina sob medida', unidade: 'UN', ncm: '63039200', origem: '0',
     cfop_interno: '5102', cfop_externo: '6102', icms_cod: '102', pis_cst: '49', cofins_cst: '49', cativ_sn: '01'
 }), extra);
@@ -99,7 +109,7 @@ test('normalizarEstado: campos ausentes viram vazio', () => {
     const e = P.normalizarEstado({ itens: [{ id: 'cortina' }, { nome: 'sem id' }] });
     assert.strictEqual(e.itens.length, 1);
     assert.strictEqual(e.itens[0].ncm, '');
-    assert.deepStrictEqual(e.itens[0].ipi, { usa: false, cst: '', enq: '', aliq: '' });
+    assert.deepStrictEqual(e.itens[0].ipi, { usa: false, cst: '', enq: '', tipo: '', aliq: '', v_unid: '', c_selo: '', q_selo: '', cnpj_prod: '' });
     assert.strictEqual(e.itens[0].conferido, null);
 });
 
@@ -182,13 +192,6 @@ test('ICMS: codigo fora da tabela do regime e campos condicionais', () => {
     assert.deepStrictEqual(P.pendencias(completo({ icms_cod: '20', icms_aliq: '18', icms_red_bc: '33,33' }), e, 'normal'), []);
     assert.deepStrictEqual(P.pendencias(completo({ icms_cod: '40' }), e, 'normal'), []);
     assert.ok(P.pendencias(completo({ icms_cod: '00', icms_aliq: '-1' }), e, 'normal').some(m => /% de ICMS/.test(m)));
-});
-
-test('temST', () => {
-    assert.strictEqual(P.temST({ icms_cod: '201' }, 'simples'), true);
-    assert.strictEqual(P.temST({ icms_cod: '10' }, 'normal'), true);
-    assert.strictEqual(P.temST({ icms_cod: '10' }, 'simples'), false);
-    assert.strictEqual(P.temST({ icms_cod: '00' }, 'normal'), false);
 });
 
 test('PIS/COFINS: aliquota por codigo', () => {
@@ -349,7 +352,7 @@ test('cAtivSN: o Simples (CRT 1 e 2) exige o codigo; regime normal e MEI nao exi
     assert.ok(P.pendencias(sem, e, 'simples').some(m => /cAtivSN/.test(m)));
     assert.ok(P.pendencias(sem, e, 'simples_excesso').some(m => /cAtivSN/.test(m)));
     assert.deepStrictEqual(P.pendencias(sem, e, 'mei'), []);
-    assert.deepStrictEqual(P.pendencias(Object.assign({}, sem, { icms_cod: '00', icms_aliq: '18' }), e, 'normal'), []);
+    assert.deepStrictEqual(P.pendencias(aplicar(sem, { icms_cod: '00', icms_aliq: '18' }), e, 'normal'), []);
     assert.deepStrictEqual(P.pendencias(completo({ cativ_sn: '90' }), e, 'simples'), []);
     assert.ok(P.pendencias(completo({ cativ_sn: '07' }), e, 'simples').some(m => /cAtivSN/.test(m)));
     assert.ok(P.pendencias(completo({ cativ_sn: '07' }), e, 'normal').some(m => /tabela oficial/.test(m)));
@@ -362,4 +365,91 @@ test('cAtivSN entra na assinatura: mudar o codigo desfaz a conferencia', () => {
     assert.strictEqual(P.situacao(c, estadoCom(c), 'simples'), 'conferido');
     const mudou = Object.assign({}, c, { cativ_sn: '02' });
     assert.strictEqual(P.situacao(mudou, estadoCom(mudou), 'simples'), 'falta_conferir');
+});
+
+// ---------------------------------------------------------------- modelo em blocos (NF-e parte 2a, Task 2)
+// literais gerados pelo codigo de main (f73edaf) para estes itens: a conferencia do contador nao pode se perder
+const FIXTURE = { id: 'a', descricao: 'Cortina', unidade: 'UN', unidade_trib: 'UN', ncm: '63039200', origem: '0', cfop_interno: '5102', cfop_externo: '6102',
+    ibscbs_cst: '000', cclasstrib: '000001', cativ_sn: '01', pis_cst: '01', pis_aliq: '1,65', cofins_cst: '03', cofins_aliq: '0,5',
+    ipi: { usa: true, cst: '50', enq: '999', aliq: '10' } };
+const SIG_CST20 = 'descricao=Cortina|unidade=UN|unidade_trib=UN|ncm=63039200|cest=|origem=0|cfop_interno=5102|cfop_externo=6102|icms_cod=20|icms_aliq=18|icms_red_bc=50|cred_sn=|ipi.usa=true|ipi.cst=50|ipi.enq=999|ipi.aliq=10|pis_cst=01|pis_aliq=1,65|cofins_cst=03|cofins_aliq=0,5|ibscbs_cst=000|cclasstrib=000001|cativ_sn=01|usa_produto=';
+const SIG_CSOSN101 = 'descricao=Cortina|unidade=UN|unidade_trib=UN|ncm=63039200|cest=|origem=0|cfop_interno=5102|cfop_externo=6102|icms_cod=101|icms_aliq=|icms_red_bc=|cred_sn=2,5|ipi.usa=true|ipi.cst=50|ipi.enq=999|ipi.aliq=10|pis_cst=01|pis_aliq=1,65|cofins_cst=03|cofins_aliq=0,5|ibscbs_cst=000|cclasstrib=000001|cativ_sn=01|usa_produto=';
+const f20 = () => Object.assign({}, FIXTURE, { icms_cod: '20', icms_aliq: '18', icms_red_bc: '50' });
+const f101 = () => Object.assign({}, FIXTURE, { icms_cod: '101', cred_sn: '2,5' });
+const novo20 = () => P.normalizarItem(f20());
+
+test('migração: item plano antigo vira blocos', () => {
+    const n = P.normalizarItem({ id: 'a', icms_cod: '00', icms_aliq: '18', icms_red_bc: '5', cred_sn: '2', pis_cst: '03', pis_aliq: '0,5', cofins_cst: '01', cofins_aliq: '3' });
+    assert.strictEqual(n.icms.cod, '00');
+    assert.strictEqual(n.icms.p_icms, '18');
+    assert.strictEqual(n.icms.p_red_bc, '5');
+    assert.strictEqual(n.icms.p_cred_sn, '2');
+    assert.strictEqual(n.pis.v_aliq_prod, '0,5');
+    assert.strictEqual(n.pis.aliq, '');
+    assert.strictEqual(n.cofins.aliq, '3');
+    assert.strictEqual(n.cofins.v_aliq_prod, '');
+    ['icms_cod', 'icms_aliq', 'icms_red_bc', 'cred_sn', 'pis_cst', 'pis_aliq', 'cofins_cst', 'cofins_aliq'].forEach(k => assert.ok(!(k in n), k));
+    assert.deepStrictEqual(n.icms_inter, P.blocoVazio());
+    assert.deepStrictEqual(n.icms_uf, {});
+});
+
+test('bloco novo existente vale; campo plano legado so entra sem bloco', () => {
+    const n = P.normalizarItem({ id: 'a', icms_cod: '99', icms: { cod: '00', p_fcp: '2', ipi_na_base: true, gcred: [{ codigo: '123456', p: '1' }] } });
+    assert.strictEqual(n.icms.cod, '00');
+    assert.strictEqual(n.icms.p_fcp, '2');
+    assert.strictEqual(n.icms.ipi_na_base, true);
+    assert.deepStrictEqual(n.icms.gcred, [{ codigo: '123456', p: '1' }]);
+});
+
+test('blocoVazio traz todos os campos do modelo (mapa de grupos + cod, cbenef, DIFAL, ipi_na_base, gcred)', () => {
+    const b = P.blocoVazio();
+    const NG = require('../js/nfe-grupos-core.js');
+    NG.CAMPOS_BLOCO.forEach(c => assert.strictEqual(b[c.campo], '', c.campo));
+    ['cod', 'cbenef', 'p_icms_uf_dest', 'p_fcp_uf_dest', 'p_icms_inter', 'difal_base'].forEach(k => assert.strictEqual(b[k], '', k));
+    assert.strictEqual(b.ipi_na_base, false);
+    assert.deepStrictEqual(b.gcred, []);
+    const n = P.normalizarItem({ id: 'a' });
+    assert.deepStrictEqual(n.pis, { cst: '', tipo: '', aliq: '', v_aliq_prod: '', excluir_icms: false, st: { usa: false, tipo: '', aliq: '', v_aliq_prod: '', ind_soma: '' } });
+    assert.deepStrictEqual(n.nve, []);
+});
+
+test('assinatura idêntica à de hoje sem campo novo (CST 20 e CSOSN 101)', () => {
+    assert.strictEqual(P.assinatura(f20()), SIG_CST20);
+    assert.strictEqual(P.assinatura(f101()), SIG_CSOSN101);
+    assert.strictEqual(P.assinatura(novo20()), SIG_CST20);       // item ja normalizado (modelo novo) gera a mesma
+});
+
+test('assinatura: campo novo entra só quando preenchido', () => {
+    const com = (mut) => { const i = novo20(); mut(i); return P.assinatura(i); };
+    assert.strictEqual(com(i => { i.icms.p_fcp = '2'; }), SIG_CST20 + '|icms.p_fcp=2');
+    assert.strictEqual(com(i => { i.gtin = '7891234567895'; }), SIG_CST20 + '|gtin=7891234567895');
+    assert.strictEqual(com(i => { i.icms_uf.SP = Object.assign(P.blocoVazio(), { cod: '00' }); }), SIG_CST20 + '|icms_uf.SP.cod=00');
+    assert.strictEqual(com(i => { i.ipi.tipo = 'aliq'; }), SIG_CST20 + '|ipi.tipo=aliq');
+    assert.strictEqual(com(i => { i.icms.ipi_na_base = true; }), SIG_CST20 + '|icms.ipi_na_base=true');
+    assert.strictEqual(com(i => { i.icms.ipi_na_base = false; }), SIG_CST20);
+    assert.strictEqual(com(i => { i.pis.excluir_icms = true; }), SIG_CST20 + '|pis.excluir_icms=true');
+    assert.strictEqual(com(i => { i.cofins.st.usa = true; i.cofins.st.tipo = 'aliq'; }), SIG_CST20 + '|cofins.st.usa=true|cofins.st.tipo=aliq');
+    // ordem fixa: item, bloco interno, inter, UFs em ordem alfabetica, ipi, pis, cofins
+    assert.strictEqual(com(i => {
+        i.icms_uf.SP = Object.assign(P.blocoVazio(), { cod: '00' }); i.icms_uf.MG = Object.assign(P.blocoVazio(), { cod: '10' });
+        i.icms_inter.cod = '00'; i.icms.p_fcp = '2'; i.gtin = 'X'; i.nve = ['AA0001', 'BB0002'];
+    }), SIG_CST20 + '|gtin=X|nve=AA0001,BB0002|icms.p_fcp=2|icms_inter.cod=00|icms_uf.MG.cod=10|icms_uf.SP.cod=00');
+});
+
+test('normalizarItem descarta chave desconhecida e limita nve a 8 e gcred a 4', () => {
+    const nve = ['A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'A8', 'A9', ''];
+    const g = [1, 2, 3, 4, 5].map(k => ({ codigo: 'C' + k, p: String(k), lixo: 1 }));
+    const n = P.normalizarItem({ id: 'a', nve, lixo: 'x', icms: { cod: '00', lixo: 'y', gcred: g }, icms_uf: { sp: { cod: '00' }, SP: { cod: '10', lixo: 1 } }, ipi: { usa: true, lixo: 1 } });
+    assert.ok(!('lixo' in n) && !('lixo' in n.icms) && !('lixo' in n.ipi) && !('lixo' in n.icms_uf.SP));
+    assert.deepStrictEqual(Object.keys(n.icms_uf), ['SP']);
+    assert.strictEqual(n.nve.length, 8);
+    assert.strictEqual(n.icms.gcred.length, 4);
+    assert.deepStrictEqual(n.icms.gcred[0], { codigo: 'C1', p: '1' });
+});
+
+test('item migrado conferido antes continua conferido (assinatura estavel)', () => {
+    const e = estadoCom(P.normalizarItem(f101()));
+    const antigo = Object.assign({}, f101(), { conferido: { por: 'ana', em: '2026-12-01T10:00:00.000Z', assinatura: SIG_CSOSN101 } });
+    assert.strictEqual(P.situacao(antigo, estadoCom(antigo), 'simples'), 'conferido');
+    assert.ok(e);
 });

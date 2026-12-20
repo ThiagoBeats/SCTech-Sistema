@@ -297,7 +297,7 @@ test('escolher NCM (por descricao), CFOP e CST pelo seletor: so o codigo e grava
     await page.locator('#pf-salvar').click();
     await expect(linha(page, 'Cortina sob medida')).toContainText('✔ Conferido');
     const c = (await empresa(page)).produtos_fiscais.itens.find(i => i.id === 'cortina');
-    expect([c.ncm, c.cfop_interno, c.cfop_externo, c.origem, c.icms_cod]).toEqual(['63039100', '5102', '6102', '0', '102']);
+    expect([c.ncm, c.cfop_interno, c.cfop_externo, c.origem, c.icms.cod]).toEqual(['63039100', '5102', '6102', '0', '102']);
 });
 
 test('cClassTrib: lista so os do CST do IBS/CBS liberados na NF-e; trocar o CST remonta a lista sem trocar o codigo', async ({ page }) => {
