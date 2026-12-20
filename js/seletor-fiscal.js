@@ -23,9 +23,10 @@
         const C = nucleo();
         let ativo = -1, resultados = [], timer = null, aberta = false, falhou = false, seq = 0, pendente = false, morto = false, tBlur = null;
 
-        // Remontar no mesmo id: desmonta a instancia anterior e preserva o hidden (ouvintes diretos de change sobrevivem).
+        // Remontar no mesmo id: desmonta a instancia anterior. No mesmo container o hidden e preservado (ouvintes diretos de change
+        // sobrevivem); em outro container so os nos da instancia antiga sao removidos, para o id nao duplicar.
         const anterior = instancias[id];
-        if (anterior) { anterior.destruir(); if (anterior.el !== el) anterior.el.textContent = ''; }
+        if (anterior) { anterior.destruir(); if (anterior.el !== el) anterior.nos.forEach(n => n.remove()); }
         const hiddenExistente = Array.from(el.children).find(n => n.tagName === 'INPUT' && n.type === 'hidden' && n.id === id) || null;
         if (hiddenExistente) el.removeChild(hiddenExistente);
         el.textContent = '';
@@ -178,7 +179,7 @@
             timer = tBlur = null;
             if (instancias[id] === inst) delete instancias[id];
         }
-        const inst = { el, definir, busca, fechar, destruir };
+        const inst = { el, nos: [label, caixa, atual, hidden], definir, busca, fechar, destruir };
         instancias[id] = inst;
         definir(o.valor == null ? '' : o.valor, true);
         if (hidden.value && !C.disponivel(tabela)) {

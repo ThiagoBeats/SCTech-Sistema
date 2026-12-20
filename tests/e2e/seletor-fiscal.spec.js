@@ -207,12 +207,16 @@ test('remontar com debounce pendente: o temporizador antigo nao roda', async ({ 
         SeletorFiscal.montar(el, { id: 'sf-ncm', tabela: 'ncm', rotulo: 'NCM' });
         window.__antigaLista = document.getElementById('sf-ncm-lista');
         window.__buscas = 0;
-        const orig = TabelasFiscaisCore.buscar;
-        TabelasFiscaisCore.buscar = function () { window.__buscas++; return orig.apply(this, arguments); };
+        for (const fn of ['buscar', 'disponivel', 'carregar']) {
+            const orig = TabelasFiscaisCore[fn];
+            TabelasFiscaisCore[fn] = function () { window.__buscas++; return orig.apply(this, arguments); };
+        }
+        const antes0 = () => { window.__buscas = 0; };
         const b = document.getElementById('sf-ncm-busca');
         b.value = 'cortinas';
         b.dispatchEvent(new Event('input', { bubbles: true }));
         SeletorFiscal.montar(el, { id: 'sf-ncm', tabela: 'ncm', rotulo: 'NCM' });
+        antes0();
     });
     await page.waitForTimeout(500);
     expect(await page.evaluate(() => window.__buscas)).toBe(0);
@@ -229,4 +233,17 @@ test('montar o mesmo id em outro container remove o DOM antigo (sem ids duplicad
     });
     await expect(page.locator('#sf-ncm-busca')).toHaveCount(1);
     await expect(page.locator('input[id="sf-ncm"]')).toHaveCount(1);
+});
+
+test('mesmo id em outro container preserva o resto do conteudo do container antigo', async ({ page }) => {
+    await abrir(page);
+    await page.evaluate(() => {
+        const a = document.createElement('div'), b = document.createElement('div');
+        a.id = 'cont-a'; document.getElementById('teste-sf').append(a, b);
+        SeletorFiscal.montar(a, { id: 'sf-ncm', tabela: 'ncm', rotulo: 'NCM' });
+        const p = document.createElement('p'); p.id = 'outro'; p.textContent = 'fica'; a.appendChild(p);
+        SeletorFiscal.montar(b, { id: 'sf-ncm', tabela: 'ncm', rotulo: 'NCM' });
+    });
+    await expect(page.locator('#cont-a #sf-ncm-busca')).toHaveCount(0);
+    await expect(page.locator('#cont-a #outro')).toHaveCount(1);
 });
