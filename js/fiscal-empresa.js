@@ -92,6 +92,39 @@
         else cartao('fis-estado-nfe', nfeOk, nfeOk ? 'Dados da emissão completos' : (dadosOk ? (FC.pendenciaFinalidade(FC.normalizarNfe(lerEmpresa().nfe).finalidade) ? 'Finalidade ainda não gerada pelo sistema' : 'Falta a natureza da operação') : 'Dados fiscais pendentes'));
     }
 
+    // ---------- NF-e: cartao "Tabelas fiscais" ----------
+    // As tabelas (a NCM tem 4 MB) so sao carregadas quando o cartao e aberto; o aviso de tabela antiga aparece junto.
+    const versaoTabelas = (() => { const sc = document.currentScript; const m = sc && /[?&]v=([^&]+)/.exec(sc.src || ''); return m ? decodeURIComponent(m[1]) : ''; })();
+    const dataBr = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || '')); return m ? m[3] + '/' + m[2] + '/' + m[1] : ''; };
+    function linkSeguro(u) { return /^https?:\/\//i.test(String(u || '')) ? String(u) : ''; }
+    function renderTabelas() {
+        const TFC = raiz.TabelasFiscaisCore, lista = el('nfe-tabelas-lista');
+        if (!TFC || !lista) return;
+        const av = el('nfe-tabelas-aviso'); if (av) av.textContent = TFC.avisoAntiga() || '';
+        const linhas = Object.keys(TFC.TITULOS).map(nome => {
+            const m = TFC.meta(nome);
+            if (!m) return '<tr data-tabela="' + esc(nome) + '"><td>' + esc(TFC.TITULOS[nome]) + '</td><td colspan="5" style="color:#F43927">Não foi possível carregar a tabela ' + esc(TFC.TITULOS[nome]) + '. Recarregue a página.</td></tr>';
+            const u = linkSeguro(m.url);
+            const fonte = u ? '<a href="' + esc(u) + '" target="_blank" rel="noopener">' + esc(m.fonte) + '</a>' : esc(m.fonte);
+            return '<tr data-tabela="' + esc(nome) + '"><td>' + esc(m.titulo || TFC.TITULOS[nome]) + '</td><td>' + fonte + '</td><td>' + esc(m.ato_ou_versao) + '</td><td>' + esc(dataBr(m.vigente_em) || '—') + '</td><td>' + esc(dataBr(m.gerado_em)) + '</td><td>' + esc(m.total) + ' códigos</td></tr>';
+        });
+        lista.innerHTML = '<div style="overflow-x:auto"><table class="nf-tabela" style="width:100%;border-collapse:collapse"><thead><tr><th style="text-align:left">Tabela</th><th style="text-align:left">Fonte</th><th style="text-align:left">Ato ou versão</th><th style="text-align:left">Vigente em</th><th style="text-align:left">Gerada em</th><th style="text-align:left">Total</th></tr></thead><tbody>' + linhas.join('') + '</tbody></table></div>';
+    }
+    function alternarTabelas() {
+        const lista = el('nfe-tabelas-lista'), bt = el('nfe-tabelas-toggle');
+        if (!lista || !bt) return;
+        if (bt.getAttribute('aria-expanded') === 'true') {
+            bt.setAttribute('aria-expanded', 'false'); bt.textContent = 'Ver tabelas fiscais'; lista.innerHTML = ''; return;
+        }
+        const TFC = raiz.TabelasFiscaisCore;
+        if (!TFC) return;
+        bt.setAttribute('aria-expanded', 'true'); bt.textContent = 'Ocultar tabelas fiscais';
+        lista.textContent = 'Carregando…';
+        TFC.carregar(Object.keys(TFC.TITULOS), { versao: versaoTabelas }).then(() => {
+            if (bt.getAttribute('aria-expanded') === 'true') renderTabelas();
+        });
+    }
+
     // ---------- NF-e: dados da emissao ----------
     function preencherNfe() {
         const n = FC.normalizarNfe(lerEmpresa().nfe);
@@ -472,7 +505,7 @@
         if (corpo && raiz.MutationObserver) new MutationObserver(atualizarCartoes).observe(corpo, { childList: true });
     }
 
-    raiz.FiscalEmpresa = { salvar, salvarNfe, testarConexao, inutilizar, entrarContingencia, sairContingencia, cnpjMudou, recarregar, atualizarCartoes };
+    raiz.FiscalEmpresa = { salvar, salvarNfe, testarConexao, inutilizar, entrarContingencia, sairContingencia, cnpjMudou, recarregar, atualizarCartoes, alternarTabelas };
     raiz.mostrarAreaFiscal = mostrarAreaFiscal;
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar();
 })(window);
