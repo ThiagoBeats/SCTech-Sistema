@@ -122,7 +122,7 @@ Dúvidas que ficaram da montagem do XML da NF-e (homologação). Nada abaixo foi
 - Também "ainda não é gerado": CST 800 (transferência de crédito), 810 (crédito presumido IBS ZFM) e 811 (ajustes de competência), que têm cClassTrib na NF-e, e os cClassTrib com estorno de crédito (gEstornoCred: 200054, 410026, 410030), monofasia ou biodiesel (620001 a 620006), pela decisão 30. Quando o 620 entrar, as classes de alíquota uniforme setorial (620001 a 620006) não usam as alíquotas da empresa.
 - Redutor de base (gRedBC, CST 222) não é oferecido: nenhum cClassTrib do CST 222 vale na NF-e (decisão 18). Se a tabela mudar, voltar a oferecer.
 - DANFE sem IBS/CBS: aguarda modelo oficial; só a tela da nota mostra IBS e CBS (decisão 28).
-- tpRegimeIBSCBS (ide) não é gerado; é da operação, parte 3 (decisão 29).
+- tpRegimeIBSCBS (grupo emit, depois do CRT) não é gerado; é da operação, parte 3 (decisão 29).
 - gTribSN (IBS/CBS no Simples/MEI) segue sem gerar; a tela avisa.
 - cCredPres: colunas de texto e alíquota e pRedTransicaoIBS não são importadas (não são necessárias hoje); falta a "nota referenciada" (dicas do cClassTrib).
 - Gerador do mapa do XSD: ramo excluído dentro de uma escolha obrigatória é descartado em silêncio (o XSD atual não dispara); os ids de escolha repetem por grupo pai (e1), quem consome usa o pai; nenhum teste fixa os enums de indDoacao/xDecPag nem o mínimo das folhas; TDec1302RTC repete o corpo de TDec_1302.

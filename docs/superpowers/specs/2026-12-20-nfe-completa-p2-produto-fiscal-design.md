@@ -289,7 +289,7 @@ conferir com o contador.
     sempre 0 porque devolução é parte 3; `gMono` não sai. O vNF não muda (o IBS/CBS não soma no vNF em 2026).
 28. DANFE não muda na 2b (o leiaute do DANFE para IBS/CBS fica para quando houver modelo oficial); a tela da nota
     mostra IBS e CBS nos totais quando maiores que zero. Pendência.
-29. `tpRegimeIBSCBS` (ide) não é gerado — é da operação (parte 3).
+29. `tpRegimeIBSCBS` (grupo emit, logo depois do CRT) não é gerado — é da operação (parte 3).
 30. cClassTrib cujas colunas oficiais pedem um grupo fora da 2b (`ind_gEstornoCred`, `ind_gMonoPadrao`, `ind_gMonoReten`,
     `ind_gMonoRet`, `ind_gpBioDiferenca` = 1) é "ainda não é gerado", como o CST 620 (decisão 17): o produto fica Pendente e a
     nota não sai, com a mensagem do cClassTrib. Hoje: 200054, 410026 e 410030 (estorno de crédito) e os 620001–620006.
