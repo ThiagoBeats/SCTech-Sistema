@@ -10,16 +10,11 @@
 
     const t = v => String(v == null ? '' : v).trim();
     const soDig = v => String(v == null ? '' : v).replace(/\D/g, '');
-    const esc = s => String(s == null ? '' : s)
-        .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '')
-        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-    // O XSD restringe os textos a Latin-1 (U+0020..U+00FF) sem espaco nas pontas (TString): troca o que sai disso por equivalentes simples.
-    const MAPA = { '\u2014': '-', '\u2013': '-', '\u2212': '-', '\u2018': "'", '\u2019': "'", '\u201C': '"', '\u201D': '"', '\u2026': '...', '\u20AC': 'EUR', '\u2022': '-', '\u00A0': ' ' };
-    const txt = s => String(s == null ? '' : s)
-        .replace(/[\u2014\u2013\u2212\u2018\u2019\u201C\u201D\u2026\u20AC\u2022\u00A0]/g, c => MAPA[c])
-        .replace(/[\r\n\t]+/g, ' ')
-        .replace(/[^\u0020-\u007E\u00A0-\u00FF]/gu, c => c.normalize('NFD').replace(/[^\u0020-\u007E\u00A0-\u00FF]/gu, '') || '?')
-        .replace(/ {2,}/g, ' ').trim();
+    // Textos e escape do XML ficam em NfeXmlImpostosCore (mesma regra de Latin-1 do XSD); resolvidos na hora do uso.
+    const II = () => (typeof require === 'function' ? require('./nfe-xml-impostos-core.js') : raiz.NfeXmlImpostosCore);
+    const NC = () => (typeof require === 'function' ? require('./nfe-calculo-core.js') : raiz.NfeCalculoCore);
+    const esc = s => II().esc(s);
+    const txt = s => II().txt(s);
     const el = (n, v) => '<' + n + '>' + esc(v) + '</' + n + '>';
     const tag = (n, ...filhos) => '<' + n + '>' + filhos.join('') + '</' + n + '>';
     const dec2 = c => Math.floor(Math.abs(c) / 100) + '.' + String(Math.abs(c) % 100).padStart(2, '0');
@@ -52,7 +47,6 @@
     const TPAG_SUPORTADOS = ['01', '02', '03', '04', '05', '10', '11', '12', '13', '14', '15', '16', '17', '18', '19', '90', '99'];
     const MOD_FRETE = opcoesDe('mod_frete');
     const IND_PRES = FE.IND_PRES;                          // enumeracao do XSD (ide/indPres)
-    const IPI_TRIB = ['00', '49', '50', '99'];             // CST do IPI que usam IPITrib; os demais, IPINT
     const IBS_COM_GRUPO = ['000', '010', '011'];           // CST do IBS/CBS com gIBSCBS (tributacao normal), sem diferimento/reducao
     const IBS_SEM_GRUPO = ['400', '410'];                  // CST do IBS/CBS sem gIBSCBS (isencao, imunidade)
 
@@ -96,48 +90,6 @@
             + 'T' + p2(l.getUTCHours()) + ':' + p2(l.getUTCMinutes()) + ':' + p2(l.getUTCSeconds()) + '-03:00';
     }
 
-    // ---------- impostos do item ----------
-    // Cada funcao devolve o XML do grupo; o que a NF-e ainda nao suporta vai para erros (nada e inventado).
-    function icmsXml(l, p, csosn, erros, nome) {
-        const orig = el('orig', p.origem);
-        const cod = t(p.icms_cod);
-        const tr = l.tributos;
-        if (csosn) {
-            if (cod === '101') return tag('ICMS', tag('ICMSSN101', orig, el('CSOSN', cod), el('pCredSN', pct4(p.cred_sn)), el('vCredICMSSN', dec2(tr.cred_sn))));
-            if (['102', '103', '300', '400'].includes(cod)) return tag('ICMS', tag('ICMSSN102', orig, el('CSOSN', cod)));
-            if (cod === '500') return tag('ICMS', tag('ICMSSN500', orig, el('CSOSN', cod)));
-            if (cod === '900') return tag('ICMS', tag('ICMSSN900', orig, el('CSOSN', cod)));
-        } else {
-            if (cod === '00') return tag('ICMS', tag('ICMS00', orig, el('CST', cod), el('modBC', '3'), el('vBC', dec2(tr.base)), el('pICMS', pct4(p.icms_aliq)), el('vICMS', dec2(tr.icms))));
-            if (cod === '20') return tag('ICMS', tag('ICMS20', orig, el('CST', cod), el('modBC', '3'), el('pRedBC', pct4(p.icms_red_bc)), el('vBC', dec2(tr.bc_icms)), el('pICMS', pct4(p.icms_aliq)), el('vICMS', dec2(tr.icms))));
-            if (['40', '41', '50'].includes(cod)) return tag('ICMS', tag('ICMS40', orig, el('CST', cod)));
-            if (cod === '60') return tag('ICMS', tag('ICMS60', orig, el('CST', cod)));
-            if (cod === '90') return tag('ICMS', tag('ICMS90', orig, el('CST', cod), el('modBC', '3'), el('vBC', dec2(tr.base)), el('pICMS', pct4(p.icms_aliq)), el('vICMS', dec2(tr.icms))));
-        }
-        erros.push('Produto fiscal "' + nome + '": o ICMS ' + cod + ' ainda não é gerado no XML da NF-e; fale com o contador.');
-        return '';
-    }
-    function ipiXml(l, p, erros, nome) {
-        if (!(p.ipi && p.ipi.usa)) return '';
-        const cst = t(p.ipi.cst);
-        if (IPI_TRIB.includes(cst)) return tag('IPI', el('cEnq', p.ipi.enq), tag('IPITrib', el('CST', cst), el('vBC', dec2(l.tributos.base)), el('pIPI', pct4(p.ipi.aliq)), el('vIPI', dec2(l.tributos.ipi))));
-        if (l.tributos.ipi > 0) erros.push('Produto fiscal "' + nome + '": o IPI CST ' + cst + ' não tributa, mas há alíquota informada; corrija o produto fiscal.');
-        return tag('IPI', el('cEnq', p.ipi.enq), tag('IPINT', el('CST', cst)));
-    }
-    // PIS e COFINS tem a mesma forma (nomes mudam)
-    function pisCofinsXml(nome, cst, aliq, valor, l, erros, nomeProd) {
-        const tr = l.tributos;
-        const g = (suf, ...x) => tag(nome, tag(nome + suf, el('CST', cst), ...x));
-        if (cst === '01' || cst === '02') return g('Aliq', el('vBC', dec2(tr.base)), el('p' + nome, pct4(aliq)), el('v' + nome, dec2(valor)));
-        if (cst === '03') return g('Qtde', el('qBCProd', (Number(l.quantidade) || 0).toFixed(4)), el('vAliqProd', numero(aliq).toFixed(4)), el('v' + nome, dec2(valor)));
-        if (['04', '05', '06', '07', '08', '09'].includes(cst)) return g('NT');
-        if (cst === '49' || cst === '99') return g('Outr', el('vBC', '0.00'), el('p' + nome, '0.0000'), el('v' + nome, '0.00'));
-        // CST oficial que o gerador ainda nao monta (50 a 98): mensagem clara, nao 'invalido'
-        const of = tabela('cst_pis_cofins').itens.find(i => i.codigo === cst);
-        if (of) erros.push('Produto fiscal "' + nomeProd + '": ' + nome + ' CST ' + cst + ' — ' + of.descricao + ' ainda não é gerado pelo sistema.');
-        else erros.push('Produto fiscal "' + nomeProd + '": ' + nome + ' CST ' + cst + ' inválido.');
-        return '';
-    }
     // IBS/CBS (so Regime Normal; MEI nao informa; Simples sem opcao pelo regime regular nao exige gIBSCBS)
     function ibsCbsItem(l, p, aliq, erros, nome) {
         const cst = t(p.ibscbs_cst), cc = t(p.cclasstrib);
@@ -157,6 +109,27 @@
     }
 
     // ---------- montagem ----------
+    // Guarda: cada campo do ICMSTot deve ser a soma do campo de mesmo nome nos det emitidos (escopo: o grupo do imposto no det).
+    // Devolve o nome da primeira tag que nao confere, ou ''.
+    const CONFERE = [['vBC', 'ICMS', 'vBC'], ['vICMS', 'ICMS', 'vICMS'], ['vICMSDeson', 'ICMS', 'vICMSDeson'], ['vFCP', 'ICMS', 'vFCP'],
+        ['vBCST', 'ICMS', 'vBCST'], ['vST', 'ICMS', 'vICMSST'], ['vFCPST', 'ICMS', 'vFCPST'], ['vFCPSTRet', 'ICMS', 'vFCPSTRet'], ['vIPI', 'IPI', 'vIPI'],
+        ['vPIS', 'PIS', 'vPIS'], ['vCOFINS', 'COFINS', 'vCOFINS'], ['vFCPUFDest', 'ICMSUFDest', 'vFCPUFDest'], ['vICMSUFDest', 'ICMSUFDest', 'vICMSUFDest'],
+        ['vICMSUFRemet', 'ICMSUFDest', 'vICMSUFRemet'],
+        ['vICMSMono', 'ICMS', 'vICMSMono'], ['vICMSMonoReten', 'ICMS', 'vICMSMonoReten'], ['vICMSMonoRet', 'ICMS', 'vICMSMonoRet']];
+    // qBCMono, qBCMonoReten e qBCMonoRet ficam fora da guarda: no det sao TDec_1104v (4 casas) e no total TDec_1302 (2 casas), entao nao ha soma exata a comparar.
+    function conferirTotais(dets, icmsTotXml) {
+        const cents = (xml, tg) => { const m = new RegExp('<' + tg + '>([0-9]+\\.[0-9]{2})</' + tg + '>').exec(xml); return m ? Math.round(Number(m[1]) * 100) : 0; };
+        for (const [tagTot, grupo, tagDet] of CONFERE) {
+            let soma = 0;
+            dets.forEach(d => {
+                const g = new RegExp('<' + grupo + '>.*?</' + grupo + '>').exec(d);
+                if (g) { const re = new RegExp('<' + tagDet + '>([0-9]+\\.[0-9]{2})</' + tagDet + '>', 'g'); let x; while ((x = re.exec(g[0]))) soma += Math.round(Number(x[1]) * 100); }
+            });
+            if (cents(icmsTotXml, tagTot) !== soma) return tagTot;
+        }
+        return '';
+    }
+
     // arg: { montagem (resultado de NotaPedidoCore.montar), destinatario, pedidoId, empresa, numero, serie, cnf, dhEmi (Date ou texto),
     //        ambiente ('homologacao'|'producao'), pagamento: { tPag, indPag, xPag }, frete: { modFrete }, versao,
     //        contingencia?: { tpEmis: 6|7, dhCont (Date ou texto), xJust } -> tpEmis na chave e no ide + dhCont/xJust apos verProc; sem ela, tpEmis 1 }
@@ -170,7 +143,6 @@
         const crt = FE.crtDoRegime(regime);
         const nfe = FE.normalizarNfe(emp.nfe);
         const trib = nfe.trib;
-        const csosn = regime === 'mei' || regime === 'simples';
         const erros = [];
         const add = x => { if (!erros.includes(x)) erros.push(x); };
 
@@ -225,48 +197,55 @@
         const cnpj = t(dados.cnpj).toUpperCase().replace(/[.\/-]/g, '');
         if (!/^[0-9A-Z]{12}[0-9]{2}$/.test(cnpj)) add('CNPJ do emitente inválido.');
 
+        const op = m.operacao || NC().operacao({ ufEmit: ufEmp, ufDest, ie: dest.ie });
         const aliq = { cbs: trib.p_cbs, uf: trib.p_ibs_uf, mun: trib.p_ibs_mun };
         const itens = [];
-        const tot = { vBC: 0, ibsBc: 0, ibsUf: 0, ibsMun: 0, cbs: 0 };
+        const tot = { ibsBc: 0, ibsUf: 0, ibsMun: 0, cbs: 0 };
+        const linhasTot = [];
         linhas.forEach((l, i) => {
             const p = l.produto;
             const nome = p ? (t(p.descricao) || p.id) : 'item ' + (i + 1);
             if (!p) return;                                   // o bloqueio do montar ja explica
-            const tr = l.tributos || {};
             const q = Number(l.quantidade) || 0;
             if (!(q > 0) || !(l.valor > 0)) { add('Item ' + (i + 1) + ': quantidade e valor devem ser maiores que zero.'); return; }
             if (!/^[56]\d{3}$/.test(t(l.cfop))) add('Item ' + (i + 1) + ': CFOP não definido.');
-            const vUn = (l.valor / 100 / q).toFixed(10);
-            const un = t(p.unidade), unT = t(p.unidade_trib) || un;
-            const cest = t(p.cest);
-            const prod = tag('prod', el('cProd', p.id), el('cEAN', 'SEM GTIN'), el('xProd', txt(l.descricao).slice(0, 120).trim()), el('NCM', p.ncm),
-                cest ? el('CEST', cest) : '', el('CFOP', l.cfop), el('uCom', un), el('qCom', q.toFixed(4)), el('vUnCom', vUn), el('vProd', dec2(l.valor)),
-                el('cEANTrib', 'SEM GTIN'), el('uTrib', unT), el('qTrib', q.toFixed(4)), el('vUnTrib', vUn),
-                l.desconto > 0 ? el('vDesc', dec2(l.desconto)) : '', el('indTot', '1'),
-                crt !== 3 && t(p.cativ_sn) ? el('cAtivSN', p.cativ_sn) : '');
+            // calculo do item: vem de NotaPedidoCore.montar (l.calculo); aqui nada e recalculado. A IE invalida do destinatario e avisada uma vez, abaixo.
+            const calc = l.calculo;
+            if (!calc) { add('Item ' + (i + 1) + ': a nota do pedido veio sem o cálculo dos impostos.'); return; }
+            const errosItem = (calc.erros || []).filter(e => e.codigo !== 'ie_invalida').map(e => e.mensagem);
+            if (errosItem.length) { errosItem.forEach(m => add('Produto fiscal "' + nome + '": ' + m)); return; }
+            const I = II();
+            const parte = r => { (r.erros || []).forEach(e => add('Produto fiscal "' + nome + '": ' + e.mensagem)); return r.xml; };
+            const prod = I.prodXml(l, p, calc, crt);
             let ibs = { xml: '' };
             if (crt === 3) {
                 ibs = ibsCbsItem(l, p, aliq, erros, nome);
                 tot.ibsBc += ibs.bc; tot.ibsUf += ibs.uf; tot.ibsMun += ibs.mun; tot.cbs += ibs.cbs;
             }
-            if (['00', '20', '90'].includes(t(p.icms_cod)) && !csosn) tot.vBC += t(p.icms_cod) === '20' ? tr.bc_icms : tr.base;
-            const imposto = tag('imposto', icmsXml(l, p, csosn, erros, nome), ipiXml(l, p, erros, nome),
-                pisCofinsXml('PIS', t(p.pis_cst), p.pis_aliq, tr.pis, l, erros, nome),
-                pisCofinsXml('COFINS', t(p.cofins_cst), p.cofins_aliq, tr.cofins, l, erros, nome), ibs.xml);
-            itens.push('<det nItem="' + (itens.length + 1) + '">' + prod + imposto + '</det>');
+            const imposto = tag('imposto', parte(I.icmsXml(calc.icms)), calc.ipi ? parte(I.ipiXml(calc.ipi)) : '',
+                parte(I.pisCofinsXml('PIS', calc.pis)), calc.pisst ? parte(I.stXml('PISST', calc.pisst.valores)) : '',
+                parte(I.pisCofinsXml('COFINS', calc.cofins)), calc.cofinsst ? parte(I.stXml('COFINSST', calc.cofinsst.valores)) : '',
+                calc.ufdest ? parte(I.ufDestXml(calc.ufdest.valores)) : '', ibs.xml);
+            const infAd = t(p.inf_ad_prod) ? el('infAdProd', txt(p.inf_ad_prod).slice(0, 500).trim()) : '';
+            linhasTot.push({ valor: l.valor, desconto: l.desconto, frete: l.frete, seguro: l.seguro, outros: l.outros, calculo: calc });
+            itens.push('<det nItem="' + (itens.length + 1) + '">' + prod + imposto + infAd + '</det>');
         });
 
         // destinatario
         const doc = soDig(dest.doc);
         const ie = t(dest.ie).toLowerCase() === 'isento' ? 'ISENTO' : soDig(dest.ie);
-        if (ie && ie !== 'ISENTO' && !/^\d{2,14}$/.test(ie)) add('Destinatário: inscrição estadual inválida.');
+        if (op.indIEDest === null || ie && ie !== 'ISENTO' && !/^\d{2,14}$/.test(ie)) add('Destinatário: inscrição estadual inválida.');
         const dibge = soDig(dest.ibge);
 
         if (erros.length) return { ok: false, erros };
 
-        const ct = m.totais || {};
-        const vProd = ct.valor, vDesc = ct.desconto;
-        const vNF = vProd - vDesc + ct.ipi;                  // vNF = vProd - vDesc + vIPI (sem ST, frete, seguro, outros)
+        // totais: somados dos MESMOS calculos que geraram os det (o det e o total nunca divergem)
+        const tt = NC().totais(linhasTot);
+        const vNF = tt.vNF;
+        const icmsTot = II().icmsTotXml(tt);
+        icmsTot.erros.forEach(e => add(e.mensagem));
+        { const falha = conferirTotais(itens, icmsTot.xml); if (falha) add('Erro interno: total da nota não confere com os itens (' + falha + ').'); }
+        if (erros.length) return { ok: false, erros };
         const cUF = ibge.slice(0, 2);
         const ch = chave({ cUF, aamm: dhEmi.slice(2, 4) + dhEmi.slice(5, 7), cnpj, mod: '55', serie: serieN, nNF: numeroNf, tpEmis, cNF: cnf });
         const cDV = ch.slice(43);
@@ -276,7 +255,7 @@
             el('xMun', txt(d.cidade || d.municipio).slice(0, 60).trim()), el('UF', ufX), el('CEP', soDig(cep)));
 
         const ide = tag('ide', el('cUF', cUF), el('cNF', cnf), el('natOp', txt(nfe.natureza_operacao)), el('mod', '55'), el('serie', String(serieN)),
-            el('nNF', String(numeroNf)), el('dhEmi', dhEmi), el('tpNF', '1'), el('idDest', ufDest === ufEmp ? '1' : '2'), el('cMunFG', ibge),
+            el('nNF', String(numeroNf)), el('dhEmi', dhEmi), el('tpNF', '1'), el('idDest', op.idDest), el('cMunFG', ibge),
             el('tpImp', '1'), el('tpEmis', String(tpEmis)), el('cDV', cDV), el('tpAmb', homolog ? '2' : '1'), el('finNFe', '1'), el('indFinal', '1'),
             el('indPres', trib.ind_pres), el('procEmi', '0'), el('verProc', ('SCTech ' + t(arg.versao)).trim().slice(0, 20)),
             ct0 ? el('dhCont', dhCont) + el('xJust', xJust) : '');
@@ -285,16 +264,14 @@
             dados.nome_fantasia ? el('xFant', txt(dados.nome_fantasia).slice(0, 60).trim()) : '',
             endereco('enderEmit', dados, ibge, ufEmp, dados.cep), el('IE', FE.normalizarDados(dados).inscricao_estadual), el('CRT', String(crt)));
 
-        const indIE = ie === 'ISENTO' ? '2' : ie ? '1' : '9';
+        const indIE = op.indIEDest;
         const destXml = tag('dest', doc.length === 14 ? el('CNPJ', doc) : el('CPF', doc),
             el('xNome', homolog ? HOMOLOG_XNOME : txt(dest.nome).slice(0, 60).trim()),
             endereco('enderDest', dest, dibge, ufDest, dest.cep), el('indIEDest', indIE), indIE === '1' ? el('IE', ie) : '',
             t(dest.email) ? el('email', t(dest.email).slice(0, 60)) : '');
 
         const z = '0.00';
-        const total = tag('total', tag('ICMSTot', el('vBC', dec2(tot.vBC)), el('vICMS', dec2(ct.icms)), el('vICMSDeson', z), el('vFCP', z), el('vBCST', z),
-            el('vST', z), el('vFCPST', z), el('vFCPSTRet', z), el('vProd', dec2(vProd)), el('vFrete', z), el('vSeg', z), el('vDesc', dec2(vDesc)),
-            el('vII', z), el('vIPI', dec2(ct.ipi)), el('vIPIDevol', z), el('vPIS', dec2(ct.pis)), el('vCOFINS', dec2(ct.cofins)), el('vOutro', z), el('vNF', dec2(vNF))),
+        const total = tag('total', icmsTot.xml,
             crt === 3 ? tag('IBSCBSTot', el('vBCIBSCBS', dec2(tot.ibsBc)),
                 tag('gIBS', tag('gIBSUF', el('vDif', z), el('vDevTrib', z), el('vIBSUF', dec2(tot.ibsUf))),
                     tag('gIBSMun', el('vDif', z), el('vDevTrib', z), el('vIBSMun', dec2(tot.ibsMun))),
@@ -313,7 +290,7 @@
         return { ok: true, xml, chave: ch };
     }
 
-    const api = { dv, chave, novoCnf, dataHora, montar, tipoSvc, TPEMIS_SVC, TPAG, TPAG_SUPORTADOS, MOD_FRETE, IND_PRES, HOMOLOG_XNOME, esc, txt };
+    const api = { dv, chave, novoCnf, dataHora, montar, conferirTotais, tipoSvc, TPEMIS_SVC, TPAG, TPAG_SUPORTADOS, MOD_FRETE, IND_PRES, HOMOLOG_XNOME, esc, txt };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     raiz.NfeXmlCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);

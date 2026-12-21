@@ -18,11 +18,21 @@
     const persianasDoEstoque = () => (typeof db !== 'undefined' && db && Array.isArray(db.persianas) ? db.persianas : []);
     const materiais = () => (typeof db !== 'undefined' && db && Array.isArray(db.materiais) ? db.materiais : []);
 
-    const ICMS_ALIQ = ['00', '10', '20', '51', '70', '90'];
-    const ICMS_RED = ['20', '70'];
-    const IPI_ALIQ = ['00', '49', '50', '99'];
-    const ESTRUTURAIS = ['pf-icms-cod', 'pf-ipi-usa', 'pf-ipi-cst', 'pf-pis-cst', 'pf-cofins-cst', 'pf-usa-produto'];
+    const NG = raiz.NfeGruposCore;
+    // campo que mexe no conjunto de campos mostrados (codigo, estrutura, tipo, "tem IPI/ST"...): ao mudar, o formulario e remontado
+    const ESTRUTURAL = /(-cod|-cst|-usa|-tipo|-mod_bc|-mod_bc_st|-grupo_especial)$/;
+    const ehEstrutural = id => id === 'pf-usa-produto' || (id !== 'pf-ibs-cst' && ESTRUTURAL.test(id));
+    // campos sem tag propria no XML: o rotulo diz a tag que o valor alimenta (calculada pelo sistema), sem se passar por ela
+    const CALCULADA = ['p_mva', 'v_pauta', 'v_pauta_st', 'p_icms_proprio_st', 'p_des', 'base_des', 'formula_des', 'p_des_st', 'formula_des_st'];
+    const MAX_GCRED = 4;
+    const DEC = 'inputmode="decimal"';
+    const TIPOS_IPI = [{ v: 'aliq', l: 'Percentual sobre o valor (alíquota)' }, { v: 'unid', l: 'Valor por unidade' }];
+    const TIPOS_PC = [{ v: 'aliq', l: 'Percentual sobre o valor (alíquota)' }, { v: 'qtde', l: 'Valor por unidade' }];
+    const IND_SOMA = nome => [{ v: '0', l: '0 — O ' + nome + ' ST não compõe o valor total da NF-e' }, { v: '1', l: '1 — O ' + nome + ' ST compõe o valor total da NF-e' }];
+    const DIFAL_BASE = [{ v: 'unica', l: 'Única (valor da operação + IPI)' }, { v: 'dupla', l: 'Dupla (base calculada por dentro)' }];
+    const IND_ESCALA = [{ v: 'S', l: 'S — Produzido em escala relevante' }, { v: 'N', l: 'N — Produzido em escala não relevante' }];
 
+    let extraGcred = {};   // linhas de credito presumido em branco que o usuario pediu, por bloco (so na tela; nao entram no produto)
     let rasc = null;       // rascunho em edicao (item) ou null
     let novoItem = false;  // o rascunho ainda nao foi salvo
     let marcado = null;    // escolha explicita da caixa de conferencia (null = segue a assinatura)
@@ -33,7 +43,7 @@
     // Carrega as tabelas que a validacao consulta (inclui o NCM, grande). Falha nao quebra: as pendencias mostram "Nao foi possivel carregar".
     function garantirTabelas() {
         if (!TC) return Promise.resolve({ ok: false, faltando: [] });
-        return TC.carregar(PC.tabelasDoRegime(regime()), { versao: versaoTabelas });
+        return TC.carregar(PC.tabelasDoRegime(regime()).concat(['uf']), { versao: versaoTabelas });
     }
     const TEXTO_CARREGANDO = 'Carregando tabelas fiscais…';
     const avisoTabelas = () => (TC ? PC.tabelasFaltando(PC.tabelasDoRegime(regime())) : []);
@@ -134,11 +144,119 @@
     }
     function seletor(id, rotulo, opcoes, valor, vazio) {
         const lst = opcoes.slice();
-        if (valor !== '' && !lst.some(o => o.v === valor)) lst.push({ v: valor, l: valor + ' — não vale para o regime atual' });
+        if (valor !== '' && !lst.some(o => o.v === valor)) lst.push({ v: valor, l: valor + ' — valor não aceito aqui' });
         return '<div class="form-group"><label for="' + id + '">' + esc(rotulo) + '</label><select id="' + id + '">'
             + (vazio ? '<option value="">' + esc(vazio) + '</option>' : '')
             + lst.map(o => '<option value="' + esc(o.v) + '"' + (o.v === valor ? ' selected' : '') + '>' + esc(o.l) + '</option>').join('')
             + '</select></div>';
+    }
+
+    const opcoesDe = (nome, grupo) => { try { return NG.opcoes(nome, grupo); } catch (e) { return []; } };
+    const rotuloCampo = cp => (cp.tag ? cp.rotulo + (CALCULADA.includes(cp.campo) ? ' (para ' + cp.tag + ')' : ' (' + cp.tag + ')') : cp.rotulo);
+    function checkbox(id, rotulo, marcado) {
+        return '<label class="pf-check"><input type="checkbox" id="' + id + '"' + (marcado ? ' checked' : '') + '> ' + esc(rotulo) + '</label>';
+    }
+    function areaTexto(id, rotulo, valor, extra) {
+        return '<div class="form-group"><label for="' + id + '">' + esc(rotulo) + '</label><textarea id="' + id + '" rows="3" ' + (extra || '') + '>' + esc(valor) + '</textarea></div>';
+    }
+    const mostraFator = i => t(i.unidade_trib) !== '' && t(i.unidade_trib) !== t(i.unidade);
+    const blocoDe = (item, pref) => (pref === 'icms' ? item.icms : pref === 'inter' ? item.icms_inter : item.icms_uf[pref.slice(3)]);
+
+    // campo do bloco de ICMS que o mapa de grupos manda mostrar
+    function controle(pref, cp, b, grupo) {
+        const id = 'pf-' + pref + '-' + cp.campo;
+        const rot = rotuloCampo(cp);
+        if (cp.tipo === 'enum' || cp.tipo === 'uf') return seletor(id, rot, opcoesDe(cp.enum, grupo), b[cp.campo], cp.obrigatorio ? 'Escolha…' : 'Não informar');
+        return campo(id, rot, b[cp.campo], cp.tipo === 'texto' ? '' : DEC);
+    }
+
+    // creditos presumidos (cCredPresumido + pCredPresumido): linhas preenchidas mais as em branco que o usuario pediu, no maximo 4
+    function htmlGcred(pref, b) {
+        const linhas = b.gcred.map(g => ({ codigo: g.codigo, p: g.p }));
+        const extra = Math.min(extraGcred[pref] || 0, MAX_GCRED - linhas.length);
+        for (let k = 0; k < extra; k++) linhas.push({ codigo: '', p: '' });
+        let h = '<div class="pf-sub">Crédito presumido (cCredPresumido, pCredPresumido)</div>';
+        linhas.forEach((g, k) => {
+            const base = 'pf-' + pref + '-gcred-' + k;
+            h += '<div class="pf-linha">' + campo(base + '-codigo', 'Código do crédito presumido (cCredPresumido)', g.codigo, 'maxlength="10"')
+                + campo(base + '-p', 'Percentual do crédito presumido (pCredPresumido)', g.p, DEC)
+                + '<button type="button" class="btn btn-outline btn-sm" data-pf-acao="rem-gcred" data-pf-bloco="' + esc(pref) + '" data-pf-idx="' + k + '">Remover</button></div>';
+        });
+        if (linhas.length < MAX_GCRED) h += '<button type="button" class="btn btn-outline btn-sm" data-pf-acao="add-gcred" data-pf-bloco="' + esc(pref) + '">+ Adicionar crédito presumido</button>';
+        return h;
+    }
+
+    // bloco de ICMS (interno, interestadual ou de uma UF): o CST/CSOSN escolhe o grupo e o mapa diz os campos
+    // op: { rotulo, vazio (texto quando nao ha codigo), difal (mostra os campos do DIFAL) }
+    function htmlBloco(pref, b, tab, op) {
+        let h = '<div class="form-row">' + sfCampo('pf-' + pref + '-cod', tab === 'csosn' ? 'csosn' : 'cst_icms', op.rotulo, b.cod) + '</div>';
+        if (b.cod === '') return h + (op.vazio ? '<div class="nf-dica" id="pf-' + pref + '-vazio">' + esc(op.vazio) + '</div>' : '');
+        const grupo = NG.grupoDoCodigo(b.cod, tab, b.grupo_especial);
+        if (!grupo) return h;
+        const secoes = [];
+        NG.camposDoBloco(grupo, b).forEach(cp => {
+            let s = secoes.find(x => x.nome === cp.secao);
+            if (!s) { s = { nome: cp.secao, lista: [] }; secoes.push(s); }
+            s.lista.push(cp);
+        });
+        secoes.forEach(s => { h += '<div class="pf-sub">' + esc(s.nome) + '</div><div class="form-row">' + s.lista.map(cp => controle(pref, cp, b, grupo)).join('') + '</div>'; });
+        if (op.difal) {
+            h += '<div class="pf-sub">DIFAL (venda a consumidor final de outra UF)</div><div class="form-row">'
+                + campo('pf-' + pref + '-p_icms_uf_dest', 'Alíquota interna da UF de destino, em % (pICMSUFDest)', b.p_icms_uf_dest, DEC)
+                + campo('pf-' + pref + '-p_fcp_uf_dest', 'Percentual do FCP da UF de destino (pFCPUFDest)', b.p_fcp_uf_dest, DEC)
+                + seletor('pf-' + pref + '-p_icms_inter', 'Alíquota interestadual (pICMSInter)', opcoesDe('p_icms_inter'), b.p_icms_inter, 'Não informar')
+                + seletor('pf-' + pref + '-difal_base', 'Base de cálculo do DIFAL', DIFAL_BASE, b.difal_base, 'Não informar') + '</div>';
+        }
+        h += '<div class="pf-sub">Outros</div><div class="form-row">' + campo('pf-' + pref + '-cbenef', 'Código de benefício fiscal (cBenef)', b.cbenef, 'maxlength="10"') + '</div>'
+            + checkbox('pf-' + pref + '-ipi_na_base', 'O IPI entra na base de cálculo do ICMS', b.ipi_na_base)
+            + htmlGcred(pref, b);
+        return h;
+    }
+
+    function htmlIpi(i) {
+        const ip = i.ipi;
+        let h = '<h4 class="pf-sec">IPI</h4>' + checkbox('pf-ipi-usa', 'Este produto tem IPI', ip.usa);
+        if (!ip.usa) return h;
+        const trib = NG.nos('IPITrib')[0];
+        const ehTrib = !!(trib && trib.enum && trib.enum.includes(ip.cst));
+        const tp = PC.ipiTipo(ip);   // item antigo (tipo vazio com alíquota) aparece como alíquota, sem gravar o tipo
+        h += '<div class="form-row">' + sfCampo('pf-ipi-cst', 'cst_ipi', 'CST do IPI', ip.cst)
+            + campo('pf-ipi-enq', 'Código de enquadramento (cEnq, 3 dígitos)', ip.enq, 'maxlength="3" inputmode="numeric"');
+        if (ehTrib) {
+            h += seletor('pf-ipi-tipo', 'Como o IPI é calculado (tipo)', TIPOS_IPI, tp, 'Escolha…');
+            if (tp === 'aliq') h += campo('pf-ipi-aliq', '% de IPI (pIPI)', ip.aliq, DEC);
+            if (tp === 'unid') h += campo('pf-ipi-v_unid', 'Valor do IPI por unidade, em R$ (vUnid)', ip.v_unid, DEC);
+        }
+        h += '</div><div class="form-row">' + campo('pf-ipi-c_selo', 'Código do selo de controle (cSelo, opcional)', ip.c_selo, 'maxlength="60"')
+            + campo('pf-ipi-q_selo', 'Quantidade de selo de controle (qSelo, opcional)', ip.q_selo, 'inputmode="numeric" maxlength="12"')
+            + campo('pf-ipi-cnpj_prod', 'CNPJ do produtor (CNPJProd, opcional)', ip.cnpj_prod, 'inputmode="numeric" maxlength="18"') + '</div>';
+        return h;
+    }
+
+    // que ramo o CST do PIS/COFINS pede: 'aliq' (percentual) ou 'qtde' (valor por unidade); os CST de Outr dependem do `tipo`
+    function ramoPisCofins(nome, cst, tipo) {
+        const enumDe = g => { const n = NG.nos(nome + g)[0]; return n && n.enum ? n.enum : []; };
+        if (enumDe('Aliq').includes(cst)) return { ramo: 'aliq', outr: false };
+        if (enumDe('Qtde').includes(cst)) return { ramo: 'qtde', outr: false };
+        if (enumDe('Outr').includes(cst)) return { ramo: tipo === 'aliq' || tipo === 'qtde' ? tipo : '', outr: true };
+        return { ramo: '', outr: false };
+    }
+    function htmlPisCofins(nome, k, bl) {
+        const r = ramoPisCofins(nome, bl.cst, bl.tipo), pre = 'pf-' + k;
+        let h = '<h4 class="pf-sec">' + nome + '</h4><div class="form-row">' + sfCampo(pre + '-cst', 'cst_pis_cofins', 'CST do ' + nome, bl.cst);
+        if (r.outr) h += seletor(pre + '-tipo', nome + ': como é calculado (tipo)', TIPOS_PC, bl.tipo, 'Escolha…');
+        if (r.ramo === 'aliq') h += campo(pre + '-aliq', '% de ' + nome + ' (p' + nome + ')', bl.aliq, DEC);
+        if (r.ramo === 'qtde') h += campo(pre + '-v_aliq_prod', 'Valor do ' + nome + ' por unidade, em R$ (vAliqProd)', bl.v_aliq_prod, DEC);
+        h += '</div>';
+        if (r.ramo === 'aliq') h += checkbox(pre + '-excluir_icms', 'Tirar o ICMS próprio da base de cálculo do ' + nome, bl.excluir_icms);
+        h += checkbox(pre + '-st-usa', 'Este produto tem ' + nome + ' por substituição tributária (' + nome + 'ST)', bl.st.usa);
+        if (bl.st.usa) {
+            h += '<div class="form-row">' + seletor(pre + '-st-tipo', nome + ' ST: como é calculado (tipo)', TIPOS_PC, bl.st.tipo, 'Escolha…');
+            if (bl.st.tipo === 'aliq') h += campo(pre + '-st-aliq', '% de ' + nome + ' ST (p' + nome + ')', bl.st.aliq, DEC);
+            if (bl.st.tipo === 'qtde') h += campo(pre + '-st-v_aliq_prod', 'Valor do ' + nome + ' ST por unidade, em R$ (vAliqProd)', bl.st.v_aliq_prod, DEC);
+            h += seletor(pre + '-st-ind_soma', 'O ' + nome + ' ST soma ao valor total da NF-e? (indSoma' + nome + 'ST)', IND_SOMA(nome), bl.st.ind_soma, 'Não informar') + '</div>';
+        }
+        return h;
     }
 
     function htmlFiscal(i) {
@@ -147,44 +265,52 @@
         let h = '<h4 class="pf-sec">Identificação</h4><div class="form-row">'
             + campo('pf-descricao', 'Descrição na nota', i.descricao, 'maxlength="120"')
             + campo('pf-unidade', 'Unidade comercial (ex.: UN, M2)', i.unidade, 'maxlength="6"')
-            + campo('pf-unidade-trib', 'Unidade tributável (se diferente)', i.unidade_trib, 'maxlength="6"') + '</div>'
-            + '<div class="form-row">' + sfCampo('pf-ncm', 'ncm', 'NCM (8 dígitos)', i.ncm)
+            + campo('pf-unidade-trib', 'Unidade tributável (se diferente)', i.unidade_trib, 'maxlength="6"') + '</div>';
+        if (mostraFator(i)) {
+            h += '<div class="form-row">' + campo('pf-fator-trib', 'Fator de conversão (quantas ' + i.unidade_trib + ' há em 1 ' + (i.unidade || 'unidade comercial') + ')', i.fator_trib, DEC)
+                + campo('pf-gtin-trib', 'GTIN da unidade tributável (cEANTrib, opcional)', i.gtin_trib, 'inputmode="numeric" maxlength="14"') + '</div>';
+        }
+        h += '<div class="form-row">' + sfCampo('pf-ncm', 'ncm', 'NCM (8 dígitos)', i.ncm)
             + sfCampo('pf-cest', 'cest', 'CEST (7 dígitos, opcional)', i.cest)
             + sfCampo('pf-origem', 'origem', 'Origem da mercadoria', i.origem) + '</div>'
             + '<div class="form-row">' + sfCampo('pf-cfop-int', 'cfop', 'CFOP dentro do estado (começa com 5)', i.cfop_interno, { filtro: c => /^5/.test(c.codigo) })
             + sfCampo('pf-cfop-ext', 'cfop', 'CFOP fora do estado (começa com 6)', i.cfop_externo, { filtro: c => /^6/.test(c.codigo) }) + '</div>';
+        const extras = ['gtin', 'cbarra', 'extipi', 'ind_escala', 'cnpj_fab', 'inf_ad_prod'].some(k => i[k] !== '') || i.nve.length > 0;
+        h += '<details class="pf-det" id="pf-det-extras"' + (extras ? ' open' : '') + '><summary>Dados adicionais do produto (opcionais)</summary><div class="form-row">'
+            + campo('pf-gtin', 'GTIN / código de barras (cEAN; vazio = SEM GTIN)', i.gtin, 'inputmode="numeric" maxlength="14"')
+            + campo('pf-cbarra', 'Código de barras próprio (cBarra, 3 a 30 caracteres)', i.cbarra, 'maxlength="30"')
+            + campo('pf-nve', 'NVE (até 8, separados por vírgula; ex.: AA0001)', i.nve.join(', '))
+            + campo('pf-extipi', 'EX da TIPI (EXTIPI, 2 ou 3 dígitos)', i.extipi, 'inputmode="numeric" maxlength="3"')
+            + seletor('pf-ind-escala', 'Escala relevante (indEscala)', IND_ESCALA, i.ind_escala, 'Não informar')
+            + campo('pf-cnpj-fab', 'CNPJ do fabricante (CNPJFab; exige CEST)', i.cnpj_fab, 'inputmode="numeric" maxlength="18"') + '</div>'
+            + areaTexto('pf-inf-ad-prod', 'Informações adicionais do produto (infAdProd, até 500 caracteres)', i.inf_ad_prod, 'maxlength="500"') + '</details>';
 
-        h += '<h4 class="pf-sec">ICMS</h4>';
+        h += '<h4 class="pf-sec">ICMS (operação interna)</h4>';
         if (!tab) {
             h += '<div class="nf-dica" id="pf-aviso-regime">Escolha o regime tributário em Dados fiscais da empresa.</div>';
         } else {
-            h += '<div class="form-row">' + sfCampo('pf-icms-cod', tab === 'csosn' ? 'csosn' : 'cst_icms', tab === 'csosn' ? 'CSOSN do ICMS' : 'CST do ICMS', i.icms_cod);
-            if (tab === 'csosn' && ['101', '201'].includes(i.icms_cod)) h += campo('pf-cred-sn', '% de crédito do Simples', i.cred_sn, 'inputmode="decimal"');
-            if (tab === 'cst' && ICMS_ALIQ.includes(i.icms_cod)) h += campo('pf-icms-aliq', '% de ICMS', i.icms_aliq, 'inputmode="decimal"');
-            if (tab === 'cst' && ICMS_RED.includes(i.icms_cod)) h += campo('pf-icms-red', '% de redução da base de cálculo', i.icms_red_bc, 'inputmode="decimal"');
-            h += '</div>';
+            h += htmlBloco('icms', i.icms, tab, { rotulo: tab === 'csosn' ? 'CSOSN do ICMS' : 'CST do ICMS' });
+            h += '<div class="nf-dica" id="pf-dica-difal">O DIFAL (venda a consumidor final de outro estado) não é informado aqui: configure no bloco &quot;ICMS interestadual (venda para outro estado)&quot; ou em &quot;Regras por UF de destino&quot;.</div>';
             if (PC.exigeCativSn(regime()) || regime() === 'mei') {
                 h += '<div class="form-row">' + seletor('pf-cativ-sn', 'Código de atividade do Simples Nacional (cAtivSN)', PC.CATIV_SN, i.cativ_sn, 'Escolha…') + '</div>'
                     + '<div class="nf-dica" id="pf-dica-cativ">A NF-e do Simples Nacional leva este código em cada item. Produtos já conferidos antes dele existir precisam escolher o código e ser conferidos de novo.</div>';
             }
-            if (PC.temST(i, regime())) h += '<div class="nf-dica" id="pf-aviso-st">Os valores da substituição tributária são informados na emissão.</div>';
+            const rotCod = tab === 'csosn' ? 'CSOSN do ICMS' : 'CST do ICMS';
+            h += '<details class="pf-det" id="pf-det-inter"' + (i.icms_inter.cod !== '' ? ' open' : '') + '><summary>ICMS interestadual (opcional)</summary>'
+                + htmlBloco('inter', i.icms_inter, tab, { rotulo: rotCod + ' interestadual', difal: true, vazio: 'Vazio: operações interestaduais usam o ICMS da operação interna. O DIFAL (venda a consumidor final de outro estado) só pode ser configurado aqui, no bloco de venda para outro estado, ou em Regras por UF de destino.' }) + '</details>';
+            const ufs = Object.keys(i.icms_uf).sort();
+            const livres = opcoesDe('uf').filter(o => !ufs.includes(o.v));
+            h += '<details class="pf-det" id="pf-det-uf"' + (ufs.length ? ' open' : '') + '><summary>Regras por UF de destino (opcional)</summary>'
+                + '<div class="nf-dica">Para a UF de destino listada vale o bloco dela; para as demais, o ICMS interestadual (ou, se estiver vazio, o da operação interna).</div>'
+                + ufs.map(uf => '<div class="pf-uf" id="pf-uf-' + uf + '-bloco"><div class="pf-uf-topo"><strong>UF de destino: ' + uf + '</strong>'
+                    + '<button type="button" class="btn btn-outline btn-sm" data-pf-uf-remover="' + uf + '">Remover UF</button></div>'
+                    + htmlBloco('uf-' + uf, i.icms_uf[uf], tab, { rotulo: rotCod + ' para ' + uf, difal: true }) + '</div>').join('')
+                + '<div class="pf-linha"><div class="form-group"><label for="pf-uf-nova">UF de destino</label><select id="pf-uf-nova"><option value="">Escolha a UF…</option>'
+                + livres.map(o => '<option value="' + esc(o.v) + '">' + esc(o.l) + '</option>').join('') + '</select></div>'
+                + '<button type="button" class="btn btn-outline btn-sm" data-pf-acao="add-uf">+ Adicionar UF</button></div></details>';
         }
 
-        h += '<h4 class="pf-sec">IPI</h4>'
-            + '<label class="pf-check"><input type="checkbox" id="pf-ipi-usa"' + (i.ipi.usa ? ' checked' : '') + '> Este produto tem IPI</label>';
-        if (i.ipi.usa) {
-            h += '<div class="form-row">' + sfCampo('pf-ipi-cst', 'cst_ipi', 'CST do IPI', i.ipi.cst)
-                + campo('pf-ipi-enq', 'Código de enquadramento (3 dígitos)', i.ipi.enq, 'maxlength="3" inputmode="numeric"');
-            if (IPI_ALIQ.includes(i.ipi.cst)) h += campo('pf-ipi-aliq', '% de IPI', i.ipi.aliq, 'inputmode="decimal"');
-            h += '</div>';
-        }
-
-        [['PIS', 'pis', i.pis_cst, i.pis_aliq], ['COFINS', 'cofins', i.cofins_cst, i.cofins_aliq]].forEach(([nome, k, cst, aliq]) => {
-            h += '<h4 class="pf-sec">' + nome + '</h4><div class="form-row">' + sfCampo('pf-' + k + '-cst', 'cst_pis_cofins', 'CST do ' + nome, cst);
-            if (cst === '01' || cst === '02') h += campo('pf-' + k + '-aliq', '% de ' + nome, aliq, 'inputmode="decimal"');
-            if (cst === '03') h += campo('pf-' + k + '-aliq', 'R$ por unidade de ' + nome, aliq, 'inputmode="decimal"');
-            h += '</div>';
-        });
+        h += htmlIpi(i) + htmlPisCofins('PIS', 'pis', i.pis) + htmlPisCofins('COFINS', 'cofins', i.cofins);
 
         h += '<h4 class="pf-sec">IBS/CBS (Reforma Tributária, opcional)</h4><div class="form-row">'
             + sfCampo('pf-ibs-cst', 'cst_ibscbs', 'CST do IBS/CBS (3 dígitos)', i.ibscbs_cst)
@@ -193,12 +319,14 @@
         return h;
     }
 
-    function renderForm() {
+    // manter: remonta o mesmo produto (campo estrutural mudou) e preserva as secoes que o usuario abriu
+    function renderForm(manter) {
         const card = el('pf-form-card');
         const f = el('pf-form');
         if (!card || !f) return;
         if (!rasc) { card.style.display = 'none'; f.innerHTML = ''; seletores = []; return; }
         card.style.display = '';
+        const abertos = manter ? Array.from(f.querySelectorAll('details[open]')).map(d => d.id) : [];
         const estado = lerEstado();
         const i = rasc;
         seletores = [];
@@ -224,8 +352,80 @@
             + '<button type="button" class="btn btn-primary" id="pf-salvar" data-pf-acao="salvar">Salvar produto fiscal</button>'
             + '<button type="button" class="btn btn-outline" id="pf-cancelar" data-pf-acao="fechar">Fechar</button></div>';
         f.innerHTML = h;
+        abertos.forEach(id => { const d = id && el(id); if (d && d.tagName === 'DETAILS') d.open = true; });
         montarSeletores();
         atualizarStatus();
+    }
+
+    // ---------- leitura do formulario ----------
+    const lerCampo = id => { const e = el(id); return e ? e.value : null; };
+
+    // le um bloco de ICMS: so entra o que a tela mostra para o codigo escolhido; o resto do bloco volta vazio
+    function lerBloco(pref, base, tab) {
+        const id = campo => 'pf-' + pref + '-' + campo;
+        const cod = lerCampo(id('cod'));
+        if (cod === null) return base;   // bloco que nao esta na tela: nao mexe
+        if (t(cod) === '') return PC.blocoVazio();
+        const b = Object.assign({}, base, { cod: t(cod) });
+        NG.CAMPOS_BLOCO.forEach(cp => { const x = lerCampo(id(cp.campo)); if (x !== null) b[cp.campo] = t(x); });
+        ['cbenef', 'p_icms_uf_dest', 'p_fcp_uf_dest', 'p_icms_inter', 'difal_base'].forEach(k => { const x = lerCampo(id(k)); if (x !== null) b[k] = t(x); });
+        const ck = el(id('ipi_na_base'));
+        if (ck) b.ipi_na_base = ck.checked;
+        const gc = [];
+        for (let k = 0; el(id('gcred-' + k + '-codigo')); k++) {
+            const g = { codigo: t(lerCampo(id('gcred-' + k + '-codigo'))), p: t(lerCampo(id('gcred-' + k + '-p'))) };
+            if (g.codigo !== '' || g.p !== '') gc.push(g);   // linha em branco nao fica no produto (nao muda a assinatura)
+        }
+        if (ck) b.gcred = gc;
+        // estrutura: o grupo vem do codigo; combinacao que nao existe (ex.: codigo trocado) volta ao grupo comum
+        let grupo = NG.grupoDoCodigo(b.cod, tab, b.grupo_especial);
+        if (!grupo && b.grupo_especial !== '') { b.grupo_especial = ''; grupo = NG.grupoDoCodigo(b.cod, tab, ''); }
+        const mostrados = new Set(grupo ? NG.camposDoBloco(grupo, b).map(c => c.campo) : []);
+        NG.CAMPOS_BLOCO.forEach(cp => { if (!mostrados.has(cp.campo)) b[cp.campo] = ''; });
+        if (!grupo) { b.cbenef = ''; b.ipi_na_base = false; b.gcred = []; }
+        if (!grupo || pref === 'icms') ['p_icms_uf_dest', 'p_fcp_uf_dest', 'p_icms_inter', 'difal_base'].forEach(k => { b[k] = ''; });   // DIFAL so nos blocos interestadual e por UF
+        return b;
+    }
+
+    function lerIpi(base) {
+        const usa = !!(el('pf-ipi-usa') && el('pf-ipi-usa').checked);
+        const ipi = Object.assign({}, base.ipi, { usa });
+        if (!usa) return Object.assign(ipi, { cst: '', enq: '', tipo: '', aliq: '', v_unid: '', c_selo: '', q_selo: '', cnpj_prod: '' });
+        const dig = id => { const x = lerCampo(id); return x === null ? null : x.replace(/\D/g, ''); };
+        const pega = (campo, id, f) => { const x = f ? f(id) : lerCampo(id); if (x !== null) ipi[campo] = t(x); };
+        pega('cst', 'pf-ipi-cst'); pega('enq', 'pf-ipi-enq', dig); pega('aliq', 'pf-ipi-aliq'); pega('v_unid', 'pf-ipi-v_unid');
+        pega('c_selo', 'pf-ipi-c_selo'); pega('q_selo', 'pf-ipi-q_selo', dig); pega('cnpj_prod', 'pf-ipi-cnpj_prod', dig);
+        const trib = NG.nos('IPITrib')[0];
+        if (!(trib && trib.enum && trib.enum.includes(ipi.cst))) return Object.assign(ipi, { tipo: '', aliq: '', v_unid: '' });   // IPINT: sem tipo nem valores
+        // tipo: a tela mostra o tipo efetivo (item antigo com aliquota vale 'aliq'); so grava se o usuario escolheu outro
+        const dom = lerCampo('pf-ipi-tipo');
+        ipi.tipo = dom === null || dom === PC.ipiTipo(base.ipi) ? base.ipi.tipo : dom;
+        const tp = PC.ipiTipo(ipi);
+        if (tp !== 'aliq') ipi.aliq = '';
+        if (tp !== 'unid') ipi.v_unid = '';
+        return ipi;
+    }
+
+    function lerPisCofins(k, nome, base) {
+        const pre = 'pf-' + k;
+        const o = Object.assign({}, base[k]);
+        const pega = (campo, id) => { const x = lerCampo(id); if (x !== null) o[campo] = t(x); };
+        pega('cst', pre + '-cst'); pega('tipo', pre + '-tipo'); pega('aliq', pre + '-aliq'); pega('v_aliq_prod', pre + '-v_aliq_prod');
+        const ex = el(pre + '-excluir_icms');
+        if (ex) o.excluir_icms = ex.checked;
+        const r = ramoPisCofins(nome, o.cst, o.tipo);
+        if (!r.outr) o.tipo = '';
+        if (r.ramo !== 'aliq') { o.aliq = ''; o.excluir_icms = false; }
+        if (r.ramo !== 'qtde') o.v_aliq_prod = '';
+        const usa = !!(el(pre + '-st-usa') && el(pre + '-st-usa').checked);
+        const st = Object.assign({}, base[k].st, { usa });
+        if (!usa) { o.st = { usa: false, tipo: '', aliq: '', v_aliq_prod: '', ind_soma: '' }; return o; }
+        const pegaSt = campo => { const x = lerCampo(pre + '-st-' + campo); if (x !== null) st[campo] = t(x); };
+        ['tipo', 'aliq', 'v_aliq_prod', 'ind_soma'].forEach(pegaSt);
+        if (st.tipo !== 'aliq') st.aliq = '';
+        if (st.tipo !== 'qtde') st.v_aliq_prod = '';
+        o.st = st;
+        return o;
     }
 
     // le o formulario para um item (campos escondidos voltam vazios; com "usar a classificacao de" mantem os proprios)
@@ -237,26 +437,28 @@
         if (sel) base.usa_produto = sel.value;
         if (base.tipo === 'avulso') { base.nome = t(v('pf-nome')); base.material_id = v('pf-material'); }
         if (!el('pf-descricao')) return base;   // classificacao de outro produto: sem campos proprios na tela
-        const ipiUsa = !!(el('pf-ipi-usa') && el('pf-ipi-usa').checked);
+        const tab = PC.tabelaIcms(regime());
         Object.assign(base, {
             descricao: t(v('pf-descricao')), unidade: t(v('pf-unidade')), unidade_trib: t(v('pf-unidade-trib')),
             ncm: dig('pf-ncm'), cest: dig('pf-cest'), origem: v('pf-origem'), cfop_interno: dig('pf-cfop-int'), cfop_externo: dig('pf-cfop-ext'),
-            icms_cod: v('pf-icms-cod'), icms_aliq: t(v('pf-icms-aliq')), icms_red_bc: t(v('pf-icms-red')), cred_sn: t(v('pf-cred-sn')),
-            ipi: { usa: ipiUsa, cst: ipiUsa ? v('pf-ipi-cst') : '', enq: ipiUsa ? dig('pf-ipi-enq') : '', aliq: ipiUsa ? t(v('pf-ipi-aliq')) : '' },
-            pis_cst: v('pf-pis-cst'), pis_aliq: t(v('pf-pis-aliq')), cofins_cst: v('pf-cofins-cst'), cofins_aliq: t(v('pf-cofins-aliq')),
+            gtin: dig('pf-gtin'), cbarra: t(v('pf-cbarra')), nve: v('pf-nve').split(/[\s,;]+/).map(x => x.toUpperCase()).filter(Boolean).slice(0, 8),
+            extipi: dig('pf-extipi'), ind_escala: v('pf-ind-escala'), cnpj_fab: dig('pf-cnpj-fab'), inf_ad_prod: t(v('pf-inf-ad-prod')),
             ibscbs_cst: dig('pf-ibs-cst'), cclasstrib: dig('pf-cclasstrib')
         });
+        // o fator e o GTIN tributavel so existem quando a unidade tributavel e outra
+        if (mostraFator(base)) { base.fator_trib = t(v('pf-fator-trib')); base.gtin_trib = dig('pf-gtin-trib'); } else { base.fator_trib = ''; base.gtin_trib = ''; }
+        if (tab) {
+            base.icms = lerBloco('icms', base.icms, tab);
+            base.icms_inter = lerBloco('inter', base.icms_inter, tab);
+            Object.keys(base.icms_uf).forEach(uf => { base.icms_uf[uf] = lerBloco('uf-' + uf, base.icms_uf[uf], tab); });
+        }
+        base.ipi = lerIpi(base);
+        base.pis = lerPisCofins('pis', 'PIS', base);
+        base.cofins = lerPisCofins('cofins', 'COFINS', base);
         if (el('pf-cativ-sn')) base.cativ_sn = v('pf-cativ-sn');
-        // o que a tela escondeu (porque o codigo escolhido nao pede) nao fica guardado
-        const tab = PC.tabelaIcms(regime());
-        if (!(tab === 'csosn' && ['101', '201'].includes(base.icms_cod))) base.cred_sn = '';
-        if (!(tab === 'cst' && ICMS_ALIQ.includes(base.icms_cod))) base.icms_aliq = '';
-        if (!(tab === 'cst' && ICMS_RED.includes(base.icms_cod))) base.icms_red_bc = '';
-        if (!['01', '02', '03'].includes(base.pis_cst)) base.pis_aliq = '';
-        if (!['01', '02', '03'].includes(base.cofins_cst)) base.cofins_aliq = '';
-        if (base.ipi.usa && !IPI_ALIQ.includes(base.ipi.cst)) base.ipi.aliq = '';
         return base;
     }
+
     const comRascunho = item => PC.salvarItem(lerEstado(), item);
 
     // pendencias e caixa de conferencia (so quando nao ha pendencias)
@@ -284,7 +486,7 @@
     // ---------- acoes ----------
     async function abrir() {
         sincronizado();
-        rasc = null; novoItem = false; marcado = null;
+        rasc = null; novoItem = false; marcado = null; extraGcred = {};
         renderForm();
         const meu = ++seqCarga;
         const alvo = el('pf-lista');
@@ -300,16 +502,16 @@
         if (el('pf-carregando')) return;   // lista ainda carregando as tabelas
         const i = lerEstado().itens.find(o => o.id === id);
         if (!i) return;
-        rasc = PC.normalizarItem(i); novoItem = false; marcado = null;
+        rasc = PC.normalizarItem(i); novoItem = false; marcado = null; extraGcred = {};
         renderForm();
         const c = el('pf-form-card'); if (c && c.scrollIntoView) c.scrollIntoView({ block: 'nearest' });
     }
     function novo() {
-        rasc = PC.novoAvulso(lerEstado(), ''); novoItem = true; marcado = null;
+        rasc = PC.novoAvulso(lerEstado(), ''); novoItem = true; marcado = null; extraGcred = {};
         renderForm();
         const n = el('pf-nome'); if (n) n.focus();
     }
-    function fechar() { rasc = null; novoItem = false; marcado = null; renderForm(); }
+    function fechar() { rasc = null; novoItem = false; marcado = null; extraGcred = {}; renderForm(); }
 
     function depoisDeGravar(estado) {
         renderLista(estado);
@@ -340,7 +542,7 @@
         }
         const final = PC.salvarItem(est, item);
         if (!gravar(final)) return;
-        rasc = PC.normalizarItem(final.itens.find(o => o.id === item.id)); novoItem = false; marcado = null;
+        rasc = PC.normalizarItem(final.itens.find(o => o.id === item.id)); novoItem = false; marcado = null; extraGcred = {};
         depoisDeGravar(final);
         renderForm();
         if (typeof toast === 'function') toast('Produto fiscal salvo!', 'success');
@@ -365,6 +567,42 @@
         marcado = !!(c && c.checked);
     }
 
+    // ---------- regras por UF e creditos presumidos ----------
+    function adicionarUf() {
+        if (!rasc) return;
+        rasc = lerForm();
+        const uf = t(el('pf-uf-nova') && el('pf-uf-nova').value);
+        if (uf === '' || rasc.icms_uf[uf]) return;
+        const todos = Object.assign({}, rasc.icms_uf, { [uf]: PC.blocoVazio() });
+        rasc.icms_uf = {};
+        Object.keys(todos).sort().forEach(k => { rasc.icms_uf[k] = todos[k]; });
+        marcado = null;
+        renderForm(true);
+    }
+    function removerUf(uf) {
+        if (!rasc) return;
+        rasc = lerForm();
+        delete rasc.icms_uf[uf];
+        marcado = null;
+        renderForm(true);
+    }
+    function adicionarGcred(pref) {
+        if (!rasc) return;
+        rasc = lerForm();
+        const b = blocoDe(rasc, pref);
+        if (!b) return;
+        if (b.gcred.length + (extraGcred[pref] || 0) < MAX_GCRED) extraGcred[pref] = (extraGcred[pref] || 0) + 1;
+        renderForm(true);
+    }
+    function removerGcred(pref, idx) {
+        if (!rasc) return;
+        ['codigo', 'p'].forEach(c => { const e = el('pf-' + pref + '-gcred-' + idx + '-' + c); if (e) e.value = ''; });
+        rasc = lerForm();   // a linha em branco nao volta
+        extraGcred[pref] = 0;
+        marcado = null;
+        renderForm(true);
+    }
+
     function iniciar() {
         if (!PC) return;
         const area = el('fis-nfe-produtos');
@@ -374,8 +612,12 @@
             if (!b) return;
             if (b.hasAttribute('data-pf-editar')) editar(b.getAttribute('data-pf-editar'));
             else if (b.hasAttribute('data-pf-excluir')) excluir(b.getAttribute('data-pf-excluir'));
+            else if (b.hasAttribute('data-pf-uf-remover')) removerUf(b.getAttribute('data-pf-uf-remover'));
             else if (b.getAttribute('data-pf-acao') === 'salvar') salvar();
             else if (b.getAttribute('data-pf-acao') === 'fechar') fechar();
+            else if (b.getAttribute('data-pf-acao') === 'add-uf') adicionarUf();
+            else if (b.getAttribute('data-pf-acao') === 'add-gcred') adicionarGcred(b.getAttribute('data-pf-bloco'));
+            else if (b.getAttribute('data-pf-acao') === 'rem-gcred') removerGcred(b.getAttribute('data-pf-bloco'), b.getAttribute('data-pf-idx'));
         });
         const form = el('pf-form');
         const mudou = ev => {
@@ -384,10 +626,14 @@
             if (ev.target.classList && ev.target.classList.contains('sf-busca')) return;   // digitando na busca: o valor so muda ao escolher
             marcado = null;
             rasc = lerForm();
-            if (ev.type === 'change' && ESTRUTURAIS.includes(ev.target.id)) {
-                const id = ev.target.id;
-                renderForm();
-                const e = el(id + '-busca') || el(id); if (e) e.focus();
+            const id = ev.target.id;
+            if (ev.type === 'change' && (id === 'pf-unidade' || id === 'pf-unidade-trib')) {
+                // o fator de conversao so existe com unidade tributavel diferente: remonta so quando isso muda (sem tirar o foco de quem esta digitando)
+                if (!!el('pf-fator-trib') !== mostraFator(rasc)) renderForm(true); else atualizarStatus();
+            } else if (ev.type === 'change' && ehEstrutural(id)) {
+                renderForm(true);
+                // o seletor fiscal abre a lista ao receber o foco (e taparia o botao Salvar): devolve o foco sem abrir a lista
+                if (el(id + '-busca')) { if (SF && SF.focar) SF.focar(id); } else { const e = el(id); if (e) e.focus(); }
             } else if (ev.type === 'change' && ev.target.id === 'pf-ibs-cst') {
                 // o cClassTrib oferecido depende do CST do IBS/CBS: remonta a lista (o codigo ja escolhido nao e trocado)
                 if (SF && el('pf-cclasstrib-box')) SF.montar(el('pf-cclasstrib-box'), specCclass(rasc.ibscbs_cst, rasc.cclasstrib));

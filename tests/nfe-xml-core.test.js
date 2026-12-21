@@ -8,54 +8,7 @@ const N = require('../js/nota-pedido-core.js');
 const P = require('../js/produtos-fiscais-core.js');
 const { validar } = require('../servidor/nfe-xsd');
 
-// ---------- assinatura FICTICIA (so respeita o XSD; mesma ideia de tests/nfe-xsd.test.js) ----------
-function comAssinatura(xml, chave) {
-    const ass = '<Signature xmlns="http://www.w3.org/2000/09/xmldsig#"><SignedInfo>'
-        + '<CanonicalizationMethod Algorithm="http://www.w3.org/TR/2001/REC-xml-c14n-20010315"/>'
-        + '<SignatureMethod Algorithm="http://www.w3.org/2000/09/xmldsig#rsa-sha1"/>'
-        + '<Reference URI="#NFe' + chave + '"><Transforms>'
-        + '<Transform Algorithm="http://www.w3.org/2000/09/xmldsig#enveloped-signature"/>'
-        + '<Transform Algorithm="http://www.w3.org/TR/2001/REC-xml-c14n-20010315"/></Transforms>'
-        + '<DigestMethod Algorithm="http://www.w3.org/2000/09/xmldsig#sha1"/><DigestValue>' + Buffer.alloc(20, 1).toString('base64') + '</DigestValue></Reference>'
-        + '</SignedInfo><SignatureValue>' + Buffer.alloc(128, 2).toString('base64') + '</SignatureValue>'
-        + '<KeyInfo><X509Data><X509Certificate>' + Buffer.alloc(300, 3).toString('base64') + '</X509Certificate></X509Data></KeyInfo></Signature>';
-    return '<?xml version="1.0" encoding="UTF-8"?>' + xml.replace('</infNFe></NFe>', '</infNFe>' + ass + '</NFe>');
-}
-async function noXsd(xml, chave) {
-    const r = await validar(comAssinatura(xml, chave), 'nfe');
-    assert.deepStrictEqual(r.erros, []);
-    assert.strictEqual(r.ok, true);
-}
-
-// ---------- fixtures (valores de teste, nao sao recomendacao fiscal) ----------
-const base = (extra) => Object.assign({
-    id: 'cortina', tipo: 'cortina', nome: 'Cortina sob medida', descricao: 'Cortina', unidade: 'UN', ncm: '63039200', origem: '0',
-    cfop_interno: '5102', cfop_externo: '6102', icms_cod: '102', pis_cst: '49', cofins_cst: '49', cativ_sn: '01'
-}, extra);
-const estadoCom = (regime, ...itens) => {
-    const todos = { itens: itens.map(P.normalizarItem) };
-    return { itens: todos.itens.map(i => i.usa_produto ? i : P.conferir(i, 'teste', new Date('2026-12-17T10:00:00Z'), todos, regime)) };
-};
-const TRIB = { ind_pres: '1', p_cbs: '0,9', p_ibs_uf: '0,1', p_ibs_mun: '0' };
-const empresa = (regime, item, extra) => Object.assign({
-    cnpj: '11222333000181', razao_social: 'Cortinas LTDA', nome_fantasia: 'Cortinas', cep: '01001000', logradouro: 'Rua A', numero: '10', bairro: 'Centro',
-    cidade: 'Sao Paulo', uf: 'SP', municipio_ibge: '3550308', inscricao_estadual: '123456789012', regime,
-    nfe: { natureza_operacao: 'Venda de mercadoria', emite: true, trib: TRIB }, produtos_fiscais: estadoCom(regime, item)
-}, extra);
-const DEST = { nome: 'Maria da Silva', doc: '529.982.247-25', ie: '', cep: '01001-000', rua: 'Rua B', numero: '5', complemento: '', bairro: 'Centro', cidade: 'Sao Paulo', uf: 'SP', ibge: '3550308' };
-const amb = (nome, valor) => ({ amb: nome, largura: 2, altura: 2.5, tecidos: [{ total_material: valor }] });
-const PEDIDO = { id: 7, valor: 4500, maoObra: 600, desconto_valor: 500, ambientes: [amb('Sala', 1000), amb('Quarto', 3000)], itens: [{ materialId: 'm1', nome: 'Trilho', quantidade: 1, unidade: 'un', subtotal: 400 }] };
-const DH = new Date('2026-12-17T13:00:00Z');   // 2026-12-17T09:58:00-03:00
-
-function gerar(emp, extra) {
-    const dest = (extra && extra.destinatario) || DEST;
-    const montagem = N.montar({ pedido: (extra && extra.pedido) || PEDIDO, empresa: emp, destinatario: dest });
-    const r = X.montar(Object.assign({
-        montagem, destinatario: dest, pedidoId: 7, empresa: emp, numero: 12, serie: 1, cnf: '40123456', dhEmi: DH, ambiente: 'homologacao',
-        pagamento: { tPag: '01' }, frete: { modFrete: '9' }, versao: '1.0.0'
-    }, extra));
-    return { montagem, r };
-}
+const { comAssinatura, noXsd, base, estadoCom, TRIB, empresa, DEST, amb, PEDIDO, DH, gerar } = require('./nfe-xsd-ajuda.js');
 const val = (xml, tg) => { const m = new RegExp('<' + tg + '>([^<]*)</' + tg + '>').exec(xml); return m ? m[1] : null; };
 const todos = (xml, tg) => Array.from(xml.matchAll(new RegExp('<' + tg + '>([^<]*)</' + tg + '>', 'g')), m => m[1]);
 
@@ -190,9 +143,16 @@ test('idDest 1/2 pela UF e CFOP interno/externo; indIEDest 9 sem IE, 1 com IE, 2
     assert.ok(!/<dest>.*<IE>/.test(interno.slice(interno.indexOf('<dest>'), interno.indexOf('</dest>') + 7)));
 
     const sc = Object.assign({}, DEST, { uf: 'SC', ibge: '4205407', cep: '88010-000', cidade: 'Florianopolis' });
-    const g = gerar(emp, { destinatario: sc });
+    // consumidor final nao contribuinte em outra UF exige DIFAL (Task 5): sem ele o item vira erro
+    const semDifal = gerar(emp, { destinatario: sc }).r;
+    assert.strictEqual(semDifal.ok, false);
+    assert.ok(semDifal.erros.some(m => /informe o DIFAL para a UF de destino SC/.test(m)), JSON.stringify(semDifal.erros));
+    const comDifal = base();
+    Object.assign(comDifal.icms, { p_icms_uf_dest: '17', p_icms_inter: '12', difal_base: 'unica' });
+    const g = gerar(empresa('simples', comDifal), { destinatario: sc });
     const ext = g.r.xml;
     assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros));
+    assert.ok(/<ICMSUFDest><vBCUFDest>[\d.]+<\/vBCUFDest><pICMSUFDest>17\.0000<\/pICMSUFDest><pICMSInter>12\.00<\/pICMSInter>/.test(ext), ext);
     assert.strictEqual(val(ext, 'idDest'), '2');
     assert.strictEqual(todos(ext, 'CFOP')[0], '6102');
     await noXsd(ext, g.r.chave);
@@ -384,7 +344,7 @@ test('bloqueios do montar e parametros invalidos viram erros, sem XML', () => {
     assert.strictEqual(X.montar({}).ok, false);
 });
 
-test('pagamento: indPag e xPag (Outros) e 90 sem pagamento passam no XSD; ICMS nao suportado vira erro', async () => {
+test('pagamento: indPag e xPag (Outros) e 90 sem pagamento passam no XSD; ICMS incompleto vira erro', async () => {
     const emp = empresa('simples', base());
     const a = gerar(emp, { pagamento: { tPag: '99', xPag: 'Permuta', indPag: '1' } });
     assert.strictEqual(a.r.ok, true, JSON.stringify(a.r.erros));
@@ -393,9 +353,17 @@ test('pagamento: indPag e xPag (Outros) e 90 sem pagamento passam no XSD; ICMS n
     const b = gerar(emp, { pagamento: { tPag: '90' } });
     assert.ok(b.r.xml.includes('<tPag>90</tPag><vPag>0.00</vPag>'));
     await noXsd(b.r.xml, b.r.chave);
-    const c = gerar(empresa('normal', base({ icms_cod: '02', ibscbs_cst: '000', cclasstrib: '000001' })));
+    // ICMS02 (monofasico) agora e gerado; se o adRemICMS sumir depois da conferencia o calculo recusa e a nota nao sai
+    const monofasico = base({ icms_cod: '02', ibscbs_cst: '000', cclasstrib: '000001' });
+    monofasico.icms.ad_rem = '1,2';
+    const empN = empresa('normal', monofasico);
+    const d = gerar(empN);
+    assert.strictEqual(d.r.ok, true, JSON.stringify(d.r.erros));
+    assert.ok(d.r.xml.includes('<ICMS02>'));
+    empN.produtos_fiscais.itens[0].icms.ad_rem = '';
+    const c = gerar(empN);
     assert.strictEqual(c.r.ok, false);
-    assert.ok(c.r.erros.some(m => /ICMS 02/.test(m)));
+    assert.ok(c.r.erros.some(m => /^Produto fiscal "Cortina": ICMS/.test(m)), JSON.stringify(c.r.erros));
 });
 
 test('IE ISENTO do emitente segue o XSD (emit/IE aceita ISENTO)', async () => {
@@ -504,12 +472,140 @@ test('tPag: os do sistema continuam; 20-24 e 91 existem na tabela mas bloqueiam 
     assert.ok(gerar(emp, { pagamento: { tPag: '06' } }).r.erros.some(m => /escolha uma opção/.test(m)));
 });
 
-test('PIS/COFINS CST oficial ainda nao gerado (50 a 98): mensagem clara, nao "invalido"', () => {
+test('PIS/COFINS CST 50 a 98 saem como Outr; erro do calculo sai com o nome do produto', async () => {
     const g = gerar(empresa('simples', base({ pis_cst: '50', cofins_cst: '70' })));
-    assert.strictEqual(g.r.ok, false);
-    const pis = g.r.erros.find(e => /PIS CST 50/.test(e));
-    const cof = g.r.erros.find(e => /COFINS CST 70/.test(e));
-    assert.ok(/ — .+ ainda não é gerado pelo sistema\.$/.test(pis), pis);
-    assert.ok(/ainda não é gerado pelo sistema\.$/.test(cof), cof);
-    assert.ok(!g.r.erros.some(e => /inválido/.test(e)));
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros));
+    assert.ok(g.r.xml.includes('<PISOutr><CST>50</CST>') && g.r.xml.includes('<COFINSOutr><CST>70</CST>'));
+    await noXsd(g.r.xml, g.r.chave);
+    // erro do calculo (aqui o CST sumiu depois da conferencia) sai com o nome do produto
+    const emp = empresa('simples', base());
+    emp.produtos_fiscais.itens[0].pis.cst = '10';
+    const ruim = gerar(emp);
+    assert.strictEqual(ruim.r.ok, false);
+    assert.ok(ruim.r.erros.some(e => /^Produto fiscal "Cortina": o CST 10 do PIS não tem grupo conhecido\.$/.test(e)), JSON.stringify(ruim.r.erros));
+});
+
+// ---------- Task 8: ICMSTot e vNF ----------
+const NCc = require('../js/nfe-calculo-core.js');
+// o cadastro/montagem do pedido ainda bloqueia ST (some na Task 9): o calculo do item entra pronto em linhas[].calculo
+function montarComCalculo(emp, calcular, arg) {
+    const montagem = gerar(emp).montagem;
+    const l = montagem.linhas[0];
+    const op = NCc.operacao({ ufEmit: 'SP', ufDest: 'SP', ie: DEST.ie });
+    const calc = calcular(l, op);
+    assert.deepStrictEqual(calc.erros, []);
+    montagem.linhas[0] = Object.assign({}, l, { calculo: calc });
+    return X.montar(Object.assign({ montagem, destinatario: DEST, pedidoId: 7, empresa: emp, numero: 12, serie: 1, cnf: '40123456', dhEmi: DH, ambiente: 'homologacao',
+        pagamento: { tPag: '01' }, frete: { modFrete: '9' }, versao: '1.0.0' }, arg));
+}
+
+test('ICMSTot: soma real dos itens (ICMS10 com ST e IPI), vNF pela fórmula oficial e vPag = vNF; passa no XSD', async () => {
+    const emp = empresa('normal', base({ icms_cod: '00', icms_aliq: '18', ibscbs_cst: '000', cclasstrib: '000001' }));
+    const r = montarComCalculo(emp, (l, op) => {
+        const prodST = Object.assign({}, l.produto, { icms: { cod: '10', mod_bc: '3', p_icms: '18', mod_bc_st: '4', p_mva_st: '40', p_icms_st: '18', p_fcp_st: '2' },
+            ipi: { usa: true, cst: '50', enq: '999', tipo: 'aliq', aliq: '10' } });
+        return NCc.calcularItem({ linha: l, produto: prodST, regime: 'normal', op, ufDest: 'SP' });
+    });
+    assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
+    const x = r.xml;
+    const tot = x.slice(x.indexOf('<ICMSTot>'), x.indexOf('</ICMSTot>'));
+    const c = tg => Math.round(Number(val(tot, tg)) * 100);
+    const dets = x.split('<det ').slice(1);
+    const somaDet = (grupo, tg) => dets.reduce((s, d) => { const m = new RegExp('<' + grupo + '>.*?</' + grupo + '>').exec(d); const v = m && new RegExp('<' + tg + '>([^<]*)</' + tg + '>').exec(m[0]); return s + (v ? Math.round(Number(v[1]) * 100) : 0); }, 0);
+    assert.ok(c('vBCST') > 0 && c('vST') > 0 && c('vFCPST') > 0 && c('vIPI') > 0);
+    assert.strictEqual(c('vBC'), somaDet('ICMS', 'vBC'));
+    assert.strictEqual(c('vICMS'), somaDet('ICMS', 'vICMS'));
+    assert.strictEqual(c('vBCST'), somaDet('ICMS', 'vBCST'));
+    assert.strictEqual(c('vST'), somaDet('ICMS', 'vICMSST'));
+    assert.strictEqual(c('vFCPST'), somaDet('ICMS', 'vFCPST'));
+    assert.strictEqual(c('vIPI'), somaDet('IPI', 'vIPI'));
+    assert.strictEqual(c('vNF'), c('vProd') - c('vDesc') + c('vST') + c('vFCPST') + c('vFrete') + c('vSeg') + c('vOutro') + c('vIPI'));
+    assert.strictEqual(val(x.slice(x.indexOf('<pag>')), 'vPag'), val(tot, 'vNF'));
+    assert.ok(!/vFCPUFDest|qBCMono/.test(tot), tot);
+    await noXsd(x, r.chave);
+});
+
+test('guarda: o ICMSTot sempre confere com os det; total inconsistente vira erro interno e não sai XML', () => {
+    const ok = gerar(empresa('simples', base()));
+    assert.strictEqual(ok.r.ok, true);
+    const dets = ok.r.xml.split('<det ').slice(1).map(d => '<det ' + d);
+    const totOk = ok.r.xml.slice(ok.r.xml.indexOf('<ICMSTot>'), ok.r.xml.indexOf('</ICMSTot>') + 10);
+    assert.strictEqual(X.conferirTotais(dets, totOk), '');
+    // total com vICMS diferente da soma dos det
+    assert.strictEqual(X.conferirTotais(dets, totOk.replace(/<vICMS>[^<]*<\/vICMS>/, '<vICMS>1.00</vICMS>')), 'vICMS');
+    // calculo inconsistente injetado: somas diferem dos valores que o det emite
+    const emp = empresa('normal', base({ icms_cod: '00', icms_aliq: '18', ibscbs_cst: '000', cclasstrib: '000001' }));
+    const r = montarComCalculo(emp, (l, op) => {
+        const calc = NCc.calcularItem({ linha: l, produto: l.produto, regime: 'normal', op, ufDest: 'SP' });
+        calc.somas.vICMS += 100;
+        return calc;
+    });
+    assert.strictEqual(r.ok, false);
+    assert.ok(r.erros.includes('Erro interno: total da nota não confere com os itens (vICMS).'), JSON.stringify(r.erros));
+    assert.strictEqual(r.xml, undefined);
+});
+
+test('monofásico (CST 02, 15, 53, 61): totais do calculo ao XML, ICMSTot = soma dos det, passa no XSD', async () => {
+    const emp = empresa('normal', base({ icms_cod: '00', icms_aliq: '18', ibscbs_cst: '000', cclasstrib: '000001' }));
+    const montagem = gerar(emp).montagem;
+    const l0 = montagem.linhas[0];
+    const op = NCc.operacao({ ufEmit: 'SP', ufDest: 'SP', ie: DEST.ie });
+    const blocos = [{ cod: '02', ad_rem: '1,2' }, { cod: '15', ad_rem: '1,2', ad_rem_reten: '0,5', p_red_ad_rem: '10', mot_red_ad_rem: '1' },
+        { cod: '53', ad_rem: '1,2', p_dif_mono: '50' }, { cod: '61', ad_rem_ret: '0,5' }];
+    const calcs = blocos.map(b => {
+        const c = NCc.calcularItem({ linha: l0, produto: Object.assign({}, l0.produto, { icms: b }), regime: 'normal', op, ufDest: 'SP' });
+        assert.deepStrictEqual(c.erros, []);
+        return c;
+    });
+    montagem.linhas = calcs.map(c => Object.assign({}, l0, { calculo: c }));
+    const r = X.montar({ montagem, destinatario: DEST, pedidoId: 7, empresa: emp, numero: 12, serie: 1, cnf: '40123456', dhEmi: DH, ambiente: 'homologacao',
+        pagamento: { tPag: '01' }, frete: { modFrete: '9' }, versao: '1.0.0' });
+    assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
+    const x = r.xml;
+    const tot = x.slice(x.indexOf('<ICMSTot>'), x.indexOf('</ICMSTot>'));
+    const cents = s => Math.round(Number(s) * 100);
+    const somaDet = tg => x.split('<det ').slice(1).map(d => d.slice(0, d.indexOf('</det>'))).reduce((s, d) => s + todos(d, tg).reduce((a, v) => a + cents(v), 0), 0);
+    ['vICMSMono', 'vICMSMonoReten', 'vICMSMonoRet'].forEach(tg => {
+        assert.ok(somaDet(tg) > 0, tg);
+        assert.strictEqual(cents(val(tot, tg)), somaDet(tg), tg);
+    });
+    const q = tg => x.split('<det ').slice(1).map(d => d.slice(0, d.indexOf('</det>'))).reduce((s, d) => s + todos(d, tg).reduce((a, v) => a + Number(v), 0), 0);
+    ['qBCMono', 'qBCMonoReten', 'qBCMonoRet'].forEach(tg => assert.strictEqual(val(tot, tg), q(tg).toFixed(2), tg));
+    assert.ok(tot.includes('<qBCMono>') && tot.includes('<vICMSMonoRet>'), tot);
+    await noXsd(x, r.chave);
+    // a guarda cobre o monofasico: total adulterado vira erro
+    const dets = x.split('<det ').slice(1).map(d => '<det ' + d);
+    assert.strictEqual(X.conferirTotais(dets, tot.replace(/<vICMSMonoReten>[^<]*</, '<vICMSMonoReten>9.99<') + '</ICMSTot>'), 'vICMSMonoReten');
+});
+
+// ---------- Task 9: ST e DIFAL ponta a ponta (NotaPedidoCore.montar -> NfeXmlCore.montar -> XSD) ----------
+test('nota com ST (CST 10): passa no XSD e vNF = totais.vNF', async () => {
+    const it = base({ icms_cod: '10', icms_aliq: '18', ibscbs_cst: '000', cclasstrib: '000001' });
+    Object.assign(it.icms, { mod_bc: '3', mod_bc_st: '4', p_mva_st: '40', p_icms_st: '18' });
+    const g = gerar(empresa('normal', it));
+    assert.deepStrictEqual(g.montagem.bloqueios, []);
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros));
+    assert.ok(g.montagem.totais.vST > 0);
+    assert.strictEqual(g.r.xml.match(/<vNF>([0-9.]+)<\/vNF>/)[1], (g.montagem.totais.vNF / 100).toFixed(2));
+    await noXsd(g.r.xml, g.r.chave);
+});
+
+test('nota interestadual a consumidor com DIFAL: passa no XSD e vNF = totais.vNF', async () => {
+    const it = base();
+    it.icms_uf = { RJ: Object.assign({}, it.icms, { p_icms_uf_dest: '20', p_icms_inter: '12', difal_base: 'unica' }) };
+    const g = gerar(empresa('simples', it), { destinatario: Object.assign({}, DEST, { uf: 'RJ', ibge: '3304557' }) });
+    assert.deepStrictEqual(g.montagem.bloqueios, []);
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros));
+    assert.ok(g.montagem.totais.vICMSUFDest > 0);
+    assert.strictEqual(g.r.xml.match(/<vNF>([0-9.]+)<\/vNF>/)[1], (g.montagem.totais.vNF / 100).toFixed(2));
+    assert.ok(g.r.xml.includes('<ICMSUFDest>'));
+    await noXsd(g.r.xml, g.r.chave);
+});
+
+test('montar sem l.calculo (montagem feita a mao) vira erro, sem recalcular', () => {
+    const g = gerar(empresa('simples', base()));
+    const m = Object.assign({}, g.montagem, { linhas: g.montagem.linhas.map(l => Object.assign({}, l, { calculo: undefined })) });
+    const r = X.montar({ montagem: m, destinatario: DEST, empresa: empresa('simples', base()), numero: 12, serie: 1, cnf: '40123456', dhEmi: DH, pagamento: { tPag: '01' }, versao: '1' });
+    assert.strictEqual(r.ok, false);
+    assert.ok(r.erros.some(e => /sem o cálculo/.test(e)));
 });

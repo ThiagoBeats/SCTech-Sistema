@@ -6,6 +6,11 @@
 
     // tabelas oficiais (TabelasFiscaisCore): em Node vem por require; no navegador, do script tabelas-fiscais-core.js (resolvido na hora do uso)
     const TC = () => (typeof module !== 'undefined' && module.exports && typeof require === 'function' ? require('./tabelas-fiscais-core.js') : raiz.TabelasFiscaisCore);
+    // mapa de grupos da NF-e (NfeGruposCore): lista de campos do bloco de ICMS
+    const NG = () => {
+        if (typeof module !== 'undefined' && module.exports && typeof require === 'function') { try { return require('./nfe-grupos-core.js'); } catch (e) { return undefined; } }
+        return raiz.NfeGruposCore;
+    };
     const t = v => String(v == null ? '' : v).trim();
     const lista = (...pares) => pares.map(p => ({ v: p[0], l: p[1] }));
 
@@ -19,17 +24,67 @@
 
     const MSG_REGIME = 'Escolha o regime tributário em Dados fiscais da empresa.';
     const MSG_MATERIAL = 'Este material já está ligado a outro produto fiscal.';
-    const ICMS_CRED = ['101', '201'];
-    const ICMS_ALIQ = ['00', '10', '20', '51', '70', '90'];
-    const ICMS_RED = ['20', '70'];
-    const ST_CSOSN = ['201', '202', '203'];
-    const ST_CST = ['10', '30', '70'];
-    const IPI_ALIQ = ['00', '49', '50', '99'];
-
-    // campos que entram na assinatura (tudo, menos id/tipo/chave/nome/material_id/conferido)
+    // campos que entram na assinatura desde sempre (tudo, menos id/tipo/chave/nome/material_id/conferido); os valores saem dos blocos
+    // (icms_cod <- icms.cod, pis_aliq <- pis.cst === '03' ? pis.v_aliq_prod : pis.aliq ...). Nomes e ordem NAO mudam: a conferencia do contador depende deles.
     const CAMPOS_ASSINATURA = ['descricao', 'unidade', 'unidade_trib', 'ncm', 'cest', 'origem', 'cfop_interno', 'cfop_externo', 'icms_cod',
         'icms_aliq', 'icms_red_bc', 'cred_sn', 'ipi.usa', 'ipi.cst', 'ipi.enq', 'ipi.aliq', 'pis_cst', 'pis_aliq', 'cofins_cst', 'cofins_aliq',
         'ibscbs_cst', 'cclasstrib', 'cativ_sn', 'usa_produto'];
+
+    // campos novos do item e dos blocos: entram na assinatura SO quando preenchidos (booleano so quando true), nesta ordem fixa
+    const CAMPOS_ITEM_NOVOS = ['gtin', 'gtin_trib', 'cbarra', 'fator_trib', 'nve', 'extipi', 'ind_escala', 'cnpj_fab', 'inf_ad_prod'];
+    const CAMPOS_BLOCO_EXTRA = ['cbenef', 'p_icms_uf_dest', 'p_fcp_uf_dest', 'p_icms_inter', 'difal_base'];
+    const BLOCO_BOOL = ['ipi_na_base'];
+    // campos do bloco que a assinatura antiga ja cobria (so no bloco interno)
+    const BLOCO_LEGADO = ['cod', 'p_icms', 'p_red_bc', 'p_cred_sn'];
+    const IPI_NOVOS = ['tipo', 'v_unid', 'c_selo', 'q_selo', 'cnpj_prod'];
+    const PISCOF_NOVOS = ['tipo', 'excluir_icms', 'st.usa', 'st.tipo', 'st.aliq', 'st.v_aliq_prod', 'st.ind_soma'];
+
+    // --- modelo dos blocos de ICMS ---
+    // ordem: cod, campos do mapa de grupos (NfeGruposCore.CAMPOS_BLOCO), cbenef, DIFAL, ipi_na_base, gcred
+    function camposDoBlocoTexto() {
+        const g = NG();
+        if (!g || !Array.isArray(g.CAMPOS_BLOCO)) throw new Error('NfeGruposCore não carregado: inclua js/nfe-grupos-core.js antes de produtos-fiscais-core.js.');
+        const doMapa = g.CAMPOS_BLOCO.map(c => c.campo);
+        return ['cod'].concat(doMapa.filter(k => k !== 'cod' && !CAMPOS_BLOCO_EXTRA.includes(k)), CAMPOS_BLOCO_EXTRA);
+    }
+    function blocoVazio() {
+        const b = {};
+        camposDoBlocoTexto().forEach(k => { b[k] = ''; });
+        BLOCO_BOOL.forEach(k => { b[k] = false; });
+        b.gcred = [];
+        return b;
+    }
+    function normalizarBloco(x) {
+        x = x && typeof x === 'object' ? x : {};
+        const b = blocoVazio();
+        Object.keys(b).forEach(k => {
+            if (BLOCO_BOOL.includes(k)) b[k] = x[k] === true;
+            else if (k === 'gcred') b.gcred = (Array.isArray(x.gcred) ? x.gcred : []).filter(g => g && typeof g === 'object').map(g => ({ codigo: t(g.codigo), p: t(g.p) })).slice(0, 4);
+            else b[k] = t(x[k]);
+        });
+        return b;
+    }
+    function normalizarIpi(x) {
+        x = x && typeof x === 'object' ? x : {};
+        const o = { usa: x.usa === true };
+        ['cst', 'enq', 'tipo', 'aliq', 'v_unid', 'c_selo', 'q_selo', 'cnpj_prod'].forEach(k => { o[k] = t(x[k]); });
+        return o;
+    }
+    function normalizarPisCofins(x, cst, aliq) {
+        const n = x && typeof x === 'object' ? x : null;
+        const o = { cst: '', tipo: '', aliq: '', v_aliq_prod: '', excluir_icms: false, st: { usa: false, tipo: '', aliq: '', v_aliq_prod: '', ind_soma: '' } };
+        if (n) {
+            ['cst', 'tipo', 'aliq', 'v_aliq_prod'].forEach(k => { o[k] = t(n[k]); });
+            o.excluir_icms = n.excluir_icms === true;
+            const st = n.st && typeof n.st === 'object' ? n.st : {};
+            o.st = { usa: st.usa === true, tipo: t(st.tipo), aliq: t(st.aliq), v_aliq_prod: t(st.v_aliq_prod), ind_soma: t(st.ind_soma) };
+        } else {
+            // item antigo (campos planos): CST 03 e valor por unidade, os demais sao percentual
+            o.cst = t(cst);
+            if (o.cst === '03') o.v_aliq_prod = t(aliq); else o.aliq = t(aliq);
+        }
+        return o;
+    }
 
     // --- modelos de persiana ---
     function chaveModelo(s) {
@@ -52,15 +107,24 @@
     // --- normalizacao ---
     function normalizarItem(x) {
         x = x && typeof x === 'object' ? x : {};
-        const ipi = x.ipi && typeof x.ipi === 'object' ? x.ipi : {};
         const c = x.conferido && typeof x.conferido === 'object' ? x.conferido : null;
         const out = {};
-        ['id', 'tipo', 'chave', 'nome', 'descricao', 'unidade', 'unidade_trib', 'ncm', 'cest', 'origem', 'cfop_interno', 'cfop_externo',
-            'icms_cod', 'icms_aliq', 'icms_red_bc', 'cred_sn'].forEach(k => { out[k] = t(x[k]); });
+        ['id', 'tipo', 'chave', 'nome', 'descricao', 'unidade', 'unidade_trib', 'ncm', 'cest', 'origem', 'cfop_interno', 'cfop_externo'].forEach(k => { out[k] = t(x[k]); });
         // NCM, CEST e CFOP: pontos e espacos saem (6303.92.00 vira 63039200), para a assinatura da conferencia valer pelo codigo
         ['ncm', 'cest', 'cfop_interno', 'cfop_externo'].forEach(k => { out[k] = out[k].replace(/[.\s]/g, ''); });
-        out.ipi = { usa: ipi.usa === true, cst: t(ipi.cst), enq: t(ipi.enq), aliq: t(ipi.aliq) };
-        ['pis_cst', 'pis_aliq', 'cofins_cst', 'cofins_aliq', 'ibscbs_cst', 'cclasstrib', 'cativ_sn', 'usa_produto', 'material_id'].forEach(k => { out[k] = t(x[k]); });
+        CAMPOS_ITEM_NOVOS.filter(k => k !== 'nve').forEach(k => { out[k] = t(x[k]); });
+        out.nve = (Array.isArray(x.nve) ? x.nve : []).map(t).filter(v => v !== '').slice(0, 8);
+        // blocos: item novo traz icms/ipi/pis/cofins; item antigo (campos planos) e migrado aqui
+        if (x.icms && typeof x.icms === 'object') out.icms = normalizarBloco(x.icms);
+        else out.icms = Object.assign(blocoVazio(), { cod: t(x.icms_cod), p_icms: t(x.icms_aliq), p_red_bc: t(x.icms_red_bc), p_cred_sn: t(x.cred_sn) });
+        out.icms_inter = normalizarBloco(x.icms_inter);
+        out.icms_uf = {};
+        const ufs = x.icms_uf && typeof x.icms_uf === 'object' ? x.icms_uf : {};
+        Object.keys(ufs).sort().forEach(uf => { if (/^[A-Z]{2}$/.test(uf) && ufs[uf] && typeof ufs[uf] === 'object') out.icms_uf[uf] = normalizarBloco(ufs[uf]); });
+        out.ipi = normalizarIpi(x.ipi);
+        out.pis = normalizarPisCofins(x.pis, x.pis_cst, x.pis_aliq);
+        out.cofins = normalizarPisCofins(x.cofins, x.cofins_cst, x.cofins_aliq);
+        ['ibscbs_cst', 'cclasstrib', 'cativ_sn', 'usa_produto', 'material_id'].forEach(k => { out[k] = t(x[k]); });
         out.conferido = c ? { por: t(c.por), em: t(c.em), assinatura: t(c.assinatura) } : null;
         return out;
     }
@@ -103,23 +167,33 @@
     function porcento(v) { const n = numeroAliq(v); return !Number.isNaN(n) && n <= 100; }
     function naTabela(tab, v) { return tab.some(o => o.v === v); }
 
-    function temST(item, regime) {
-        const tab = tabelaIcms(regime);
-        const c = t(item && item.icms_cod);
-        return tab === 'csosn' ? ST_CSOSN.includes(c) : tab === 'cst' ? ST_CST.includes(c) : false;
+    // blocos de ICMS que o item usa: o interno sempre; o interestadual e os por UF so quando tem algum campo preenchido
+    function blocoUsado(b) {
+        if (!b) return false;
+        return Object.keys(b).some(k => (k === 'gcred' ? b.gcred.some(g => g && (t(g.codigo) !== '' || t(g.p) !== '')) : k === 'ipi_na_base' ? b[k] === true : t(b[k]) !== ''));
+    }
+    function blocosDoItem(i) {
+        const out = [{ secao: 'ICMS', campo: 'icms', b: i.icms, interno: true }];
+        if (blocoUsado(i.icms_inter)) out.push({ secao: 'ICMS interestadual', campo: 'icms_inter', b: i.icms_inter, interno: false });
+        Object.keys(i.icms_uf || {}).sort().forEach(uf => { if (blocoUsado(i.icms_uf[uf])) out.push({ secao: 'ICMS para ' + uf, campo: 'icms_uf.' + uf, b: i.icms_uf[uf], interno: false }); });
+        return out;
     }
 
     // tabelas oficiais que o regime usa (a tela e as paginas de nota carregam estas antes de conferir produtos)
     function tabelasDoRegime(regime) {
-        const tab = tabelaIcms(regime);
-        return ['ncm', 'cest', 'cfop', 'origem'].concat(tab ? [tab === 'csosn' ? 'csosn' : 'cst_icms'] : [], ['cst_ipi', 'cst_pis_cofins', 'cst_ibscbs', 'cclasstrib']);
+        return ['ncm', 'cest', 'cfop', 'origem', 'cst_icms', 'csosn', 'mod_bc', 'mod_bc_st', 'mot_des_icms', 'cst_ipi', 'cst_pis_cofins', 'cst_ibscbs', 'cclasstrib'];
     }
     // tabelas que ESTE item precisa para validar (so as dos campos que a validacao consulta)
     function tabelasDoItem(i, regime) {
         const n = ['ncm', 'cfop', 'origem'];
+        const mais = nome => { if (!n.includes(nome)) n.push(nome); };
         if (i.cest !== '') n.push('cest');
         const tab = tabelaIcms(regime);
-        if (tab && t(i.icms_cod) !== '') n.push(tab === 'csosn' ? 'csosn' : 'cst_icms');
+        const blocos = blocosDoItem(i);
+        if (tab && blocos.some(x => t(x.b.cod) !== '')) mais(tab === 'csosn' ? 'csosn' : 'cst_icms');
+        if (blocos.some(x => t(x.b.mod_bc) !== '')) mais('mod_bc');
+        if (blocos.some(x => t(x.b.mod_bc_st) !== '')) mais('mod_bc_st');
+        if (blocos.some(x => t(x.b.mot_des) !== '' || t(x.b.mot_des_st) !== '')) mais('mot_des_icms');
         if (i.ipi && i.ipi.usa) n.push('cst_ipi');
         n.push('cst_pis_cofins');
         if (t(i.ibscbs_cst) !== '' || t(i.cclasstrib) !== '') n.push('cst_ibscbs', 'cclasstrib');
@@ -134,117 +208,361 @@
         return out;
     }
 
-    function pendenciasProprias(i, estado, regime, op) {
-        const faltam = tabelasFaltando(tabelasDoItem(i, regime));
-        if (faltam.length) return faltam;
-        const c = TC();
-        const data = op && op.data ? op.data : undefined;
-        const vc = (nome, cod, campo) => c.validarCodigo(nome, cod, { campo, data });
-        const p = [];
-        const d = t(i.descricao);
-        if (d.length < 1 || d.length > 120) p.push('Descrição na nota deve ter de 1 a 120 caracteres.');
-        if (t(i.unidade).length < 1 || t(i.unidade).length > 6) p.push('Unidade comercial deve ter de 1 a 6 caracteres.');
-        if (t(i.unidade_trib).length > 6) p.push('Unidade tributável deve ter no máximo 6 caracteres.');
-        if (!/^\d{8}$/.test(t(i.ncm))) p.push('NCM deve ter 8 dígitos.');
-        else { const m = vc('ncm', i.ncm, 'NCM'); if (m) p.push(m); }
-        if (t(i.cest) !== '') {
-            if (!/^\d{7}$/.test(t(i.cest))) p.push('CEST deve ter 7 dígitos (ou ficar vazio).');
-            else { const m = vc('cest', i.cest, 'CEST'); if (m) p.push(m); }
+    // --- frases dos campos do bloco de ICMS ("informe <frase>.") ---
+    const GENERO_F = ['Modalidade', 'Margem', 'Alíquota', 'Base', 'Fórmula', 'UF'];
+    const FRASE_CAMPO = {
+        p_cred_sn: 'a alíquota de crédito do Simples Nacional (pCredSN)',
+        p_icms_proprio_st: 'o ICMS próprio usado para deduzir do ST (alíquota)',
+        ind_deduz_des: 'o indicador de dedução da desoneração (indDeduzDeson)'
+    };
+    // campos cuja tag do XML e calculada (o contador informa so a taxa ou a escolha): a frase nao cita a tag
+    const SEM_TAG = ['p_mva', 'v_pauta', 'v_pauta_st', 'p_icms_proprio_st', 'p_des', 'base_des', 'formula_des', 'p_des_st', 'formula_des_st', 'grupo_especial'];
+    function fraseCampo(cp) {
+        if (FRASE_CAMPO[cp.campo]) return FRASE_CAMPO[cp.campo];
+        const r = cp.rotulo;
+        const minus = /^[A-ZÀ-Ý][a-zà-ÿ]/.test(r) ? r.charAt(0).toLowerCase() + r.slice(1) : r;
+        let txt = (GENERO_F.includes(r.split(' ')[0]) ? 'a ' : 'o ') + minus;
+        if (cp.tag && !SEM_TAG.includes(cp.campo)) txt += ' (' + cp.tag + ')';
+        return txt;
+    }
+    const CBENEF = /^([!-ÿ]{8}|[!-ÿ]{10}|SEM CBENEF)$/;
+    const CBENEF_RBC = /^([!-ÿ]{8}|[!-ÿ]{10})$/;
+
+    // IPI legado (item migrado): CST de IPITrib, `tipo` vazio e aliquota preenchida vale como 'aliq' (sem gravar o tipo no item)
+    function ipiTipo(ipi) {
+        const tp = t(ipi && ipi.tipo);
+        if (tp !== '') return tp;
+        return ipi && t(ipi.aliq) !== '' ? 'aliq' : '';
+    }
+
+    // valida os campos de UM bloco de ICMS; add(codigo, campo, mensagem)
+    function validarBlocoIcms(add, c, data, tab, blocoDoItem) {
+        const { secao, campo: pre, b, interno } = blocoDoItem;
+        const G = NG();
+        const cstOuCsosn = tab === 'csosn' ? 'CSOSN' : 'CST';
+        const cod = t(b.cod);
+        const msg = txt => secao + ': ' + txt;
+        if (cod === '') {
+            if (interno) add('campo_obrigatorio', pre + '.cod', 'Escolha o ' + cstOuCsosn + ' do ICMS.');
+            else add('campo_obrigatorio', pre + '.cod', msg('escolha o ' + cstOuCsosn + ' do ICMS.'));
+            return;
         }
-        if (t(i.origem) === '') p.push('Escolha a origem da mercadoria.');
-        else { const m = vc('origem', i.origem, 'Origem da mercadoria'); if (m) p.push(m); }
+        const nomeTab = tab === 'csosn' ? 'csosn' : 'cst_icms';
+        const mc = c.validarCodigo(nomeTab, cod, { campo: cstOuCsosn + ' do ICMS' + (interno ? '' : secao.replace(/^ICMS/, '')), data });
+        if (mc) {
+            // o codigo existe na tabela do outro regime: avisa qual tabela o regime atual pede
+            const outra = tab === 'csosn' ? 'cst_icms' : 'csosn';
+            const naOutra = !!(c.obter && c.obter(outra, cod));
+            add(c.obter(nomeTab, cod) ? 'codigo_fora_de_vigencia' : 'codigo_inexistente', pre + '.cod', naOutra ? mc + ' (o regime pede ' + cstOuCsosn + ')' : mc);
+            return;
+        }
+        const esp = t(b.grupo_especial);
+        let grupo = null;
+        if (esp !== '' && esp !== 'part' && esp !== 'st_repasse') {
+            add('formato', pre + '.grupo_especial', msg('o grupo especial escolhido não existe.'));
+        } else {
+            grupo = G.grupoDoCodigo(cod, tab, esp);
+            if (esp === 'part' && !grupo) add('formato', pre + '.grupo_especial', msg('a partilha (ICMSPart) só existe nos CST 10, 20 e 90.'));
+            else if (esp === 'st_repasse' && !grupo) add('formato', pre + '.grupo_especial', msg('o ICMS ST de repasse (ICMSST) só existe nos CST 41 e 60.'));
+        }
+        if (grupo) {
+            const addGeral = add;
+            const ditos = new Set();
+            add = (codigo, caminho, texto) => { ditos.add(caminho); addGeral(codigo, caminho, texto); };
+            const nos = G.nos(grupo);
+            const campos = G.camposDoBloco(grupo, b);
+            const noDe = cp => (cp.tag ? nos.find(n => n.tag === cp.tag) : null);
+            const cheio = cp => t(b[cp.campo]) !== '';
+            // conjuntos "tudo ou nada" em uso: algum campo de entrada preenchido (conta tambem para os conjuntos externos)
+            const emUso = new Set();
+            campos.forEach(cp => { const n = noDe(cp); if (n && cheio(cp)) n.conj.forEach(id => emUso.add(id)); });
+            campos.forEach(cp => {
+                const n = noDe(cp);
+                const ref = fraseCampo(cp);
+                const caminho = pre + '.' + cp.campo;
+                if (!cheio(cp)) {
+                    const maisInterno = n && n.conj.length ? n.conj[n.conj.length - 1] : null;
+                    if (maisInterno) {
+                        if (emUso.has(maisInterno) && (n.min === 1 || cp.dependeDe)) {
+                            const outro = campos.find(o => cheio(o) && noDe(o) && noDe(o).conj.includes(maisInterno));
+                            if (outro) add('conjunto_incompleto', caminho, msg(fraseCampo(outro) + ' exige ' + ref + '; preencha os dois ou deixe os dois em branco.'));
+                            else add('campo_obrigatorio', caminho, msg('informe ' + ref + '.'));
+                        }
+                    } else if (cp.obrigatorio) add('campo_obrigatorio', caminho, msg('informe ' + ref + '.'));
+                    return;
+                }
+                const v = t(b[cp.campo]);
+                if (cp.tipo === 'pct' || cp.tipo === 'money') {
+                    const num = numeroAliq(v);
+                    if (Number.isNaN(num) || (cp.tipo === 'pct' && num > 100)) {
+                        add('formato', caminho, msg(ref + (cp.tipo === 'pct' ? ' deve ser um número de 0 a 100.' : ' deve ser um valor em reais, zero ou maior.')));
+                    } else if (n && n.opc && num === 0) add('zero_nao_permitido', caminho, msg(ref + ' não pode ser 0; deixe em branco se não se aplica.'));
+                } else if (cp.tipo === 'enum' || cp.tipo === 'uf') {
+                    const valores = n && n.enum && n.enum.length ? n.enum : G.opcoes(cp.enum, grupo).map(o => o.v);
+                    if (!valores.includes(v)) {
+                        if (cp.campo === 'mot_des') add('formato', caminho, msg('motivo da desoneração ' + v + ' não é aceito no ' + cstOuCsosn + ' ' + cod + '.'));
+                        else if (cp.campo === 'mot_des_st') add('formato', caminho, msg('motivo da desoneração do ST ' + v + ' não é aceito no ' + cstOuCsosn + ' ' + cod + '.'));
+                        else add('formato', caminho, msg(ref + ' tem um valor inválido para o ' + cstOuCsosn + ' ' + cod + '.'));
+                    }
+                } else if (cp.campo === 'cbenef_rbc' && !CBENEF_RBC.test(v)) {
+                    add('formato', caminho, msg(ref + ' deve ter 8 ou 10 caracteres.'));
+                }
+            });
+            // o que o calculo da nota exige (mesmos predicados do NfeGruposCore): sem isto o produto apareceria como conferido e a emissão seria bloqueada
+            const falta = campo => {
+                const cp = G.CAMPOS_BLOCO.find(x => x.campo === campo);
+                const cam = pre + '.' + campo;
+                if (cp && t(b[campo]) === '' && !ditos.has(cam)) add('campo_obrigatorio', cam, msg('informe ' + fraseCampo(cp) + '.'));
+            };
+            if (G.usaProprio(grupo, b)) { falta('mod_bc'); falta('p_icms'); }
+            if (G.usaST(grupo, b)) { falta('mod_bc_st'); falta('p_icms_st'); }
+            if (G.usaMono(grupo, b)) falta('ad_rem');
+            if (t(b.base_des) === 'reduzida' && campos.some(x => x.campo === 'base_des') && !G.usaProprio(grupo, b)) {
+                add('formato', pre + '.base_des', msg("a base 'parte reduzida' da desoneração exige um grupo com base de cálculo do ICMS próprio; escolha 'valor da operação' ou preencha a modalidade e a alíquota do ICMS."));
+            }
+            [['p_des', 'formula_des', 'a desoneração'], ['p_des_st', 'formula_des_st', 'a desoneração do ST']].forEach(([p, f, nome]) => {
+                if (t(b[f]) === 'dentro' && campos.some(x => x.campo === p) && numeroAliq(b[p]) >= 100) add('formato', pre + '.' + p, msg(nome + ' por dentro exige percentual menor que 100.'));
+            });
+            add = addGeral;
+        }
+
+        // campos do bloco que nao vem do mapa do grupo
+        if (t(b.cbenef) !== '' && !CBENEF.test(t(b.cbenef))) add('formato', pre + '.cbenef', msg('o código de benefício fiscal (cBenef) deve ter 8 ou 10 caracteres, ou ser SEM CBENEF.'));
+        const noDifal = tag => G.nos('ICMSUFDest').find(n => n.tag === tag);
+        const pctExtra = (campo, frase, tag) => {
+            const opc = !!(noDifal(tag) && noDifal(tag).opc);
+            if (t(b[campo]) === '') return;
+            const num = numeroAliq(b[campo]);
+            if (Number.isNaN(num) || num > 100) add('formato', pre + '.' + campo, msg(frase + ' deve ser um número de 0 a 100.'));
+            else if (opc && num === 0) add('zero_nao_permitido', pre + '.' + campo, msg(frase + ' não pode ser 0; deixe em branco se não se aplica.'));
+        };
+        // DIFAL: os três campos do cálculo andam juntos (o cálculo da nota exige os três)
+        const difalExige = [['p_icms_uf_dest', 'a alíquota interna da UF de destino (pICMSUFDest)'], ['p_icms_inter', 'a alíquota interestadual (pICMSInter)'], ['difal_base', 'a base de cálculo do DIFAL (única ou dupla)']];
+        if (difalExige.some(([k]) => t(b[k]) !== '') || t(b.p_fcp_uf_dest) !== '') {
+            difalExige.forEach(([k, f]) => { if (t(b[k]) === '') add('campo_obrigatorio', pre + '.' + k, msg('DIFAL: informe ' + f + '; preencha os três campos do DIFAL ou deixe todos em branco.')); });
+        }
+        pctExtra('p_icms_uf_dest', 'o percentual do ICMS da UF de destino (pICMSUFDest)', 'pICMSUFDest');
+        pctExtra('p_fcp_uf_dest', 'o percentual do FCP da UF de destino (pFCPUFDest)', 'pFCPUFDest');
+        if (t(b.p_icms_inter) !== '') {
+            const num = numeroAliq(b.p_icms_inter);
+            const aceitos = G.opcoes('p_icms_inter').map(o => String(Number(o.v)));
+            if (!aceitos.some(a => Number(a) === num)) add('formato', pre + '.p_icms_inter', msg('a alíquota interestadual (pICMSInter) deve ser ' + aceitos.join(', ').replace(/, (\d+)$/, ' ou $1') + '.'));
+        }
+        if (t(b.difal_base) !== '' && !['unica', 'dupla'].includes(t(b.difal_base))) add('formato', pre + '.difal_base', msg('a base de cálculo do DIFAL deve ser única ou dupla.'));
+        (b.gcred || []).forEach((g, k) => {
+            const cd = t(g.codigo), pc = t(g.p);
+            if (cd === '' && pc === '') return;
+            const cam = pre + '.gcred.' + k;
+            if (cd === '') add('conjunto_incompleto', cam, msg('o percentual do crédito presumido (pCredPresumido) exige o código do crédito presumido (cCredPresumido); preencha os dois ou deixe os dois em branco.'));
+            else if (cd.length !== 8 && cd.length !== 10) add('formato', cam, msg('o código do crédito presumido (cCredPresumido) deve ter 8 ou 10 caracteres.'));
+            if (pc === '') { if (cd !== '') add('conjunto_incompleto', cam, msg('o código do crédito presumido (cCredPresumido) exige o percentual do crédito presumido (pCredPresumido); preencha os dois ou deixe os dois em branco.')); }
+            else { const num = numeroAliq(pc); if (Number.isNaN(num) || num > 100) add('formato', cam, msg('o percentual do crédito presumido (pCredPresumido) deve ser um número de 0 a 100.')); }
+        });
+    }
+
+    // detalhe estruturado das pendencias proprias do item (sem a regra de "usar a classificacao de")
+    function detalheProprio(i, estado, regime, op) {
+        const faltam = tabelasFaltando(tabelasDoItem(i, regime));
+        if (faltam.length) return faltam.map(m => ({ codigo: 'tabela_ausente', campo: '', mensagem: m }));
+        const c = TC();
+        const G = NG();
+        const data = op && op.data ? op.data : undefined;
+        const p = [];
+        const add = (codigo, campo, mensagem) => p.push({ codigo, campo, mensagem });
+        // confere um codigo de tabela; devolve true se achou problema
+        const vc = (nome, cod, campo, rotulo) => {
+            const m = c.validarCodigo(nome, cod, { campo: rotulo, data });
+            if (!m) return false;
+            add(c.obter(nome, cod) ? 'codigo_fora_de_vigencia' : 'codigo_inexistente', campo, m);
+            return true;
+        };
+        const d = t(i.descricao);
+        if (d.length < 1 || d.length > 120) add('formato', 'descricao', 'Descrição na nota deve ter de 1 a 120 caracteres.');
+        if (t(i.unidade).length < 1 || t(i.unidade).length > 6) add('formato', 'unidade', 'Unidade comercial deve ter de 1 a 6 caracteres.');
+        if (t(i.unidade_trib).length > 6) add('formato', 'unidade_trib', 'Unidade tributável deve ter no máximo 6 caracteres.');
+        if (!/^\d{8}$/.test(t(i.ncm))) add('formato', 'ncm', 'NCM deve ter 8 dígitos.');
+        else vc('ncm', i.ncm, 'ncm', 'NCM');
+        if (t(i.cest) !== '') {
+            if (!/^\d{7}$/.test(t(i.cest))) add('formato', 'cest', 'CEST deve ter 7 dígitos (ou ficar vazio).');
+            else vc('cest', i.cest, 'cest', 'CEST');
+        }
+        if (t(i.origem) === '') add('campo_obrigatorio', 'origem', 'Escolha a origem da mercadoria.');
+        else vc('origem', i.origem, 'origem', 'Origem da mercadoria');
         [['cfop_interno', '5', 'CFOP dentro do estado'], ['cfop_externo', '6', 'CFOP fora do estado']].forEach(([k, ini, rot]) => {
-            if (!new RegExp('^' + ini + '\\d{3}$').test(t(i[k]))) p.push(rot + ' deve ter 4 dígitos e começar com ' + ini + '.');
-            else { const m = vc('cfop', i[k], rot); if (m) p.push(m); }
+            if (!new RegExp('^' + ini + '\\d{3}$').test(t(i[k]))) add('formato', k, rot + ' deve ter 4 dígitos e começar com ' + ini + '.');
+            else vc('cfop', i[k], k, rot);
         });
 
-        // ICMS
-        const tab = tabelaIcms(regime);
-        const cod = t(i.icms_cod);
-        if (!tab) p.push(MSG_REGIME);
-        else if (cod === '') p.push(tab === 'csosn' ? 'Escolha o CSOSN do ICMS.' : 'Escolha o CST do ICMS.');
-        else {
-            const m = vc(tab === 'csosn' ? 'csosn' : 'cst_icms', cod, tab === 'csosn' ? 'CSOSN do ICMS' : 'CST do ICMS');
-            if (m) {
-                // o codigo existe na tabela do outro regime: avisa qual tabela o regime atual pede
-                const outra = tab === 'csosn' ? 'cst_icms' : 'csosn';
-                const naOutra = !!(c.obter && c.obter(outra, cod));
-                p.push(naOutra ? m + ' (o regime pede ' + (tab === 'csosn' ? 'CSOSN' : 'CST') + ')' : m);
-            } else if (tab === 'csosn') {
-                if (ICMS_CRED.includes(cod) && !porcento(i.cred_sn)) p.push('Informe o % de crédito do Simples (0 a 100).');
-            } else {
-                if (ICMS_ALIQ.includes(cod) && !porcento(i.icms_aliq)) p.push('Informe o % de ICMS (0 a 100).');
-                if (ICMS_RED.includes(cod) && !porcento(i.icms_red_bc)) p.push('Informe o % de redução da base de cálculo (0 a 100).');
-            }
+        // det/prod: unidade tributavel, GTIN, NVE, EX TIPI, escala relevante
+        const ut = t(i.unidade_trib), un = t(i.unidade);
+        if (t(i.fator_trib) !== '') {
+            const f = numeroAliq(i.fator_trib);
+            if (Number.isNaN(f) || f <= 0) add('fator_trib', 'fator_trib', 'O fator de conversão da unidade tributável deve ser um número maior que 0.');
+        } else if (ut !== '' && ut !== un) {
+            add('fator_trib', 'fator_trib', 'Informe o fator de conversão da unidade tributável (quantas ' + ut + ' há em 1 ' + un + ').');
         }
+        [['gtin', 'GTIN'], ['gtin_trib', 'GTIN da unidade tributável']].forEach(([k, rot]) => {
+            if (t(i[k]) !== '' && !/^(\d{8}|\d{12,14})$/.test(t(i[k]))) add('formato', k, rot + ' deve ter 8, 12, 13 ou 14 dígitos.');
+        });
+        if (t(i.cbarra) !== '' && (t(i.cbarra).length < 3 || t(i.cbarra).length > 30)) add('formato', 'cbarra', 'Código de barras próprio deve ter de 3 a 30 caracteres.');
+        i.nve.forEach((v, k) => { if (!/^[A-Z]{2}\d{4}$/.test(v)) add('formato', 'nve.' + k, 'NVE ' + v + ' deve ter 2 letras maiúsculas e 4 números (ex.: AA0001).'); });
+        if (t(i.extipi) !== '' && !/^\d{2,3}$/.test(t(i.extipi))) add('formato', 'extipi', 'EX da TIPI deve ter 2 ou 3 dígitos.');
+        if (t(i.ind_escala) !== '' && !['S', 'N'].includes(t(i.ind_escala))) add('formato', 'ind_escala', 'Indicador de escala relevante deve ser S ou N.');
+        if (t(i.cnpj_fab) !== '' && !/^\d{14}$/.test(t(i.cnpj_fab))) add('formato', 'cnpj_fab', 'CNPJ do fabricante deve ter 14 dígitos.');
+        if ((t(i.ind_escala) !== '' || t(i.cnpj_fab) !== '') && t(i.cest) === '') add('campo_obrigatorio', 'cest', 'CEST: informe o CEST para usar indicador de escala e CNPJ do fabricante.');
+        if (t(i.inf_ad_prod).length > 500) add('formato', 'inf_ad_prod', 'Informações adicionais do produto devem ter no máximo 500 caracteres.');
+
+        // ICMS (interno, interestadual e por UF)
+        const tab = tabelaIcms(regime);
+        if (!tab) add('regime', 'icms.cod', MSG_REGIME);
+        else blocosDoItem(i).forEach(bl => validarBlocoIcms(add, c, data, tab, bl));
 
         // IPI
         if (i.ipi && i.ipi.usa) {
-            if (t(i.ipi.cst) === '') p.push('Escolha o CST do IPI.');
-            else { const m = vc('cst_ipi', i.ipi.cst, 'CST do IPI'); if (m) p.push(m); }
-            if (!/^\d{3}$/.test(t(i.ipi.enq))) p.push('Código de enquadramento do IPI deve ter 3 dígitos.');
-            if (IPI_ALIQ.includes(t(i.ipi.cst)) && !porcento(i.ipi.aliq)) p.push('Informe o % de IPI (0 a 100).');
+            const ip = i.ipi;
+            const cst = t(ip.cst);
+            const trib = G.nos('IPITrib')[0];
+            if (cst === '') add('campo_obrigatorio', 'ipi.cst', 'Escolha o CST do IPI.');
+            else if (!vc('cst_ipi', cst, 'ipi.cst', 'CST do IPI') && trib && trib.enum.includes(cst)) {
+                const tipo = ipiTipo(ip);
+                if (tipo === '') add('campo_obrigatorio', 'ipi.tipo', 'IPI: escolha se o IPI é por alíquota ou por unidade (tipo).');
+                else if (tipo !== 'aliq' && tipo !== 'unid') add('formato', 'ipi.tipo', 'IPI: o tipo deve ser alíquota ou unidade.');
+                else if (tipo === 'aliq') {
+                    if (t(ip.aliq) === '') add('campo_obrigatorio', 'ipi.aliq', 'IPI: informe o percentual do IPI (pIPI).');
+                    else if (!porcento(ip.aliq)) add('formato', 'ipi.aliq', 'IPI: o percentual do IPI (pIPI) deve ser um número de 0 a 100.');
+                } else if (t(ip.v_unid) === '') add('campo_obrigatorio', 'ipi.v_unid', 'IPI: informe o valor do IPI por unidade (vUnid).');
+                else if (Number.isNaN(numeroAliq(ip.v_unid))) add('formato', 'ipi.v_unid', 'IPI: o valor do IPI por unidade (vUnid) deve ser um valor em reais, zero ou maior.');
+            }
+            if (!/^\d{3}$/.test(t(ip.enq))) add('formato', 'ipi.enq', 'Código de enquadramento do IPI deve ter 3 dígitos.');
+            if (t(ip.c_selo).length > 60) add('formato', 'ipi.c_selo', 'IPI: o código do selo de controle (cSelo) deve ter no máximo 60 caracteres.');
+            if (t(ip.q_selo) !== '' && !/^\d{1,12}$/.test(t(ip.q_selo))) add('formato', 'ipi.q_selo', 'IPI: a quantidade de selo de controle (qSelo) deve ter de 1 a 12 dígitos.');
+            if (t(ip.cnpj_prod) !== '' && !/^\d{14}$/.test(t(ip.cnpj_prod))) add('formato', 'ipi.cnpj_prod', 'IPI: o CNPJ do produtor (CNPJProd) deve ter 14 dígitos.');
         }
 
-        // PIS e COFINS
-        [['PIS', i.pis_cst, i.pis_aliq], ['COFINS', i.cofins_cst, i.cofins_aliq]].forEach(([nome, cst, aliq]) => {
-            const cs = t(cst);
-            if (cs === '') { p.push('Escolha o CST do ' + nome + '.'); return; }
-            const m = vc('cst_pis_cofins', cs, 'CST do ' + nome);
-            if (m) { p.push(m); return; }
-            if (cs === '01' || cs === '02') { if (!porcento(aliq)) p.push('Informe o % de ' + nome + ' (0 a 100).'); }
-            else if (cs === '03') { const n = numeroAliq(aliq); if (Number.isNaN(n)) p.push('Informe o valor em R$ por unidade do ' + nome + '.'); }
+        // PIS e COFINS: 01/02 usam a aliquota, 03 o valor por unidade; os CST de Outr (49 a 99) exigem `tipo`
+        [['PIS', 'pis', i.pis], ['COFINS', 'cofins', i.cofins]].forEach(([nome, chave, bl]) => {
+            const cs = t(bl.cst);
+            if (cs === '') { add('campo_obrigatorio', chave + '.cst', 'Escolha o CST do ' + nome + '.'); return; }
+            if (vc('cst_pis_cofins', cs, chave + '.cst', 'CST do ' + nome)) return;
+            const enumDe = g => { const n = G.nos(nome + g)[0]; return n && n.enum ? n.enum : []; };
+            let ramo = null;
+            if (enumDe('Aliq').includes(cs)) ramo = 'aliq';
+            else if (enumDe('Qtde').includes(cs)) ramo = 'qtde';
+            else if (enumDe('Outr').includes(cs)) {
+                const tp = t(bl.tipo);
+                if (tp === '') add('campo_obrigatorio', chave + '.tipo', nome + ': escolha alíquota ou valor por unidade (tipo).');
+                else if (tp !== 'aliq' && tp !== 'qtde') add('formato', chave + '.tipo', nome + ': o tipo deve ser alíquota ou valor por unidade.');
+                else ramo = tp;
+            }
+            const pPct = 'p' + nome;
+            if (ramo === 'aliq') {
+                if (t(bl.aliq) === '') add('campo_obrigatorio', chave + '.aliq', nome + ': informe o percentual de ' + nome + ' (' + pPct + ').');
+                else if (!porcento(bl.aliq)) add('formato', chave + '.aliq', nome + ': o percentual de ' + nome + ' (' + pPct + ') deve ser um número de 0 a 100.');
+            } else if (ramo === 'qtde') {
+                if (t(bl.v_aliq_prod) === '') add('campo_obrigatorio', chave + '.v_aliq_prod', nome + ': informe o valor do ' + nome + ' em R$ por unidade (vAliqProd).');
+                else if (Number.isNaN(numeroAliq(bl.v_aliq_prod))) add('formato', chave + '.v_aliq_prod', nome + ': o valor do ' + nome + ' em R$ por unidade (vAliqProd) deve ser um valor em reais, zero ou maior.');
+            }
+            if (bl.st && bl.st.usa) {
+                const st = bl.st, sec = nome + ' ST';
+                if (t(st.tipo) === '') add('campo_obrigatorio', chave + '.st.tipo', sec + ': escolha alíquota ou valor por unidade (tipo).');
+                else if (t(st.tipo) !== 'aliq' && t(st.tipo) !== 'qtde') add('formato', chave + '.st.tipo', sec + ': o tipo deve ser alíquota ou valor por unidade.');
+                else if (t(st.tipo) === 'aliq') {
+                    if (t(st.aliq) === '') add('campo_obrigatorio', chave + '.st.aliq', sec + ': informe o percentual de ' + nome + ' (' + pPct + ').');
+                    else if (!porcento(st.aliq)) add('formato', chave + '.st.aliq', sec + ': o percentual de ' + nome + ' (' + pPct + ') deve ser um número de 0 a 100.');
+                } else if (t(st.v_aliq_prod) === '') add('campo_obrigatorio', chave + '.st.v_aliq_prod', sec + ': informe o valor do ' + nome + ' em R$ por unidade (vAliqProd).');
+                else if (Number.isNaN(numeroAliq(st.v_aliq_prod))) add('formato', chave + '.st.v_aliq_prod', sec + ': o valor do ' + nome + ' em R$ por unidade (vAliqProd) deve ser um valor em reais, zero ou maior.');
+                if (t(st.ind_soma) !== '' && !['0', '1'].includes(t(st.ind_soma))) add('formato', chave + '.st.ind_soma', sec + ': o indicador de soma do ' + nome + ' ST deve ser 0 ou 1.');
+            }
         });
 
         // IBS/CBS
         const ic = t(i.ibscbs_cst), cc = t(i.cclasstrib);
         if (ic !== '' || cc !== '') {
             const okIc = /^\d{3}$/.test(ic), okCc = /^\d{6}$/.test(cc);
-            if (!okIc) p.push('CST do IBS/CBS deve ter 3 dígitos (preencha os dois campos ou nenhum).');
-            if (!okCc) p.push('cClassTrib deve ter 6 dígitos (preencha os dois campos ou nenhum).');
-            let mIc = null;
-            if (okIc) { mIc = vc('cst_ibscbs', ic, 'CST do IBS/CBS'); if (mIc) p.push(mIc); }
+            if (!okIc) add(ic === '' ? 'conjunto_incompleto' : 'formato', 'ibscbs_cst', 'CST do IBS/CBS deve ter 3 dígitos (preencha os dois campos ou nenhum).');
+            if (!okCc) add(cc === '' ? 'conjunto_incompleto' : 'formato', 'cclasstrib', 'cClassTrib deve ter 6 dígitos (preencha os dois campos ou nenhum).');
+            let mIc = false;
+            if (okIc) mIc = vc('cst_ibscbs', ic, 'ibscbs_cst', 'CST do IBS/CBS');
             if (okCc) {
-                const mCc = vc('cclasstrib', cc, 'cClassTrib');
-                if (mCc) p.push(mCc);
-                else if (okIc && !mIc) {
+                const mCc = vc('cclasstrib', cc, 'cclasstrib', 'cClassTrib');
+                if (!mCc && okIc && !mIc) {
                     const ct = c.obter('cclasstrib', cc);
-                    if (ct && t(ct.cst) !== ic) p.push('cClassTrib ' + cc + ' não pertence ao CST ' + ic + '.');
-                    else if (ct && !c.indAtivo(ct.ind_nfe)) p.push('cClassTrib ' + cc + ' não pode ser usado na NF-e.');
+                    if (ct && t(ct.cst) !== ic) add('cst_cclasstrib_incompativel', 'cclasstrib', 'cClassTrib ' + cc + ' não pertence ao CST ' + ic + '.');
+                    else if (ct && !c.indAtivo(ct.ind_nfe)) add('cclasstrib_fora_da_nfe', 'cclasstrib', 'cClassTrib ' + cc + ' não pode ser usado na NF-e.');
                 }
             }
         }
 
         // cAtivSN: o Simples Nacional (CRT 1 e 2) informa a atividade em cada item (NT 2026.005)
-        if ((t(regime) === 'simples' || t(regime) === 'simples_excesso') && !naTabela(CATIV_SN, t(i.cativ_sn))) p.push('Escolha o código de atividade do Simples Nacional (cAtivSN).');
-        else if (t(i.cativ_sn) !== '' && !naTabela(CATIV_SN, t(i.cativ_sn))) p.push('O código de atividade do Simples Nacional não está na tabela oficial.');
+        if ((t(regime) === 'simples' || t(regime) === 'simples_excesso') && !naTabela(CATIV_SN, t(i.cativ_sn))) add('campo_obrigatorio', 'cativ_sn', 'Escolha o código de atividade do Simples Nacional (cAtivSN).');
+        else if (t(i.cativ_sn) !== '' && !naTabela(CATIV_SN, t(i.cativ_sn))) add('formato', 'cativ_sn', 'O código de atividade do Simples Nacional não está na tabela oficial.');
 
         // material do avulso
         if (t(i.material_id) !== '') {
             const lst = estado && Array.isArray(estado.itens) ? estado.itens : [];
-            if (lst.some(o => o && o.id !== i.id && o.tipo === 'avulso' && t(o.material_id) === t(i.material_id))) p.push(MSG_MATERIAL);
+            if (lst.some(o => o && o.id !== i.id && o.tipo === 'avulso' && t(o.material_id) === t(i.material_id))) add('material', 'material_id', MSG_MATERIAL);
         }
         return p;
     }
 
-    function pendencias(item, estado, regime, op) {
+    // pendencias com codigo estruturado: { codigo, campo, mensagem }
+    function pendenciasDetalhe(item, estado, regime, op) {
         const i = normalizarItem(item);
         if (i.usa_produto !== '') {
-            if (i.usa_produto === i.id) return ['A persiana não pode usar a própria classificação.'];
+            const v = mensagem => [{ codigo: 'vinculo', campo: 'usa_produto', mensagem }];
+            if (i.usa_produto === i.id) return v('A persiana não pode usar a própria classificação.');
             const alvo = achar(estado, i.usa_produto);
-            if (!alvo) return ['O produto escolhido em "Usar a classificação de" não existe mais.'];
-            if (t(alvo.usa_produto) !== '') return ['O produto escolhido em "Usar a classificação de" também usa a classificação de outro produto.'];
+            if (!alvo) return v('O produto escolhido em "Usar a classificação de" não existe mais.');
+            if (t(alvo.usa_produto) !== '') return v('O produto escolhido em "Usar a classificação de" também usa a classificação de outro produto.');
             return [];
         }
-        return pendenciasProprias(i, estado, regime, op);
+        return detalheProprio(i, estado, regime, op);
+    }
+    function pendencias(item, estado, regime, op) {
+        return pendenciasDetalhe(item, estado, regime, op).map(x => x.mensagem);
     }
 
+    // valor de um campo legado lido do modelo em blocos
+    function valorLegado(i, k) {
+        switch (k) {
+            case 'icms_cod': return i.icms.cod;
+            case 'icms_aliq': return i.icms.p_icms;
+            case 'icms_red_bc': return i.icms.p_red_bc;
+            case 'cred_sn': return i.icms.p_cred_sn;
+            case 'pis_cst': return i.pis.cst;
+            case 'pis_aliq': return i.pis.cst === '03' ? i.pis.v_aliq_prod : i.pis.aliq;
+            case 'cofins_cst': return i.cofins.cst;
+            case 'cofins_aliq': return i.cofins.cst === '03' ? i.cofins.v_aliq_prod : i.cofins.aliq;
+            default: return k.startsWith('ipi.') ? i.ipi[k.slice(4)] : i[k];
+        }
+    }
+    // linhas dos campos novos: so valor preenchido (booleano so quando true)
+    function linhasNovas(i) {
+        const out = [];
+        const add = (nome, v) => {
+            if (v === true) out.push(nome + '=true');
+            else if (typeof v === 'string' && v !== '') out.push(nome + '=' + v);
+        };
+        CAMPOS_ITEM_NOVOS.forEach(k => { if (k === 'nve') { if (i.nve.length) out.push('nve=' + i.nve.join(',')); } else add(k, i[k]); });
+        const bloco = (pref, b, legado) => {
+            camposDoBlocoTexto().forEach(k => { if (!(legado && BLOCO_LEGADO.includes(k))) add(pref + '.' + k, b[k]); });
+            BLOCO_BOOL.forEach(k => add(pref + '.' + k, b[k]));
+            if (b.gcred.length) out.push(pref + '.gcred=' + b.gcred.map(g => g.codigo + ':' + g.p).join(','));
+        };
+        bloco('icms', i.icms, true);
+        bloco('icms_inter', i.icms_inter, false);
+        Object.keys(i.icms_uf).sort().forEach(uf => bloco('icms_uf.' + uf, i.icms_uf[uf], false));
+        IPI_NOVOS.forEach(k => add('ipi.' + k, i.ipi[k]));
+        [['pis', i.pis], ['cofins', i.cofins]].forEach(([n, b]) => {
+            PISCOF_NOVOS.forEach(k => { const v = k.startsWith('st.') ? b.st[k.slice(3)] : b[k]; add(n + '.' + k, v); });
+            // o valor que a assinatura antiga ignora (CST 03 usa v_aliq_prod; os demais, aliq)
+            add(n + (b.cst === '03' ? '.aliq' : '.v_aliq_prod'), b.cst === '03' ? b.aliq : b.v_aliq_prod);
+        });
+        return out;
+    }
     function assinatura(item) {
         const i = normalizarItem(item);
-        return CAMPOS_ASSINATURA.map(k => {
-            const v = k.startsWith('ipi.') ? i.ipi[k.slice(4)] : i[k];
-            return k + '=' + String(v);
-        }).join('|');
+        return CAMPOS_ASSINATURA.map(k => k + '=' + String(valorLegado(i, k))).concat(linhasNovas(i)).join('|');
     }
 
     // O regime exige cAtivSN no item (Simples e Simples com excesso de sublimite)?
@@ -332,8 +650,9 @@
         return r;
     }
 
-    const api = { exigeCativSn, faltaCativSn, MSG_FALTA_CATIV, CATIV_SN, tabelasDoRegime, tabelasFaltando, tabelasDoItem, chaveModelo, nomeModelo, modelosDasPersianas, normalizarItem, normalizarEstado,
-        sincronizar, tabelaIcms, temST, pendencias, assinatura, situacao, conferir, salvarItem, novoAvulso, excluir, ordenar,
+    const CODIGOS_TABELA = ['codigo_inexistente', 'codigo_fora_de_vigencia', 'cst_cclasstrib_incompativel', 'cclasstrib_fora_da_nfe'];
+    const api = { CODIGOS_TABELA, ipiTipo, pendenciasDetalhe, exigeCativSn, faltaCativSn, MSG_FALTA_CATIV, CATIV_SN, tabelasDoRegime, tabelasFaltando, tabelasDoItem, chaveModelo, nomeModelo, modelosDasPersianas, normalizarItem, normalizarEstado,
+        sincronizar, tabelaIcms, blocoVazio, pendencias, assinatura, situacao, conferir, salvarItem, novoAvulso, excluir, ordenar,
         produtoDoAmbiente, produtoDoMaterial, resumo };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     raiz.ProdutosFiscaisCore = api;

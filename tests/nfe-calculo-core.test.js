@@ -1,0 +1,467 @@
+'use strict';
+// Nucleo de calculo do ICMS (parte 2a): numeros conferidos a mao (op = 10000 centavos, qTrib = qCom = 1, salvo indicacao).
+const test = require('node:test');
+const assert = require('node:assert');
+require('./tabelas-fiscais-teste.js').registrarTabelasDeTeste();
+const C = require('../js/nfe-calculo-core.js');
+
+const calc = (bloco, grupo, extra) => C.calcularIcms(bloco, Object.assign({ grupo, origem: '0', op: 10000, qTrib: 1, qCom: 1, vIPI: 0 }, extra || {}));
+// confere os valores esperados (e que nao ha erro); `ausentes` lista tags que NAO podem existir
+function ok(r, esperado, ausentes) {
+    assert.deepStrictEqual(r.erros, []);
+    for (const k of Object.keys(esperado)) assert.strictEqual(r.valores[k], esperado[k], k);
+    for (const k of ausentes || []) assert.ok(!(k in r.valores), 'nao deveria ter ' + k);
+    return r;
+}
+
+test('valorOperacao: valor - desconto + frete + seguro + outros', () => {
+    assert.strictEqual(C.valorOperacao({ valor: 10000, frete: 500 }), 10500);
+    assert.strictEqual(C.valorOperacao({ valor: 10000, desconto: 1000, frete: 500, seguro: 200, outros: 300 }), 10000);
+    assert.strictEqual(C.valorOperacao({ valor: 10000 }), 10000);
+});
+
+test('ICMS00: modalidade 3, FCP sem vBCFCP, MVA, pauta e frete', () => {
+    ok(calc({ cod: '00', mod_bc: '3', p_icms: '18' }, 'ICMS00'), { orig: '0', CST: '00', modBC: '3', vBC: 10000, pICMS: 18, vICMS: 1800 }, ['pFCP', 'vFCP']);
+    ok(calc({ cod: '00', mod_bc: '3', p_icms: '18', p_fcp: '2' }, 'ICMS00'), { vBC: 10000, vICMS: 1800, pFCP: 2, vFCP: 200 }, ['vBCFCP']);
+    ok(calc({ cod: '00', mod_bc: '0', p_mva: '20', p_icms: '18' }, 'ICMS00'), { vBC: 12000, vICMS: 2160 });
+    ok(calc({ cod: '00', mod_bc: '1', v_pauta: '50,00', p_icms: '12' }, 'ICMS00', { qTrib: 3 }), { vBC: 15000, vICMS: 1800 });
+    ok(calc({ cod: '00', mod_bc: '3', p_icms: '18' }, 'ICMS00', { op: C.valorOperacao({ valor: 10000, frete: 500 }) }), { vBC: 10500, vICMS: 1890 });
+});
+
+test('ICMS20: redução da base e desoneração (fora/dentro, base operação/reduzida)', () => {
+    const base = { cod: '20', mod_bc: '3', p_red_bc: '50', p_icms: '18' };
+    ok(calc(base, 'ICMS20'), { pRedBC: 50, vBC: 5000, vICMS: 900 }, ['vICMSDeson']);
+    const des = (base_des, formula_des) => calc(Object.assign({ p_des: '12', mot_des: '9', base_des, formula_des }, base), 'ICMS20');
+    ok(des('operacao', 'fora'), { vICMSDeson: 1200, motDesICMS: '9', vICMS: 900 });
+    ok(des('reduzida', 'fora'), { vICMSDeson: 600, vICMS: 900 });
+    ok(des('operacao', 'dentro'), { vICMSDeson: 1364, vICMS: 900 });
+    ok(des('reduzida', 'dentro'), { vICMSDeson: 682, vICMS: 900 });
+});
+
+test('ICMS40: desoneração com e sem indDeduzDeson', () => {
+    const b = { cod: '40', p_des: '12', base_des: 'operacao', formula_des: 'fora', mot_des: '7' };
+    const com = ok(calc(Object.assign({ ind_deduz_des: '1' }, b), 'ICMS40'), { vICMSDeson: 1200, motDesICMS: '7', indDeduzDeson: '1' });
+    assert.strictEqual(com.extras.deduzDeson, true);
+    const sem = ok(calc(b, 'ICMS40'), { vICMSDeson: 1200, motDesICMS: '7' }, ['indDeduzDeson']);
+    assert.strictEqual(sem.extras.deduzDeson, false);
+    ok(calc({ cod: '41' }, 'ICMS40'), { orig: '0', CST: '41' }, ['vICMSDeson', 'motDesICMS']);
+});
+
+test('ICMS10: ST por MVA, FCP, FCP-ST e IPI', () => {
+    const b = { cod: '10', mod_bc: '3', p_icms: '18', mod_bc_st: '4', p_mva_st: '40', p_icms_st: '18' };
+    ok(calc(b, 'ICMS10'), { modBCST: '4', pMVAST: 40, vBCST: 14000, pICMSST: 18, vICMSST: 720 }, ['pFCPST', 'vBCFCP']);
+    ok(calc(Object.assign({ p_fcp_st: '2' }, b), 'ICMS10'), { vBCFCPST: 14000, pFCPST: 2, vFCPST: 280 });
+    ok(calc(Object.assign({ p_fcp: '1' }, b), 'ICMS10'), { vBCFCP: 10000, pFCP: 1, vFCP: 100 });
+    ok(calc(b, 'ICMS10', { vIPI: 1000 }), { vBC: 10000, vBCST: 15400, vICMSST: 972 });
+    ok(calc(Object.assign({ ipi_na_base: true }, b), 'ICMS10', { vIPI: 1000 }), { vBC: 11000, vICMS: 1980, vBCST: 15400, vICMSST: 792 });
+});
+
+test('ST: valor da operação, redução, MVA+redução, pauta, nunca negativo', () => {
+    const p = { cod: '10', mod_bc: '3', p_icms: '18' };
+    ok(calc(Object.assign({ mod_bc_st: '6', p_icms_st: '25' }, p), 'ICMS10'), { vBCST: 10000, vICMSST: 700 });
+    ok(calc(Object.assign({ mod_bc_st: '6', p_icms_st: '25', p_red_bc_st: '20' }, p), 'ICMS10'), { pRedBCST: 20, vBCST: 8000, vICMSST: 200 });
+    ok(calc(Object.assign({ mod_bc_st: '4', p_mva_st: '40', p_red_bc_st: '20', p_icms_st: '18' }, p), 'ICMS10'), { vBCST: 11200, vICMSST: 216 });
+    ok(calc(Object.assign({ mod_bc_st: '5', v_pauta_st: '120,00', p_icms_st: '18' }, p), 'ICMS10', { op: 20000, qTrib: 2 }), { vBC: 20000, vICMS: 3600, vBCST: 24000, vICMSST: 720 });
+    ok(calc(Object.assign({ mod_bc_st: '6', p_icms_st: '12' }, p), 'ICMS10'), { vBCST: 10000, vICMSST: 0 });
+});
+
+test('ICMS30 e SN201/SN202: ICMS próprio do ST vem de p_icms_proprio_st; SN201 tem crédito', () => {
+    const st = { mod_bc_st: '4', p_mva_st: '40', p_icms_st: '18', p_icms_proprio_st: '18' };
+    ok(calc(Object.assign({ cod: '30' }, st), 'ICMS30'), { vBCST: 14000, vICMSST: 720 }, ['vICMS', 'vBC']);
+    ok(calc(Object.assign({ cod: '201', p_cred_sn: '2.5' }, st), 'ICMSSN201'), { CSOSN: '201', vBCST: 14000, vICMSST: 720, pCredSN: 2.5, vCredICMSSN: 250 });
+    ok(calc(Object.assign({ cod: '202' }, st), 'ICMSSN202'), { vICMSST: 720 }, ['vCredICMSSN']);
+});
+
+test('ICMS51: diferimento, FCP diferido e bloco vazio', () => {
+    ok(calc({ cod: '51', mod_bc: '3', p_icms: '18', p_dif: '50' }, 'ICMS51'), { vBC: 10000, vICMSOp: 1800, pDif: 50, vICMSDif: 900, vICMS: 900 });
+    ok(calc({ cod: '51', mod_bc: '3', p_icms: '18', p_dif: '50', p_fcp: '2', p_fcp_dif: '50' }, 'ICMS51'), { vBCFCP: 10000, pFCP: 2, vFCP: 200, pFCPDif: 50, vFCPDif: 100, vFCPEfet: 100 });
+    const v = ok(calc({ cod: '51' }, 'ICMS51'), { orig: '0', CST: '51' });
+    assert.deepStrictEqual(Object.keys(v.valores).sort(), ['CST', 'orig']);
+});
+
+test('ICMS60: ST retida (por qCom), FCP retido e base efetiva', () => {
+    const b = { cod: '60', v_bc_st_ret_un: '40,00', p_st: '18', v_icms_substituto_un: '5,40', v_icms_st_ret_un: '7,20', p_fcp_st_ret: '2', p_red_bc_efet: '10', p_icms_efet: '18' };
+    ok(calc(b, 'ICMS60', { op: 30000, qCom: 3 }), { vBCSTRet: 12000, pST: 18, vICMSSubstituto: 1620, vICMSSTRet: 2160, vBCFCPSTRet: 12000, pFCPSTRet: 2, vFCPSTRet: 240, pRedBCEfet: 10, vBCEfet: 27000, pICMSEfet: 18, vICMSEfet: 4860 });
+    ok(calc({ cod: '60' }, 'ICMS60'), { orig: '0', CST: '60' }, ['vBCSTRet']);
+});
+
+test('Partilha (ICMSPart) e repasse (ICMSST)', () => {
+    const b = { cod: '10', mod_bc: '3', p_icms: '18', mod_bc_st: '4', p_mva_st: '40', p_icms_st: '18', grupo_especial: 'part', p_bc_op: '50', uf_st: 'SP' };
+    ok(calc(b, 'ICMSPart'), { vBCST: 14000, vICMSST: 720, pBCOp: 50, UFST: 'SP' });
+    const r = { cod: '60', grupo_especial: 'st_repasse', v_bc_st_ret_un: '40,00', p_st: '18', v_icms_substituto_un: '5,40', v_icms_st_ret_un: '7,20', v_bc_st_dest_un: '45,00', v_icms_st_dest_un: '8,10' };
+    ok(calc(r, 'ICMSST', { op: 30000, qCom: 3 }), { vBCSTRet: 12000, vICMSSTRet: 2160, vBCSTDest: 13500, vICMSSTDest: 2430 });
+});
+
+test('Monofásico: 02, 53, 15 e 61 (por qTrib)', () => {
+    ok(calc({ cod: '02', ad_rem: '1,2' }, 'ICMS02', { qTrib: 3 }), { qBCMono: 3, adRemICMS: 1.2, vICMSMono: 360 });
+    ok(calc({ cod: '53', ad_rem: '1,2', p_dif_mono: '50' }, 'ICMS53', { qTrib: 3 }), { qBCMono: 3, adRemICMS: 1.2, vICMSMonoOp: 360, pDif: 50, vICMSMonoDif: 180, vICMSMono: 180 });
+    ok(calc({ cod: '53' }, 'ICMS53'), { CST: '53' }, ['qBCMono', 'vICMSMono']);
+    ok(calc({ cod: '15', ad_rem: '1,2', ad_rem_reten: '0,5' }, 'ICMS15', { qTrib: 3 }), { vICMSMono: 360, qBCMonoReten: 3, adRemICMSReten: 0.5, vICMSMonoReten: 150 }, ['pRedAdRem']);
+    ok(calc({ cod: '15', ad_rem: '1,2', ad_rem_reten: '0,5', p_red_ad_rem: '10', mot_red_ad_rem: '1' }, 'ICMS15', { qTrib: 3 }), { vICMSMono: 360, pRedAdRem: 10, motRedAdRem: '1' });
+    ok(calc({ cod: '61', ad_rem_ret: '0,5' }, 'ICMS61', { qTrib: 3 }), { qBCMonoRet: 3, adRemICMSRet: 0.5, vICMSMonoRet: 150 });
+});
+
+test('Simples Nacional: 101, 900 e CSOSN sem valores', () => {
+    ok(calc({ cod: '101', p_cred_sn: '2.5' }, 'ICMSSN101'), { CSOSN: '101', pCredSN: 2.5, vCredICMSSN: 250 });
+    ok(calc({ cod: '900', mod_bc: '3', p_icms: '18', p_cred_sn: '2' }, 'ICMSSN900'), { vBC: 10000, vICMS: 1800, vCredICMSSN: 200 });
+    for (const cod of ['102', '103', '300', '400']) {
+        const r = ok(calc({ cod }, 'ICMSSN102'), { orig: '0', CSOSN: cod });
+        assert.deepStrictEqual(Object.keys(r.valores).sort(), ['CSOSN', 'orig']);
+    }
+    const r500 = ok(calc({ cod: '500' }, 'ICMSSN500'), { CSOSN: '500' });
+    assert.deepStrictEqual(Object.keys(r500.valores).sort(), ['CSOSN', 'orig']);
+});
+
+test('erros: o cálculo não inventa valores', () => {
+    const r = calc({ cod: '10', mod_bc: '3', p_icms: '18', mod_bc_st: '5', p_icms_st: '18' }, 'ICMS10');
+    assert.strictEqual(r.erros[0].codigo, 'campo_obrigatorio');
+    assert.strictEqual(r.erros[0].campo, 'v_pauta_st');
+    assert.ok(!('vBCST' in r.valores));
+    const s = calc({ cod: '00', mod_bc: '3' }, 'ICMS00');
+    assert.strictEqual(s.erros[0].campo, 'p_icms');
+    assert.ok(!('vBC' in s.valores));
+    const d = calc({ cod: '40', p_des: '12', mot_des: '7' }, 'ICMS40');
+    assert.deepStrictEqual(d.erros.map(e => e.campo).sort(), ['base_des', 'formula_des']);
+    const m = calc({ cod: '40', p_des: '12', base_des: 'operacao', formula_des: 'fora', mot_des: '12' }, 'ICMS40');
+    assert.strictEqual(m.erros[0].codigo, 'formato');
+    assert.strictEqual(m.erros[0].mensagem, 'ICMS: motivo da desoneração 12 não é aceito no CST 40.');
+});
+
+// ---------- Task 5: IPI, PIS/COFINS, DIFAL, operacao e item completo ----------
+const ctx5 = extra => Object.assign({ op: 10000, qTrib: 1, vICMS: 0 }, extra || {});
+const igual = (v, esperado) => { for (const k of Object.keys(esperado)) assert.strictEqual(v[k], esperado[k], k); };
+
+test('IPI: alíquota, unidade, não tributado, selo e enquadramento', () => {
+    let r = C.calcularIpi({ usa: true, cst: '50', enq: '999', tipo: 'aliq', aliq: '10' }, ctx5());
+    assert.deepStrictEqual(r.erros, []);
+    assert.strictEqual(r.grupo, 'IPITrib');
+    igual(r.valores, { CST: '50', vBC: 10000, pIPI: 10, vIPI: 1000, cEnq: '999' });
+    assert.ok(!('qUnid' in r.valores));
+    r = C.calcularIpi({ usa: true, cst: '50', enq: '999', tipo: 'unid', v_unid: '1,50' }, ctx5({ qTrib: 3 }));
+    assert.deepStrictEqual(r.erros, []);
+    igual(r.valores, { qUnid: 3, vUnid: 1.5, vIPI: 450 });
+    assert.ok(!('vBC' in r.valores));
+    r = C.calcularIpi({ usa: true, cst: '01', enq: '999' }, ctx5());
+    assert.deepStrictEqual(r.erros, []);
+    assert.strictEqual(r.grupo, 'IPINT');
+    assert.deepStrictEqual(Object.keys(r.valores).sort(), ['CST', 'cEnq']);
+    r = C.calcularIpi({ usa: true, cst: '50', enq: '999', tipo: 'aliq', aliq: '10', c_selo: 'AB1', q_selo: '12', cnpj_prod: '12345678000195' }, ctx5());
+    igual(r.valores, { cSelo: 'AB1', qSelo: '12', CNPJProd: '12345678000195' });
+    assert.strictEqual(C.calcularIpi({ usa: false, cst: '50' }, ctx5()), null);
+});
+
+test('IPI: item legado (tipo vazio, alíquota preenchida) vale como alíquota; sem dados vira erro', () => {
+    const r = C.calcularIpi({ usa: true, cst: '50', enq: '999', tipo: '', aliq: '5' }, ctx5());
+    assert.deepStrictEqual(r.erros, []);
+    igual(r.valores, { vBC: 10000, pIPI: 5, vIPI: 500 });
+    const e = C.calcularIpi({ usa: true, cst: '50', enq: '999', tipo: '', aliq: '' }, ctx5());
+    assert.strictEqual(e.erros[0].codigo, 'campo_obrigatorio');
+    assert.ok(!('vIPI' in e.valores));
+    assert.strictEqual(C.calcularIpi({ usa: true, cst: '', enq: '999' }, ctx5()).erros[0].campo, 'ipi.cst');
+});
+
+test('PIS/COFINS: alíquota, exclusão do ICMS da base', () => {
+    let r = C.calcularPisCofins('PIS', { cst: '01', aliq: '1,65' }, ctx5());
+    assert.deepStrictEqual(r.erros, []);
+    assert.strictEqual(r.grupo, 'PISAliq');
+    igual(r.valores, { CST: '01', vBC: 10000, pPIS: 1.65, vPIS: 165 });
+    r = C.calcularPisCofins('PIS', { cst: '01', aliq: '1,65', excluir_icms: true }, ctx5({ vICMS: 1800 }));
+    igual(r.valores, { vBC: 8200, vPIS: 135 });
+    r = C.calcularPisCofins('COFINS', { cst: '01', aliq: '7,6', excluir_icms: true }, ctx5({ vICMS: 1800 }));
+    assert.strictEqual(r.grupo, 'COFINSAliq');
+    igual(r.valores, { vBC: 8200, pCOFINS: 7.6, vCOFINS: 623 });
+    r = C.calcularPisCofins('COFINS', { cst: '01', aliq: '7,6' }, ctx5({ vICMS: 1800 }));
+    assert.strictEqual(r.valores.vCOFINS, 760);
+    // exclusão marcada sem o ICMS calculado: erro, nunca zero
+    r = C.calcularPisCofins('PIS', { cst: '01', aliq: '1,65', excluir_icms: true }, { op: 10000, qTrib: 1 });
+    assert.strictEqual(r.erros[0].codigo, 'entrada_ausente');
+    assert.ok(!('vPIS' in r.valores));
+});
+
+test('PIS/COFINS: quantidade, não tributado, Outr', () => {
+    let r = C.calcularPisCofins('PIS', { cst: '03', v_aliq_prod: '0,50' }, ctx5({ qTrib: 3 }));
+    assert.deepStrictEqual(r.erros, []);
+    assert.strictEqual(r.grupo, 'PISQtde');
+    igual(r.valores, { qBCProd: 3, vAliqProd: 0.5, vPIS: 150 });
+    for (const cst of ['04', '05', '06', '07', '08', '09']) {
+        r = C.calcularPisCofins('PIS', { cst }, ctx5());
+        assert.deepStrictEqual(r.erros, []);
+        assert.deepStrictEqual(r.valores, { CST: cst });
+    }
+    r = C.calcularPisCofins('PIS', { cst: '99', tipo: 'aliq', aliq: 1.65 }, ctx5());
+    assert.strictEqual(r.grupo, 'PISOutr');
+    igual(r.valores, { vBC: 10000, pPIS: 1.65, vPIS: 165 });
+    r = C.calcularPisCofins('PIS', { cst: '99', tipo: 'qtde', v_aliq_prod: '0,50' }, ctx5({ qTrib: 3 }));
+    igual(r.valores, { qBCProd: 3, vAliqProd: 0.5, vPIS: 150 });
+    assert.ok(!('vBC' in r.valores));
+    r = C.calcularPisCofins('PIS', { cst: '99' }, ctx5());
+    assert.strictEqual(r.erros[0].codigo, 'campo_obrigatorio');
+    assert.deepStrictEqual(r.valores, { CST: '99' });
+});
+
+test('PISST e COFINSST: alíquota, quantidade, soma e base zero', () => {
+    let r = C.calcularPisCofins('PIS', { cst: '01', aliq: '1,65', st: { usa: true, tipo: 'aliq', aliq: 1.65, ind_soma: '1' } }, ctx5());
+    assert.deepStrictEqual(r.erros, []);
+    igual(r.st.valores, { vBC: 10000, pPIS: 1.65, vPIS: 165, indSomaPISST: '1' });
+    r = C.calcularPisCofins('PIS', { cst: '01', aliq: '1,65', st: { usa: true, tipo: 'aliq', aliq: 1.65, ind_soma: '0' } }, ctx5());
+    assert.strictEqual(r.st.valores.indSomaPISST, '0');
+    r = C.calcularPisCofins('PIS', { cst: '01', aliq: '1,65', st: { usa: true, tipo: 'aliq', aliq: 1.65, ind_soma: '' } }, ctx5());
+    assert.ok(!('indSomaPISST' in r.st.valores));
+    r = C.calcularPisCofins('COFINS', { cst: '01', aliq: '7,6', st: { usa: true, tipo: 'qtde', v_aliq_prod: '0,50', ind_soma: '1' } }, ctx5({ qTrib: 3 }));
+    igual(r.st.valores, { qBCProd: 3, vAliqProd: 0.5, vCOFINS: 150, indSomaCOFINSST: '1' });
+    assert.ok(!('vBC' in r.st.valores));
+    r = C.calcularPisCofins('PIS', { cst: '01', aliq: '1,65', excluir_icms: true, st: { usa: true, tipo: 'aliq', aliq: 1.65 } }, ctx5({ vICMS: 10000 }));
+    assert.ok(r.erros.some(e => e.codigo === 'campo_obrigatorio' && /ST/.test(e.mensagem)), JSON.stringify(r.erros));
+    assert.ok(!('vPIS' in r.st.valores));
+});
+
+test('DIFAL: base única e dupla, FCP', () => {
+    const bl = Object.assign({ p_icms_uf_dest: 18, p_icms_inter: '12.00', difal_base: 'unica' });
+    let r = C.calcularDifal(bl, { op: 10000, vIPI: 0, ufDest: 'SP' });
+    assert.deepStrictEqual(r.erros, []);
+    igual(r.valores, { vBCUFDest: 10000, pICMSUFDest: 18, pICMSInter: '12.00', pICMSInterPart: 100, vICMSUFDest: 600, vICMSUFRemet: 0 });
+    assert.ok(!('vFCPUFDest' in r.valores));
+    r = C.calcularDifal(bl, { op: 10000, vIPI: 1000, ufDest: 'SP' });
+    igual(r.valores, { vBCUFDest: 11000, vICMSUFDest: 660 });
+    r = C.calcularDifal(Object.assign({}, bl, { p_fcp_uf_dest: 2 }), { op: 10000, vIPI: 0, ufDest: 'SP' });
+    igual(r.valores, { vBCFCPUFDest: 10000, pFCPUFDest: 2, vFCPUFDest: 200 });
+    r = C.calcularDifal(Object.assign({}, bl, { difal_base: 'dupla' }), { op: 10000, vIPI: 0, ufDest: 'SP' });
+    igual(r.valores, { vBCUFDest: 10732, vICMSUFDest: 732, pICMSInterPart: 100, vICMSUFRemet: 0 });
+    r = C.calcularDifal(Object.assign({}, bl, { difal_base: 'dupla', p_fcp_uf_dest: 2 }), { op: 10000, vIPI: 0, ufDest: 'SP' });
+    assert.strictEqual(r.valores.vFCPUFDest, 215);
+    r = C.calcularDifal({ p_icms_uf_dest: 18, p_icms_inter: '12', difal_base: 'unica' }, { op: 10000, vIPI: 0, ufDest: 'SP' });
+    assert.strictEqual(r.valores.pICMSInter, '12.00');
+    r = C.calcularDifal({ p_icms_uf_dest: 18, p_icms_inter: '10', difal_base: 'unica' }, { op: 10000, vIPI: 0, ufDest: 'SP' });
+    assert.strictEqual(r.erros[0].codigo, 'formato');
+});
+
+test('operacao, exigeDifal e escolherBloco', () => {
+    assert.deepStrictEqual(C.operacao({ ufEmit: 'SP', ufDest: 'SP', ie: '' }), { idDest: '1', indFinal: '1', indIEDest: '9' });
+    assert.deepStrictEqual(C.operacao({ ufEmit: 'SP', ufDest: 'RJ', ie: 'ISENTO' }), { idDest: '2', indFinal: '1', indIEDest: '2' });
+    assert.deepStrictEqual(C.operacao({ ufEmit: 'SP', ufDest: 'RJ', ie: 'Isento' }).indIEDest, '2');
+    assert.strictEqual(C.operacao({ ufEmit: 'SP', ufDest: 'RJ', ie: '123.456' }).indIEDest, '1');
+    assert.strictEqual(C.exigeDifal({ idDest: '2', indFinal: '1', indIEDest: '9' }), true);
+    assert.strictEqual(C.exigeDifal({ idDest: '2', indFinal: '1', indIEDest: '1' }), false);
+    assert.strictEqual(C.exigeDifal({ idDest: '1', indFinal: '1', indIEDest: '9' }), false);
+    const p = { icms: { cod: '00' }, icms_inter: { cod: '' }, icms_uf: { SP: { cod: '20' } } };
+    const inter = { idDest: '2', indFinal: '1', indIEDest: '9' }, interna = { idDest: '1', indFinal: '1', indIEDest: '9' };
+    assert.strictEqual(C.escolherBloco(p, inter, 'SP').origem, 'uf');
+    assert.strictEqual(C.escolherBloco(p, inter, 'SP').bloco.cod, '20');
+    assert.strictEqual(C.escolherBloco(p, inter, 'RJ').origem, 'interno');
+    const p2 = { icms: { cod: '00' }, icms_inter: { cod: '10' }, icms_uf: { SP: { cod: '20' } } };
+    assert.strictEqual(C.escolherBloco(p2, inter, 'RJ').origem, 'interestadual');
+    assert.strictEqual(C.escolherBloco(p2, inter, 'RJ').bloco.cod, '10');
+    assert.strictEqual(C.escolherBloco(p2, inter, 'SP').bloco.cod, '20');
+    assert.strictEqual(C.escolherBloco(p2, interna, 'SP').origem, 'interno');
+    assert.strictEqual(C.escolherBloco(p2, interna, 'SP').bloco.cod, '00');
+});
+
+test('qTrib: fator de conversão', () => {
+    const prod = { unidade: 'UN', unidade_trib: 'M2', fator_trib: '2,5' };
+    assert.strictEqual(C.qTrib({ quantidade: 4 }, prod), 10);
+    assert.strictEqual(C.qTrib({ quantidade: 4 }, { unidade: 'UN', unidade_trib: 'UN' }), 4);
+    assert.ok(Number.isNaN(C.qTrib({ quantidade: 4 }, { unidade: 'UN', unidade_trib: 'M2', fator_trib: '' })));
+});
+
+// produto completo para calcularItem
+const prodItem = extra => Object.assign({
+    unidade: 'UN', unidade_trib: 'UN', origem: '0',
+    icms: { cod: '00', mod_bc: '3', p_icms: '18' }, icms_inter: { cod: '' }, icms_uf: {},
+    ipi: { usa: false }, pis: { cst: '01', aliq: '1,65' }, cofins: { cst: '01', aliq: '7,6' }
+}, extra || {});
+const OPI = { idDest: '1', indFinal: '1', indIEDest: '9' };
+const item = (produto, over) => C.calcularItem(Object.assign({ linha: { valor: 10000, quantidade: 1 }, produto, regime: 'normal', op: OPI, ufDest: 'SP' }, over || {}));
+
+test('calcularItem: ICMS, IPI, PIS/COFINS e somas', () => {
+    const r = item(prodItem({ ipi: { usa: true, cst: '50', enq: '999', tipo: 'aliq', aliq: '10' } }));
+    assert.deepStrictEqual(r.erros, []);
+    assert.strictEqual(r.op, 10000);
+    assert.strictEqual(r.qCom, 1);
+    assert.strictEqual(r.qTrib, 1);
+    assert.strictEqual(r.origemBloco, 'interno');
+    assert.strictEqual(r.icms.grupo, 'ICMS00');
+    assert.strictEqual(r.ipi.valores.vIPI, 1000);
+    assert.strictEqual(r.pis.valores.vPIS, 165);
+    assert.strictEqual(r.pisst, null);
+    assert.strictEqual(r.ufdest, null);
+    igual(r.somas, { vBC: 10000, vICMS: 1800, vIPI: 1000, vPIS: 165, vCOFINS: 760, vST: 0, vICMSDeson: 0, vICMSDesonDeduz: 0, vPISSTsoma: 0, vCOFINSSTsoma: 0 });
+});
+
+test('calcularItem: ICMS10 com IPI soma vBCST e vST; desoneração que deduz', () => {
+    const p = prodItem({
+        ipi: { usa: true, cst: '50', enq: '999', tipo: 'aliq', aliq: '10' },
+        icms: { cod: '10', mod_bc: '3', p_icms: '18', mod_bc_st: '4', p_mva_st: '40', p_icms_st: '18' }
+    });
+    const r = item(p);
+    assert.deepStrictEqual(r.erros, []);
+    igual(r.somas, { vBCST: 15400, vST: 972 });
+    const d = item(prodItem({ icms: { cod: '40', p_des: '12', mot_des: '7', base_des: 'operacao', formula_des: 'fora', ind_deduz_des: '1' } }));
+    assert.deepStrictEqual(d.erros, []);
+    igual(d.somas, { vICMSDeson: 1200, vICMSDesonDeduz: 1200 });
+    const n = item(prodItem({ icms: { cod: '40', p_des: '12', mot_des: '7', base_des: 'operacao', formula_des: 'fora' } }));
+    igual(n.somas, { vICMSDeson: 1200, vICMSDesonDeduz: 0 });
+});
+
+test('calcularItem: PIS/COFINS excluem o vICMS e somam o ST', () => {
+    const r = item(prodItem({
+        pis: { cst: '01', aliq: '1,65', excluir_icms: true, st: { usa: true, tipo: 'aliq', aliq: 1.65, ind_soma: '1' } },
+        cofins: { cst: '01', aliq: '7,6', excluir_icms: true, st: { usa: true, tipo: 'qtde', v_aliq_prod: '0,50', ind_soma: '0' } }
+    }), { linha: { valor: 10000, quantidade: 3 } });
+    assert.deepStrictEqual(r.erros, []);
+    assert.strictEqual(r.pis.valores.vBC, 8200);
+    assert.strictEqual(r.pisst.valores.vPIS, 135);
+    assert.strictEqual(r.cofinsst.valores.vCOFINS, 150);
+    igual(r.somas, { vPISSTsoma: 135, vCOFINSSTsoma: 0 });
+});
+
+test('calcularItem: DIFAL só quando a operação exige; sem DIFAL é erro', () => {
+    const inter = { idDest: '2', indFinal: '1', indIEDest: '9' };
+    let r = item(prodItem(), { op: inter });
+    const e = r.erros.find(x => x.codigo === 'difal_ausente');
+    assert.ok(e);
+    assert.strictEqual(e.mensagem, 'informe o DIFAL para a UF de destino SP.');
+    assert.strictEqual(r.ufdest, null);
+    const comDifal = prodItem({ icms: { cod: '00', mod_bc: '3', p_icms: '12', p_icms_uf_dest: 18, p_icms_inter: '12.00', difal_base: 'unica', p_fcp_uf_dest: '2' } });
+    r = item(comDifal, { op: inter });
+    assert.deepStrictEqual(r.erros, []);
+    assert.strictEqual(r.ufdest.valores.vICMSUFDest, 600);
+    igual(r.somas, { vICMSUFDest: 600, vFCPUFDest: 200, vICMSUFRemet: 0 });
+    r = item(comDifal, { op: { idDest: '2', indFinal: '1', indIEDest: '1' } });
+    assert.strictEqual(r.ufdest, null);
+    assert.deepStrictEqual(r.erros, []);
+});
+
+test('calcularItem: fator da unidade tributável e crédito presumido', () => {
+    const f = item(prodItem({ unidade_trib: 'M2' }));
+    assert.strictEqual(f.erros[0].codigo, 'fator_trib');
+    const ok2 = item(prodItem({ unidade_trib: 'M2', fator_trib: '2,5' }), { linha: { valor: 10000, quantidade: 4 } });
+    assert.deepStrictEqual(ok2.erros, []);
+    assert.strictEqual(ok2.qCom, 4);
+    assert.strictEqual(ok2.qTrib, 10);
+    const g = item(prodItem({ icms: { cod: '00', mod_bc: '3', p_icms: '18', cbenef: 'ABC12345', gcred: [{ codigo: 'SP000001', p: '2' }] } }));
+    assert.deepStrictEqual(g.erros, []);
+    assert.strictEqual(g.prod.cBenef, 'ABC12345');
+    assert.deepStrictEqual(g.prod.gCred, [{ cCredPresumido: 'SP000001', pCredPresumido: 2, vCredPresumido: 200 }]);
+    const s = item(prodItem({ icms: { cod: '40', gcred: [{ codigo: 'SP000001', p: '2' }] } }));
+    assert.strictEqual(s.erros[0].codigo, 'gcred_sem_base');
+});
+
+test('calcularItem: erro numa parte não alimenta somas nem as partes seguintes', () => {
+    const r = item(prodItem({ icms: { cod: '00', mod_bc: '3' }, ipi: { usa: true, cst: '50', enq: '999', tipo: 'aliq', aliq: '' } }));
+    assert.ok(r.erros.length >= 2);
+    assert.strictEqual(r.somas.vICMS, 0);
+    assert.strictEqual(r.somas.vIPI, 0);
+    assert.strictEqual(r.somas.vBC, 0);
+    assert.strictEqual(r.somas.vPIS, 165);
+});
+
+// ---------- Task 8: totais ----------
+const pA = extra => prodItem(Object.assign({
+    icms: { cod: '10', mod_bc: '3', p_icms: '18', mod_bc_st: '4', p_mva_st: '40', p_icms_st: '18', p_fcp_st: '2' },
+    ipi: { usa: true, cst: '50', enq: '999', tipo: 'aliq', aliq: '10' },
+    pis: { cst: '04' }, cofins: { cst: '04' }
+}, extra || {}));
+const pB = extra => prodItem(Object.assign({
+    icms: { cod: '40', p_des: '12', base_des: 'operacao', formula_des: 'fora', mot_des: '7', ind_deduz_des: '1' },
+    pis: { cst: '04' }, cofins: { cst: '04' }
+}, extra || {}));
+const linhaT = (produto, linha, over) => {
+    const l = Object.assign({ valor: 10000, quantidade: 1 }, linha || {});
+    const calculo = C.calcularItem(Object.assign({ linha: l, produto, regime: 'normal', op: OPI, ufDest: 'SP' }, over || {}));
+    assert.deepStrictEqual(calculo.erros, []);
+    return { valor: l.valor, desconto: l.desconto, frete: l.frete, seguro: l.seguro, outros: l.outros, calculo };
+};
+const pSem = extra => prodItem(Object.assign({ pis: { cst: '04' }, cofins: { cst: '04' } }, extra || {}));
+const A = (extra, linha) => linhaT(pA(extra), Object.assign({ valor: 10000 }, linha));
+const B = extra => linhaT(pB(extra), { valor: 20000, desconto: 2000 });
+
+test('totais: dois itens, vNF = 30000 - 2000 - 2160 + 972 + 308 + 1000', () => {
+    const t = C.totais([A(), B()]);
+    assert.deepStrictEqual({ vBC: t.vBC, vICMS: t.vICMS, vICMSDeson: t.vICMSDeson, vFCP: t.vFCP, vBCST: t.vBCST, vST: t.vST, vFCPST: t.vFCPST, vFCPSTRet: t.vFCPSTRet },
+        { vBC: 10000, vICMS: 1800, vICMSDeson: 2160, vFCP: 0, vBCST: 15400, vST: 972, vFCPST: 308, vFCPSTRet: 0 });
+    assert.deepStrictEqual({ vProd: t.vProd, vFrete: t.vFrete, vSeg: t.vSeg, vDesc: t.vDesc, vII: t.vII, vIPI: t.vIPI, vIPIDevol: t.vIPIDevol, vPIS: t.vPIS, vCOFINS: t.vCOFINS, vOutro: t.vOutro, vNF: t.vNF },
+        { vProd: 30000, vFrete: 0, vSeg: 0, vDesc: 2000, vII: 0, vIPI: 1000, vIPIDevol: 0, vPIS: 0, vCOFINS: 0, vOutro: 0, vNF: 28120 });
+    assert.strictEqual(t.temUFDest, false);
+    assert.strictEqual(t.temMono, false);
+});
+
+test('totais: desoneração que não deduz fica no vICMSDeson mas não sai do vNF', () => {
+    const t = C.totais([A(), B({ icms: { cod: '40', p_des: '12', base_des: 'operacao', formula_des: 'fora', mot_des: '7' } })]);
+    assert.strictEqual(t.vICMSDeson, 2160);
+    assert.strictEqual(t.vNF, 30280);
+});
+
+test('totais: PIS ST soma no vNF só com indSomaPISST 1; vPIS do total não muda', () => {
+    const st = ind => A({ pis: { cst: '04', st: { usa: true, tipo: 'aliq', aliq: '1.65', ind_soma: ind } } });
+    let t = C.totais([st('1'), B()]);
+    assert.strictEqual(t.vNF, 28285);
+    assert.strictEqual(t.vPIS, 0);
+    t = C.totais([st('0'), B()]);
+    assert.strictEqual(t.vNF, 28120);
+});
+
+test('totais: frete do item entra no vNF e na base do ICMS', () => {
+    const icms00 = { cod: '00', mod_bc: '3', p_icms: '18' };
+    // sem IPI: o vNF sobe exatamente o frete
+    const semIpi = f => linhaT(pA({ icms: icms00, ipi: { usa: false } }), { valor: 10000, frete: f });
+    const t = C.totais([semIpi(500), B()]);
+    assert.strictEqual(t.vFrete, 500);
+    assert.strictEqual(t.vBC, 10500);
+    assert.strictEqual(t.vICMS, 1890);
+    assert.strictEqual(t.vNF - C.totais([semIpi(0), B()]).vNF, 500);
+    // com IPI de 10%: o frete entra na base do IPI (op 10500), por isso vIPI 1050 e o vNF sobe 550
+    const ipi = f => linhaT(pA({ icms: icms00 }), { valor: 10000, frete: f });
+    const u = C.totais([ipi(500), B()]);
+    assert.strictEqual(u.vIPI, 1050);
+    assert.strictEqual(u.vNF, 30000 - 2000 - 2160 + 500 + 1050);
+});
+
+test('totais: DIFAL soma e marca temUFDest; repasse de ST fica fora', () => {
+    const inter = { idDest: '2', indFinal: '1', indIEDest: '9' };
+    const comDifal = prodItem({ icms: { cod: '00', mod_bc: '3', p_icms: '12', p_icms_uf_dest: 18, p_icms_inter: '12.00', difal_base: 'unica', p_fcp_uf_dest: '2' } });
+    const t = C.totais([linhaT(comDifal, {}, { op: inter })]);
+    assert.strictEqual(t.temUFDest, true);
+    assert.strictEqual(t.vICMSUFDest, 600);
+    assert.strictEqual(t.vFCPUFDest, 200);
+    assert.strictEqual(t.vICMSUFRemet, 0);
+    const rep = linhaT(prodItem({ icms: { cod: '41', bc_st_dest: 5000, v_icms_st_dest: 900 } }), {});
+    const tr = C.totais([rep]);
+    assert.strictEqual(tr.vBCST, 0);
+    assert.strictEqual(tr.vST, 0);
+    assert.strictEqual(tr.temUFDest, false);
+});
+
+test('totais: lista vazia e linhas sem cálculo dão zeros', () => {
+    const t = C.totais([]);
+    assert.strictEqual(t.vNF, 0);
+    assert.strictEqual(C.totais([{ valor: 500 }]).vNF, 500);
+});
+
+test('totais: vSeg, vOutro e COFINS ST (indSomaCOFINSST 1) entram no vNF', () => {
+    const base0 = C.totais([linhaT(pSem(), { valor: 20000, desconto: 2000 })]).vNF;
+    const t = C.totais([linhaT(pSem(), { valor: 20000, desconto: 2000, seguro: 300, outros: 70 })]);
+    assert.strictEqual(t.vSeg, 300);
+    assert.strictEqual(t.vOutro, 70);
+    assert.strictEqual(t.vNF - base0, 370);
+    const cof = ind => linhaT(pSem({ cofins: { cst: '04', st: { usa: true, tipo: 'aliq', aliq: '7.6', ind_soma: ind } } }), { valor: 20000, desconto: 2000 });
+    assert.strictEqual(C.totais([cof('1')]).vNF - base0, 1368);
+    assert.strictEqual(C.totais([cof('0')]).vNF - base0, 0);
+    assert.strictEqual(C.totais([cof('1')]).vCOFINS, 0);
+});
+
+test('I4: desoneracao do ST usa formula_des_st (vICMSSTDeson); produto antigo cai na formula_des', () => {
+    const base = { cod: '10', mod_bc: '3', p_icms: '18', mod_bc_st: '6', p_icms_st: '18', p_des_st: '10', mot_des_st: '9' };
+    ok(calc(Object.assign({ formula_des_st: 'fora' }, base), 'ICMS10'), { vBCST: 10000, vICMSSTDeson: 1000, motDesICMSST: '9' });
+    ok(calc(Object.assign({ formula_des_st: 'dentro' }, base), 'ICMS10'), { vICMSSTDeson: 1111 });
+    // produto antigo (so formula_des preenchida): a formula antiga vale para o ST
+    ok(calc(Object.assign({ formula_des: 'fora' }, base), 'ICMS10'), { vICMSSTDeson: 1000 });
+    // a formula_des_st manda quando as duas existem
+    ok(calc(Object.assign({ formula_des: 'fora', formula_des_st: 'dentro' }, base), 'ICMS10'), { vICMSSTDeson: 1111 });
+    // nenhuma das duas: erro apontando a formula do ST (que o contador consegue preencher)
+    const r = calc(base, 'ICMS10');
+    assert.deepStrictEqual(r.erros.map(e => e.campo), ['formula_des_st']);
+    assert.match(r.erros[0].mensagem, /Fórmula da desoneração do ST \(vICMSSTDeson\)/);
+    // so a formula do ST, sem percentual e motivo: erro de percentual/motivo, sem calcular
+    const so = calc({ cod: '10', mod_bc: '3', p_icms: '18', mod_bc_st: '6', p_icms_st: '18', formula_des_st: 'fora' }, 'ICMS10');
+    assert.deepStrictEqual(so.erros.map(e => e.campo).sort(), ['mot_des_st', 'p_des_st']);
+});

@@ -7,6 +7,7 @@ const RAIZ = process.env.TESTDIR ? path.join(process.env.TESTDIR, '../..') : pat
 const X = require(path.join(RAIZ, 'js/nfe-xml-core.js'));
 const N = require(path.join(RAIZ, 'js/nota-pedido-core.js'));
 const P = require(path.join(RAIZ, 'js/produtos-fiscais-core.js'));
+const { completarItem } = require(path.join(RAIZ, 'tests/tabelas-fiscais-teste.js'));
 require(path.join(RAIZ, 'tests/tabelas-fiscais-teste.js')).registrarTabelasDeTeste();   // tabelas fiscais no Node (PF.conferir valida os codigos)
 const EV = require(path.join(RAIZ, 'js/nfe-evento-core.js'));
 
@@ -21,7 +22,7 @@ const CORRECAO = 'O bairro do destinatario deve ser Jardim das Flores';
 const item = (() => {
     const it = P.normalizarItem({ id: 'cortina', tipo: 'cortina', nome: 'Cortina sob medida', descricao: 'Cortina', unidade: 'UN', ncm: '63039200', origem: '0',
         cfop_interno: '5102', cfop_externo: '6102', icms_cod: '102', pis_cst: '49', cofins_cst: '49', cativ_sn: '01' });
-    return P.conferir(it, 'teste', new Date('2026-12-17T10:00:00Z'), { itens: [it] }, 'simples');
+    return P.conferir(completarItem(it), 'teste', new Date('2026-12-17T10:00:00Z'), { itens: [it] }, 'simples');
 })();
 const EMP = { cnpj: '11222333000181', razao_social: 'Cortinas LTDA', nome_fantasia: 'Cortinas', cep: '01001000', logradouro: 'Rua A', numero: '10', bairro: 'Centro',
     cidade: 'Sao Paulo', uf: 'SP', municipio_ibge: '3550308', inscricao_estadual: '123456789012', regime: 'simples',

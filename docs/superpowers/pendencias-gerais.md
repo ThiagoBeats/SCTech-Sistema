@@ -88,3 +88,42 @@ Dúvidas que ficaram da montagem do XML da NF-e (homologação). Nada abaixo foi
 - Core: carregar no Node usa caminho relativo; obter com código duplicado pega o último, não o vigente; busca só com pontuação acha tudo.
 - Seletor: container antigo fica com a classe sf; sem teste de toque; e2e seletor-fiscal oscila sob carga (passa sozinho).
 - Finalidade salva diferente de 1 impede salvar outros campos da NF-e até trocar; data "vigente em" difere entre tabelas; IBGE da empresa não é conferido na tabela de municípios.
+
+## NF-e completa, parte 2a (menores)
+- IPI: o enquadramento (cEnq) só valida o formato de 3 dígitos; não há fonte oficial legível sem biblioteca nova (decisão 9 do spec). Trazer a tabela quando houver.
+- Tabela de cBenef por UF não existe; o código é só conferido no formato.
+- vICMSSTDeson, vBCFCPSTRet, vBCEfet, monofásico e gcred seguem leituras do plano; conferir com o contador (lista abaixo).
+- qBCMono do total sai com 2 casas; conferir se o leiaute pede mais.
+- vTotTrib (lei da transparência) não é gerado.
+- ICMSPrevistoPagtoAntecip não é gerado.
+- GTIN é conferido só pelo formato, sem o dígito verificador.
+- Fora do projeto: IS, ISSQN, combustíveis (comb), veículos, medicamentos, rastreabilidade, gPagAntecipado, DFeReferenciado e impostoDevol.
+- IBS/CBS no Simples/MEI (gTribSN) segue sem gerar; a tela da parte 2b avisa.
+- ICMS53: adRemICMSDif e qBCMonoDif não são oferecidos.
+- A reserva de 3 linhas da linha de totais do DANFE não foi medida na impressão; conferir ao imprimir.
+- A regra do IPI legado está duplicada na validação e no cálculo.
+- A obrigatoriedade das escolhas (choice) é deduzida, porque o gerador não grava o minOccurs de uma escolha.
+- Faltam e2e: troca de grupo_especial, escape de "<" e salvar sem mudar um item conferido com ICMS 20/PIS.
+- Faltam testes unitários de alguns caminhos de erro: ie_invalida, regime, DIFAL negativo e percentual do gcred.
+- num0 transforma números ausentes do contexto em 0 em calcularIcms.
+- Operação mais estrita que o XML antigo: "isento" em minúsculo vira indicador 2 e IE sem dígito vira ie_invalida.
+- Erro de ST descarta o vPIS principal das somas.
+- completarItem dos e2e mascara casos (alíquota 0, DIFAL em toda parte).
+- Frete, seguro e outros ficam zerados até a parte 4.
+- Renormalização de nve pendente.
+- Produto antigo com desoneração do ST: a emissão usa a fórmula da desoneração própria (formula_des) quando formula_des_st está vazia, mas a conferência do produto exige formula_des_st; o contador precisa preenchê-la e conferir de novo.
+- Base da desoneração "parte reduzida" num grupo sem base do ICMS próprio deixa o produto Pendente mesmo sem desoneração preenchida (a emissão aceitaria); basta limpar o campo.
+- Conferir com o contador o campo novo cEANTrib (gtin_trib) quando a unidade tributável difere da comercial.
+
+### Conferir com o contador (leituras do desenvolvedor)
+- As fórmulas das "Decisões do desenvolvedor" 13 a 16 do spec: dedução do ICMS próprio no ST, base e fórmula da desoneração, base do ST com redução (× (1 + MVA) × (1 − pRedBCST)) e totais pela soma do campo de mesmo nome (vICMSSTDeson fora do vICMSDeson total).
+- excluir_icms também vale para a base do PISST/COFINSST.
+- ICMS70: pRedBC não reduz a base do ST.
+- O vBC do CSOSN 900 agora entra no vBC total.
+- vICMSSTDeson = vBCST × p_des_st.
+- vBCFCPSTRet = vBCSTRet.
+- vBCEfet = operação × (1 − pRedBCEfet).
+- Monofásico: vICMSMono = qBC × adRem; pRedAdRem é só informativo.
+- gcred: vCredPresumido = vBC × p.
+- Os rótulos escolhidos para difal_base, indSoma e indEscala.
+- O frete entra na base do IPI (valor da operação, RIPI art. 190).
