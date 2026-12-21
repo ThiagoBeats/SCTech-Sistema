@@ -638,3 +638,10 @@ test('totais: soma vIPIDevol dos itens', () => {
     assert.strictEqual(t.vIPIDevol, 1250);
     assert.strictEqual(t.vNF, 15000 + 1250);
 });
+
+test('operacao: UF EX e idDest 3', () => {
+    assert.deepStrictEqual(C.operacao({ ufEmit: 'SP', ufDest: 'EX', ie: '' }), { idDest: '3', indFinal: '1', indIEDest: '9', tpNF: '1' });
+    assert.strictEqual(C.operacao({ ufEmit: 'SP', ufDest: 'EX', ie: '123', indIEDest: '1' }).indIEDest, '9');
+    assert.strictEqual(C.exigeDifal(C.operacao({ ufEmit: 'SP', ufDest: 'EX', ie: '' })), false);
+    assert.deepStrictEqual(C.operacao({ ufEmit: 'SP', ufDest: 'RJ', ie: '' }), { idDest: '2', indFinal: '1', indIEDest: '9', tpNF: '1' });
+});

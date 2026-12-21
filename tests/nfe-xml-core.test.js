@@ -891,7 +891,7 @@ test('CFOP 1xxx/2xxx passam e 7xxx dá a mensagem do núcleo', async () => {
     assert.ok(inter.erros.some(m => /operação dentro do estado pede CFOP interno/.test(m)), JSON.stringify(inter.erros));
     const exterior = comOp(opDevol(), () => ({ cfop: '7102' }));
     assert.strictEqual(exterior.ok, false);
-    assert.ok(exterior.erros.includes('Item 1: CFOP 7102 (operação com o exterior) ainda não é gerado pelo sistema.'), JSON.stringify(exterior.erros));
+    assert.ok(exterior.erros.includes('Item 1: o CFOP 7102 é de operação com o exterior, mas o destinatário está no Brasil.'), JSON.stringify(exterior.erros));
     const venda = comOp(opVenda(), () => ({ cfop: '1202' }));
     assert.strictEqual(venda.ok, false);
     assert.ok(venda.erros.some(m => /nota de saída pede CFOP começando com 5 ou 6/.test(m)));
