@@ -211,7 +211,7 @@
         const esperada = opNota ? NO().paraCalculo(opNota, { ufEmit: ufEmp, ufDest, ie: dest.ie }) : null;
         const op = m.operacao && m.operacao.idDest ? m.operacao : (esperada || NC().operacao({ ufEmit: ufEmp, ufDest, ie: dest.ie }));
         const MSG_DIFAL = n => 'Item ' + n + ': o cálculo do item não confere com a operação da nota (DIFAL). Monte a nota de novo.';
-        const opDiverge = !!esperada && ['idDest', 'indFinal', 'indIEDest', 'tpNF'].some(k => op[k] !== esperada[k]);
+        const opDiverge = !!esperada && ['idDest', 'indFinal', 'indIEDest', 'tpNF'].some(k => (k === 'idDest' && !(ufEmp && ufDest) ? false : op[k] !== esperada[k]));   // sem UF ha a mensagem da UF; idDest nao se compara
         if (opNota) {
             NO().validar(opNota, { ie: dest.ie, dhEmi }).forEach(add);
             NO().validarNfref(opNota.nfref, {}).forEach(add);
@@ -240,10 +240,10 @@
             // calculo do item: vem de NotaPedidoCore.montar (l.calculo); aqui nada e recalculado. A IE invalida do destinatario e avisada uma vez, abaixo.
             const calc = l.calculo;
             if (!calc) { add('Item ' + (i + 1) + ': a nota do pedido veio sem o cálculo dos impostos.'); return; }
-            // guarda: o DIFAL do item (ICMSUFDest) tem de bater com a operacao do cabecalho (idDest, indFinal, indIEDest, tpNF)
-            if (opDiverge || !!calc.ufdest !== NC().exigeDifal(op)) { add(MSG_DIFAL(i + 1)); return; }
             const errosItem = (calc.erros || []).filter(e => e.codigo !== 'ie_invalida').map(e => e.mensagem);
             if (errosItem.length) { errosItem.forEach(m => add('Produto fiscal "' + nome + '": ' + m)); return; }
+            // guarda: o DIFAL do item (ICMSUFDest) tem de bater com a operacao do cabecalho (idDest, indFinal, indIEDest, tpNF); so depois dos erros do proprio calculo
+            if (opDiverge || !!calc.ufdest !== NC().exigeDifal(op)) { add(MSG_DIFAL(i + 1)); return; }
             const I = II();
             const parte = r => { (r.erros || []).forEach(e => add('Produto fiscal "' + nome + '": ' + e.mensagem)); return r.xml; };
             const prod = I.prodXml(l, p, calc, crt);

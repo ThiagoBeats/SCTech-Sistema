@@ -301,7 +301,7 @@
 
         if (operacao.indIEDest === null) add('Destinatário: inscrição estadual inválida.');
         const totais = totaisDe(linhas);
-        return { divisao, linhas, totais, operacao, bloqueios: bloq };
+        return { divisao, linhas, totais, operacao: opCalc, bloqueios: bloq };   // opCalc: a operacao realmente usada no calculo
     }
 
     // ---------- NFS-e ----------

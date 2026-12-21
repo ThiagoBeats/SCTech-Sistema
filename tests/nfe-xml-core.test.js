@@ -967,3 +967,22 @@ test('guarda: item calculado com outra operacao que a da nota (DIFAL) vira erro'
     assert.strictEqual(r3.ok, false);
     assert.ok(r3.erros.includes(msg), JSON.stringify(r3.erros));
 });
+
+test('guarda: erro real de DIFAL aparece sozinho, sem a mensagem de "não confere"', () => {
+    const emp = empresa('simples', base());   // sem DIFAL configurado
+    const montagem = N.montar({ pedido: PEDIDO, empresa: emp, destinatario: SC, operacao: opVenda() });
+    const r = X.montar(argXml(emp, montagem, SC, opVenda()));
+    assert.strictEqual(r.ok, false);
+    assert.ok(r.erros.some(m => /informe o DIFAL para a UF de destino SC/.test(m)), JSON.stringify(r.erros));
+    assert.ok(!r.erros.some(m => /não confere com a operação/.test(m)), JSON.stringify(r.erros));
+});
+
+test('guarda: UF do destinatario ausente mostra so a mensagem da UF', () => {
+    const emp = empresa('simples', base());
+    const semUf = Object.assign({}, DEST, { uf: '' });
+    const montagem = N.montar({ pedido: PEDIDO, empresa: emp, destinatario: semUf, operacao: opVenda() });
+    const r = X.montar(argXml(emp, montagem, semUf, opVenda()));
+    assert.strictEqual(r.ok, false);
+    assert.ok(r.erros.includes('Destinatário: informe a UF.'), JSON.stringify(r.erros));
+    assert.ok(!r.erros.some(m => /não confere com a operação|DIFAL/.test(m)), JSON.stringify(r.erros));
+});
