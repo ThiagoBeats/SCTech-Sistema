@@ -112,6 +112,8 @@ Dúvidas que ficaram da montagem do XML da NF-e (homologação). Nada abaixo foi
 - Frete, seguro e outros ficam zerados até a parte 4.
 - Renormalização de nve pendente.
 - Produto antigo com desoneração do ST: a emissão usa a fórmula da desoneração própria (formula_des) quando formula_des_st está vazia, mas a conferência do produto exige formula_des_st; o contador precisa preenchê-la e conferir de novo.
+- Base da desoneração "parte reduzida" num grupo sem base do ICMS próprio deixa o produto Pendente mesmo sem desoneração preenchida (a emissão aceitaria); basta limpar o campo.
+- Conferir com o contador o campo novo cEANTrib (gtin_trib) quando a unidade tributável difere da comercial.
 
 ### Conferir com o contador (leituras do desenvolvedor)
 - As fórmulas das "Decisões do desenvolvedor" 13 a 16 do spec: dedução do ICMS próprio no ST, base e fórmula da desoneração, base do ST com redução (× (1 + MVA) × (1 − pRedBCST)) e totais pela soma do campo de mesmo nome (vICMSSTDeson fora do vICMSDeson total).
