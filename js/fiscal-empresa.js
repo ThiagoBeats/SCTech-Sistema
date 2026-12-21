@@ -103,7 +103,7 @@
         }
         if (nfeOk && aConferir) cartaoNeutro('fis-estado-nfe', _carregandoTabelas ? 'Carregando tabelas fiscais…' : 'Dados da emissão preenchidos · abra Configurar NF-e para conferir os produtos fiscais');
         else if (nfeOk && semConf > 0) cartao('fis-estado-nfe', false, semConf + ' produto(s) fiscal(is) sem conferência');
-        else cartao('fis-estado-nfe', nfeOk, nfeOk ? 'Dados da emissão completos' : (dadosOk ? (FC.pendenciaFinalidadeEmpresa(FC.normalizarNfe(lerEmpresa().nfe).finalidade) ? 'Finalidade ainda não gerada pelo sistema' : 'Falta a natureza da operação') : 'Dados fiscais pendentes'));
+        else cartao('fis-estado-nfe', nfeOk, nfeOk ? 'Dados da emissão completos' : (dadosOk ? (FC.pendenciaFinalidadeEmpresa(FC.normalizarNfe(lerEmpresa().nfe).finalidade) ? 'Revise a finalidade padrão da emissão' :'Falta a natureza da operação') : 'Dados fiscais pendentes'));
     }
 
     // ---------- NF-e: cartao "Tabelas fiscais" ----------
