@@ -21,7 +21,7 @@
         const id = o.id, tabela = o.tabela;
         const vazio = o.vazio == null ? 'Digite o código ou parte da descrição' : o.vazio;
         const C = nucleo();
-        let ativo = -1, resultados = [], timer = null, aberta = false, falhou = false, seq = 0, pendente = false, morto = false, tBlur = null;
+        let ativo = -1, resultados = [], timer = null, aberta = false, falhou = false, seq = 0, pendente = false, morto = false, tBlur = null, suprimir = false;
 
         // Remontar no mesmo id: desmonta a instancia anterior. No mesmo container o hidden e preservado (ouvintes diretos de change
         // sobrevivem); em outro container so os nos da instancia antiga sao removidos, para o id nao duplicar.
@@ -143,7 +143,11 @@
                 if (!ok) { falhou = true; resultados = []; desenhar(); } else { falhou = false; pesquisar(); } });
         }
 
-        busca.addEventListener('focus', abrir);
+        busca.addEventListener('focus', () => {
+            clearTimeout(tBlur); tBlur = null;   // refoco logo apos o blur (ex.: botao x): o fechamento pendente nao vale mais
+            if (suprimir) { suprimir = false; return; }
+            abrir();
+        });
         busca.addEventListener('click', () => { if (!aberta) abrir(); });
         busca.addEventListener('input', () => {
             clearTimeout(timer);
@@ -170,7 +174,7 @@
                 if (consome) { e.preventDefault(); e.stopPropagation(); }
             }
         });
-        busca.addEventListener('blur', () => { clearTimeout(timer); timer = null; tBlur = setTimeout(() => { tBlur = null; if (!morto) fechar(); }, 0); });
+        busca.addEventListener('blur', () => { clearTimeout(timer); timer = null; tBlur = setTimeout(() => { tBlur = null; if (!morto && doc.activeElement !== busca) fechar(); }, 0); });
         x.addEventListener('click', () => { busca.value = ''; definir(''); fechar(); busca.focus(); });
 
         function destruir() {
@@ -179,7 +183,9 @@
             timer = tBlur = null;
             if (instancias[id] === inst) delete instancias[id];
         }
-        const inst = { el, nos: [label, caixa, atual, hidden], definir, busca, fechar, destruir };
+        // devolve o foco ao campo sem abrir a lista (ex.: depois de remontar a tela)
+        function focar() { suprimir = true; busca.focus(); if (doc.activeElement !== busca) suprimir = false; }
+        const inst = { el, nos: [label, caixa, atual, hidden], definir, busca, fechar, destruir, focar };
         instancias[id] = inst;
         definir(o.valor == null ? '' : o.valor, true);
         if (hidden.value && !C.disponivel(tabela)) {
@@ -195,5 +201,10 @@
         i.fechar();
     }
 
-    raiz.SeletorFiscal = { montar, limpar };
+    function focar(id) {
+        const i = instancias[id];
+        if (i) i.focar();
+    }
+
+    raiz.SeletorFiscal = { montar, limpar, focar };
 })(typeof self !== 'undefined' ? self : this);

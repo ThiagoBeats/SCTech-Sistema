@@ -448,3 +448,20 @@ test('totais: vSeg, vOutro e COFINS ST (indSomaCOFINSST 1) entram no vNF', () =>
     assert.strictEqual(C.totais([cof('0')]).vNF - base0, 0);
     assert.strictEqual(C.totais([cof('1')]).vCOFINS, 0);
 });
+
+test('I4: desoneracao do ST usa formula_des_st (vICMSSTDeson); produto antigo cai na formula_des', () => {
+    const base = { cod: '10', mod_bc: '3', p_icms: '18', mod_bc_st: '6', p_icms_st: '18', p_des_st: '10', mot_des_st: '9' };
+    ok(calc(Object.assign({ formula_des_st: 'fora' }, base), 'ICMS10'), { vBCST: 10000, vICMSSTDeson: 1000, motDesICMSST: '9' });
+    ok(calc(Object.assign({ formula_des_st: 'dentro' }, base), 'ICMS10'), { vICMSSTDeson: 1111 });
+    // produto antigo (so formula_des preenchida): a formula antiga vale para o ST
+    ok(calc(Object.assign({ formula_des: 'fora' }, base), 'ICMS10'), { vICMSSTDeson: 1000 });
+    // a formula_des_st manda quando as duas existem
+    ok(calc(Object.assign({ formula_des: 'fora', formula_des_st: 'dentro' }, base), 'ICMS10'), { vICMSSTDeson: 1111 });
+    // nenhuma das duas: erro apontando a formula do ST (que o contador consegue preencher)
+    const r = calc(base, 'ICMS10');
+    assert.deepStrictEqual(r.erros.map(e => e.campo), ['formula_des_st']);
+    assert.match(r.erros[0].mensagem, /Fórmula da desoneração do ST \(vICMSSTDeson\)/);
+    // so a formula do ST, sem percentual e motivo: erro de percentual/motivo, sem calcular
+    const so = calc({ cod: '10', mod_bc: '3', p_icms: '18', mod_bc_st: '6', p_icms_st: '18', formula_des_st: 'fora' }, 'ICMS10');
+    assert.deepStrictEqual(so.erros.map(e => e.campo).sort(), ['mot_des_st', 'p_des_st']);
+});

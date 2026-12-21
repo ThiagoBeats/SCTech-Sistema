@@ -104,9 +104,14 @@ Dúvidas que ficaram da montagem do XML da NF-e (homologação). Nada abaixo foi
 - A regra do IPI legado está duplicada na validação e no cálculo.
 - A obrigatoriedade das escolhas (choice) é deduzida, porque o gerador não grava o minOccurs de uma escolha.
 - Faltam e2e: troca de grupo_especial, escape de "<" e salvar sem mudar um item conferido com ICMS 20/PIS.
-- Faltam testes unitários de alguns caminhos de erro: ie_invalida, regime, DIFAL negativo, percentual do gcred e desoneração de ST.
+- Faltam testes unitários de alguns caminhos de erro: ie_invalida, regime, DIFAL negativo e percentual do gcred.
 - num0 transforma números ausentes do contexto em 0 em calcularIcms.
-- Na tela do produto: a linha de dica do DIFAL aparece nas seções interna/interestadual (o DIFAL só vale nos blocos interestaduais e por UF); depois de escolher um CST o foco vai ao corpo da tela (deveria ir ao campo de busca sem abrir a lista).
+- Operação mais estrita que o XML antigo: "isento" em minúsculo vira indicador 2 e IE sem dígito vira ie_invalida.
+- Erro de ST descarta o vPIS principal das somas.
+- completarItem dos e2e mascara casos (alíquota 0, DIFAL em toda parte).
+- Frete, seguro e outros ficam zerados até a parte 4.
+- Renormalização de nve pendente.
+- Produto antigo com desoneração do ST: a emissão usa a fórmula da desoneração própria (formula_des) quando formula_des_st está vazia, mas a conferência do produto exige formula_des_st; o contador precisa preenchê-la e conferir de novo.
 
 ### Conferir com o contador (leituras do desenvolvedor)
 - As fórmulas das "Decisões do desenvolvedor" 13 a 16 do spec: dedução do ICMS próprio no ST, base e fórmula da desoneração, base do ST com redução (× (1 + MVA) × (1 − pRedBCST)) e totais pela soma do campo de mesmo nome (vICMSSTDeson fora do vICMSDeson total).

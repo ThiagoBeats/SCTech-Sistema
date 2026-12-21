@@ -23,7 +23,7 @@
     const ESTRUTURAL = /(-cod|-cst|-usa|-tipo|-mod_bc|-mod_bc_st|-grupo_especial)$/;
     const ehEstrutural = id => id === 'pf-usa-produto' || (id !== 'pf-ibs-cst' && ESTRUTURAL.test(id));
     // campos sem tag propria no XML: o rotulo diz a tag que o valor alimenta (calculada pelo sistema), sem se passar por ela
-    const CALCULADA = ['p_mva', 'v_pauta', 'v_pauta_st', 'p_icms_proprio_st', 'p_des', 'base_des', 'formula_des', 'p_des_st'];
+    const CALCULADA = ['p_mva', 'v_pauta', 'v_pauta_st', 'p_icms_proprio_st', 'p_des', 'base_des', 'formula_des', 'p_des_st', 'formula_des_st'];
     const MAX_GCRED = 4;
     const DEC = 'inputmode="decimal"';
     const TIPOS_IPI = [{ v: 'aliq', l: 'Percentual sobre o valor (alíquota)' }, { v: 'unid', l: 'Valor por unidade' }];
@@ -290,13 +290,14 @@
             h += '<div class="nf-dica" id="pf-aviso-regime">Escolha o regime tributário em Dados fiscais da empresa.</div>';
         } else {
             h += htmlBloco('icms', i.icms, tab, { rotulo: tab === 'csosn' ? 'CSOSN do ICMS' : 'CST do ICMS' });
+            h += '<div class="nf-dica" id="pf-dica-difal">O DIFAL (venda a consumidor final de outro estado) não é informado aqui: configure no bloco &quot;ICMS interestadual (venda para outro estado)&quot; ou em &quot;Regras por UF de destino&quot;.</div>';
             if (PC.exigeCativSn(regime()) || regime() === 'mei') {
                 h += '<div class="form-row">' + seletor('pf-cativ-sn', 'Código de atividade do Simples Nacional (cAtivSN)', PC.CATIV_SN, i.cativ_sn, 'Escolha…') + '</div>'
                     + '<div class="nf-dica" id="pf-dica-cativ">A NF-e do Simples Nacional leva este código em cada item. Produtos já conferidos antes dele existir precisam escolher o código e ser conferidos de novo.</div>';
             }
             const rotCod = tab === 'csosn' ? 'CSOSN do ICMS' : 'CST do ICMS';
             h += '<details class="pf-det" id="pf-det-inter"' + (i.icms_inter.cod !== '' ? ' open' : '') + '><summary>ICMS interestadual (opcional)</summary>'
-                + htmlBloco('inter', i.icms_inter, tab, { rotulo: rotCod + ' interestadual', difal: true, vazio: 'Vazio: operações interestaduais usam o ICMS da operação interna.' }) + '</details>';
+                + htmlBloco('inter', i.icms_inter, tab, { rotulo: rotCod + ' interestadual', difal: true, vazio: 'Vazio: operações interestaduais usam o ICMS da operação interna. O DIFAL (venda a consumidor final de outro estado) só pode ser configurado aqui, no bloco de venda para outro estado, ou em Regras por UF de destino.' }) + '</details>';
             const ufs = Object.keys(i.icms_uf).sort();
             const livres = opcoesDe('uf').filter(o => !ufs.includes(o.v));
             h += '<details class="pf-det" id="pf-det-uf"' + (ufs.length ? ' open' : '') + '><summary>Regras por UF de destino (opcional)</summary>'
@@ -631,8 +632,8 @@
                 if (!!el('pf-fator-trib') !== mostraFator(rasc)) renderForm(true); else atualizarStatus();
             } else if (ev.type === 'change' && ehEstrutural(id)) {
                 renderForm(true);
-                // o seletor fiscal abre a lista ao receber o foco (e taparia o botao Salvar): so devolve o foco aos demais campos
-                if (!el(id + '-busca')) { const e = el(id); if (e) e.focus(); }
+                // o seletor fiscal abre a lista ao receber o foco (e taparia o botao Salvar): devolve o foco sem abrir a lista
+                if (el(id + '-busca')) { if (SF && SF.focar) SF.focar(id); } else { const e = el(id); if (e) e.focus(); }
             } else if (ev.type === 'change' && ev.target.id === 'pf-ibs-cst') {
                 // o cClassTrib oferecido depende do CST do IBS/CBS: remonta a lista (o codigo ja escolhido nao e trocado)
                 if (SF && el('pf-cclasstrib-box')) SF.montar(el('pf-cclasstrib-box'), specCclass(rasc.ibscbs_cst, rasc.cclasstrib));

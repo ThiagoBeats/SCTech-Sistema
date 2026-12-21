@@ -275,3 +275,25 @@ test('formatar', () => {
     assert.strictEqual(G.formatar('string', '12.00'), '12.00');
     assert.strictEqual(G.formatar('Torig', 0), '0');
 });
+
+test('formula_des_st: campo do ST (vICMSSTDeson), so nos grupos com desoneracao do ST', () => {
+    assert.ok(campos('ICMS10', {}).includes('formula_des_st'));
+    assert.ok(!campos('ICMS20', {}).includes('formula_des_st'));
+    assert.deepStrictEqual(G.opcoes('formula_des_st').map(o => o.v), ['fora', 'dentro']);
+    const f = G.camposDoBloco('ICMS10', {}).find(c => c.campo === 'formula_des_st');
+    assert.strictEqual(f.tag, 'vICMSSTDeson');
+    assert.strictEqual(f.conj, G.camposDoBloco('ICMS10', {}).find(c => c.campo === 'p_des_st').conj);
+});
+
+test('usaProprio / usaST / usaMono: mesmos predicados da validacao e do calculo', () => {
+    assert.strictEqual(G.usaProprio('ICMS00', {}), true);          // modBC obrigatorio fora de conjunto
+    assert.strictEqual(G.usaProprio('ICMS51', {}), false);
+    assert.strictEqual(G.usaProprio('ICMS51', { p_fcp: '2' }), true);
+    assert.strictEqual(G.usaProprio('ICMS40', { p_icms: '18' }), false);   // grupo sem modBC/pICMS
+    assert.strictEqual(G.usaST('ICMS10', {}), true);
+    assert.strictEqual(G.usaST('ICMS90', {}), false);
+    assert.strictEqual(G.usaST('ICMS90', { p_fcp_st: '2' }), true);
+    assert.strictEqual(G.usaMono('ICMS53', {}), false);
+    assert.strictEqual(G.usaMono('ICMS53', { p_dif_mono: '10' }), true);
+    assert.strictEqual(G.usaMono('ICMS02', {}), true);
+});

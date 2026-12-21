@@ -55,6 +55,7 @@
     const FIXAS = {
         base_des: [{ v: 'operacao', l: 'Valor da operação' }, { v: 'reduzida', l: 'Parte da base que foi reduzida (operação − vBC)' }],
         formula_des: [{ v: 'fora', l: 'Por fora: base × alíquota' }, { v: 'dentro', l: 'Por dentro: base ÷ (1 − alíquota) × alíquota' }],
+        formula_des_st: [{ v: 'fora', l: 'Por fora: base do ST × alíquota' }, { v: 'dentro', l: 'Por dentro: base do ST ÷ (1 − alíquota) × alíquota' }],
         grupo_especial: [{ v: 'part', l: 'Partilha do ICMS (ICMSPart)' }, { v: 'st_repasse', l: 'ST retida em operação interestadual (ICMSST)' }]
     };
 
@@ -124,6 +125,7 @@
         c('p_fcp_st', 'Percentual do FCP do ST', 'pFCPST', 'pct', SEC.st),
         c('mot_des_st', 'Motivo da desoneração do ST', 'motDesICMSST', 'enum', SEC.st, { enum: 'mot_des_icms_st' }),
         c('p_des_st', 'Percentual da desoneração do ST', 'vICMSSTDeson', 'pct', SEC.st),
+        c('formula_des_st', 'Fórmula da desoneração do ST', 'vICMSSTDeson', 'enum', SEC.st, { enum: 'formula_des_st' }),
         c('v_bc_st_ret_un', 'Valor da base do ST retido anteriormente, por unidade', 'vBCSTRet', 'money', SEC.ret),
         c('p_st', 'Alíquota suportada pelo consumidor final', 'pST', 'pct', SEC.ret),
         c('v_icms_substituto_un', 'Valor do ICMS próprio do substituto, por unidade', 'vICMSSubstituto', 'money', SEC.ret),
@@ -189,5 +191,25 @@
         return String(valor == null ? '' : valor);
     }
 
-    return { grupoDoCodigo, nos, tagsDoGrupo, conjuntos, opcoes, CAMPOS_BLOCO, camposDoBloco, formatar };
+    // ---------- o que o bloco usa (predicados unicos: a validacao do produto e o calculo da nota leem os mesmos) ----------
+    // campos de entrada do ICMS proprio, do ST e do monofasico: qualquer um preenchido liga o calculo correspondente
+    const USA_PROPRIO = ['mod_bc', 'p_mva', 'v_pauta', 'p_icms', 'p_red_bc', 'cbenef_rbc', 'p_fcp', 'p_dif', 'p_fcp_dif'];
+    const USA_ST = ['mod_bc_st', 'p_mva_st', 'p_red_bc_st', 'v_pauta_st', 'p_icms_st', 'p_fcp_st', 'p_des_st', 'mot_des_st', 'formula_des_st'];
+    const USA_MONO = ['ad_rem', 'p_dif_mono'];
+    function usaCampos(grupo, bloco, tagsObrigatorias, campos, ehSempre) {
+        const lista = nos(grupo);
+        if (!tagsObrigatorias.every(tg => lista.some(n => n.tag === tg))) return false;
+        const b = bloco || {};
+        if (ehSempre(lista)) return true;
+        return campos.some(k => t(b[k]) !== '');
+    }
+    const sempreTag = (lista, tag) => { const n = lista.find(x => x.tag === tag); return !!n && n.min === 1 && !n.conj.length; };
+    // O grupo calcula o ICMS proprio (base, aliquota) neste bloco?
+    function usaProprio(grupo, bloco) { return usaCampos(grupo, bloco, ['modBC', 'pICMS'], USA_PROPRIO, l => sempreTag(l, 'modBC')); }
+    // O grupo calcula o ST neste bloco?
+    function usaST(grupo, bloco) { return usaCampos(grupo, bloco, ['modBCST'], USA_ST, l => sempreTag(l, 'modBCST')); }
+    // O grupo calcula o ICMS monofasico proprio (ad rem) neste bloco?
+    function usaMono(grupo, bloco) { return usaCampos(grupo, bloco, ['adRemICMS'], USA_MONO, l => { const n = l.find(x => x.tag === 'adRemICMS'); return !!n && n.min === 1; }); }
+
+    return { grupoDoCodigo, nos, tagsDoGrupo, conjuntos, opcoes, CAMPOS_BLOCO, camposDoBloco, formatar, usaProprio, usaST, usaMono, USA_PROPRIO, USA_ST };
 });

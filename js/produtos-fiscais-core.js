@@ -7,7 +7,10 @@
     // tabelas oficiais (TabelasFiscaisCore): em Node vem por require; no navegador, do script tabelas-fiscais-core.js (resolvido na hora do uso)
     const TC = () => (typeof module !== 'undefined' && module.exports && typeof require === 'function' ? require('./tabelas-fiscais-core.js') : raiz.TabelasFiscaisCore);
     // mapa de grupos da NF-e (NfeGruposCore): lista de campos do bloco de ICMS
-    const NG = () => (typeof module !== 'undefined' && module.exports && typeof require === 'function' ? require('./nfe-grupos-core.js') : raiz.NfeGruposCore);
+    const NG = () => {
+        if (typeof module !== 'undefined' && module.exports && typeof require === 'function') { try { return require('./nfe-grupos-core.js'); } catch (e) { return undefined; } }
+        return raiz.NfeGruposCore;
+    };
     const t = v => String(v == null ? '' : v).trim();
     const lista = (...pares) => pares.map(p => ({ v: p[0], l: p[1] }));
 
@@ -40,7 +43,8 @@
     // ordem: cod, campos do mapa de grupos (NfeGruposCore.CAMPOS_BLOCO), cbenef, DIFAL, ipi_na_base, gcred
     function camposDoBlocoTexto() {
         const g = NG();
-        const doMapa = g && Array.isArray(g.CAMPOS_BLOCO) ? g.CAMPOS_BLOCO.map(c => c.campo) : [];
+        if (!g || !Array.isArray(g.CAMPOS_BLOCO)) throw new Error('NfeGruposCore não carregado: inclua js/nfe-grupos-core.js antes de produtos-fiscais-core.js.');
+        const doMapa = g.CAMPOS_BLOCO.map(c => c.campo);
         return ['cod'].concat(doMapa.filter(k => k !== 'cod' && !CAMPOS_BLOCO_EXTRA.includes(k)), CAMPOS_BLOCO_EXTRA);
     }
     function blocoVazio() {
@@ -212,7 +216,7 @@
         ind_deduz_des: 'o indicador de dedução da desoneração (indDeduzDeson)'
     };
     // campos cuja tag do XML e calculada (o contador informa so a taxa ou a escolha): a frase nao cita a tag
-    const SEM_TAG = ['p_mva', 'v_pauta', 'v_pauta_st', 'p_icms_proprio_st', 'p_des', 'base_des', 'formula_des', 'p_des_st', 'grupo_especial'];
+    const SEM_TAG = ['p_mva', 'v_pauta', 'v_pauta_st', 'p_icms_proprio_st', 'p_des', 'base_des', 'formula_des', 'p_des_st', 'formula_des_st', 'grupo_especial'];
     function fraseCampo(cp) {
         if (FRASE_CAMPO[cp.campo]) return FRASE_CAMPO[cp.campo];
         const r = cp.rotulo;
@@ -262,6 +266,9 @@
             else if (esp === 'st_repasse' && !grupo) add('formato', pre + '.grupo_especial', msg('o ICMS ST de repasse (ICMSST) só existe nos CST 41 e 60.'));
         }
         if (grupo) {
+            const addGeral = add;
+            const ditos = new Set();
+            add = (codigo, caminho, texto) => { ditos.add(caminho); addGeral(codigo, caminho, texto); };
             const nos = G.nos(grupo);
             const campos = G.camposDoBloco(grupo, b);
             const noDe = cp => (cp.tag ? nos.find(n => n.tag === cp.tag) : null);
@@ -301,6 +308,22 @@
                     add('formato', caminho, msg(ref + ' deve ter 8 ou 10 caracteres.'));
                 }
             });
+            // o que o calculo da nota exige (mesmos predicados do NfeGruposCore): sem isto o produto apareceria como conferido e a emissão seria bloqueada
+            const falta = campo => {
+                const cp = G.CAMPOS_BLOCO.find(x => x.campo === campo);
+                const cam = pre + '.' + campo;
+                if (cp && t(b[campo]) === '' && !ditos.has(cam)) add('campo_obrigatorio', cam, msg('informe ' + fraseCampo(cp) + '.'));
+            };
+            if (G.usaProprio(grupo, b)) { falta('mod_bc'); falta('p_icms'); }
+            if (G.usaST(grupo, b)) { falta('mod_bc_st'); falta('p_icms_st'); }
+            if (G.usaMono(grupo, b)) falta('ad_rem');
+            if (t(b.base_des) === 'reduzida' && campos.some(x => x.campo === 'base_des') && !G.usaProprio(grupo, b)) {
+                add('formato', pre + '.base_des', msg("a base 'parte reduzida' da desoneração exige um grupo com base de cálculo do ICMS próprio; escolha 'valor da operação' ou preencha a modalidade e a alíquota do ICMS."));
+            }
+            [['p_des', 'formula_des', 'a desoneração'], ['p_des_st', 'formula_des_st', 'a desoneração do ST']].forEach(([p, f, nome]) => {
+                if (t(b[f]) === 'dentro' && campos.some(x => x.campo === p) && numeroAliq(b[p]) >= 100) add('formato', pre + '.' + p, msg(nome + ' por dentro exige percentual menor que 100.'));
+            });
+            add = addGeral;
         }
 
         // campos do bloco que nao vem do mapa do grupo
@@ -313,6 +336,11 @@
             if (Number.isNaN(num) || num > 100) add('formato', pre + '.' + campo, msg(frase + ' deve ser um número de 0 a 100.'));
             else if (opc && num === 0) add('zero_nao_permitido', pre + '.' + campo, msg(frase + ' não pode ser 0; deixe em branco se não se aplica.'));
         };
+        // DIFAL: os três campos do cálculo andam juntos (o cálculo da nota exige os três)
+        const difalExige = [['p_icms_uf_dest', 'a alíquota interna da UF de destino (pICMSUFDest)'], ['p_icms_inter', 'a alíquota interestadual (pICMSInter)'], ['difal_base', 'a base de cálculo do DIFAL (única ou dupla)']];
+        if (difalExige.some(([k]) => t(b[k]) !== '') || t(b.p_fcp_uf_dest) !== '') {
+            difalExige.forEach(([k, f]) => { if (t(b[k]) === '') add('campo_obrigatorio', pre + '.' + k, msg('DIFAL: informe ' + f + '; preencha os três campos do DIFAL ou deixe todos em branco.')); });
+        }
         pctExtra('p_icms_uf_dest', 'o percentual do ICMS da UF de destino (pICMSUFDest)', 'pICMSUFDest');
         pctExtra('p_fcp_uf_dest', 'o percentual do FCP da UF de destino (pFCPUFDest)', 'pFCPUFDest');
         if (t(b.p_icms_inter) !== '') {

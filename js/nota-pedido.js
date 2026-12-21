@@ -77,7 +77,8 @@ const NotaPedido = (() => {
             const ipi = p && p.ipi && p.ipi.usa ? esc(p.ipi.cst) + ' · ' + brl(t.ipi) : sem;
             const pis = p && p.pis.cst ? esc(p.pis.cst) + ' · ' + brl(t.pis) : sem;
             const cof = p && p.cofins.cst ? esc(p.cofins.cst) + ' · ' + brl(t.cofins) : sem;
-            const icms = p && p.icms.cod ? esc(p.icms.cod) + ' · ' + brl(t.icms) : sem;
+            const codIcms = (l.bloco && l.bloco.cod) || (p && p.icms.cod);   // o CST do bloco realmente usado (interno, interestadual ou da UF)
+            const icms = p && codIcms ? esc(codIcms) + ' · ' + brl(t.icms) : sem;
             const ibs = p && (p.ibscbs_cst || p.cclasstrib) ? esc(p.ibscbs_cst) + ' / ' + esc(p.cclasstrib) : sem;
             return `<tr class="np-linha"><td>${p ? esc(p.nome || p.descricao) : sem}</td><td>${esc(l.descricao)}</td><td>${esc(l.quantidade)}</td>
                 <td>${p ? esc(p.unidade) : ''}</td><td>${brl(l.valor)}</td><td>${brl(l.desconto)}</td><td>${p ? esc(p.ncm) : ''}</td>

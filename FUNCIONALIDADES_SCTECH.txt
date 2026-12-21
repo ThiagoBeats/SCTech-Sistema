@@ -2965,14 +2965,14 @@ Configuração Fiscal (aba "🧾 Configuração Fiscal" de Configurar Empresa, a
     IPI opcional, CST de PIS e COFINS e IBS/CBS opcional (CST 3 dígitos + cClassTrib 6, os dois ou nenhum).
     Os campos de alíquota só aparecem quando o código escolhido pede; códigos com substituição tributária
     mostram "Os valores da substituição tributária são informados na emissão."
-  - Produto fiscal completo (parte 2a da NF-e): o formulário é montado pelo mapa de grupos do leiaute oficial (servidor/schemas/nfe),
+  - Produto fiscal da parte 2a da NF-e (ICMS, IPI, PIS, COFINS, DIFAL e totais; IBS/CBS e demais itens ficam para as partes 2b, 3 e 4): o formulário é montado pelo mapa de grupos do leiaute oficial (servidor/schemas/nfe),
     em seções. O contador informa e o sistema calcula e valida; nenhum código, alíquota, fórmula ou base é escolhido pelo sistema:
     * Blocos de ICMS: interno (dentro do estado), interestadual (fora do estado; sem bloco próprio usa o interno) e regras por UF
       de destino. Cada bloco traz todos os grupos do leiaute: ICMS00, 02, 10, 15, 20, 30, 40/41/50, 51, 53, 60, 61, 70, 90, ICMSPart,
-      ICMSST (repasse), e CSOSN 101, 102/103/300/400, 201, 202/203, 500 e 900. Só aparecem os campos que o grupo escolhido pede
+      ICMSST (repasse) e CSOSN 101, 102/103/300/400, 201, 202/203, 500 e 900. Só aparecem os campos que o grupo escolhido pede.
     * Base e alíquotas: modalidade da BC (modBC 0 a 3, com MVA ou pauta quando a modalidade pede), redução de base, FCP, ICMS ST
       (modBCST, MVA, redução, alíquota, FCP ST), ST já retida (valores por unidade, multiplicados pela quantidade), ICMS efetivo,
-      diferimento (pDif), desoneração (motivo, base e fórmula escolhidas pelo contador), crédito do Simples (pCredSN) e crédito
+      diferimento (pDif), desoneração (motivo, base e fórmula escolhidas pelo contador; a desoneração do ST tem fórmula própria), crédito do Simples (pCredSN) e crédito
       presumido (gcred)
     * Monofásico: ICMS próprio e retido por alíquota ad rem (qBCMono x adRem; pRedAdRem só informativo) e diferimento monofásico
     * Partilha e ST de repasse: ICMSPart (pBCOp, UF de partilha) e ICMSST (valores retidos por unidade)
@@ -2980,7 +2980,8 @@ Configuração Fiscal (aba "🧾 Configuração Fiscal" de Configurar Empresa, a
       conferido), selo e produtor; PIS e COFINS por alíquota (%) ou por quantidade, com PISST/COFINSST; a caixa "ICMS sai da base"
       do contador decide se o ICMS próprio entra na base de PIS/COFINS
     * DIFAL (ICMSUFDest) nos blocos interestaduais e por UF: alíquota interna de destino, FCP do destino, partilha, base única ou
-      dupla e indicador de soma (escolhas do contador). Venda interestadual a não contribuinte exige DIFAL no produto
+      dupla e indicador de soma (escolhas do contador); pICMSInter (4/7/12) escolhido pelo contador por bloco e ipi_na_base marcado
+      pelo contador. A tela do produto avisa que o DIFAL não se configura no bloco interno. Venda interestadual a não contribuinte exige DIFAL no produto
     * Campos do item da nota (det/prod): GTIN, GTIN tributável, EX TIPI, NVE, CEST, indicador de escala, CNPJ do fabricante,
       código de benefício fiscal (cBenef), unidade e quantidade tributáveis e indicador de totalização
   - Cálculo e validação da nota: um núcleo único (NfeCalculoCore) calcula cada item (arredondado por item, em centavos) e escolhe o

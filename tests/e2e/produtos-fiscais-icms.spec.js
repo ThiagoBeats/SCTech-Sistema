@@ -159,8 +159,16 @@ test('ICMS interestadual: vazio diz que usa o interno; escolher o CST abre os ca
     await editarCortina(page);
     await expect(page.locator('#pf-det-inter')).not.toHaveAttribute('open', '');
     await page.locator('#pf-det-inter > summary').click();
-    await expect(page.locator('#pf-inter-vazio')).toHaveText('Vazio: operações interestaduais usam o ICMS da operação interna.');
+    await expect(page.locator('#pf-inter-vazio')).toContainText('Vazio: operações interestaduais usam o ICMS da operação interna.');
+    // o DIFAL nao e configuravel no bloco interno: a tela diz onde configurar (em linguagem simples)
+    await expect(page.locator('#pf-dica-difal')).toContainText('ICMS interestadual');
+    await expect(page.locator('#pf-dica-difal')).toContainText('Regras por UF de destino');
+    await expect(page.locator('#pf-inter-vazio')).toContainText('DIFAL');
     await escolherFiscal(page, 'pf-inter-cod', '00');
+    // depois de escolher o CST o foco volta ao campo, sem abrir a lista (que taparia o Salvar)
+    await expect(page.locator('#pf-inter-cod-busca')).toBeFocused();
+    await expect(page.locator('#pf-inter-cod-lista')).not.toHaveClass(/aberta/);
+    await expect(page.locator('#pf-salvar')).toBeVisible();
     await expect(page.locator('#pf-inter-vazio')).toHaveCount(0);
     await expect(page.locator('#pf-inter-mod_bc')).toBeVisible();
     await expect(page.locator('#pf-inter-p_icms_uf_dest')).toBeVisible();

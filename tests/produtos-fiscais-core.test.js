@@ -583,7 +583,7 @@ test('DIFAL, cbenef e gcred: so formato', () => {
     const b = { cod: '00', mod_bc: '3', p_icms: '18' };
     assert.deepStrictEqual(msgs(comIcms(Object.assign({ p_icms_uf_dest: '18', p_fcp_uf_dest: '2', p_icms_inter: '12', difal_base: 'dupla', cbenef: 'SEM CBENEF' }, b))), []);
     assert.ok(msgs(comIcms(Object.assign({ p_icms_inter: '10' }, b))).some(m => /\(pICMSInter\)/.test(m)));
-    assert.deepStrictEqual(msgs(comIcms(Object.assign({ p_fcp_uf_dest: '0' }, b))), []);   // pFCPUFDest e TDec_0302a04 (nao Opc): zero vale
+    assert.deepStrictEqual(msgs(comIcms(Object.assign({ p_fcp_uf_dest: '0', p_icms_uf_dest: '18', p_icms_inter: '12', difal_base: 'dupla' }, b))), []);   // pFCPUFDest e TDec_0302a04 (nao Opc): zero vale
     const vazia = comIcms(b); vazia.icms_inter = Object.assign(P.blocoVazio(), { gcred: [{ codigo: '', p: '' }] });
     assert.deepStrictEqual(msgs(vazia), []);   // linha de gcred em branco nao torna o bloco usado
     assert.ok(msgs(comIcms(Object.assign({ difal_base: 'x' }, b))).some(m => /DIFAL/.test(m)));
@@ -622,4 +622,71 @@ test('tabelasDoItem: so as tabelas dos campos usados; tabelasDoRegime traz as du
     const t = P.tabelasDoItem(j, 'normal');
     ['mod_bc', 'mod_bc_st', 'mot_des_icms'].forEach(n => assert.ok(t.includes(n), n));
     assert.ok(!P.tabelasDoItem(comIcms({ cod: '40' }), 'normal').includes('mod_bc'));
+});
+
+test('I4: desoneracao do ST tem formula propria (formula_des_st), exigida quando ha percentual ou motivo do ST', () => {
+    const b10 = { cod: '10', mod_bc: '3', p_icms: '18', mod_bc_st: '6', p_icms_st: '18' };
+    const so = { p_des_st: '10', mot_des_st: '9' };
+    assert.ok(msgs(comIcms(Object.assign({}, b10, so))).some(m => /fórmula da desoneração do ST/.test(m)));
+    assert.deepStrictEqual(msgs(comIcms(Object.assign({ formula_des_st: 'fora' }, b10, so))), []);
+    assert.deepStrictEqual(msgs(comIcms(Object.assign({ formula_des_st: 'dentro' }, b10, so))), []);
+    assert.ok(msgs(comIcms(Object.assign({ formula_des_st: 'x' }, b10, so))).some(m => /valor inválido/.test(m)));
+    // CST 70: so a desoneracao do ST, sem a propria (formula_des fica vazia e nao e exigida)
+    const b70 = { cod: '70', mod_bc: '3', p_icms: '18', p_red_bc: '10', mod_bc_st: '6', p_icms_st: '18', p_des_st: '10', mot_des_st: '9', formula_des_st: 'fora' };
+    assert.deepStrictEqual(msgs(comIcms(b70)), []);
+    // a assinatura de quem nao preenche o campo novo nao muda
+    const i = comIcms(b10);
+    assert.ok(!P.assinatura(i).includes('formula_des_st'));
+    i.icms.formula_des_st = 'fora';
+    assert.ok(P.assinatura(i).includes('icms.formula_des_st=fora'));
+});
+
+test('I5: validacao e calculo concordam (modificadores sem modBC/pICMS, base reduzida sem vBC, por dentro com 100%, ad rem)', () => {
+    // so p_fcp / p_red_bc / p_dif sem modalidade e aliquota: o calculo exige os dois, a validacao tambem
+    let m = msgs(comIcms({ cod: '51', p_fcp: '2' }));
+    assert.ok(m.includes('ICMS: informe a modalidade da base de cálculo (modBC).') && m.includes('ICMS: informe a alíquota do ICMS (pICMS).'), m.join('|'));
+    m = msgs(comIcms({ cod: '90', p_red_bc: '10' }));
+    assert.ok(m.some(x => /\(modBC\)/.test(x)) && m.some(x => /\(pICMS\)/.test(x)), m.join('|'));
+    m = msgs(completo({ icms_cod: '900' }), 'simples');
+    assert.deepStrictEqual(m, []);
+    const sn = completo({ icms_cod: '900' }); sn.icms.p_red_bc = '10';
+    m = msgs(sn, 'simples');
+    assert.ok(m.some(x => /\(modBC\)/.test(x)) && m.some(x => /\(pICMS\)/.test(x)), m.join('|'));
+    // ST usado (so a aliquota) pede modalidade e aliquota do ST
+    const st = completo({ icms_cod: '900' }); st.icms.mod_bc = '3'; st.icms.p_icms = '18'; st.icms.p_fcp_st = '2';
+    m = msgs(st, 'simples');
+    assert.ok(m.some(x => /\(modBCST\)/.test(x)) && m.some(x => /\(pICMSST\)/.test(x)), m.join('|'));
+    // CST 53: so o diferimento sem a alíquota ad rem
+    assert.deepStrictEqual(msgs(comIcms({ cod: '53', p_dif_mono: '10' })), ['ICMS: informe a alíquota ad rem do ICMS, por unidade (adRemICMS).']);
+    // base "parte reduzida" em grupo sem base de calculo do ICMS proprio
+    m = msgs(comIcms({ cod: '40', p_des: '12', mot_des: '1', base_des: 'reduzida', formula_des: 'fora' }));
+    assert.ok(m.some(x => /parte reduzida/.test(x)), m.join('|'));
+    assert.deepStrictEqual(msgs(comIcms({ cod: '40', p_des: '12', mot_des: '1', base_des: 'operacao', formula_des: 'fora' })), []);
+    // por dentro com 100%
+    m = msgs(comIcms({ cod: '40', p_des: '100', mot_des: '1', base_des: 'operacao', formula_des: 'dentro' }));
+    assert.deepStrictEqual(m, ['ICMS: a desoneração por dentro exige percentual menor que 100.']);
+    assert.deepStrictEqual(msgs(comIcms({ cod: '40', p_des: '100', mot_des: '1', base_des: 'operacao', formula_des: 'fora' })), []);
+    m = msgs(comIcms({ cod: '10', mod_bc: '3', p_icms: '18', mod_bc_st: '6', p_icms_st: '18', p_des_st: '100', mot_des_st: '9', formula_des_st: 'dentro' }));
+    assert.deepStrictEqual(m, ['ICMS: a desoneração do ST por dentro exige percentual menor que 100.']);
+});
+
+test('M2: DIFAL parcial e pendencia do produto (os tres campos andam juntos)', () => {
+    const b = { cod: '00', mod_bc: '3', p_icms: '18' };
+    const m = msgs(comIcms(Object.assign({ p_icms_uf_dest: '18' }, b)));
+    assert.strictEqual(m.length, 2);
+    assert.ok(m.some(x => /\(pICMSInter\)/.test(x)) && m.some(x => /base de cálculo do DIFAL/.test(x)));
+    assert.deepStrictEqual(msgs(comIcms(Object.assign({ p_icms_uf_dest: '18', p_icms_inter: '12', difal_base: 'unica' }, b))), []);
+    assert.deepStrictEqual(msgs(comIcms(b)), []);   // nenhum DIFAL: nao e pendencia do produto
+});
+
+test('M6: sem o NfeGruposCore o modelo do bloco falha alto (nao some campo da assinatura em silencio)', () => {
+    const caminho = require.resolve('../js/nfe-grupos-core.js');
+    const guardado = require.cache[caminho];
+    const Module = require('module');
+    const original = Module._load;
+    delete require.cache[caminho];
+    Module._load = function (req, ...r) { if (/nfe-grupos-core/.test(req)) throw new Error('modulo ausente'); return original.call(this, req, ...r); };
+    try {
+        assert.throws(() => P.blocoVazio(), /NfeGruposCore/);
+    } finally { Module._load = original; require.cache[caminho] = guardado; }
 });

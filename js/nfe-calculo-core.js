@@ -101,7 +101,7 @@
 
         // ----- ICMS proprio (base, reducao, aliquota, FCP, diferimento) -----
         if (tem('modBC') && tem('pICMS')) {
-            const usa = sempre('modBC') || algum(['mod_bc', 'p_mva', 'v_pauta', 'p_icms', 'p_red_bc', 'cbenef_rbc', 'p_fcp', 'p_dif', 'p_fcp_dif']);
+            const usa = g.usaProprio(grupo, b);
             if (usa) {
                 const antes = falhas();
                 const modo = lerEnum('mod_bc', 'modBC');
@@ -152,7 +152,7 @@
 
         // ----- ST -----
         if (tem('modBCST')) {
-            const usa = sempre('modBCST') || algum(['mod_bc_st', 'p_mva_st', 'p_red_bc_st', 'v_pauta_st', 'p_icms_st', 'p_fcp_st', 'p_des_st', 'mot_des_st']);
+            const usa = g.usaST(grupo, b);
             if (usa && !proprioFalhou) {
                 const antes = falhas();
                 // ICMS proprio a deduzir
@@ -180,10 +180,11 @@
                         const pf = ler('p_fcp_st');
                         if (pf !== null) { put('vBCFCPST', vBCST); put('pFCPST', pf); put('vFCPST', arred(vBCST * pf / 100)); }
                     }
-                    if (tem('vICMSSTDeson') && algum(['p_des_st', 'mot_des_st'])) {
+                    if (tem('vICMSSTDeson') && algum(['p_des_st', 'mot_des_st', 'formula_des_st'])) {
                         const pd = ler('p_des_st');
                         const mot = lerEnum('mot_des_st', 'motDesICMSST');
-                        const formula = lerFormula();
+                        // produto antigo: a fórmula do ST era a da desoneração própria (formula_des); vale quando formula_des_st está vazia
+                        const formula = lerFormula(!cheio('formula_des_st') && cheio('formula_des') ? 'formula_des' : 'formula_des_st');
                         if (pd !== null && mot !== null && formula !== null) {
                             const v = desonerar(vBCST, pd, formula);
                             if (v === null) falha('formato', 'p_des_st', 'a desoneração do ST por dentro exige percentual menor que 100.');
@@ -193,10 +194,10 @@
                 }
             }
         }
-        function lerFormula() {
-            if (!cheio('formula_des')) { falha('campo_obrigatorio', 'formula_des', 'informe ' + rot('formula_des') + '.'); return null; }
-            const f = t(b.formula_des);
-            if (f !== 'fora' && f !== 'dentro') { falha('formato', 'formula_des', rot('formula_des') + ' deve ser "fora" ou "dentro".'); return null; }
+        function lerFormula(campo) {
+            if (!cheio(campo)) { falha('campo_obrigatorio', campo, 'informe ' + rot(campo) + '.'); return null; }
+            const f = t(b[campo]);
+            if (f !== 'fora' && f !== 'dentro') { falha('formato', campo, rot(campo) + ' deve ser "fora" ou "dentro".'); return null; }
             return f;
         }
 
@@ -211,7 +212,7 @@
                 if (proprio) baseDes = op - proprio.vBC;
                 else if (!proprioFalhou) falha('formato', 'base_des', 'a base "parte reduzida" da desoneração exige a base de cálculo do ICMS próprio, que este grupo não tem.');
             } else falha('formato', 'base_des', rot('base_des') + ' deve ser "operacao" ou "reduzida".');
-            const formula = lerFormula();
+            const formula = lerFormula('formula_des');
             let ind = null;
             if (tem('indDeduzDeson') && cheio('ind_deduz_des')) ind = lerEnum('ind_deduz_des', 'indDeduzDeson');
             if (pd !== null && mot !== null && baseDes !== null && formula !== null && (!cheio('ind_deduz_des') || ind !== null)) {
@@ -267,7 +268,7 @@
 
         // ----- monofasico -----
         if (tem('adRemICMS')) {
-            if (exigida('adRemICMS') || algum(['ad_rem', 'p_dif_mono'])) {
+            if (g.usaMono(grupo, b)) {
                 const antes = falhas();
                 const ad = ler('ad_rem');
                 const pd = tem('vICMSMonoOp') && cheio('p_dif_mono') ? ler('p_dif_mono') : undefined;
