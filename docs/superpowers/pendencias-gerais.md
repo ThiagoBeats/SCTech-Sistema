@@ -150,3 +150,29 @@ Dúvidas que ficaram da montagem do XML da NF-e (homologação). Nada abaixo foi
 - gcred: vCredPresumido = vBC × p.
 - Os rótulos escolhidos para difal_base, indSoma e indEscala.
 - O frete entra na base do IPI (valor da operação, RIPI art. 190).
+
+## NF-e completa, parte 3a (menores)
+- Nota sem pedido (avulsa) — fora por decisão do dono, por enquanto ("não precisa de nota sem pedido por enquanto"). Casos: devolução de compra, entrada de terceiros, devolução de venda anterior ao sistema, remessa. Proposta guardada: cadastro "Notas avulsas" (`sc_nfe_avulsas`) reaproveitando numeração e NfeEnvioCore.
+- Padrão por finalidade na configuração: natureza da operação, indPres e CFOP de devolução/complementar/ajuste hoje começam vazios; o contador pode querer um padrão.
+- CST próprio de devolução: os itens da devolução usam a tributação do produto fiscal, como na venda (decisão 18).
+- DIFAL da devolução (tpNF 0) não é gerado; devolução interestadual a consumidor final com DIFAL é bloqueada com mensagem (decisão 17).
+- Complementar só de valor (qCom 0) não é aceita: a quantidade precisa ser maior que zero (decisão 15).
+- dPrevEntrega não entra (fora do projeto).
+- cMunFGIBS não é gerado, mesmo com indPres 5 (decisão 9).
+- tpRegimeIBSCBS (grupo emit, depois do CRT) continua sem gerar; é da 3c.
+
+### Conferir com o contador (parte 3a)
+- Decisão 2: finalidades 2, 3 e 4 começam com natureza, indPres e CFOP vazios e obrigatórios.
+- Decisão 3: finalidades 2, 3 e 4 só nascem de ação sobre NF-e autorizada; tpNF 1 nas finalidades 1 e 2, e 0 ou 1 em 3 e 4.
+- Decisão 4: NFref obrigatório (pelo menos um) nas finalidades 2, 3 e 4.
+- Decisão 5: modelos aceitos nas chaves (refNFe 55/65, refCTe 57/67, refNFeSig só 55 com código numérico 00000000).
+- Decisão 6: indFinal escolhido na nota; copia o da original em devolução/complementar/ajuste; bloqueio de indFinal 0 com indIEDest 9.
+- Decisão 7: regras do indIEDest (IE com dígitos só 1, "isento" só 2, vazia 2 ou 9; o 2 com IE vazia depende da UF).
+- Decisão 9: indPres por nota, com o 5 aceito sem cMunFGIBS.
+- Decisão 10: indIntermed só nas presenças 2, 3, 4 e 9 e obrigatório nelas.
+- Decisão 12: CFOP sugerido pelo produto, editável, validado pela tabela e pelo primeiro dígito.
+- Decisão 13: impostoDevol só com IPI devolvido informado; pDevol sugerido por proporção; vIPIDevol nunca calculado.
+- Decisão 15: complementar e ajuste com itens e valores digitados, quantidade maior que zero.
+- Decisão 17: DIFAL bloqueado com tpNF 0.
+- Decisão 18: tributação dos itens da devolução = a do produto fiscal.
+- Decisão 21: DANFE imprime as notas referenciadas em "Informações complementares" (o infCpl do XML não muda).

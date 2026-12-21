@@ -31,7 +31,7 @@ complementar nem de ajuste, e o DIFAL fica sempre calculado como consumidor fina
 
 ## Não-objetivos (outras partes ou decisão do dono)
 
-- **Nota sem pedido** (entrada de terceiros, devolução de compra, remessas): fica fora. Depende da resposta do dono
+- **Nota sem pedido** (entrada de terceiros, devolução de compra, remessas): fica fora. Decisão do dono: não precisa por enquanto
   (ver "Pergunta ao dono"). Nada aqui impede fazê-la depois; o bloco "Operação" e o `NotaOperacaoCore` não dependem do pedido.
 - Estrangeiro, importação, exportação, CFOP 3xxx e 7xxx, `idDest` 3, `indIEDest` com ISUF/IM → **3b**.
 - Finalidades 5 e 6 (nota de crédito/débito da reforma, `tpNFCredito`/`tpNFDebito`), `gCompraGov`, `tpRegimeIBSCBS`,
@@ -52,13 +52,15 @@ complementar nem de ajuste, e o DIFAL fica sempre calculado como consumidor fina
 - Calcular DIFAL ou outro imposto em dois lugares (continua só no `NfeCalculoCore`).
 - Valor de `vIPIDevol` ou de CFOP inventado pelo sistema.
 
-## Pergunta ao dono (aberta)
+## Pergunta ao dono (respondida)
 
 Notas **sem pedido** são necessárias? Casos possíveis: (a) devolução de compra ao fornecedor (tpNF 1, finNFe 4, CFOP 5.20x/6.20x);
 (b) entrada de mercadoria de terceiros / nota de entrada própria (tpNF 0); (c) devolução de venda feita antes do sistema
-(a NF-e original não está nele); (d) remessa/conserto/demonstração. Se sim: onde ficam? Proposta para 3a-2 (não incluída
-aqui): um cadastro "Notas avulsas" com tentativas próprias (`sc_nfe_avulsas`), reaproveitando a numeração e o
-`NfeEnvioCore`. Enquanto não houver resposta, o sistema só emite pelo pedido.
+(a NF-e original não está nele); (d) remessa/conserto/demonstração. Proposta que ficou guardada para o futuro: um cadastro
+"Notas avulsas" com tentativas próprias (`sc_nfe_avulsas`), reaproveitando a numeração e o `NfeEnvioCore`.
+
+**Resposta do dono (21/12/2026):** "não precisa de nota sem pedido por enquanto". O sistema só emite pelo pedido; a nota avulsa
+fica como pendência (`pendencias-gerais.md`, "NF-e completa, parte 3a").
 
 ## Modelo de dados
 
@@ -241,4 +243,4 @@ A lista "Situação da NF-e do pedido" mostra um rótulo por tentativa: "Venda",
 20. O registro em `notas_fiscais` ganha `finalidade`, `tp_nf`, `ref_chave`; consumidores por `pedido_id` só consideram finalidade 1 como "a nota do pedido".
 21. DANFE imprime as notas referenciadas em "Informações complementares" lendo o XML; o `infCpl` do XML não muda. *Conferir com o contador.*
 22. Tabelas novas pelo gerador da parte 1: `tp_nf`, `id_dest`, `ind_final`, `ind_iedest`, `ind_intermed`.
-23. Fora da 3a: nota sem pedido (pergunta ao dono), exterior, reforma, frete/pagamento, regras cruzadas.
+23. Fora da 3a: nota sem pedido (o dono respondeu que não precisa por enquanto), exterior, reforma, frete/pagamento, regras cruzadas.
