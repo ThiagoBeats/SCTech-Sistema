@@ -179,5 +179,69 @@
         return grupoXml('ICMSTot', v);
     }
 
-    return { grupoXml, icmsXml, ipiXml, pisCofinsXml, stXml, ufDestXml, prodXml, icmsTotXml, txt, esc: escTxt };
+    // ---------- IBS/CBS (arvore do XSD) ----------
+    // valores: objeto aninhado pelas tags (folha = valor cru; grupo = objeto). Percorre a arvore na ordem do XSD, emite a folha quando ha
+    // valor e o no com filhos quando algum descendente saiu; so um ramo por escolha dentro de cada pai (o primeiro que saiu);
+    // obrigatorio faltando dentro de no emitido, ou escolha obrigatoria sem ramo, vira Error com o caminho.
+    function arvoreXml(no, valores, caminho) {
+        const cam = (caminho ? caminho + '/' : '') + no.tag;
+        if (!no.filhos) {
+            if (!tem(valores)) return '';
+            if (/^TDec/.test(no.tipo || '') && !Number.isFinite(Number(valores))) throw new Error('IBS/CBS: o campo ' + cam + ' não tem um valor numérico válido.');
+            return '<' + no.tag + '>' + escTxt(G().formatar(no.tipo, valores)) + '</' + no.tag + '>';
+        }
+        const v = valores && typeof valores === 'object' ? valores : {};
+        const saidas = no.filhos.map(f => ({ f, xml: arvoreXml(f, v[f.tag], cam) }));
+        const ramo = {};   // escolha.id -> ramo escolhido (o primeiro que saiu)
+        saidas.forEach(s => { if (s.f.escolha && s.xml && ramo[s.f.escolha.id] === undefined) ramo[s.f.escolha.id] = s.f.escolha.ramo; });
+        const doRamo = s => !s.f.escolha || ramo[s.f.escolha.id] === s.f.escolha.ramo;
+        const miolo = saidas.filter(s => s.xml && doRamo(s)).map(s => s.xml).join('');
+        if (!miolo) return '';
+        saidas.forEach(s => { if (s.f.min >= 1 && !s.xml) throw new Error('IBS/CBS: o campo ' + cam + '/' + s.f.tag + ' é obrigatório.'); });
+        const obrig = no.filhos.filter(f => f.escolha && f.escolha.obrig).map(f => f.escolha.id);
+        obrig.forEach(id => { if (ramo[id] === undefined) throw new Error('IBS/CBS: informe um dos campos obrigatórios de ' + cam + '.'); });
+        return '<' + no.tag + '>' + miolo + '</' + no.tag + '>';
+    }
+
+    // calc: NfeCalculoCore.calcularIbsCbs (centavos e percentuais). Sem grupo nem credito (ex.: CST 410) sai so CST/cClassTrib.
+    function ibsCbsXml(calc) {
+        const c = calc || {};
+        if (c.erros && c.erros.length) return { xml: '', erros: c.erros };
+        const trib = (x, tagP, tagV) => {
+            const o = {}; o[tagP] = x.p;
+            if (x.dif) o.gDif = { pDif: x.dif.p, vDif: x.dif.v };
+            if (x.red) o.gRed = { pRedAliq: x.red.pRed, pAliqEfet: x.red.pEfet };
+            o[tagV] = x.v; return o;
+        };
+        const val = { CST: c.cst, cClassTrib: c.cclasstrib, indDoacao: c.indDoacao };
+        const g = c.grupo;
+        if (g) {
+            val.gIBSCBS = { vBC: g.vBC, gIBSUF: trib(g.uf, 'pIBSUF', 'vIBSUF'), gIBSMun: trib(g.mun, 'pIBSMun', 'vIBSMun'), vIBS: g.vIBS, gCBS: trib(g.cbs, 'pCBS', 'vCBS') };
+            if (g.regular) {
+                const r = g.regular;
+                val.gIBSCBS.gTribRegular = { CSTReg: r.cst, cClassTribReg: r.cclasstrib, pAliqEfetRegIBSUF: r.pUF, vTribRegIBSUF: r.vUF,
+                    pAliqEfetRegIBSMun: r.pMun, vTribRegIBSMun: r.vMun, pAliqEfetRegCBS: r.pCBS, vTribRegCBS: r.vCBS };
+            }
+        }
+        if (c.credPres) {
+            const cp = c.credPres;
+            const parte = x => { if (!x) return undefined; const o = { pCredPres: x.p }; o[x.condSus ? 'vCredPresCondSus' : 'vCredPres'] = x.v; return o; };
+            val.gCredPresOper = { vBCCredPres: cp.vBC, cCredPres: cp.cod, xDecPag: cp.xDecPag, gIBSCredPres: parte(cp.ibs), gCBSCredPres: parte(cp.cbs) };
+        }
+        try { return { xml: arvoreXml(G().arvore('IBSCBS'), val), erros: [] }; }
+        catch (e) { return { xml: '', erros: [erro('ibscbs_incompleto', 'ibscbs', e.message)] }; }
+    }
+
+    // tot: NfeCalculoCore.totais(...).ibscbs (somas em centavos). Sempre sai com os obrigatorios (zeros quando nao ha IBS/CBS nos itens).
+    function ibsCbsTotXml(tot) {
+        const T = tot || {};
+        const n = k => Number(T[k]) || 0;
+        const val = { vBCIBSCBS: n('vBCIBSCBS'),
+            gIBS: { gIBSUF: { vDif: n('vDifUF'), vDevTrib: 0, vIBSUF: n('vIBSUF') }, gIBSMun: { vDif: n('vDifMun'), vDevTrib: 0, vIBSMun: n('vIBSMun') },
+                vIBS: n('vIBS'), vCredPres: n('vCredPresIBS'), vCredPresCondSus: n('vCredPresCondSusIBS') },
+            gCBS: { vDif: n('vDifCBS'), vDevTrib: 0, vCBS: n('vCBS'), vCredPres: n('vCredPresCBS'), vCredPresCondSus: n('vCredPresCondSusCBS') } };
+        return { xml: arvoreXml(G().arvore('IBSCBSTot'), val) };
+    }
+
+    return { grupoXml, icmsXml, ipiXml, pisCofinsXml, stXml, ufDestXml, prodXml, icmsTotXml, arvoreXml, ibsCbsXml, ibsCbsTotXml, txt, esc: escTxt };
 });

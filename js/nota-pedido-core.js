@@ -198,6 +198,8 @@
     }
 
     // ---------- montagem da NF-e ----------
+    const hojeLocal = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); };
+    // arg.data (AAAA-MM-DD, opcional): data da nota para as tabelas com vigencia (padrao: hoje)
     function montar(arg) {
         arg = arg || {};
         const ped = arg.pedido || {};
@@ -226,6 +228,11 @@
         const temRegime = !!PF.tabelaIcms(regime);
         // UF do emitente ou do destinatario ausente: ja ha a mensagem da UF; nao calcula DIFAL (nem pede o DIFAL de uma UF vazia)
         const opCalc = COD_UF.includes(ufEmp) && COD_UF.includes(ufDest) ? operacao : Object.assign({}, operacao, { idDest: '1' });
+        // IBS/CBS (so Regime Normal): aliquotas da empresa e data da nota. Aliquota invalida da empresa ja e avisada pela validacao da NF-e (xml-core).
+        const nfeEmp = FE.normalizarNfe(emp.nfe);
+        const aliqIbs = t(regime) === 'normal' && !FE.validarNfe(nfeEmp, regime).some(m => /alíquota/.test(m))
+            ? { p_ibs_uf: nfeEmp.trib.p_ibs_uf, p_ibs_mun: nfeEmp.trib.p_ibs_mun, p_cbs: nfeEmp.trib.p_cbs } : undefined;
+        const dataNota = /^\d{4}-\d{2}-\d{2}$/.test(t(arg.data)) ? t(arg.data) : hojeLocal();
         const vistos = new Set();
         const linhas = grupos.map(l => {
             const produto = l.produto_id ? itemFiscal(estado, l.produto_id) : null;
@@ -240,7 +247,7 @@
                 } else add('Ambiente ' + nomeAmb + ': não há produto fiscal cadastrado para esta peça.');
             } else {
                 const nome = t(produto.descricao) || produto.id;
-                calculo = NC().calcularItem({ linha: l, produto, regime, op: opCalc, ufDest });
+                calculo = NC().calcularItem({ linha: l, produto, regime, op: opCalc, ufDest, aliqIbs, data: dataNota });
                 if (!vistos.has(produto.id)) {
                     vistos.add(produto.id);
                     const proprio = amb ? proprioDoAmbiente(estado, amb) : produto;
@@ -248,10 +255,10 @@
                     const semTabela = PF.tabelasFaltando ? PF.tabelasFaltando(PF.tabelasDoItem(PF.normalizarItem(proprio || produto), regime)) : [];
                     if (semTabela.length) semTabela.forEach(m => add('Produto fiscal "' + nome + '": ' + m));
                     else if (PF.faltaCativSn && PF.faltaCativSn(proprio || produto, estado, regime)) add('Produto fiscal "' + nome + '": ' + PF.MSG_FALTA_CATIV);
-                    else if (PF.situacao(proprio || produto, estado, regime) !== 'conferido') add('Produto fiscal "' + nome + '" não está conferido (Produtos fiscais: ✔ Conferido).');
+                    else if (PF.situacao(proprio || produto, estado, regime, { data: dataNota }) !== 'conferido') add('Produto fiscal "' + nome + '" não está conferido (Produtos fiscais: ✔ Conferido).');
                     // codigo fiscal que nao existe / deixou de valer: mensagem exata da tabela, escolhida pelo codigo da pendencia (o codigo do produto nao muda sozinho)
                     if (!semTabela.length) {
-                        PF.pendenciasDetalhe(proprio || produto, estado, regime).filter(x => PF.CODIGOS_TABELA.includes(x.codigo))
+                        PF.pendenciasDetalhe(proprio || produto, estado, regime, { data: dataNota }).filter(x => PF.CODIGOS_TABELA.includes(x.codigo))
                             .forEach(x => add('Produto fiscal "' + nome + '": ' + x.mensagem));
                     }
                 }

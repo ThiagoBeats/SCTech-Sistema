@@ -38,16 +38,18 @@ const base = (extra) => {
     if ((['00', '20', '70'].includes(i.icms.cod) || (i.icms.cod === '90' && i.icms.p_icms !== '')) && !i.icms.mod_bc) i.icms.mod_bc = '3';
     return i;
 };
-const estadoCom = (regime, ...itens) => {
+// data (AAAA-MM-DD, opcional): vigencia das tabelas na hora de conferir (ex.: credito presumido so existe a partir de 2027)
+const estadoEm = (data, regime, ...itens) => {
     const todos = { itens: itens.map(P.normalizarItem) };
-    return { itens: todos.itens.map(i => i.usa_produto ? i : P.conferir(i, 'teste', new Date('2026-12-17T10:00:00Z'), todos, regime)) };
+    return { itens: todos.itens.map(i => i.usa_produto ? i : P.conferir(i, 'teste', new Date('2026-12-17T10:00:00Z'), todos, regime, data ? { data } : undefined)) };
 };
+const estadoCom = (regime, ...itens) => estadoEm(undefined, regime, ...itens);
 const TRIB = { ind_pres: '1', p_cbs: '0,9', p_ibs_uf: '0,1', p_ibs_mun: '0' };
-const empresa = (regime, item, extra) => Object.assign({
+const empresa = (regime, item, extra) => { const { dataConf, ...resto } = extra || {}; return Object.assign({
     cnpj: '11222333000181', razao_social: 'Cortinas LTDA', nome_fantasia: 'Cortinas', cep: '01001000', logradouro: 'Rua A', numero: '10', bairro: 'Centro',
     cidade: 'Sao Paulo', uf: 'SP', municipio_ibge: '3550308', inscricao_estadual: '123456789012', regime,
-    nfe: { natureza_operacao: 'Venda de mercadoria', emite: true, trib: TRIB }, produtos_fiscais: estadoCom(regime, item)
-}, extra);
+    nfe: { natureza_operacao: 'Venda de mercadoria', emite: true, trib: TRIB }, produtos_fiscais: estadoEm(dataConf, regime, item)
+}, resto); };
 const DEST = { nome: 'Maria da Silva', doc: '529.982.247-25', ie: '', cep: '01001-000', rua: 'Rua B', numero: '5', complemento: '', bairro: 'Centro', cidade: 'Sao Paulo', uf: 'SP', ibge: '3550308' };
 const amb = (nome, valor) => ({ amb: nome, largura: 2, altura: 2.5, tecidos: [{ total_material: valor }] });
 const PEDIDO = { id: 7, valor: 4500, maoObra: 600, desconto_valor: 500, ambientes: [amb('Sala', 1000), amb('Quarto', 3000)], itens: [{ materialId: 'm1', nome: 'Trilho', quantidade: 1, unidade: 'un', subtotal: 400 }] };
@@ -55,7 +57,7 @@ const DH = new Date('2026-12-17T13:00:00Z');   // 2026-12-17T09:58:00-03:00
 
 function gerar(emp, extra) {
     const dest = (extra && extra.destinatario) || DEST;
-    const montagem = N.montar({ pedido: (extra && extra.pedido) || PEDIDO, empresa: emp, destinatario: dest });
+    const montagem = N.montar({ pedido: (extra && extra.pedido) || PEDIDO, empresa: emp, destinatario: dest, data: extra && extra.data });
     const r = X.montar(Object.assign({
         montagem, destinatario: dest, pedidoId: 7, empresa: emp, numero: 12, serie: 1, cnf: '40123456', dhEmi: DH, ambiente: 'homologacao',
         pagamento: { tPag: '01' }, frete: { modFrete: '9' }, versao: '1.0.0'

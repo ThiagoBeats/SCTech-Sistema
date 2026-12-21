@@ -388,3 +388,16 @@ test('icmsTotXml: nota completa com ICMSTot gerado passa no XSD', async () => {
     assert.strictEqual(g.r.ok, true);
     await noXsd(g.r.xml, g.r.chave);
 });
+
+// ---------- IBS/CBS: arvoreXml generico ----------
+test('arvoreXml: so um ramo por escolha, no sem descendente nao sai, obrigatorio faltando vira Error com o caminho', () => {
+    const G = require('../js/nfe-grupos-core.js');
+    const arv = G.arvore('IBSCBS');
+    const cred = { vBCCredPres: 10000, cCredPres: '01', gIBSCredPres: { pCredPres: 1, vCredPres: 100, vCredPresCondSus: 100 } };
+    const x = I.arvoreXml(arv, { CST: '000', cClassTrib: '000003', gCredPresOper: cred });
+    assert.ok(x.includes('<vCredPres>1.00</vCredPres>') && !x.includes('vCredPresCondSus'), x);
+    assert.ok(!x.includes('gIBSCBS'));
+    assert.throws(() => I.arvoreXml(arv, { CST: '000' }), /IBSCBS\/cClassTrib/);
+    assert.throws(() => I.arvoreXml(arv, { CST: '000', cClassTrib: '000003', gCredPresOper: { vBCCredPres: 1, cCredPres: '01', gIBSCredPres: { pCredPres: 1 } } }), /gIBSCredPres/);
+    assert.strictEqual(I.arvoreXml(G.arvore('IBSCBSTot'), {}), '');
+});
