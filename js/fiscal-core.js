@@ -278,7 +278,9 @@
             tipo,
             tomador: {
                 nome: c.nome || p.clienteNome || '', doc: docDoCliente(c), endereco, rua, numero, complemento, bairro,
-                cidade: t(base.cidade), uf: t(base.uf).toUpperCase(), cep: soDigitos(base.cep), email: c.email || ''
+                cidade: t(base.cidade), uf: t(base.uf).toUpperCase(), cep: soDigitos(base.cep), email: c.email || '',
+                // cliente no exterior (NF-e 3b): so entram quando o cadastro os tem
+                ...(t(c.pais) ? { pais: t(c.pais) } : {}), ...(t(c.id_estrangeiro) ? { id_estrangeiro: t(c.id_estrangeiro) } : {})
             },
             itens, valor_total: valorTotal, observacoes: 'Pedido #' + p.id,
             pedido_id: p.id == null ? null : p.id, cliente_id: c.id != null ? c.id : (p.clienteId != null ? p.clienteId : null)

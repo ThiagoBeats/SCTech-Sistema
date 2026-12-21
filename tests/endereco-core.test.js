@@ -68,3 +68,20 @@ test('textoComCidade acrescenta Cidade/UF e CEP so quando o registro tem partes'
     assert.strictEqual(E.textoComCidade(t, { cidade: 'Curitiba', uf: 'PR' }), t);
     assert.strictEqual(E.textoComCidade(t, null), t);
 });
+
+// ---------- NF-e 3b, Task 3: cliente no exterior ----------
+const PAISES_E = require('../js/tabelas-fiscais/paises.js');
+const paisE = PAISES_E.itens.find(i => !i.fim && i.codigo !== '1058').codigo;
+test('validarExterior: cliente', () => {
+    assert.deepStrictEqual(E.validarExterior({ pais: '', id_estrangeiro: '' }), []);
+    assert.deepStrictEqual(E.validarExterior({}), []);
+    assert.deepStrictEqual(E.validarExterior({ pais: paisE, id_estrangeiro: 'AB12345' }), []);
+    assert.deepStrictEqual(E.validarExterior({ pais: paisE, id_estrangeiro: '' }), []);
+    assert.deepStrictEqual(E.validarExterior({ pais: '1058' }), ['Cliente: o país não pode ser o Brasil; deixe em branco para cliente no Brasil.']);
+    assert.deepStrictEqual(E.validarExterior({ pais: '0000' }), ['Cliente: o país 0000 não existe na tabela oficial.']);
+    assert.deepStrictEqual(E.validarExterior({ pais: '', id_estrangeiro: 'AB12345' }), ['Cliente: informe o país para usar o documento no exterior.']);
+    const doc = 'Cliente: o documento no exterior deve ter de 5 a 20 caracteres, sem espaços.';
+    ['AB12', 'A'.repeat(21), 'AB 12345'].forEach(d => assert.deepStrictEqual(E.validarExterior({ pais: paisE, id_estrangeiro: d }), [doc], d));
+    const sub = { paises: { itens: [{ codigo: '0001', descricao: 'X' }] } };
+    assert.deepStrictEqual(E.validarExterior({ pais: '0001' }, { tabelas: sub }), []);
+});
