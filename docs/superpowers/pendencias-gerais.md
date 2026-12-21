@@ -84,7 +84,7 @@ Dúvidas que ficaram da montagem do XML da NF-e (homologação). Nada abaixo foi
 - CFOP: só 5xxx/6xxx são oferecidos; exportação (7xxx) e entrada ficam para a parte 3 (operação da nota).
 - PIS/COFINS sem descrição oficial no XSD para alguns códigos (49-98 têm texto do grupo); tentar a Tabela 4.3.3 do SPED.
 - Geradores: gerar-cfop descarta códigos x00 sem avisar; faltam testes de "não escreve" em CFOP/tPag/RTC e um fixture xlsx; textoPuro corta texto depois de "<" solto; descricaoDe depende da ordem do XSD; escreverMetas recarrega o ncm.js a cada tabela gravada.
-- RTC: colunas ainda não levadas (pRedTransicaoIBS do cCredPres, nota referenciada e alíquotas do cClassTrib) — rever na parte 2.
+- RTC: revisto na parte 2b. A planilha do cClassTrib não tem colunas de alíquota (pRedIBS/pRedCBS já são importados) e as colunas de texto/alíquota do cCredPres não são necessárias. Fica como pendência só a "nota referenciada" (dicas do cClassTrib).
 - Core: carregar no Node usa caminho relativo; obter com código duplicado pega o último, não o vigente; busca só com pontuação acha tudo.
 - Seletor: container antigo fica com a classe sf; sem teste de toque; e2e seletor-fiscal oscila sob carga (passa sozinho).
 - Finalidade salva diferente de 1 impede salvar outros campos da NF-e até trocar; data "vigente em" difere entre tabelas; IBGE da empresa não é conferido na tabela de municípios.
@@ -114,6 +114,26 @@ Dúvidas que ficaram da montagem do XML da NF-e (homologação). Nada abaixo foi
 - Produto antigo com desoneração do ST: a emissão usa a fórmula da desoneração própria (formula_des) quando formula_des_st está vazia, mas a conferência do produto exige formula_des_st; o contador precisa preenchê-la e conferir de novo.
 - Base da desoneração "parte reduzida" num grupo sem base do ICMS próprio deixa o produto Pendente mesmo sem desoneração preenchida (a emissão aceitaria); basta limpar o campo.
 - Conferir com o contador o campo novo cEANTrib (gtin_trib) quando a unidade tributável difere da comercial.
+
+## NF-e completa, parte 2b (menores)
+- Monofásico (CST 620, gIBSCBSMono) não é gerado: todos os cClassTrib 620 são de combustíveis, que exigem o grupo comb (fora do projeto). Escolher 620 dá "ainda não é gerado" (decisão 17).
+- Redutor de base (gRedBC, CST 222) não é oferecido: nenhum cClassTrib do CST 222 vale na NF-e (decisão 18). Se a tabela mudar, voltar a oferecer.
+- DANFE sem IBS/CBS: aguarda modelo oficial; só a tela da nota mostra IBS e CBS (decisão 28).
+- tpRegimeIBSCBS (ide) não é gerado; é da operação, parte 3 (decisão 29).
+- gTribSN (IBS/CBS no Simples/MEI) segue sem gerar; a tela avisa.
+- cCredPres: colunas de texto e alíquota e pRedTransicaoIBS não são importadas (não são necessárias hoje); falta a "nota referenciada" (dicas do cClassTrib).
+- Gerador do mapa do XSD: ramo excluído dentro de uma escolha obrigatória é descartado em silêncio (o XSD atual não dispara); os ids de escolha repetem por grupo pai (e1), quem consome usa o pai; nenhum teste fixa os enums de indDoacao/xDecPag nem o mínimo das folhas; TDec1302RTC repete o corpo de TDec_1302.
+- Cálculo: vDevTrib sai como 0 literal (equivale à soma real, pois gDevTrib não é gerado); a detecção de alíquota inválida da empresa é por regex no texto de validarNfe (nos dois núcleos); hojeLocal está duplicado; faltam testes de meio centavo, de erro de IBS virando erro do item e de rejeição de alíquota acima de 100; o teste antigo do CST 200 não valida contra o XSD.
+- Tela: cond_sus é mantida quando o código do crédito presumido não é achado; reg_cclasstrib não é limpo ao trocar reg_cst (a validação pega); faltam e2e de salvar sem mudar um produto conferido com IBS/CBS e de trocar o cClassTrib dentro do mesmo CST.
+- Crédito presumido só pode ser escolhido a partir de 2027 (vigência da tabela cCredPres).
+
+### Conferir com o contador (parte 2b)
+- Decisão 19: base do IBS/CBS = valor da operação; se ICMS/PIS/COFINS saem da base, vira campo do contador.
+- Decisão 21: redução de alíquota (gRed) e alíquota efetiva = p x (1 - pRedAliq/100) com 4 casas.
+- Decisão 22: diferimento — vDif = valor x pDif/100 e o valor informado é o valor menos o vDif.
+- Decisão 23: tributação regular usa as alíquotas da empresa (não as do produto) com a redução do cClassTrib regular.
+- Decisão 24: crédito presumido — base = vBC do item, percentuais do contador, condição suspensiva e texto de xDecPag.
+- Decisão 26: no Regime Normal, produto sem CST/cClassTrib de IBS/CBS fica Pendente.
 
 ### Conferir com o contador (leituras do desenvolvedor)
 - As fórmulas das "Decisões do desenvolvedor" 13 a 16 do spec: dedução do ICMS próprio no ST, base e fórmula da desoneração, base do ST com redução (× (1 + MVA) × (1 − pRedBCST)) e totais pela soma do campo de mesmo nome (vICMSSTDeson fora do vICMSDeson total).
