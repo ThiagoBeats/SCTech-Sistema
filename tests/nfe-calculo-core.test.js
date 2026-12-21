@@ -645,3 +645,45 @@ test('operacao: UF EX e idDest 3', () => {
     assert.strictEqual(C.exigeDifal(C.operacao({ ufEmit: 'SP', ufDest: 'EX', ie: '' })), false);
     assert.deepStrictEqual(C.operacao({ ufEmit: 'SP', ufDest: 'RJ', ie: '' }), { idDest: '2', indFinal: '1', indIEDest: '9', tpNF: '1' });
 });
+
+// ---------------------------------------------------------------- NF-e 3b: ICMS para o exterior
+const OPX = { idDest: '3', indFinal: '1', indIEDest: '9', tpNF: '1' };
+test('escolherBloco: idDest 3 usa icms_exterior', () => {
+    const p = { icms: { cod: '00' }, icms_inter: { cod: '10' }, icms_uf: { SP: { cod: '20' } }, icms_exterior: { cod: '41' } };
+    const e = C.escolherBloco(p, OPX, 'EX');
+    assert.strictEqual(e.origem, 'exterior');
+    assert.strictEqual(e.bloco.cod, '41');
+});
+
+test('escolherBloco: idDest 3 sem bloco não cai no interno', () => {
+    const e = C.escolherBloco({ icms: { cod: '00' }, icms_inter: { cod: '10' }, icms_exterior: { cod: '' } }, OPX, 'EX');
+    assert.strictEqual(e.bloco, null);
+    assert.strictEqual(e.origem, 'exterior_ausente');
+    assert.strictEqual(C.escolherBloco({ icms: { cod: '00' } }, OPX, 'EX').origem, 'exterior_ausente');
+});
+
+test('calcularItem: idDest 3 sem bloco dá a mensagem', () => {
+    const r = item(prodItem(), { op: OPX, ufDest: 'EX' });
+    assert.deepStrictEqual(r.erros, [{ codigo: 'bloco_exterior', campo: 'icms_exterior', mensagem: C.MSG_SEM_BLOCO_EXTERIOR }]);
+    assert.strictEqual(C.MSG_SEM_BLOCO_EXTERIOR, 'ICMS: esta é uma operação com o exterior e o produto não tem o bloco "ICMS para o exterior"; configure em Produtos fiscais.');
+    assert.strictEqual(r.icms, null);
+    assert.strictEqual(r.ufdest, null);
+});
+
+test('calcularItem: idDest 3 calcula pelo bloco do exterior', () => {
+    const r = item(prodItem({ icms_exterior: { cod: '41' } }), { op: OPX, ufDest: 'EX' });
+    assert.deepStrictEqual(r.erros, []);
+    assert.strictEqual(r.origemBloco, 'exterior');
+    assert.strictEqual(r.icms.grupo, 'ICMS40');
+    assert.strictEqual(r.icms.valores.vICMS, undefined);
+    assert.strictEqual(r.somas.vICMS, 0);
+    assert.strictEqual(r.ufdest, null);
+});
+
+test('calcularItem: idDest 1 e 2 ignoram icms_exterior', () => {
+    const base = item(prodItem());
+    const com = item(prodItem({ icms_exterior: { cod: '41' } }));
+    assert.deepStrictEqual(com, base);
+    const inter = { idDest: '2', indFinal: '1', indIEDest: '1' };
+    assert.deepStrictEqual(item(prodItem({ icms_exterior: { cod: '41' } }), { op: inter }), item(prodItem(), { op: inter }));
+});

@@ -160,7 +160,7 @@
         return '<div class="form-group"><label for="' + id + '">' + esc(rotulo) + '</label><textarea id="' + id + '" rows="3" ' + (extra || '') + '>' + esc(valor) + '</textarea></div>';
     }
     const mostraFator = i => t(i.unidade_trib) !== '' && t(i.unidade_trib) !== t(i.unidade);
-    const blocoDe = (item, pref) => (pref === 'icms' ? item.icms : pref === 'inter' ? item.icms_inter : item.icms_uf[pref.slice(3)]);
+    const blocoDe = (item, pref) => (pref === 'icms' ? item.icms : pref === 'inter' ? item.icms_inter : pref === 'exterior' ? item.icms_exterior : item.icms_uf[pref.slice(3)]);
 
     // campo do bloco de ICMS que o mapa de grupos manda mostrar
     function controle(pref, cp, b, grupo) {
@@ -372,6 +372,8 @@
                 + '<div class="pf-linha"><div class="form-group"><label for="pf-uf-nova">UF de destino</label><select id="pf-uf-nova"><option value="">Escolha a UF…</option>'
                 + livres.map(o => '<option value="' + esc(o.v) + '">' + esc(o.l) + '</option>').join('') + '</select></div>'
                 + '<button type="button" class="btn btn-outline btn-sm" data-pf-acao="add-uf">+ Adicionar UF</button></div></details>';
+            h += '<details class="pf-det" id="pf-det-exterior"' + (i.icms_exterior.cod !== '' ? ' open' : '') + '><summary>ICMS para o exterior (opcional)</summary>'
+                + htmlBloco('exterior', i.icms_exterior, tab, { rotulo: rotCod + ' para o exterior', vazio: 'Vazio: operações com o exterior ficam bloqueadas até este bloco ser configurado.' }) + '</details>';
         }
 
         h += htmlIpi(i) + htmlPisCofins('PIS', 'pis', i.pis) + htmlPisCofins('COFINS', 'cofins', i.cofins);
@@ -444,7 +446,7 @@
         const mostrados = new Set(grupo ? NG.camposDoBloco(grupo, b).map(c => c.campo) : []);
         NG.CAMPOS_BLOCO.forEach(cp => { if (!mostrados.has(cp.campo)) b[cp.campo] = ''; });
         if (!grupo) { b.cbenef = ''; b.ipi_na_base = false; b.gcred = []; }
-        if (!grupo || pref === 'icms') ['p_icms_uf_dest', 'p_fcp_uf_dest', 'p_icms_inter', 'difal_base'].forEach(k => { b[k] = ''; });   // DIFAL so nos blocos interestadual e por UF
+        if (!grupo || pref === 'icms' || pref === 'exterior') ['p_icms_uf_dest', 'p_fcp_uf_dest', 'p_icms_inter', 'difal_base'].forEach(k => { b[k] = ''; });   // DIFAL so nos blocos interestadual e por UF (nunca no interno nem no do exterior)
         return b;
     }
 
@@ -554,6 +556,7 @@
         if (tab) {
             base.icms = lerBloco('icms', base.icms, tab);
             base.icms_inter = lerBloco('inter', base.icms_inter, tab);
+            base.icms_exterior = lerBloco('exterior', base.icms_exterior, tab);
             Object.keys(base.icms_uf).forEach(uf => { base.icms_uf[uf] = lerBloco('uf-' + uf, base.icms_uf[uf], tab); });
         }
         base.ipi = lerIpi(base);
