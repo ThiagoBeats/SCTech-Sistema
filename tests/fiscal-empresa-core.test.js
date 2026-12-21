@@ -195,3 +195,12 @@ test('pendenciaFinalidade: 1 a 4 sao geradas; 5 e 6 dizem so que nao sao geradas
     for (const c of ['2', '3', '4']) assert.strictEqual(F.pendenciaFinalidade(c), '');
     for (const c of ['5', '6']) assert.strictEqual(F.pendenciaFinalidade(c), 'Finalidade ' + c + ' — ' + d(c) + ' ainda não é gerada pelo sistema.');
 });
+
+test('pendenciaFinalidadeEmpresa: so a 1 passa; 2, 3 e 4 mandam escolher em cada nota', () => {
+    assert.strictEqual(F.pendenciaFinalidadeEmpresa('1'), '');
+    assert.strictEqual(F.pendenciaFinalidadeEmpresa(''), '');
+    for (const c of ['2', '3', '4']) assert.strictEqual(F.pendenciaFinalidadeEmpresa(c), 'Configuração da NF-e: a finalidade padrão da empresa só pode ser 1 – NF-e normal. Complementar, ajuste e devolução são escolhidas em cada nota.');
+    for (const c of ['5', '6']) assert.strictEqual(F.pendenciaFinalidadeEmpresa(c), F.pendenciaFinalidade(c));
+    assert.ok(F.pendenciaFinalidadeEmpresa('7'));
+    assert.strictEqual(F.cnpjValido('11222333000181'), true);
+});

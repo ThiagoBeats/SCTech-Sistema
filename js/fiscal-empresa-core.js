@@ -206,7 +206,15 @@
         return 'Finalidade ' + c + ' \u2014 ' + descFin(c) + ' ainda n\u00e3o \u00e9 gerada pelo sistema.';
     }
 
-    const api = { pendenciaFinalidade, REGIMES, FINALIDADES, IND_PRES, opSimplesDoRegime, regimeDoOpSimples, crtDoRegime, dadosFiscais, normalizarDados, validarDados, aplicarNaEmpresa, normalizarNfe, validarNfe, entrarContingencia, sairContingencia };
+    // Finalidade padrao da empresa: so a 1. Complementar, ajuste e devolucao (2, 3, 4) sao escolhidas em cada nota (parte 3a, decisao 3).
+    function pendenciaFinalidadeEmpresa(cod) {
+        const c = t(cod);
+        if (c === '' || c === '1') return '';
+        if (c === '5' || c === '6') return pendenciaFinalidade(c);
+        return 'Configura\u00e7\u00e3o da NF-e: a finalidade padr\u00e3o da empresa s\u00f3 pode ser 1 \u2013 NF-e normal. Complementar, ajuste e devolu\u00e7\u00e3o s\u00e3o escolhidas em cada nota.';
+    }
+
+    const api = { pendenciaFinalidade, pendenciaFinalidadeEmpresa, cnpjValido, REGIMES, FINALIDADES, IND_PRES, opSimplesDoRegime, regimeDoOpSimples, crtDoRegime, dadosFiscais, normalizarDados, validarDados, aplicarNaEmpresa, normalizarNfe, validarNfe, entrarContingencia, sairContingencia };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     raiz.FiscalEmpresaCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);

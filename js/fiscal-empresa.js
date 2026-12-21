@@ -87,7 +87,7 @@
         const dadosOk = FC.validarDados(FC.dadosFiscais(lerEmpresa())).length === 0;
         const nfseOk = dadosOk && !!(raiz.NfseConfig && raiz.NfseConfig.pronto());
         cartao('fis-estado-nfse', nfseOk, nfseOk ? 'Pronta para emitir' : (dadosOk ? 'Falta configurar' : 'Dados fiscais pendentes'));
-        const nfeOk = dadosOk && !!String(((lerEmpresa().nfe) || {}).natureza_operacao || '').trim() && !FC.pendenciaFinalidade(FC.normalizarNfe(lerEmpresa().nfe).finalidade);
+        const nfeOk = dadosOk && !!String(((lerEmpresa().nfe) || {}).natureza_operacao || '').trim() && !FC.pendenciaFinalidadeEmpresa(FC.normalizarNfe(lerEmpresa().nfe).finalidade);
         // produtos fiscais ainda sem conferencia do contador (so o que ja foi gravado; abrir Configurar NF-e cria a lista)
         let semConf = 0, aConferir = false;
         const PFC = raiz.ProdutosFiscaisCore;
@@ -103,7 +103,7 @@
         }
         if (nfeOk && aConferir) cartaoNeutro('fis-estado-nfe', _carregandoTabelas ? 'Carregando tabelas fiscais…' : 'Dados da emissão preenchidos · abra Configurar NF-e para conferir os produtos fiscais');
         else if (nfeOk && semConf > 0) cartao('fis-estado-nfe', false, semConf + ' produto(s) fiscal(is) sem conferência');
-        else cartao('fis-estado-nfe', nfeOk, nfeOk ? 'Dados da emissão completos' : (dadosOk ? (FC.pendenciaFinalidade(FC.normalizarNfe(lerEmpresa().nfe).finalidade) ? 'Finalidade ainda não gerada pelo sistema' : 'Falta a natureza da operação') : 'Dados fiscais pendentes'));
+        else cartao('fis-estado-nfe', nfeOk, nfeOk ? 'Dados da emissão completos' : (dadosOk ? (FC.pendenciaFinalidadeEmpresa(FC.normalizarNfe(lerEmpresa().nfe).finalidade) ? 'Finalidade ainda não gerada pelo sistema' : 'Falta a natureza da operação') : 'Dados fiscais pendentes'));
     }
 
     // ---------- NF-e: cartao "Tabelas fiscais" ----------
@@ -144,14 +144,14 @@
     }
     function avisoFinalidade() {
         const a = el('nfe-finalidade-aviso');
-        if (a) a.textContent = FC.pendenciaFinalidade(val('nfe-finalidade'));
+        if (a) a.textContent = FC.pendenciaFinalidadeEmpresa(val('nfe-finalidade'));
     }
     const regimeAtual = () => String(FC.dadosFiscais(lerEmpresa()).regime || '');
     // Configuracao tributaria: com "A empresa emite NF-e" ligada tudo e exigido (indPres; e, no Regime Normal, as aliquotas do IBS/CBS);
     // desligada, so o que foi preenchido e conferido (campo vazio nao reclama).
     function pendenciasTrib(n) {
         const p = FC.validarNfe(n, regimeAtual());
-        const pf = FC.pendenciaFinalidade(n.finalidade);
+        const pf = FC.pendenciaFinalidadeEmpresa(n.finalidade);
         if (pf) p.push(pf);
         if (n.emite) return p;
         const vazio = { indPres: !n.trib.ind_pres, CBS: !n.trib.p_cbs, 'IBS estadual': !n.trib.p_ibs_uf, 'IBS municipal': !n.trib.p_ibs_mun };

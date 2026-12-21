@@ -575,13 +575,13 @@ test('NfeXmlCore.tipoSvc(uf) == nfe-ws.contingencia(uf) nas 27 UFs', () => {
     ufs.forEach(uf => assert.strictEqual(X.tipoSvc(uf), NfeWs.contingencia(uf), uf));
 });
 
-test('finalidade 5 e 6 bloqueiam com a mensagem das tabelas', () => {
+test('finalidade da empresa diferente de 1 bloqueia', () => {
     const FE = require('../js/fiscal-empresa-core.js');
-    for (const c of ['5', '6']) {
+    for (const c of ['2', '3', '4', '5', '6']) {
         const emp = empresa('simples', base()); emp.nfe.finalidade = c;
         const r = gerar(emp).r;
         assert.strictEqual(r.ok, false);
-        assert.ok(r.erros.includes(FE.pendenciaFinalidade(c)), c);
+        assert.ok(r.erros.includes(FE.pendenciaFinalidadeEmpresa(c)), c);
     }
 });
 

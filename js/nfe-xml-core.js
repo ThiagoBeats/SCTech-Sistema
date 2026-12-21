@@ -142,7 +142,7 @@
         if (!linhas.length) add('O pedido não tem peças para a NF-e.');
         FE.validarNfe(nfe, regime).forEach(add);
         if (!crt) add('Regime tributário não informado: escolha o regime em Dados fiscais da empresa.');
-        { const pf = FE.pendenciaFinalidade(nfe.finalidade); if (pf) add(pf); }
+        { const pf = FE.pendenciaFinalidadeEmpresa(nfe.finalidade); if (pf) add(pf); }
         if (!nfe.natureza_operacao) add('Dados da emissão: informe a natureza da operação.');
 
         const numeroNf = Number(arg.numero), serieN = Number(arg.serie);

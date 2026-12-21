@@ -117,6 +117,7 @@ ou da nota referenciada, 1 em diante.
   `Operação: o intermediador só se informa nas presenças 2, 3, 4 ou 9.` Com `indIntermed` 1:
   `Intermediador: informe o CNPJ.` / `Intermediador: CNPJ inválido.` / `Intermediador: informe o identificador cadastrado (2 a 60 caracteres).`
 - `dhSaiEnt`: `Operação: data/hora de saída inválida.` / `Operação: a data/hora de saída não pode ser anterior à emissão.`
+- Campos fora das tabelas (mensagens adicionais): tipo fora de `tp_nf`: `Operação: escolha o tipo da nota (entrada ou saída).`; IE com texto que não é dígitos nem "isento": `Destinatário: inscrição estadual inválida.`; `indIEDest` vazio ou fora da tabela: `Destinatário: escolha o indicador da inscrição estadual.`
 - Finalidade 2, 3 ou 4 sem referência: `Operação: a finalidade <n> exige pelo menos uma nota referenciada.`
 
 ### Notas referenciadas (`NFref`)
@@ -215,7 +216,7 @@ A lista "Situação da NF-e do pedido" mostra um rótulo por tentativa: "Venda",
 2. Em finalidade 2, 3 e 4 a natureza da operação, o `indPres` e o CFOP começam **vazios** e são obrigatórios (nada é presumido). *Conferir com o contador*
    se ele quer um padrão por finalidade na configuração (fica como pendência).
 3. Finalidades 2, 3 e 4 só nascem das ações sobre uma NF-e autorizada do pedido; a emissão normal só oferece a finalidade 1. `tpNF` fixo em 1 nas
-   finalidades 1 e 2; 0 ou 1 em 3 e 4 (devolução começa em 0). *Conferir com o contador.*
+   finalidades 1 e 2; 0 ou 1 em 3 e 4 (devolução começa em 0). *Conferir com o contador.* Na configuração da empresa (`nfe.finalidade`) só vale 1: qualquer outra gera a pendência `Configuração da NF-e: a finalidade padrão da empresa só pode ser 1 – NF-e normal. Complementar, ajuste e devolução são escolhidas em cada nota.` (5 e 6 mantêm "ainda não é gerada pelo sistema").
 4. `NFref` obrigatório (pelo menos um) nas finalidades 2, 3 e 4. É leitura das regras do MOC (o XSD deixa o grupo opcional). *Conferir com o contador.*
 5. Chave de `refNFe` aceita modelo 55 ou 65; `refCTe` aceita 57 ou 67; `refNFeSig` só 55 e com o código numérico 00000000 (texto do XSD). *Conferir com o contador.*
 6. `indFinal` é escolhido na nota. Padrão 1 na venda (igual a hoje); na devolução/complementar/ajuste copia o da nota original. Bloqueio de

@@ -20,18 +20,6 @@
         return ((tab && tab.itens) || []).map(i => i.codigo);
     }
 
-    function cnpjValido(d) {
-        if (!/^\d{14}$/.test(d) || /^(\d)\1{13}$/.test(d)) return false;
-        for (let n = 12; n <= 13; n++) {
-            const pesos = n === 12 ? [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2] : [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
-            let s = 0;
-            for (let i = 0; i < n; i++) s += Number(d[i]) * pesos[i];
-            const r = s % 11;
-            if ((r < 2 ? 0 : 11 - r) !== Number(d[n])) return false;
-        }
-        return true;
-    }
-
     const vazia = () => ({ finNFe: '1', tpNF: '1', natOp: '', indFinal: '1', indPres: '', indIEDest: '', dhSaiEnt: '', indIntermed: '', intermed: { cnpj: '', id: '' }, nfref: [], origem: null });
 
     function padrao(empresa) {
@@ -146,7 +134,7 @@
         }
         if (op.indIntermed === '1') {
             if (op.intermed.cnpj === '') add('Intermediador: informe o CNPJ.');
-            else if (!cnpjValido(op.intermed.cnpj)) add('Intermediador: CNPJ inv\u00e1lido.');
+            else if (!FE.cnpjValido(op.intermed.cnpj)) add('Intermediador: CNPJ inv\u00e1lido.');
             if (op.intermed.id.length < 2 || op.intermed.id.length > 60) add('Intermediador: informe o identificador cadastrado (2 a 60 caracteres).');
         }
 
@@ -166,7 +154,7 @@
         return erros;
     }
 
-    const api = { padrao, padraoDeOrigem, normalizar, indIEDestPermitidos, indIEDestPadrao, validar, cnpjValido, FINALIDADES_GERADAS, PRES_COM_INTERMED };
+    const api = { padrao, padraoDeOrigem, normalizar, indIEDestPermitidos, indIEDestPadrao, validar, FINALIDADES_GERADAS, PRES_COM_INTERMED };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     raiz.NotaOperacaoCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);
