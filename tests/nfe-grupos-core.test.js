@@ -229,6 +229,7 @@ test('arquivo gerado está em dia com o XSD do repositório', () => {
     const atual = gerador.conteudo();
     assert.deepStrictEqual(XSD.grupos, atual.grupos);
     assert.deepStrictEqual(XSD.enums, atual.enums);
+    assert.deepStrictEqual(XSD.arvores, atual.arvores);
     assert.deepStrictEqual(XSD.descricoes, atual.descricoes);
     assert.strictEqual(XSD.meta.fonte, atual.fonte);
     assert.match(XSD.meta.gerado_em, /^\d{4}-\d{2}-\d{2}$/);
@@ -296,4 +297,59 @@ test('usaProprio / usaST / usaMono: mesmos predicados da validacao e do calculo'
     assert.strictEqual(G.usaMono('ICMS53', {}), false);
     assert.strictEqual(G.usaMono('ICMS53', { p_dif_mono: '10' }), true);
     assert.strictEqual(G.usaMono('ICMS02', {}), true);
+});
+
+// ---------- arvores do IBS/CBS (parte 2b) ----------
+const tagsDe = n => n.filhos.map(x => x.tag);
+const achar = (n, tag) => { if (n.tag === tag) return n; for (const f of n.filhos || []) { const r = achar(f, tag); if (r) return r; } return null; };
+
+test('arvore IBSCBS: CST, cClassTrib, indDoacao e a escolha com gIBSCBS', () => {
+    const a = G.arvore('IBSCBS');
+    assert.deepStrictEqual(tagsDe(a).slice(0, 3), ['CST', 'cClassTrib', 'indDoacao']);
+    const g = achar(a, 'gIBSCBS');
+    assert.ok(g.escolha); assert.strictEqual(g.min, 0);
+    assert.ok(achar(a, 'gCredPresOper').escolha);
+    for (const tag of gerador.EXCLUIR_RTC) assert.strictEqual(achar(a, tag), null, tag);
+    for (const tag of gerador.EXCLUIR_RTC) assert.strictEqual(achar(G.arvore('IBSCBSTot'), tag), null, tag);
+});
+
+test('arvore IBSCBS: gIBSCBS completo', () => {
+    const g = achar(G.arvore('IBSCBS'), 'gIBSCBS');
+    assert.deepStrictEqual(tagsDe(g), ['vBC', 'gIBSUF', 'gIBSMun', 'vIBS', 'gCBS', 'gTribRegular']);
+    const uf = achar(g, 'gIBSUF');
+    assert.deepStrictEqual(tagsDe(uf), ['pIBSUF', 'gDif', 'gRed', 'vIBSUF']);
+    assert.deepStrictEqual(tagsDe(achar(uf, 'gDif')), ['pDif', 'vDif']);
+    assert.deepStrictEqual(tagsDe(achar(uf, 'gRed')), ['pRedAliq', 'pAliqEfet']);
+    assert.match(achar(uf, 'pIBSUF').tipo, /^TDec_0302_04RTC/);
+    assert.match(achar(uf, 'vIBSUF').tipo, /^TDec1302RTC/);
+    assert.deepStrictEqual(tagsDe(achar(g, 'gCBS')), ['pCBS', 'gDif', 'gRed', 'vCBS']);
+    // escolha obrigatoria do credito presumido: vCredPres | vCredPresCondSus
+    const cp = achar(achar(G.arvore('IBSCBS'), 'gIBSCredPres'), 'vCredPres');
+    assert.strictEqual(cp.escolha.obrig, true);
+});
+
+test('arvore IBSCBSTot: vBCIBSCBS, gIBS, gCBS', () => {
+    const a = G.arvore('IBSCBSTot');
+    assert.deepStrictEqual(tagsDe(a), ['vBCIBSCBS', 'gIBS', 'gCBS']);
+    assert.deepStrictEqual(tagsDe(achar(a, 'gIBS')), ['gIBSUF', 'gIBSMun', 'vIBS', 'vCredPres', 'vCredPresCondSus']);
+});
+
+test('formatar RTC', () => {
+    assert.strictEqual(G.formatar(0.9, 'TDec_0302_04RTC'), '0.9000');
+    assert.strictEqual(G.formatar(12.5, 'TDec1302RTC'), '12.50');
+    assert.strictEqual(G.formatar('TDec_0302_04RTC', 0.9), '0.9000');
+});
+
+test('arvore de nome desconhecido lança', () => {
+    assert.throws(() => G.arvore('XYZ'), /XYZ/);
+});
+
+test('arvores: gerador lanca se um excluido for obrigatorio no XSD', () => {
+    const fs = require('node:fs'), path = require('node:path');
+    const ler = n => fs.readFileSync(path.join(__dirname, '..', 'servidor', 'schemas', 'nfe', n), 'utf8');
+    const tipos = ler('DFeTiposBasicos_v1.00.xsd');
+    // torna gRedBC (excluido) obrigatorio
+    const q2 = tipos.replace('<xs:element name="gRedBC" minOccurs="0">', '<xs:element name="gRedBC">');
+    assert.notStrictEqual(q2, tipos);
+    assert.throws(() => gerador.extrair([ler('leiauteNFe_v4.00.xsd'), ler('tiposBasico_v4.00.xsd'), q2]), /gRedBC/);
 });

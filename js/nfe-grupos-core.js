@@ -183,12 +183,25 @@
 
     // ---------- formatador do XML ----------
     // tipo = nome do tipo XSD do No. Dinheiro chega em centavos inteiros; taxa e quantidade em Number.
+    // TDec1302RTC (dinheiro do IBS/CBS) chega em reais, 2 casas; TDec_0302_04RTC (percentual do IBS/CBS) em Number, 4 casas.
+    // Aceita tambem (valor, tipo): se o 1o argumento nao e texto de tipo e o 2o e, troca.
     function formatar(tipo, valor) {
+        if (typeof tipo === 'number' && typeof valor === 'string') { const x = tipo; tipo = valor; valor = x; }
         const nome = String(tipo || '');
+        if (/^TDec1302RTC/.test(nome)) return Number(valor).toFixed(2);
+        if (/^TDec_0302_04RTC/.test(nome)) return Number(valor).toFixed(4);
         if (/^TDec_1302/.test(nome)) return (Math.round(Number(valor)) / 100).toFixed(2);
         if (/^TDec_0302a04/.test(nome) || /^TDec_1104/.test(nome) || /^TDec_1204/.test(nome)) return Number(valor).toFixed(4);
         if (/^TDec_0302/.test(nome)) return Number(valor).toFixed(2);   // TDec_0302Max100 (pRedAdRem): 2 casas
         return String(valor == null ? '' : valor);
+    }
+
+    // ---------- arvores do IBS/CBS (IBSCBS, IBSCBSTot) ----------
+    // no = { tag, tipo? (folhas), min, enum?, filhos?, escolha?: { id, ramo, obrig? } }
+    function arvore(nome) {
+        const a = XSD().arvores && XSD().arvores[nome];
+        if (!a) throw new Error('Arvore do XSD desconhecida: ' + nome);
+        return a;
     }
 
     // ---------- o que o bloco usa (predicados unicos: a validacao do produto e o calculo da nota leem os mesmos) ----------
@@ -211,5 +224,5 @@
     // O grupo calcula o ICMS monofasico proprio (ad rem) neste bloco?
     function usaMono(grupo, bloco) { return usaCampos(grupo, bloco, ['adRemICMS'], USA_MONO, l => { const n = l.find(x => x.tag === 'adRemICMS'); return !!n && n.min === 1; }); }
 
-    return { grupoDoCodigo, nos, tagsDoGrupo, conjuntos, opcoes, CAMPOS_BLOCO, camposDoBloco, formatar, usaProprio, usaST, usaMono, USA_PROPRIO, USA_ST };
+    return { grupoDoCodigo, nos, tagsDoGrupo, conjuntos, opcoes, CAMPOS_BLOCO, camposDoBloco, formatar, arvore, usaProprio, usaST, usaMono, USA_PROPRIO, USA_ST };
 });

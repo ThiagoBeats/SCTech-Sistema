@@ -18,6 +18,12 @@ const GRUPOS = [
     'ICMSUFDest', 'ICMSTot'
 ];
 
+// Subarvores do IBS/CBS que a parte 2b nao emite (ficam para a parte 3). So podem ser opcionais no XSD.
+const EXCLUIR_RTC = ['gIBSCBSMono', 'gTransfCred', 'gAjusteCompet', 'gTribSN', 'gEstornoCred', 'gCredPresIBSZFM', 'gRedBC', 'gDevTrib',
+    'indTransicao408', 'gALCZFMCBS', 'gTribCompraGov', 'gMono'];
+// Arvores: { nome: [tipo complexo | elemento] }
+const ARVORES = { IBSCBS: { tipo: 'TTribNFe' }, IBSCBSTot: { elemento: 'IBSCBSTot' } };
+
 const semPrefixo = s => String(s || '').replace(/^.*:/, '');
 
 function ocorrencia(no, nome, padrao) {
@@ -89,6 +95,84 @@ function achatar(ctx, no, st, saida, onde) {
     }
 }
 
+// ---------- arvores (IBSCBS / IBSCBSTot): estrutura aninhada, na ordem do XSD ----------
+function conteudoDe(ct, onde) {
+    const modelo = ct.filhos.filter(f => f.tag === 'xs:sequence' || f.tag === 'xs:choice');
+    if (modelo.length !== 1 || modelo[0].tag !== 'xs:sequence') throw new Error(onde + ': modelo de conteudo inesperado (esperava uma xs:sequence)');
+    return modelo[0];
+}
+
+// Preenche `saida` com os nos filhos de uma xs:sequence. `forcaMin0`: o no esta num ramo de choice opcional.
+function filhosDaSequencia(ctx, complexos, seq, saida, onde, escolhaPai, contagem) {
+    for (const f of seq.filhos) {
+        if (f.tag === 'xs:annotation') continue;
+        if (f.tag === 'xs:element') {
+            const nome = f.attrs.name;
+            if (f.attrs.maxOccurs && f.attrs.maxOccurs !== '1') throw new Error(onde + ': maxOccurs ' + f.attrs.maxOccurs + ' em ' + nome + ' nao suportado');
+            const min = ocorrencia(f, 'minOccurs', '1');
+            if (min !== '0' && min !== '1') throw new Error(onde + ': minOccurs ' + min + ' em ' + nome + ' nao suportado');
+            const minEfetivo = escolhaPai ? 0 : +min;
+            if (EXCLUIR_RTC.includes(nome)) {
+                if (minEfetivo !== 0) throw new Error(onde + ': ' + nome + ' (excluido do mapa) e obrigatorio no XSD');
+                continue;
+            }
+            const n = { tag: nome };
+            let ct = f.filhos.find(x => x.tag === 'xs:complexType');
+            if (!ct && f.attrs.type && complexos[semPrefixo(f.attrs.type)]) ct = complexos[semPrefixo(f.attrs.type)];
+            if (ct) {
+                n.min = minEfetivo;
+                n.filhos = arvoreFilhos(ctx, complexos, ct, onde + '.' + nome);
+            } else {
+                n.tipo = tipoDe(f);
+                n.min = minEfetivo;
+                const { valores } = xsd.enumeracoes(ctx, f);
+                if (valores.length) n.enum = valores;
+            }
+            if (escolhaPai) n.escolha = Object.assign({}, escolhaPai);
+            saida.push(n);
+        } else if (f.tag === 'xs:sequence') {
+            const min = ocorrencia(f, 'minOccurs', '1'), max = ocorrencia(f, 'maxOccurs', '1');
+            if (min !== '1' || max !== '1') throw new Error(onde + ': xs:sequence com ocorrencia ' + min + '..' + max + ' nao suportada na arvore');
+            filhosDaSequencia(ctx, complexos, f, saida, onde, escolhaPai, contagem);   // sequencia obrigatoria: achata
+        } else if (f.tag === 'xs:choice') {
+            const min = ocorrencia(f, 'minOccurs', '1'), max = ocorrencia(f, 'maxOccurs', '1');
+            if (max !== '1' || (min !== '0' && min !== '1')) throw new Error(onde + ': xs:choice com ocorrencia ' + min + '..' + max + ' nao suportada');
+            if (escolhaPai) throw new Error(onde + ': escolha aninhada nao suportada');
+            contagem.n = (contagem.n || 0) + 1;
+            const id = 'e' + contagem.n;
+            f.filhos.filter(r => r.tag !== 'xs:annotation').forEach((ramo, i) => {
+                if (ramo.tag !== 'xs:element') throw new Error(onde + ': ramo de escolha ' + ramo.tag + ' nao suportado na arvore');
+                // choice opcional (min 0): cada ramo e opcional; obrigatoria: um deles e obrigatorio (escolha.obrig)
+                const escolha = { id, ramo: i + 1 };
+                if (min === '1') escolha.obrig = true;
+                filhosDaSequencia(ctx, complexos, { filhos: [ramo] }, saida, onde, escolha, contagem);
+            });
+        } else throw new Error(onde + ': construcao ' + f.tag + ' nao suportada na arvore');
+    }
+}
+
+function arvoreFilhos(ctx, complexos, ct, onde) {
+    const saida = [];
+    filhosDaSequencia(ctx, complexos, conteudoDe(ct, onde), saida, onde, null, {});
+    return saida;
+}
+
+function arvoreDe(ctx, complexos, cfg, nome) {
+    let ct, min = 1;
+    if (cfg.tipo) {
+        ct = complexos[cfg.tipo];
+        if (!ct) throw new Error('Arvore ' + nome + ': tipo ' + cfg.tipo + ' nao encontrado no XSD');
+    } else {
+        const el = elementoUnico(ctx.arvore, cfg.elemento);
+        min = +ocorrencia(el, 'minOccurs', '1');
+        ct = el.filhos.find(x => x.tag === 'xs:complexType') || complexos[semPrefixo(el.attrs.type)];
+        if (!ct) throw new Error('Arvore ' + nome + ': ' + cfg.elemento + ' sem tipo complexo');
+    }
+    const filhos = arvoreFilhos(ctx, complexos, ct, nome);
+    if (!filhos.length) throw new Error('Arvore ' + nome + ' sem tags');
+    return { tag: nome, min, filhos };
+}
+
 function valoresUnicos(ctx, arvore, nome) {
     const res = [];
     for (const n of xsd.percorrer(arvore)) if (n.tag === 'xs:element' && n.attrs.name === nome) res.push(xsd.enumeracoes(ctx, n).valores);
@@ -98,7 +182,7 @@ function valoresUnicos(ctx, arvore, nome) {
     return res[0];
 }
 
-// xsdTextos: texto do leiauteNFe (ou lista com os XSDs que o completam, ex.: tiposBasico). Devolve { grupos, enums }.
+// xsdTextos: texto do leiauteNFe (ou lista com os XSDs que o completam, ex.: tiposBasico, DFeTiposBasicos). Devolve { grupos, enums, arvores }.
 function extrair(xsdTextos) {
     const ctx = xsd.montarContexto(xsdTextos);
     const complexos = {};
@@ -127,7 +211,9 @@ function extrair(xsdTextos) {
         indEscala: valoresUnicos(ctx, ctx.arvore, 'indEscala'),
         motRedAdRem: valoresUnicos(ctx, ctx.arvore, 'motRedAdRem')
     };
-    return { grupos, enums };
+    const arvores = {};
+    for (const nome of Object.keys(ARVORES)) arvores[nome] = arvoreDe(ctx, complexos, ARVORES[nome], nome);
+    return { grupos, enums, arvores };
 }
 
 // Descricoes oficiais (documentacao do XSD) das enumeracoes pequenas que a tela mostra.
@@ -164,6 +250,7 @@ function serializar(meta, dados) {
     });
     linhas.push('},');
     linhas.push('"enums":' + JSON.stringify(dados.enums) + ',');
+    linhas.push('"arvores":' + JSON.stringify(dados.arvores) + ',');
     linhas.push('"descricoes":' + JSON.stringify(dados.descricoes));
     linhas.push('});');
     return linhas.join('\n') + '\n';
@@ -171,14 +258,14 @@ function serializar(meta, dados) {
 
 function textos() {
     const ler = n => fs.readFileSync(path.join(DIR_XSD, n), 'utf8');
-    return { leiaute: [ler('leiauteNFe_v4.00.xsd'), ler('tiposBasico_v4.00.xsd')], leiaMe: ler('LEIA-ME.txt') };
+    return { leiaute: [ler('leiauteNFe_v4.00.xsd'), ler('tiposBasico_v4.00.xsd'), ler('DFeTiposBasicos_v1.00.xsd')], leiaMe: ler('LEIA-ME.txt') };
 }
 
 // Conteudo gerado (sem meta.gerado_em): usado por gerar() e pelo teste "arquivo em dia".
 function conteudo() {
     const t = textos();
-    const { grupos, enums } = extrair(t.leiaute);
-    return { fonte: FONTE + ' — ' + xsd.versaoDoPacote(t.leiaMe), grupos, enums, descricoes: descricoes(t.leiaute) };
+    const { grupos, enums, arvores } = extrair(t.leiaute);
+    return { fonte: FONTE + ' — ' + xsd.versaoDoPacote(t.leiaMe), grupos, enums, arvores, descricoes: descricoes(t.leiaute) };
 }
 
 function gerar(opcoes) {
@@ -193,7 +280,7 @@ function gerar(opcoes) {
             const atual = require(destino);
             delete require.cache[require.resolve(destino)];
             const mesmo = atual && atual.meta && atual.meta.fonte === c.fonte &&
-                JSON.stringify({ g: atual.grupos, e: atual.enums, d: atual.descricoes }) === JSON.stringify({ g: c.grupos, e: c.enums, d: c.descricoes });
+                JSON.stringify({ g: atual.grupos, e: atual.enums, a: atual.arvores, d: atual.descricoes }) === JSON.stringify({ g: c.grupos, e: c.enums, a: c.arvores, d: c.descricoes });
             if (mesmo) geradoEm = atual.meta.gerado_em;
         } catch (e) { /* arquivo ilegivel: regera */ }
     }
@@ -203,7 +290,7 @@ function gerar(opcoes) {
     return destino;
 }
 
-module.exports = { extrair, conteudo, gerar, GRUPOS };
+module.exports = { extrair, conteudo, gerar, GRUPOS, EXCLUIR_RTC };
 
 if (require.main === module) {
     console.log('gerar-grupos: ' + gerar() + ' escrito');
