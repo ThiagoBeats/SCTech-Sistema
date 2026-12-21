@@ -121,3 +121,37 @@ test('Financeiro > Notas fiscais: NF-e sem XML autorizado mostra o aviso; janela
     await page.locator('#doc-modal-topbar-actions .doc-modal-btn-close').click();
     await expect(page.locator('#nf-janela')).toBeVisible();
 });
+
+// ---------- parte 3b: exportacao ----------
+test('danfe: exportação imprime documento, país e exporta', async ({ page }) => {
+    const NO = require(path.join(RAIZ, 'js/nota-operacao-core.js'));
+    const PAISES = require(path.join(RAIZ, 'js/tabelas-fiscais/paises.js'));
+    const CFOP = require(path.join(RAIZ, 'js/tabelas-fiscais/cfop.js'));
+    const pais = PAISES.itens.find(i => !i.fim && i.codigo !== '1058');
+    const cfop7 = CFOP.itens.find(i => !i.fim && String(i.codigo)[0] === '7').codigo;
+    const itemX = (() => {
+        const it = P.normalizarItem({ id: 'cortina', tipo: 'cortina', nome: 'Cortina sob medida', descricao: 'Cortina', unidade: 'UN', ncm: '63039200', origem: '0',
+            cfop_interno: '5102', cfop_externo: '6102', icms_cod: '102', pis_cst: '49', cofins_cst: '49', cativ_sn: '01', icms_exterior: { cod: '102' } });
+        return P.conferir(completarItem(it), 'teste', new Date('2026-12-17T10:00:00Z'), { itens: [it] }, 'simples');
+    })();
+    const empX = Object.assign({}, EMP, { produtos_fiscais: { itens: [itemX] } });
+    const dest = { nome: 'Foreign Buyer Ltd', doc: '', ie: '', cep: '', rua: 'Main St', numero: '5', complemento: '', bairro: 'Downtown', cidade: 'Lisboa', uf: 'EX', ibge: '9999999' };
+    const operacao = NO.normalizar(Object.assign(NO.padrao(empX), { natOp: 'Venda ao exterior', indPres: '1', indFinal: '1', indIEDest: '9',
+        exterior: { cPais: pais.codigo, idEstrangeiro: 'AB12345' }, exporta: { UFSaidaPais: 'SP', xLocExporta: 'Santos', xLocDespacho: '' } }));
+    const chave0 = N.montar({ pedido: PED, empresa: empX, destinatario: dest, operacao }).linhas[0].chave;
+    const montagem = N.montar({ pedido: PED, empresa: empX, destinatario: dest, operacao, cfops: { [chave0]: cfop7 } });
+    const r = X.montar({ montagem, operacao, destinatario: dest, pedidoId: PED.id, empresa: empX, numero: 14, serie: 1, cnf: '40123456', dhEmi: new Date('2026-12-17T13:00:00Z'),
+        ambiente: 'homologacao', pagamento: { tPag: '01' }, frete: { modFrete: '9' }, versao: '1.0.0' });
+    if (!r.ok) throw new Error(JSON.stringify(r.erros) + JSON.stringify(montagem.bloqueios));
+    const prot = '<protNFe versao="4.00"><infProt><tpAmb>2</tpAmb><verAplic>X</verAplic><chNFe>' + r.chave + '</chNFe><dhRecbto>2026-12-17T10:00:05-03:00</dhRecbto>'
+        + '<nProt>135260000000001</nProt><digVal>abc=</digVal><cStat>100</cStat><xMotivo>Autorizado o uso da NF-e</xMotivo></infProt></protNFe>';
+    const xml = '<?xml version="1.0" encoding="UTF-8"?><nfeProc versao="4.00" xmlns="http://www.portalfiscal.inf.br/nfe">' + r.xml + prot + '</nfeProc>';
+    await abrir(page, '/pedidos.html', [nota(1, 14, r.chave, xml)]);
+    await janelaNotas(page);
+    await page.locator('#nfse-hist .nfe-danfe').click();
+    const papel = page.locator('#doc-modal-paper');
+    await expect(papel).toBeVisible();
+    await expect(papel).toContainText('AB12345');
+    await expect(papel).toContainText('— ' + pais.descricao);
+    await expect(papel).toContainText('Exportação: UF de saída do País SP; local de exportação: Santos.');
+});
