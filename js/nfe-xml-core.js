@@ -13,6 +13,7 @@
     // Textos e escape do XML ficam em NfeXmlImpostosCore (mesma regra de Latin-1 do XSD); resolvidos na hora do uso.
     const II = () => (typeof require === 'function' ? require('./nfe-xml-impostos-core.js') : raiz.NfeXmlImpostosCore);
     const NC = () => (typeof require === 'function' ? require('./nfe-calculo-core.js') : raiz.NfeCalculoCore);
+    const NO = () => (typeof require === 'function' ? require('./nota-operacao-core.js') : raiz.NotaOperacaoCore);
     const esc = s => II().esc(s);
     const txt = s => II().txt(s);
     const el = (n, v) => '<' + n + '>' + esc(v) + '</' + n + '>';
@@ -95,6 +96,7 @@
         ['vBCST', 'ICMS', 'vBCST'], ['vST', 'ICMS', 'vICMSST'], ['vFCPST', 'ICMS', 'vFCPST'], ['vFCPSTRet', 'ICMS', 'vFCPSTRet'], ['vIPI', 'IPI', 'vIPI'],
         ['vPIS', 'PIS', 'vPIS'], ['vCOFINS', 'COFINS', 'vCOFINS'], ['vFCPUFDest', 'ICMSUFDest', 'vFCPUFDest'], ['vICMSUFDest', 'ICMSUFDest', 'vICMSUFDest'],
         ['vICMSUFRemet', 'ICMSUFDest', 'vICMSUFRemet'],
+        ['vIPIDevol', 'impostoDevol', 'vIPIDevol'],
         ['vICMSMono', 'ICMS', 'vICMSMono'], ['vICMSMonoReten', 'ICMS', 'vICMSMonoReten'], ['vICMSMonoRet', 'ICMS', 'vICMSMonoRet']];
     // qBCMono, qBCMonoReten e qBCMonoRet ficam fora da guarda: no det sao TDec_1104v (4 casas) e no total TDec_1302 (2 casas), entao nao ha soma exata a comparar.
     // IBSCBSTot x det: [tag do total, tags do det somadas], escopo <IBSCBS> do det e <IBSCBSTot> do total (a soma pega todas as ocorrencias)
@@ -121,8 +123,24 @@
         return '';
     }
 
+    // NFref (ide, depois de dhCont/xJust): um grupo por referencia, na ordem informada; campos como no XSD (cUF, AAMM, CNPJ|CPF, IE, mod, serie, nNF, nECF, nCOO)
+    function nfrefXml(r) {
+        const s = k => t(r[k]);
+        let miolo;
+        if (r.tipo === 'refNFe' || r.tipo === 'refNFeSig' || r.tipo === 'refCTe') miolo = el(r.tipo, s('chave'));
+        else if (r.tipo === 'refNF') miolo = tag('refNF', el('cUF', s('cUF')), el('AAMM', s('aamm')), el('CNPJ', soDig(r.cnpj)), el('mod', s('mod')), el('serie', s('serie')), el('nNF', s('nNF')));
+        else if (r.tipo === 'refNFP') miolo = tag('refNFP', el('cUF', s('cUF')), el('AAMM', s('aamm')), soDig(r.cnpj) ? el('CNPJ', soDig(r.cnpj)) : el('CPF', soDig(r.cpf)),
+            el('IE', s('ie')), el('mod', s('mod')), el('serie', s('serie')), el('nNF', s('nNF')));
+        else miolo = tag('refECF', el('mod', s('mod')), el('nECF', s('nECF')), el('nCOO', s('nCOO')));
+        return tag('NFref', miolo);
+    }
+    // 'AAAA-MM-DDTHH:MM[:SS]' da tela -> com segundos e fuso -03:00 (o mesmo do dhEmi)
+    const dhSaida = s => (s.length === 16 ? s + ':00' : s) + '-03:00';
+
     // arg: { montagem (resultado de NotaPedidoCore.montar), destinatario, pedidoId, empresa, numero, serie, cnf, dhEmi (Date ou texto),
     //        ambiente ('homologacao'|'producao'), pagamento: { tPag, indPag, xPag }, frete: { modFrete }, versao,
+    //        operacao?: op normalizado de NotaOperacaoCore (natOp, finNFe, tpNF, indFinal, indPres, indIEDest, dhSaiEnt, indIntermed, intermed, nfref); sem ele, a venda de sempre
+    //        linhas[i].devolucao?: { pDevol, vIPIDevol (centavos) } -> impostoDevol (so finNFe 4)
     //        contingencia?: { tpEmis: 6|7, dhCont (Date ou texto), xJust } -> tpEmis na chave e no ide + dhCont/xJust apos verProc; sem ela, tpEmis 1 }
     function montar(arg) {
         arg = arg || {};
@@ -143,7 +161,8 @@
         FE.validarNfe(nfe, regime).forEach(add);
         if (!crt) add('Regime tributário não informado: escolha o regime em Dados fiscais da empresa.');
         { const pf = FE.pendenciaFinalidadeEmpresa(nfe.finalidade); if (pf) add(pf); }
-        if (!nfe.natureza_operacao) add('Dados da emissão: informe a natureza da operação.');
+        const opNota = arg.operacao && typeof arg.operacao === 'object' ? NO().normalizar(arg.operacao) : null;
+        if (!opNota && !nfe.natureza_operacao) add('Dados da emissão: informe a natureza da operação.');
 
         const numeroNf = Number(arg.numero), serieN = Number(arg.serie);
         if (!Number.isInteger(numeroNf) || numeroNf < 1 || numeroNf > 999999999) add('Número da NF-e inválido.');
@@ -188,7 +207,14 @@
         const cnpj = t(dados.cnpj).toUpperCase().replace(/[.\/-]/g, '');
         if (!/^[0-9A-Z]{12}[0-9]{2}$/.test(cnpj)) add('CNPJ do emitente inválido.');
 
-        const op = m.operacao || NC().operacao({ ufEmit: ufEmp, ufDest, ie: dest.ie });
+        const op = opNota ? NC().operacao({ ufEmit: ufEmp, ufDest, ie: dest.ie, indFinal: opNota.indFinal, indIEDest: opNota.indIEDest, tpNF: opNota.tpNF })
+            : (m.operacao || NC().operacao({ ufEmit: ufEmp, ufDest, ie: dest.ie }));
+        if (opNota) {
+            NO().validar(opNota, { ie: dest.ie, dhEmi }).forEach(add);
+            NO().validarNfref(opNota.nfref, {}).forEach(add);
+            if (opNota.tpNF === '0' && op.idDest === '2' && op.indFinal === '1' && op.indIEDest === '9') add('Devolução interestadual a consumidor final: o DIFAL da devolução ainda não é gerado pelo sistema; fale com o contador.');
+        }
+        const finNota = opNota ? opNota.finNFe : '1';
         const aliqEmpresaInvalida = FE.validarNfe(nfe, regime).some(m => /alíquota/.test(m));
         const itens = [];
         const linhasTot = [];
@@ -198,7 +224,16 @@
             if (!p) return;                                   // o bloqueio do montar ja explica
             const q = Number(l.quantidade) || 0;
             if (!(q > 0) || !(l.valor > 0)) { add('Item ' + (i + 1) + ': quantidade e valor devem ser maiores que zero.'); return; }
-            if (!/^[56]\d{3}$/.test(t(l.cfop))) add('Item ' + (i + 1) + ': CFOP não definido.');
+            if (opNota) { const e = NO().validarCfop({ item: i + 1, cfop: l.cfop, tabela: tabela('cfop'), data: dataEmi, tpNF: opNota.tpNF, idDest: op.idDest }); if (e) add(e); }
+            else if (!/^[56]\d{3}$/.test(t(l.cfop))) add('Item ' + (i + 1) + ': CFOP não definido.');
+            // impostoDevol: so em nota de devolucao (finNFe 4); o IPI devolvido e o digitado, nunca calculado aqui
+            let devolXml = '', vIPIDevol = 0;
+            if (l.devolucao && typeof l.devolucao === 'object') {
+                if (finNota !== '4') { add('Item ' + (i + 1) + ': o IPI devolvido só vale em nota de devolução.'); return; }
+                const r = II().impostoDevolXml({ pDevol: l.devolucao.pDevol, vIPIDevol: l.devolucao.vIPIDevol });
+                if (r.erros.length) { r.erros.forEach(e => add('Item ' + (i + 1) + ': ' + e.mensagem)); return; }
+                devolXml = r.xml; vIPIDevol = Math.round(Number(l.devolucao.vIPIDevol));
+            }
             // calculo do item: vem de NotaPedidoCore.montar (l.calculo); aqui nada e recalculado. A IE invalida do destinatario e avisada uma vez, abaixo.
             const calc = l.calculo;
             if (!calc) { add('Item ' + (i + 1) + ': a nota do pedido veio sem o cálculo dos impostos.'); return; }
@@ -218,8 +253,8 @@
                 parte(I.pisCofinsXml('COFINS', calc.cofins)), calc.cofinsst ? parte(I.stXml('COFINSST', calc.cofinsst.valores)) : '',
                 calc.ufdest ? parte(I.ufDestXml(calc.ufdest.valores)) : '', ibs);
             const infAd = t(p.inf_ad_prod) ? el('infAdProd', txt(p.inf_ad_prod).slice(0, 500).trim()) : '';
-            linhasTot.push({ valor: l.valor, desconto: l.desconto, frete: l.frete, seguro: l.seguro, outros: l.outros, calculo: calc });
-            itens.push('<det nItem="' + (itens.length + 1) + '">' + prod + imposto + infAd + '</det>');
+            linhasTot.push({ valor: l.valor, desconto: l.desconto, frete: l.frete, seguro: l.seguro, outros: l.outros, calculo: calc, vIPIDevol });
+            itens.push('<det nItem="' + (itens.length + 1) + '">' + prod + imposto + devolXml + infAd + '</det>');
         });
 
         // destinatario
@@ -246,11 +281,14 @@
             txt(d.complemento) ? el('xCpl', txt(d.complemento).slice(0, 60).trim()) : '', el('xBairro', txt(d.bairro).slice(0, 60).trim()), el('cMun', ibgeX),
             el('xMun', txt(d.cidade || d.municipio).slice(0, 60).trim()), el('UF', ufX), el('CEP', soDig(cep)));
 
-        const ide = tag('ide', el('cUF', cUF), el('cNF', cnf), el('natOp', txt(nfe.natureza_operacao)), el('mod', '55'), el('serie', String(serieN)),
-            el('nNF', String(numeroNf)), el('dhEmi', dhEmi), el('tpNF', '1'), el('idDest', op.idDest), el('cMunFG', ibge),
-            el('tpImp', '1'), el('tpEmis', String(tpEmis)), el('cDV', cDV), el('tpAmb', homolog ? '2' : '1'), el('finNFe', '1'), el('indFinal', '1'),
-            el('indPres', trib.ind_pres), el('procEmi', '0'), el('verProc', ('SCTech ' + t(arg.versao)).trim().slice(0, 20)),
-            ct0 ? el('dhCont', dhCont) + el('xJust', xJust) : '');
+        const natOp = opNota ? opNota.natOp : nfe.natureza_operacao;
+        const ide = tag('ide', el('cUF', cUF), el('cNF', cnf), el('natOp', txt(natOp)), el('mod', '55'), el('serie', String(serieN)),
+            el('nNF', String(numeroNf)), el('dhEmi', dhEmi), opNota && opNota.dhSaiEnt ? el('dhSaiEnt', dhSaida(opNota.dhSaiEnt)) : '',
+            el('tpNF', opNota ? opNota.tpNF : '1'), el('idDest', op.idDest), el('cMunFG', ibge),
+            el('tpImp', '1'), el('tpEmis', String(tpEmis)), el('cDV', cDV), el('tpAmb', homolog ? '2' : '1'), el('finNFe', finNota), el('indFinal', opNota ? opNota.indFinal : '1'),
+            el('indPres', opNota ? opNota.indPres : trib.ind_pres), opNota && opNota.indIntermed !== '' ? el('indIntermed', opNota.indIntermed) : '',
+            el('procEmi', '0'), el('verProc', ('SCTech ' + t(arg.versao)).trim().slice(0, 20)),
+            ct0 ? el('dhCont', dhCont) + el('xJust', xJust) : '', opNota ? opNota.nfref.map(nfrefXml).join('') : '');
 
         const emit = tag('emit', el('CNPJ', cnpj), el('xNome', txt(dados.razao_social).slice(0, 60).trim()),
             dados.nome_fantasia ? el('xFant', txt(dados.nome_fantasia).slice(0, 60).trim()) : '',
@@ -269,11 +307,12 @@
         const pagXml = tag('pag', tag('detPag', t(pag.indPag) !== '' && pag.indPag != null ? el('indPag', t(pag.indPag)) : '', el('tPag', tPag),
             tPag === '99' ? el('xPag', txt(pag.xPag)) : '', el('vPag', tPag === '90' ? z : dec2(vNF))));
 
+        const infIntermed = opNota && opNota.indIntermed === '1' ? tag('infIntermed', el('CNPJ', opNota.intermed.cnpj), el('idCadIntTran', txt(opNota.intermed.id))) : '';
         const pid = t(arg.pedidoId != null ? arg.pedidoId : m.pedidoId);
         const infAdic = pid ? tag('infAdic', el('infCpl', txt('Pedido #' + pid))) : '';
 
         const xml = '<NFe xmlns="' + NS + '"><infNFe Id="NFe' + ch + '" versao="4.00">' + ide + emit + destXml + itens.join('') + total
-            + tag('transp', el('modFrete', modFrete)) + pagXml + infAdic + '</infNFe></NFe>';
+            + tag('transp', el('modFrete', modFrete)) + pagXml + infIntermed + infAdic + '</infNFe></NFe>';
         return { ok: true, xml, chave: ch };
     }
 

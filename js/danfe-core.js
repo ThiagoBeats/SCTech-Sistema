@@ -62,6 +62,22 @@
         return out;
     }
 
+    // NFref -> uma linha de texto por referencia (so impressao: o XML nao ganha texto em infCpl)
+    function refsDe(ide) {
+        const v = (x, k) => valor(x, k);
+        return blocos(ide, 'NFref').map(r => {
+            if (bloco(r, 'refNFe') || bloco(r, 'refNFeSig')) return 'NF-e referenciada: ' + (v(r, 'refNFe') || v(r, 'refNFeSig'));
+            if (bloco(r, 'refCTe')) return 'CT-e referenciado: ' + v(r, 'refCTe');
+            const nf = bloco(r, 'refNF'), nfp = bloco(r, 'refNFP'), ecf = bloco(r, 'refECF');
+            const modelo = x => 'modelo ' + v(x, 'mod') + ', série ' + v(x, 'serie') + ', número ' + v(x, 'nNF') + ' (' + v(x, 'AAMM') + ')';
+            if (nf) return 'NF referenciada: ' + modelo(nf);
+            if (nfp) return 'NF de produtor referenciada: ' + modelo(nfp);
+            if (ecf) return 'Cupom fiscal referenciado: ECF ' + v(ecf, 'nECF') + ', COO ' + v(ecf, 'nCOO');
+            return '';
+        }).filter(Boolean);
+    }
+    const adicionalDe = d => [d.infCpl].concat(d.refs || []).filter(Boolean).join(' | ');
+
     function endereco(x) {
         return {
             xLgr: valor(x, 'xLgr'), nro: valor(x, 'nro'), xCpl: valor(x, 'xCpl'), xBairro: valor(x, 'xBairro'),
@@ -105,6 +121,7 @@
         return {
             chave, tpAmb: valor(prot, 'tpAmb') || valor(ide, 'tpAmb'), tpNF: valor(ide, 'tpNF'), numero: valor(ide, 'nNF'), serie: valor(ide, 'serie'),
             dhEmi: valor(ide, 'dhEmi') || valor(ide, 'dEmi'), dhSaiEnt: valor(ide, 'dhSaiEnt'), natOp: valor(ide, 'natOp'),
+            finNFe: valor(ide, 'finNFe'), refs: refsDe(ide),
             protocolo: { nProt: valor(prot, 'nProt'), dhRecbto: valor(prot, 'dhRecbto') },
             emit: Object.assign({ CNPJ: valor(emitX, 'CNPJ'), xNome: valor(emitX, 'xNome'), xFant: valor(emitX, 'xFant'), IE: valor(emitX, 'IE'), CRT: valor(emitX, 'CRT') }, endereco(bloco(emitX, 'enderEmit'))),
             dest: Object.assign({ doc: valor(destX, 'CNPJ') || valor(destX, 'CPF'), xNome: valor(destX, 'xNome'), IE: valor(destX, 'IE') }, endereco(bloco(destX, 'enderDest'))),
@@ -202,7 +219,7 @@
         const ultima = paginas[paginas.length - 1];
         const orc = paginas.length === 1 ? primeira : ITENS_DEMAIS;
         const uso = ultima.reduce((s, i) => s + linhasDoItem(i), 0);
-        const adic = RESERVA_ADICIONAIS + Math.ceil(String(d.infCpl || '').length / 90);
+        const adic = RESERVA_ADICIONAIS + Math.ceil(adicionalDe(d).length / 90);
         if (ultima.length && uso + adic > orc) paginas.push([]);
         return paginas;
     }
@@ -330,7 +347,7 @@
 
     function blocoAdicional(d) {
         const homolog = d.tpAmb === '2';
-        const txt = [d.infCpl, homolog ? TARJA_HOMOLOG : ''].filter(Boolean).join(' | ');
+        const txt = [adicionalDe(d), homolog ? TARJA_HOMOLOG : ''].filter(Boolean).join(' | ');
         return secao('Dados adicionais') + '<table style="width:100%;border-collapse:collapse;table-layout:fixed"><tr>'
             + campo('Informações complementares', txt, '65%', 'height:60px') + campo('Reservado ao fisco', '', '', 'height:60px') + '</tr></table>';
     }

@@ -114,6 +114,18 @@
         return { xml: '<IPI>' + cab + r.xml + '</IPI>', erros: [] };
     }
 
+    // ---------- impostoDevol (det, depois de imposto) ----------
+    // pDevol: percentual devolvido (0,01 a 100, 2 casas); vIPIDevol: IPI devolvido em CENTAVOS inteiros (digitado, nunca calculado aqui).
+    function impostoDevolXml(a) {
+        const x = a || {};
+        const p = Number(String(x.pDevol == null ? '' : x.pDevol).replace(',', '.'));
+        const v = Number(x.vIPIDevol);
+        if (String(x.pDevol == null ? '' : x.pDevol).trim() === '' || !Number.isFinite(p) || p < 0.01 || p > 100) return { xml: '', erros: [erro('formato', 'pDevol', 'o percentual devolvido deve ficar entre 0,01 e 100.')] };
+        if (!Number.isInteger(v) || v < 0) return { xml: '', erros: [erro('formato', 'vIPIDevol', 'o IPI devolvido deve ser um valor em reais, zero ou maior.')] };
+        const dec2 = c => Math.floor(c / 100) + '.' + String(c % 100).padStart(2, '0');
+        return { xml: '<impostoDevol>' + el('pDevol', p.toFixed(2)) + '<IPI>' + el('vIPIDevol', dec2(v)) + '</IPI></impostoDevol>', erros: [] };
+    }
+
     // ---------- PIS / COFINS ----------
     // nome: 'PIS'|'COFINS'; calculo: { grupo, valores } de calcularItem (pis / cofins)
     function pisCofinsXml(nome, calculo) {
@@ -243,5 +255,5 @@
         return { xml: arvoreXml(G().arvore('IBSCBSTot'), val) };
     }
 
-    return { grupoXml, icmsXml, ipiXml, pisCofinsXml, stXml, ufDestXml, prodXml, icmsTotXml, arvoreXml, ibsCbsXml, ibsCbsTotXml, txt, esc: escTxt };
+    return { grupoXml, icmsXml, ipiXml, impostoDevolXml, pisCofinsXml, stXml, ufDestXml, prodXml, icmsTotXml, arvoreXml, ibsCbsXml, ibsCbsTotXml, txt, esc: escTxt };
 });

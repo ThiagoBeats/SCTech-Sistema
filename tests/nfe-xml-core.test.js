@@ -735,3 +735,181 @@ test('montar sem l.calculo (montagem feita a mao) vira erro, sem recalcular', ()
     assert.strictEqual(r.ok, false);
     assert.ok(r.erros.some(e => /sem o cálculo/.test(e)));
 });
+
+// ---------- NF-e 3a: operacao da nota (ide, NFref, infIntermed, impostoDevol, CFOP) ----------
+const NOP = require('../js/nota-operacao-core.js');
+const chv = (mod, nNF, cNF) => X.chave({ cUF: '35', aamm: '2612', cnpj: '11222333000181', mod, serie: 1, nNF: nNF || 123, tpEmis: 1, cNF: cNF || '12345678' });
+const CH = chv('55');
+const opVenda = extra => Object.assign({ finNFe: '1', tpNF: '1', natOp: 'Venda a consumidor', indFinal: '1', indPres: '1', indIEDest: '9' }, extra);
+const opDevol = extra => Object.assign({ finNFe: '4', tpNF: '0', natOp: 'Devolucao de venda', indFinal: '1', indPres: '0', indIEDest: '9', nfref: [{ tipo: 'refNFe', chave: CH }] }, extra);
+// montagem de hoje + operacao; aj(linhas) pode trocar CFOP/quantidade/devolucao (o calculo do item e refeito)
+function comOp(operacao, aj, extra) {
+    const emp = empresa('simples', base());
+    const montagem = N.montar({ pedido: PEDIDO, empresa: emp, destinatario: DEST });
+    if (extra && extra.uma) montagem.linhas = montagem.linhas.slice(0, 1);   // so o primeiro item (os valores conferidos a mao)
+    if (aj) montagem.linhas = montagem.linhas.map((l, i) => {
+        const n = Object.assign({}, l, aj(l, i));
+        n.calculo = NCc.calcularItem({ linha: n, produto: n.produto, regime: 'simples', op: NCc.operacao({ ufEmit: 'SP', ufDest: 'SP', ie: '' }), ufDest: 'SP', aliqIbs: TRIB });
+        return n;
+    });
+    return X.montar(Object.assign({ montagem, destinatario: DEST, pedidoId: 7, empresa: emp, numero: 12, serie: 1, cnf: '40123456', dhEmi: DH, ambiente: 'homologacao',
+        pagamento: { tPag: '01' }, frete: { modFrete: '9' }, versao: '1.0.0', operacao }, extra && extra.arg));
+}
+const ideDe = x => x.slice(x.indexOf('<ide>'), x.indexOf('</ide>') + 6);
+
+test('ide: sem operacao sai igual a hoje', async () => {
+    const { r } = gerar(empresa('simples', base()));
+    const ide = ideDe(r.xml);
+    assert.match(ide, /<dhEmi>[^<]+<\/dhEmi><tpNF>1<\/tpNF><idDest>1<\/idDest>/);
+    assert.match(ide, /<finNFe>1<\/finNFe><indFinal>1<\/indFinal><indPres>1<\/indPres><procEmi>0<\/procEmi>/);
+    assert.ok(!/dhSaiEnt|indIntermed|NFref|infIntermed|impostoDevol/.test(r.xml));
+    assert.match(ide, /<natOp>Venda de mercadoria<\/natOp>/);
+    assert.match(r.xml, /<vIPIDevol>0\.00<\/vIPIDevol>/);
+    await noXsd(r.xml, r.chave);
+});
+
+test('ide: operação de venda com natOp e indPres da nota', async () => {
+    const r = comOp(opVenda({ indPres: '3', indIntermed: '0' }));
+    assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
+    assert.strictEqual(val(r.xml, 'natOp'), 'Venda a consumidor');
+    assert.strictEqual(val(r.xml, 'indPres'), '3');
+    await noXsd(r.xml, r.chave);
+});
+
+test('ide: venda com operação igual à de hoje, byte a byte, quando a nota usa os padrões da empresa', () => {
+    const hoje = gerar(empresa('simples', base())).r.xml;
+    const nova = comOp(opVenda({ natOp: 'Venda de mercadoria' })).xml;
+    assert.strictEqual(nova, hoje);
+});
+
+test('ide: dhSaiEnt vem depois do dhEmi e com -03:00', async () => {
+    const r = comOp(opVenda({ dhSaiEnt: '2026-12-18T08:30' }));
+    assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
+    assert.match(r.xml, /<dhEmi>2026-12-17T09:58:00-03:00<\/dhEmi><dhSaiEnt>2026-12-18T08:30:00-03:00<\/dhSaiEnt><tpNF>1<\/tpNF>/);
+    await noXsd(r.xml, r.chave);
+    const antes = comOp(opVenda({ dhSaiEnt: '2026-12-17T08:00' }));
+    assert.strictEqual(antes.ok, false);
+    assert.ok(antes.erros.includes('Operação: a data/hora de saída não pode ser anterior à emissão.'));
+});
+
+test('ide: indIntermed e infIntermed', async () => {
+    const r = comOp(opVenda({ indPres: '2', indIntermed: '1', intermed: { cnpj: '11222333000181', id: 'LOJA-01' } }));
+    assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
+    assert.match(r.xml, /<indPres>2<\/indPres><indIntermed>1<\/indIntermed><procEmi>/);
+    assert.match(r.xml, /<\/pag><infIntermed><CNPJ>11222333000181<\/CNPJ><idCadIntTran>LOJA-01<\/idCadIntTran><\/infIntermed><infAdic>/);
+    await noXsd(r.xml, r.chave);
+});
+
+test('ide: indIntermed 0 não gera infIntermed', async () => {
+    const r = comOp(opVenda({ indPres: '2', indIntermed: '0' }));
+    assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
+    assert.match(r.xml, /<indPres>2<\/indPres><indIntermed>0<\/indIntermed>/);
+    assert.ok(!/infIntermed/.test(r.xml));
+    await noXsd(r.xml, r.chave);
+});
+
+test('NFref: refNFe depois de verProc e, com contingência, depois de xJust', async () => {
+    const r = comOp(opVenda({ nfref: [{ tipo: 'refNFe', chave: CH }] }));
+    assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
+    assert.ok(r.xml.includes('<verProc>SCTech 1.0.0</verProc><NFref><refNFe>' + CH + '</refNFe></NFref></ide>'));
+    await noXsd(r.xml, r.chave);
+    const c = comOp(opVenda({ nfref: [{ tipo: 'refNFe', chave: CH }] }), null, { arg: { contingencia: { tpEmis: 6, dhCont: DH, xJust: 'SEFAZ do estado fora do ar desde as 09h' } } });
+    assert.strictEqual(c.ok, true, JSON.stringify(c.erros));
+    assert.match(c.xml, /<\/xJust><NFref><refNFe>/);
+    await noXsd(c.xml, c.chave);
+});
+
+test('NFref: as seis opções numa nota, na ordem, uma NFref por referência', async () => {
+    const sig = chv('55', 2, '00000000');
+    const cte = chv('57', 9, '87654321');
+    const nfref = [
+        { tipo: 'refNFe', chave: CH },
+        { tipo: 'refNFeSig', chave: sig },
+        { tipo: 'refNF', cUF: '35', aamm: '2611', cnpj: '11222333000181', mod: '01', serie: '1', nNF: '55' },
+        { tipo: 'refNFP', cUF: '35', aamm: '2611', cpf: '52998224725', ie: 'ISENTO', mod: '04', serie: '0', nNF: '9' },
+        { tipo: 'refCTe', chave: cte },
+        { tipo: 'refECF', mod: '2D', nECF: '3', nCOO: '1234' }];
+    const r = comOp(opVenda({ nfref }));
+    assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
+    assert.strictEqual((r.xml.match(/<NFref>/g) || []).length, 6);
+    assert.ok(r.xml.includes('<NFref><refNFeSig>' + sig + '</refNFeSig></NFref>'));
+    assert.strictEqual(sig.slice(35, 43), '00000000');
+    assert.ok(r.xml.includes('<NFref><refNF><cUF>35</cUF><AAMM>2611</AAMM><CNPJ>11222333000181</CNPJ><mod>01</mod><serie>1</serie><nNF>55</nNF></refNF></NFref>'));
+    assert.ok(r.xml.includes('<NFref><refNFP><cUF>35</cUF><AAMM>2611</AAMM><CPF>52998224725</CPF><IE>ISENTO</IE><mod>04</mod><serie>0</serie><nNF>9</nNF></refNFP></NFref>'));
+    assert.ok(r.xml.includes('<NFref><refECF><mod>2D</mod><nECF>3</nECF><nCOO>1234</nCOO></refECF></NFref></ide>'));
+    const ordem = ['refNFe', 'refNFeSig', 'refNF', 'refNFP', 'refCTe', 'refECF'].map(k => r.xml.indexOf('<' + k + '>'));
+    assert.deepStrictEqual(ordem, ordem.slice().sort((a, b) => a - b));
+    await noXsd(r.xml, r.chave);
+});
+
+test('devolução: finNFe 4, tpNF 0, CFOP 1202 interno, impostoDevol e total', async () => {
+    const r = comOp(opDevol(), (l) => ({ cfop: '1202', quantidade: 4, valor: 20000, desconto: 0, devolucao: { pDevol: '40.00', vIPIDevol: 1000 } }), { uma: true });
+    assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
+    assert.strictEqual(val(r.xml, 'finNFe'), '4');
+    assert.strictEqual(val(r.xml, 'tpNF'), '0');
+    assert.strictEqual(val(r.xml, 'natOp'), 'Devolucao de venda');
+    assert.strictEqual(todos(r.xml, 'CFOP')[0], '1202');
+    assert.ok(r.xml.includes('<NFref><refNFe>' + CH + '</refNFe></NFref>'));
+    assert.ok(r.xml.includes('</imposto><impostoDevol><pDevol>40.00</pDevol><IPI><vIPIDevol>10.00</vIPIDevol></IPI></impostoDevol></det>'));
+    const tot = r.xml.slice(r.xml.indexOf('<ICMSTot>'), r.xml.indexOf('</ICMSTot>'));
+    assert.strictEqual(val(tot, 'vProd'), '200.00');
+    assert.strictEqual(val(tot, 'vIPIDevol'), '10.00');
+    assert.strictEqual(val(tot, 'vNF'), '210.00');
+    assert.strictEqual(val(r.xml.slice(r.xml.indexOf('<pag>')), 'vPag'), '210.00');
+    assert.ok(!/<ICMSUFDest>/.test(r.xml));
+    await noXsd(r.xml, r.chave);
+});
+
+test('devolução sem IPI devolvido não gera impostoDevol', async () => {
+    const r = comOp(opDevol(), () => ({ cfop: '1202', quantidade: 4, valor: 20000, desconto: 0 }), { uma: true });
+    assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
+    assert.ok(!/impostoDevol/.test(r.xml));
+    assert.strictEqual(val(r.xml.slice(r.xml.indexOf('<ICMSTot>')), 'vIPIDevol'), '0.00');
+    await noXsd(r.xml, r.chave);
+});
+
+test('impostoDevol em venda dá erro', () => {
+    const r = comOp(opVenda(), () => ({ devolucao: { pDevol: '40.00', vIPIDevol: 1000 } }));
+    assert.strictEqual(r.ok, false);
+    assert.ok(r.erros.includes('Item 1: o IPI devolvido só vale em nota de devolução.'), JSON.stringify(r.erros));
+});
+
+test('impostoDevol: percentual fora de 0,01 a 100 vira erro', () => {
+    const r = comOp(opDevol(), () => ({ cfop: '1202', devolucao: { pDevol: '100.01', vIPIDevol: 0 } }));
+    assert.strictEqual(r.ok, false);
+    assert.ok(r.erros.includes('Item 1: o percentual devolvido deve ficar entre 0,01 e 100.'), JSON.stringify(r.erros));
+    const ok = comOp(opDevol(), () => ({ cfop: '1202', devolucao: { pDevol: '100.00', vIPIDevol: 0 } }));
+    assert.strictEqual(ok.ok, true, JSON.stringify(ok.erros));
+    assert.ok(ok.xml.includes('<pDevol>100.00</pDevol><IPI><vIPIDevol>0.00</vIPIDevol></IPI>'));
+});
+
+test('CFOP 1xxx/2xxx passam e 7xxx dá a mensagem do núcleo', async () => {
+    const entrada = comOp(opDevol(), () => ({ cfop: '1202' }));
+    assert.strictEqual(entrada.ok, true, JSON.stringify(entrada.erros));
+    const inter = comOp(opDevol(), () => ({ cfop: '2202' }));
+    assert.strictEqual(inter.ok, false);
+    assert.ok(inter.erros.some(m => /operação dentro do estado pede CFOP interno/.test(m)), JSON.stringify(inter.erros));
+    const exterior = comOp(opDevol(), () => ({ cfop: '7102' }));
+    assert.strictEqual(exterior.ok, false);
+    assert.ok(exterior.erros.includes('Item 1: CFOP 7102 (operação com o exterior) ainda não é gerado pelo sistema.'), JSON.stringify(exterior.erros));
+    const venda = comOp(opVenda(), () => ({ cfop: '1202' }));
+    assert.strictEqual(venda.ok, false);
+    assert.ok(venda.erros.some(m => /nota de saída pede CFOP começando com 5 ou 6/.test(m)));
+});
+
+test('operação inválida devolve os erros do núcleo', () => {
+    const r = comOp(opDevol({ nfref: [] }), () => ({ cfop: '1202' }));
+    assert.strictEqual(r.ok, false);
+    assert.ok(r.erros.includes('Operação: a finalidade 4 exige pelo menos uma nota referenciada.'), JSON.stringify(r.erros));
+    const r2 = comOp(opVenda({ natOp: '', nfref: [{ tipo: 'refNFe', chave: '123' }] }));
+    assert.ok(r2.erros.includes('Operação: informe a natureza da operação.'));
+    assert.ok(r2.erros.includes('Nota referenciada 1: a chave de acesso deve ter 44 caracteres.'), JSON.stringify(r2.erros));
+});
+
+test('devolução interestadual a consumidor final bloqueia: DIFAL da devolução não é gerado', () => {
+    const sc = Object.assign({}, DEST, { uf: 'SC', ibge: '4205407', cep: '88010-000', cidade: 'Florianopolis' });
+    const emp = empresa('simples', base());
+    const montagem = N.montar({ pedido: PEDIDO, empresa: emp, destinatario: DEST });
+    const r = X.montar({ montagem, destinatario: sc, pedidoId: 7, empresa: emp, numero: 12, serie: 1, cnf: '40123456', dhEmi: DH, pagamento: { tPag: '01' }, operacao: opDevol() });
+    assert.ok(r.erros.includes('Devolução interestadual a consumidor final: o DIFAL da devolução ainda não é gerado pelo sistema; fale com o contador.'), JSON.stringify(r.erros));
+});
