@@ -41,7 +41,7 @@
 
 **Interfaces:**
 - Produces: no mapa, `ARVORES = { IBSCBS: no, IBSCBSTot: no }` (ao lado dos grupos planos de hoje, que não mudam), onde `no = { tag, tipo?, min (0|1), enum?, filhos?: [no], escolha?: { id, ramo } }` (`tipo` só em folhas; `escolha` marca ramos de `xs:choice`).
-- Produces: `NfeGruposCore.arvore(nome) -> no` (lança `Error` com o nome se não existir); `NfeGruposCore.formatar(valor, tipo)` passa a conhecer `TDec1302RTC` (2 casas) e `TDec_0302_04RTC` (4 casas).
+- Produces: `NfeGruposCore.arvore(nome) -> no` (lança `Error` com o nome se não existir); `NfeGruposCore.formatar(tipo, valor)` (mesma ordem da 2a) passa a conhecer `TDec1302RTC` (centavos, como `TDec_1302`) e `TDec_0302_04RTC` (4 casas).
 - Raiz `IBSCBS` = tipo `TTribNFe` do `DFeTiposBasicos_v1.00.xsd`; raiz `IBSCBSTot` = tipo do elemento `total/IBSCBSTot` do leiaute.
 - Subárvores **excluídas** pelo gerador (lista `EXCLUIR_RTC` no gerador): `gIBSCBSMono`, `gTransfCred`, `gAjusteCompet`, `gTribSN`, `gEstornoCred`, `gCredPresIBSZFM`, `gRedBC`, `gDevTrib`, `indTransicao408`, `gALCZFMCBS`, `gTribCompraGov`, `gMono`. O gerador **lança** se um excluído tiver `minOccurs` ≠ 0 (assim nunca some uma tag obrigatória).
 
@@ -49,7 +49,7 @@
   - `arvore IBSCBS: CST, cClassTrib, indDoacao e a escolha com gIBSCBS` — `arvore('IBSCBS').filhos.map(n=>n.tag)` começa com `['CST','cClassTrib','indDoacao']`; existe nó `gIBSCBS` com `escolha` e `min` 0; existe `gCredPresOper` com `escolha`; não existe nenhum tag de `EXCLUIR_RTC` em toda a árvore.
   - `arvore IBSCBS: gIBSCBS completo` — filhos de `gIBSCBS`: `['vBC','gIBSUF','gIBSMun','vIBS','gCBS','gTribRegular']`; `gIBSUF.filhos` = `['pIBSUF','gDif','gRed','vIBSUF']`; `gDif.filhos` = `['pDif','vDif']`; `gRed.filhos` = `['pRedAliq','pAliqEfet']`; `pIBSUF.tipo` casa `/^TDec_0302_04RTC/`, `vIBSUF.tipo` casa `/^TDec1302RTC/`.
   - `arvore IBSCBSTot: vBCIBSCBS, gIBS, gCBS` — filhos `['vBCIBSCBS','gIBS','gCBS']`; `gIBS.filhos` = `['gIBSUF','gIBSMun','vIBS','vCredPres','vCredPresCondSus']`.
-  - `formatar RTC` — `formatar(0.9,'TDec_0302_04RTC') === '0.9000'`; `formatar(12.5,'TDec1302RTC') === '12.50'`.
+  - `formatar RTC` — `formatar('TDec_0302_04RTC',0.9) === '0.9000'`; `formatar('TDec1302RTC',1250) === '12.50'`.
   - `arvore de nome desconhecido lança` — `assert.throws(()=>arvore('XYZ'), /XYZ/)`.
   - Ajustar o teste `arquivo gerado está em dia com o XSD do repositório` só se ele precisar ler o novo XSD (ele regenera e compara — deve continuar passando depois do Step 3).
 - [ ] **Step 2: Rodar** `node --test tests/nfe-grupos-core.test.js` → FAIL (`arvore is not a function`).
@@ -95,7 +95,7 @@
 
 **Interfaces:**
 - Consumes: `ProdutosFiscaisCore.gruposIbs`, tabelas `cclasstrib`/`ccredpres`, `valorOperacao(linha)`.
-- Produces: `NfeCalculoCore.calcularIbsCbs({ linha, produto, aliq: {p_ibs_uf, p_ibs_mun, p_cbs}, data }) -> { cst, cclasstrib, indDoacao?, grupo: null | { vBC, uf: {p, dif?:{p,v}, red?:{pRed,pEfet}, v}, mun: {...}, vIBS, cbs: {...}, regular?: {cst, cclasstrib, pUF, vUF, pMun, vMun, pCBS, vCBS} }, credPres?: { cod, vBC, xDecPag?, ibs?: {p, v, condSus}, cbs?: {...} }, somas: { vBCIBSCBS, vIBSUF, vIBSMun, vIBS, vCBS, vDifUF, vDifMun, vDifCBS, vCredPresIBS, vCredPresCondSusIBS, vCredPresCBS, vCredPresCondSusCBS }, erros: [{codigo,campo,mensagem}] }` (valores em reais com 2 casas, percentuais com 4).
+- Produces: `NfeCalculoCore.calcularIbsCbs({ linha, produto, aliq: {p_ibs_uf, p_ibs_mun, p_cbs}, data }) -> { cst, cclasstrib, indDoacao?, grupo: null | { vBC, uf: {p, dif?:{p,v}, red?:{pRed,pEfet}, v}, mun: {...}, vIBS, cbs: {...}, regular?: {cst, cclasstrib, pUF, vUF, pMun, vMun, pCBS, vCBS} }, credPres?: { cod, vBC, xDecPag?, ibs?: {p, v, condSus}, cbs?: {...} }, somas: { vBCIBSCBS, vIBSUF, vIBSMun, vIBS, vCBS, vDifUF, vDifMun, vDifCBS, vCredPresIBS, vCredPresCondSusIBS, vCredPresCBS, vCredPresCondSusCBS }, erros: [{codigo,campo,mensagem}] }` (valores em **centavos** inteiros, como na 2a; percentuais com 4 casas. A tabela abaixo está em reais para leitura; os testes conferem em centavos).
 - `calcularItem` recebe `aliqIbs` e `data` e devolve `ibscbs` (o resultado acima); `totais(linhas)` devolve também `ibscbs` com as somas.
 - Alíquota: do produto se o campo estiver preenchido (inclusive 0), senão da empresa.
 
