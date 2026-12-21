@@ -25,9 +25,16 @@ const NotaPedido = (() => {
     function campo(k, rot, val, extra) {
         return `<div class="form-group"><label for="np-d-${k}">${rot}</label><input type="text" id="np-d-${k}" value="${esc(val)}" ${extra || ''}></div>`;
     }
+    // Data da nota (AAAA-MM-DD, local) = a da dhEmi do XML: dhEmi guardada (reenvio, texto ISO com a hora local) ou Date; sem dhEmi, hoje.
+    // E a mesma data que o IBS/CBS usa para a vigencia das tabelas (credito presumido etc.).
+    function dataDaNota(dhEmi) {
+        if (typeof dhEmi === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(dhEmi)) return dhEmi.slice(0, 10);
+        const d = dhEmi instanceof Date ? dhEmi : new Date(), p = n => String(n).padStart(2, '0');
+        return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+    }
     function montar() {
         const ped = pedidoDe(est.pedidoId);
-        return NotaPedidoCore.montar({ pedido: ped, empresa: getEmpresa(), destinatario: destinatarioDaTela() });
+        return NotaPedidoCore.montar({ pedido: ped, empresa: getEmpresa(), destinatario: destinatarioDaTela(), data: dataDaNota() });
     }
     const pagamentoDaTela = () => ({ tPag: v('np-tpag'), indPag: v('np-indpag') || '0', xPag: v('np-xpag') });
     const freteDaTela = () => ({ modFrete: v('np-modfrete') || '9' });
@@ -63,9 +70,9 @@ const NotaPedido = (() => {
             + l('Total do pedido', '<strong>' + brl(div.valor) + '</strong>', 'np-res-total');
     }
 
-    // ST, FCP, desoneracao e DIFAL: so quando > 0
+    // ST, FCP, desoneracao, DIFAL, IBS e CBS: so quando > 0
     function extrasTotais(T) {
-        return [['ICMS ST', T.vST], ['FCP', T.vFCP], ['FCP ST', T.vFCPST], ['ICMS desonerado', T.vICMSDeson], ['DIFAL destino', T.vICMSUFDest], ['FCP destino', T.vFCPUFDest]]
+        return [['ICMS ST', T.vST], ['FCP', T.vFCP], ['FCP ST', T.vFCPST], ['ICMS desonerado', T.vICMSDeson], ['DIFAL destino', T.vICMSUFDest], ['FCP destino', T.vFCPUFDest], ['IBS', T.ibs], ['CBS', T.cbs]]
             .filter(x => Number(x[1]) > 0).map(x => ' · ' + x[0] + ' ' + brl(x[1])).join('');
     }
 
@@ -237,7 +244,7 @@ const NotaPedido = (() => {
         NfseEmissao.abrir(id);
     }
 
-    return { abrir, atualizar, abrirNfse, enviar, contingenciaDaEmpresa, contingenciaPrevia };
+    return { abrir, atualizar, abrirNfse, enviar, contingenciaDaEmpresa, contingenciaPrevia, dataDaNota };
 })();
 
 // ---------- Envio da NF-e a SEFAZ (homologacao) ----------
@@ -344,9 +351,10 @@ const NfeEnvio = (() => {
         return NfeEventoCore.numerosUsados({ pedidos: db.pedidos, notas: _nfNotas(), serie, ambiente: AMBIENTE, inutilizacoes });
     }
     function montarXml(ped, emp, dados, o) {
-        const m = NotaPedidoCore.montar({ pedido: ped, empresa: emp, destinatario: dados.destinatario });
+        const dh = o.dhEmi || new Date();   // uma so dhEmi: a do XML e a data do calculo
+        const m = NotaPedidoCore.montar({ pedido: ped, empresa: emp, destinatario: dados.destinatario, data: NotaPedido.dataDaNota(dh) });
         return NfeXmlCore.montar({ montagem: m, empresa: emp, destinatario: dados.destinatario, pedidoId: ped.id, numero: o.numero, serie: o.serie, cnf: o.cnf,
-            dhEmi: o.dhEmi || new Date(), ambiente: AMBIENTE, pagamento: dados.pagamento, frete: dados.frete, versao: VERSAO, contingencia: o.contingencia });
+            dhEmi: dh, ambiente: AMBIENTE, pagamento: dados.pagamento, frete: dados.frete, versao: VERSAO, contingencia: o.contingencia });
     }
     // Em varias abas, a reserva roda dentro de um lock do navegador; sem ele, o bloco sincrono abaixo.
     function reservarComTrava(pedidoId, decisao, dados) {

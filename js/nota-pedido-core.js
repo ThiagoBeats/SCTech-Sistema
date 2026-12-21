@@ -181,20 +181,21 @@
         const sn = calculo.icms && calculo.icms.valores ? Number(calculo.icms.valores.vCredICMSSN) : NaN;
         return {
             base: calculo.op, icms: S.vICMS || 0, bc_icms: S.vBC || 0, cred_sn: Number.isFinite(sn) ? sn : 0,
-            ipi: S.vIPI || 0, pis: S.vPIS || 0, cofins: S.vCOFINS || 0, st: S.vST || 0, fcp: S.vFCP || 0, difal: S.vICMSUFDest || 0
+            ipi: S.vIPI || 0, pis: S.vPIS || 0, cofins: S.vCOFINS || 0, st: S.vST || 0, fcp: S.vFCP || 0, difal: S.vICMSUFDest || 0,
+            ibs: calculo.ibscbs && calculo.ibscbs.somas ? calculo.ibscbs.somas.vIBS || 0 : 0, cbs: calculo.ibscbs && calculo.ibscbs.somas ? calculo.ibscbs.somas.vCBS || 0 : 0
         };
     }
     // op: operacao da nota (NfeCalculoCore.operacao); sem ela, operacao interna a consumidor sem IE
     function tributos(linha, produto, regime, op, ufDest) {
         linha = linha || {};
-        if (!produto) return { base: (Number(linha.valor) || 0) - (Number(linha.desconto) || 0), icms: 0, bc_icms: 0, cred_sn: 0, ipi: 0, pis: 0, cofins: 0, st: 0, fcp: 0, difal: 0 };
+        if (!produto) return { base: (Number(linha.valor) || 0) - (Number(linha.desconto) || 0), icms: 0, bc_icms: 0, cred_sn: 0, ipi: 0, pis: 0, cofins: 0, st: 0, fcp: 0, difal: 0, ibs: 0, cbs: 0 };
         return resumoDe(NC().calcularItem({ linha, produto: PF.normalizarItem(produto), regime, op: op || OP_INTERNA, ufDest }));
     }
 
     // totais: os de NfeCalculoCore.totais + as chaves antigas (valor, desconto, icms, ipi, pis, cofins)
     function totaisDe(linhas) {
         const T = NC().totais(linhas);
-        return Object.assign(T, { valor: T.vProd, desconto: T.vDesc, icms: T.vICMS, ipi: T.vIPI, pis: T.vPIS, cofins: T.vCOFINS, st: T.vST });
+        return Object.assign(T, { valor: T.vProd, desconto: T.vDesc, icms: T.vICMS, ipi: T.vIPI, pis: T.vPIS, cofins: T.vCOFINS, st: T.vST, ibs: T.ibscbs.vIBS, cbs: T.ibscbs.vCBS });
     }
 
     // ---------- montagem da NF-e ----------
