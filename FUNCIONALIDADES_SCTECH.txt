@@ -3130,7 +3130,7 @@ Operação da nota da NF-e (parte 3a) — janela "Emitir nota fiscal" do pedido:
     intermediador (indIntermed; CNPJ e identificador quando houver) e a lista de notas referenciadas (NFref). A configuração da
     empresa (natureza e presença) vale só como padrão da venda; o indFinal e o indIEDest escolhidos alimentam o cálculo (DIFAL)
   - CFOP por item: o do produto aparece como sugestão e pode ser trocado; vale a tabela oficial (existência e vigência) e a
-    coerência com a operação (saída 5/6, entrada 1/2, dentro ou fora do estado). CFOP 3xxx e 7xxx: "ainda não é gerado"
+    coerência com a operação (saída 5/6, entrada 1/2, dentro ou fora do estado). CFOP 3xxx e 7xxx: ver "Exterior na NF-e (parte 3b)"
   - Notas referenciadas (NFref), as seis opções do leiaute: NF-e, NF-e sem sigilo, NF modelo 1/1A ou 2, NF de produtor, CT-e e cupom
     fiscal (ECF), cada uma com a validação exata do campo (chave de 44 caracteres com dígito verificador, UF, mês, modelo etc.)
   - Devolução, complementar e ajuste: ações na lista "Situação da NF-e do pedido", só sobre a NF-e de venda autorizada. A nota
@@ -3150,8 +3150,27 @@ Operação da nota da NF-e (parte 3a) — janela "Emitir nota fiscal" do pedido:
   - Registro em Financeiro > Notas fiscais: guarda finalidade, tipo (tp_nf) e a chave referenciada. "A nota do pedido" é só a venda
     (finalidade 1). O "Total das autorizadas" e a contagem de notas ao lado não incluem as devoluções; complementar e ajuste entram
   - DANFE: imprime as notas referenciadas em "Informações complementares", lendo o XML; o XML em si não ganha texto
-  - Nota sem pedido (avulsa) fica fora por decisão do dono, por enquanto. Exterior (3b), reforma tributária (3c), frete e pagamento
+  - Nota sem pedido (avulsa) fica fora por decisão do dono, por enquanto. Reforma tributária (3c), frete e pagamento
     (parte 4) e regras cruzadas (parte 5) ficam para as próximas partes
+
+Exterior na NF-e (parte 3b) — exportação e destinatário estrangeiro:
+  - Cadastro de clientes: "País" (tabela oficial de países) e "Documento no exterior" (idEstrangeiro, de 5 a 20 caracteres), opcionais
+  - Janela "Emitir nota fiscal": caixa "Destinatário no exterior". Ligada, mostra país e documento no exterior (preenchidos do
+    cliente e editáveis) e esconde CPF/CNPJ, IE e CEP; UF "EX", município 9999999 (cidade digitada), indicador da IE 9. País válido na
+    data da nota e diferente do Brasil. A nota sai com idDest 3, derivado da UF "EX" (nunca escolhido na tela); xPais vem da tabela
+  - Com idDest 3: CFOP começando com 7 na saída e 3 na devolução; sem DIFAL. Destinatário no Brasil com CFOP 3xxx/7xxx dá erro de
+    CFOP. Com UF ainda vazia vale só o primeiro dígito do tipo da nota (saída 5, 6 ou 7; entrada 1, 2 ou 3)
+  - Produto fiscal: bloco "ICMS para o exterior" (mesma forma do ICMS interestadual, sem DIFAL). Produto sem ele numa nota com idDest 3
+    bloqueia a nota. IPI, PIS, COFINS e IBS/CBS seguem os do produto (iguais em qualquer operação)
+  - Bloco "Operação": "exporta" (UF de saída do país, local de exportação, local de despacho), só em saída com idDest 3; opcional,
+    mas com qualquer campo preenchido a UF de saída e o local de exportação são obrigatórios
+  - Linha da nota: área "Exportação" com os detExport (até 500 por item, em qualquer item): nDraw opcional e, na exportação indireta,
+    nRE (1 a 12 dígitos), chave da NF-e de exportação e quantidade exportada (tudo ou nada)
+  - DANFE: idEstrangeiro no campo "CNPJ / CPF", país no endereço e o "exporta" em "Informações complementares"
+  - Devolução de exportação (finNFe 4, tpNF 0, CFOP 3xxx) pela ação da lista de situações, como a devolução da parte 3a
+  - Cada tentativa guarda o exterior, o exporta e os detExport; o XML de uma nota sem dados do exterior não mudou
+  - NÃO existe: importação (DI/adi, imposto de importação, nFCI, nota de entrada de importação), ISUF/IM e fone do destinatário,
+    CST de PIS/COFINS/IPI próprio para exportação, IBS/CBS do exterior (3c)
 
 Emitir NFS-e no pedido (entrega 2; o envio à Receita vem na entrega 3):
   - Menu ⋮ do pedido (Pedidos, Painel inicial, Painel de Produção) > "🧾 Notas fiscais" abre a janela "Emitir NFS-e — Pedido #N"

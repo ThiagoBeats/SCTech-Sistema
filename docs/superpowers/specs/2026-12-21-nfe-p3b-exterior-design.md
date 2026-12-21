@@ -119,7 +119,9 @@ Mesma ordem da 3a (vazio, não existe, vigência), e depois:
 - Entrada (`tpNF` 0, só devolução): `Item <n>: devolução de operação com o exterior pede CFOP começando com 3; o CFOP <c> não é de importação.`
 - Com `idDest` 1 ou 2 e CFOP 3xxx ou 7xxx: `Item <n>: o CFOP <c> é de operação com o exterior, mas o destinatário está no Brasil.`
 - A mensagem "ainda não é gerado pelo sistema" para 3xxx/7xxx deixa de existir. Sem UF válida (`idDest` vazio) vale só o primeiro
-  dígito pelo `tpNF` (saída 5, 6 ou 7; entrada 1, 2 ou 3) e a UF tem a sua mensagem.
+  dígito pelo `tpNF` (saída 5, 6 ou 7; entrada 1, 2 ou 3) e a UF tem a sua mensagem. Com `idDest` vazio a mensagem de dígito errado é
+  `Item <n>: nota de saída pede CFOP começando com 5, 6 ou 7.` (saída) ou `Item <n>: nota de entrada pede CFOP começando com 1, 2 ou 3.`
+  (entrada); com `idDest` 1 ou 2 continua "5 ou 6" e "1 ou 2" (`NotaOperacaoCore.validarCfop`).
 
 ### Operação com `idDest` 3
 - `indIEDest` é sempre 9 (`NfeCalculoCore.operacao` devolve 9, sem IE). `indFinal` segue a regra da 3a (0 com `indIEDest` 9 é
