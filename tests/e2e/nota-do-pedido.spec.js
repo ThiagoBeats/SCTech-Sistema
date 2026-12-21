@@ -105,7 +105,7 @@ test('cliente de outra UF: CFOP 6xxx, descricao com ambiente e medidas, totais, 
     await expect(l).toHaveCount(1);
     await expect(l).toContainText('Cortina sob medida — Sala — 3,00 × 2,50 m');
     await expect(l).toContainText('63039200');
-    await expect(l).toContainText('6102');
+    await expect(page.locator('#np-cfop-0')).toHaveValue('6102');
     await expect(l).toContainText('R$ 3.000,00');
     await expect(l).toContainText('R$ 300,00');
     await expect(l).toContainText('000 / 000001');
@@ -143,9 +143,9 @@ test('forma de pagamento da tabela ainda nao gerada (91) bloqueia com a mensagem
 test('cliente da mesma UF da empresa: CFOP 5xxx; editar a UF do destinatario recalcula', async ({ page }) => {
     await abrir(page, EMPRESA());
     await conferencia(page, 26604);
-    await expect(page.locator('#np-linhas tbody tr')).toContainText('5102');
+    await expect(page.locator('#np-cfop-0')).toHaveValue('5102');
     await escolherFiscal(page, 'np-d-uf', 'SP');
-    await expect(page.locator('#np-linhas tbody tr')).toContainText('6102');
+    await expect(page.locator('#np-cfop-0')).toHaveValue('6102');
     await page.locator('#np-d-nome').fill('');
     await expect(page.locator('#np-bloqueios')).toContainText('Destinatário: informe o nome.');
 });
