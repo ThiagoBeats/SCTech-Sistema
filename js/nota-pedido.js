@@ -27,7 +27,7 @@ const NotaPedido = (() => {
     }
     function montar() {
         const ped = pedidoDe(est.pedidoId);
-        return NotaPedidoCore.montar({ pedido: ped, empresa: getEmpresa(), destinatario: destinatarioDaTela() });
+        return NotaPedidoCore.montar({ pedido: ped, empresa: getEmpresa(), destinatario: destinatarioDaTela(), data: NotaPedidoCore.dataDaNota() });
     }
     const pagamentoDaTela = () => ({ tPag: v('np-tpag'), indPag: v('np-indpag') || '0', xPag: v('np-xpag') });
     const freteDaTela = () => ({ modFrete: v('np-modfrete') || '9' });
@@ -63,9 +63,9 @@ const NotaPedido = (() => {
             + l('Total do pedido', '<strong>' + brl(div.valor) + '</strong>', 'np-res-total');
     }
 
-    // ST, FCP, desoneracao e DIFAL: so quando > 0
+    // ST, FCP, desoneracao, DIFAL, IBS e CBS: so quando > 0
     function extrasTotais(T) {
-        return [['ICMS ST', T.vST], ['FCP', T.vFCP], ['FCP ST', T.vFCPST], ['ICMS desonerado', T.vICMSDeson], ['DIFAL destino', T.vICMSUFDest], ['FCP destino', T.vFCPUFDest]]
+        return [['ICMS ST', T.vST], ['FCP', T.vFCP], ['FCP ST', T.vFCPST], ['ICMS desonerado', T.vICMSDeson], ['DIFAL destino', T.vICMSUFDest], ['FCP destino', T.vFCPUFDest], ['IBS', T.ibs], ['CBS', T.cbs]]
             .filter(x => Number(x[1]) > 0).map(x => ' · ' + x[0] + ' ' + brl(x[1])).join('');
     }
 
@@ -79,7 +79,8 @@ const NotaPedido = (() => {
             const cof = p && p.cofins.cst ? esc(p.cofins.cst) + ' · ' + brl(t.cofins) : sem;
             const codIcms = (l.bloco && l.bloco.cod) || (p && p.icms.cod);   // o CST do bloco realmente usado (interno, interestadual ou da UF)
             const icms = p && codIcms ? esc(codIcms) + ' · ' + brl(t.icms) : sem;
-            const ibs = p && (p.ibscbs_cst || p.cclasstrib) ? esc(p.ibscbs_cst) + ' / ' + esc(p.cclasstrib) : sem;
+            const ib = p && p.ibscbs ? p.ibscbs : {};
+            const ibs = ib.cst || ib.cclasstrib ? esc(ib.cst) + ' / ' + esc(ib.cclasstrib) : sem;
             return `<tr class="np-linha"><td>${p ? esc(p.nome || p.descricao) : sem}</td><td>${esc(l.descricao)}</td><td>${esc(l.quantidade)}</td>
                 <td>${p ? esc(p.unidade) : ''}</td><td>${brl(l.valor)}</td><td>${brl(l.desconto)}</td><td>${p ? esc(p.ncm) : ''}</td>
                 <td>${esc(l.cfop) || sem}</td><td>${icms}</td><td>${ipi}</td><td>${pis}</td><td>${cof}</td><td>${ibs}</td></tr>`;
@@ -343,9 +344,10 @@ const NfeEnvio = (() => {
         return NfeEventoCore.numerosUsados({ pedidos: db.pedidos, notas: _nfNotas(), serie, ambiente: AMBIENTE, inutilizacoes });
     }
     function montarXml(ped, emp, dados, o) {
-        const m = NotaPedidoCore.montar({ pedido: ped, empresa: emp, destinatario: dados.destinatario });
+        const dh = o.dhEmi || new Date();   // uma so dhEmi: a do XML e a data do calculo
+        const m = NotaPedidoCore.montar({ pedido: ped, empresa: emp, destinatario: dados.destinatario, data: NotaPedidoCore.dataDaNota(dh) });
         return NfeXmlCore.montar({ montagem: m, empresa: emp, destinatario: dados.destinatario, pedidoId: ped.id, numero: o.numero, serie: o.serie, cnf: o.cnf,
-            dhEmi: o.dhEmi || new Date(), ambiente: AMBIENTE, pagamento: dados.pagamento, frete: dados.frete, versao: VERSAO, contingencia: o.contingencia });
+            dhEmi: dh, ambiente: AMBIENTE, pagamento: dados.pagamento, frete: dados.frete, versao: VERSAO, contingencia: o.contingencia });
     }
     // Em varias abas, a reserva roda dentro de um lock do navegador; sem ele, o bloco sincrono abaixo.
     function reservarComTrava(pedidoId, decisao, dados) {

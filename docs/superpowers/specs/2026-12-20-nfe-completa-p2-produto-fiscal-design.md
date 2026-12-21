@@ -261,3 +261,35 @@ conferir com o contador.
 14. Base da desoneração (`operacao`/`reduzida`) e fórmula (`fora`/`dentro`) escolhidas pelo contador.
 15. Base do ST com redução: `× (1 + MVA) × (1 − pRedBCST)` (leitura comum do MOC) — conferir com o contador.
 16. Totais pela regra "soma do campo de mesmo nome"; vICMSSTDeson fora do vICMSDeson total — conferir com o contador.
+
+### Decisões da parte 2b (IBS/CBS), tomadas ao planejar com as tabelas oficiais
+
+17. Monofásico (CST 620, `gIBSCBSMono`) **não** entra na 2b: todos os cClassTrib 620 são de combustíveis, e NF-e de
+    combustível exige o grupo `comb`, que está fora do projeto. Escolher 620 dá o aviso "ainda não é gerado". Pendência.
+18. Redutor de base (`gRedBC`, CST 222) não é oferecido: nenhum cClassTrib do CST 222 (nem 010, 011, 220, 221) vale
+    na NF-e (`ind_nfe`), então o contador não consegue escolhê-lo. O modelo perde `p_red_bc`.
+19. Base do IBS/CBS (`vBC`) continua o valor da operação (vProd − vDesc + frete + seguro + outros), como hoje.
+    Se o contador disser que ICMS/PIS/COFINS saem da base, vira um campo do contador. Conferir com o contador.
+20. Alíquotas: as da empresa valem para todos; o produto pode ter `p_ibs_uf`, `p_ibs_mun`, `p_cbs` próprios
+    (preenchido vale para ele, inclusive 0).
+21. Redução (`gRed`): `pRedAliq` = `p_red_ibs` (IBS UF e Mun) / `p_red_cbs` (CBS) do cClassTrib;
+    `pAliqEfet = p × (1 − pRedAliq/100)` com 4 casas; valor = vBC × pAliqEfet / 100.
+22. Diferimento (`gDif`): `p_dif_ibs_uf`, `p_dif_ibs_mun`, `p_dif_cbs` do contador (obrigatórios quando o CST tem gDif);
+    `vDif = valor × pDif/100` e o `vIBSUF`/`vIBSMun`/`vCBS` informado é o valor **menos** o vDif. Conferir com o contador.
+23. Tributação regular (`gTribRegular`): `reg_cst` e `reg_cclasstrib` do contador (cClassTrib do CST regular, válido
+    na NF-e, CST com gIBSCBS); alíquota efetiva regular = alíquota da empresa × (1 − pRed do código regular).
+24. Crédito presumido (`gCredPresOper`): código da tabela `ccredpres` (válido na NF-e e vigente na data da nota);
+    `vBCCredPres` = vBC do item; percentuais IBS/CBS do contador conforme `ind_gIBSCredPres`/`ind_gCBSCredPres`;
+    o contador marca "condição suspensiva" (sai `vCredPresCondSus` em vez de `vCredPres`); quando `ind_dec_pag` = 1,
+    o contador marca a declaração e sai o texto fixo do leiaute em `xDecPag`. Conferir com o contador.
+25. Doação (`indDoacao`): cClassTrib com `ind_doacao` 1 → sai sempre; 2 → o contador marca; 0 → não pode marcar.
+26. Regime Normal: CST e cClassTrib do IBS/CBS passam a ser exigidos no produto (antes só na emissão) — produto sem
+    eles fica Pendente. Simples/MEI: a tela avisa que o IBS/CBS ainda não sai na nota; campos preenchidos são conferidos.
+27. `IBSCBSTot` pelas somas reais dos itens (vDif, vCredPres, vCredPresCondSus); `vDevTrib` é a soma real, hoje
+    sempre 0 porque devolução é parte 3; `gMono` não sai. O vNF não muda (o IBS/CBS não soma no vNF em 2026).
+28. DANFE não muda na 2b (o leiaute do DANFE para IBS/CBS fica para quando houver modelo oficial); a tela da nota
+    mostra IBS e CBS nos totais quando maiores que zero. Pendência.
+29. `tpRegimeIBSCBS` (ide) não é gerado — é da operação (parte 3).
+30. cClassTrib cujas colunas oficiais pedem um grupo fora da 2b (`ind_gEstornoCred`, `ind_gMonoPadrao`, `ind_gMonoReten`,
+    `ind_gMonoRet`, `ind_gpBioDiferenca` = 1) é "ainda não é gerado", como o CST 620 (decisão 17): o produto fica Pendente e a
+    nota não sai, com a mensagem do cClassTrib. Hoje: 200054, 410026 e 410030 (estorno de crédito) e os 620001–620006.

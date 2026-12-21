@@ -7,6 +7,7 @@
     const PF = typeof require === 'function' ? require('./produtos-fiscais-core.js') : raiz.ProdutosFiscaisCore;
     const FE = typeof require === 'function' ? require('./fiscal-empresa-core.js') : raiz.FiscalEmpresaCore;
     // calculo unico da NF-e (js/nfe-calculo-core.js); resolvido na hora do uso
+    const XC = () => (typeof require === 'function' ? require('./nfe-xml-core.js') : raiz.NfeXmlCore);
     const NC = () => (typeof require === 'function' ? require('./nfe-calculo-core.js') : raiz.NfeCalculoCore);
 
     const t = v => String(v == null ? '' : v).trim();
@@ -181,23 +182,32 @@
         const sn = calculo.icms && calculo.icms.valores ? Number(calculo.icms.valores.vCredICMSSN) : NaN;
         return {
             base: calculo.op, icms: S.vICMS || 0, bc_icms: S.vBC || 0, cred_sn: Number.isFinite(sn) ? sn : 0,
-            ipi: S.vIPI || 0, pis: S.vPIS || 0, cofins: S.vCOFINS || 0, st: S.vST || 0, fcp: S.vFCP || 0, difal: S.vICMSUFDest || 0
+            ipi: S.vIPI || 0, pis: S.vPIS || 0, cofins: S.vCOFINS || 0, st: S.vST || 0, fcp: S.vFCP || 0, difal: S.vICMSUFDest || 0,
+            ibs: calculo.ibscbs && calculo.ibscbs.somas ? calculo.ibscbs.somas.vIBS || 0 : 0, cbs: calculo.ibscbs && calculo.ibscbs.somas ? calculo.ibscbs.somas.vCBS || 0 : 0
         };
     }
     // op: operacao da nota (NfeCalculoCore.operacao); sem ela, operacao interna a consumidor sem IE
     function tributos(linha, produto, regime, op, ufDest) {
         linha = linha || {};
-        if (!produto) return { base: (Number(linha.valor) || 0) - (Number(linha.desconto) || 0), icms: 0, bc_icms: 0, cred_sn: 0, ipi: 0, pis: 0, cofins: 0, st: 0, fcp: 0, difal: 0 };
+        if (!produto) return { base: (Number(linha.valor) || 0) - (Number(linha.desconto) || 0), icms: 0, bc_icms: 0, cred_sn: 0, ipi: 0, pis: 0, cofins: 0, st: 0, fcp: 0, difal: 0, ibs: 0, cbs: 0 };
         return resumoDe(NC().calcularItem({ linha, produto: PF.normalizarItem(produto), regime, op: op || OP_INTERNA, ufDest }));
     }
 
     // totais: os de NfeCalculoCore.totais + as chaves antigas (valor, desconto, icms, ipi, pis, cofins)
     function totaisDe(linhas) {
         const T = NC().totais(linhas);
-        return Object.assign(T, { valor: T.vProd, desconto: T.vDesc, icms: T.vICMS, ipi: T.vIPI, pis: T.vPIS, cofins: T.vCOFINS, st: T.vST });
+        return Object.assign(T, { valor: T.vProd, desconto: T.vDesc, icms: T.vICMS, ipi: T.vIPI, pis: T.vPIS, cofins: T.vCOFINS, st: T.vST, ibs: T.ibscbs.vIBS, cbs: T.ibscbs.vCBS });
     }
 
     // ---------- montagem da NF-e ----------
+    // Data da nota (AAAA-MM-DD) = a da dhEmi do XML: texto ISO guardado (reenvio) -> seus 10 primeiros caracteres; Date ou vazio -> a mesma conta
+    // do XML (NfeXmlCore.dataHora: Brasilia -03:00 menos 2 min), nao o calendario do PC.
+    function dataDaNota(dhEmi) {
+        if (typeof dhEmi === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(dhEmi)) return dhEmi.slice(0, 10);
+        return XC().dataHora(dhEmi instanceof Date ? dhEmi : new Date()).slice(0, 10);
+    }
+    const hojeLocal = () => dataDaNota();
+    // arg.data (AAAA-MM-DD, opcional): data da nota para as tabelas com vigencia (padrao: hoje)
     function montar(arg) {
         arg = arg || {};
         const ped = arg.pedido || {};
@@ -226,6 +236,11 @@
         const temRegime = !!PF.tabelaIcms(regime);
         // UF do emitente ou do destinatario ausente: ja ha a mensagem da UF; nao calcula DIFAL (nem pede o DIFAL de uma UF vazia)
         const opCalc = COD_UF.includes(ufEmp) && COD_UF.includes(ufDest) ? operacao : Object.assign({}, operacao, { idDest: '1' });
+        // IBS/CBS (so Regime Normal): aliquotas da empresa e data da nota. Aliquota invalida da empresa ja e avisada pela validacao da NF-e (xml-core).
+        const nfeEmp = FE.normalizarNfe(emp.nfe);
+        const aliqIbs = t(regime) === 'normal' && !FE.validarNfe(nfeEmp, regime).some(m => /alíquota/.test(m))
+            ? { p_ibs_uf: nfeEmp.trib.p_ibs_uf, p_ibs_mun: nfeEmp.trib.p_ibs_mun, p_cbs: nfeEmp.trib.p_cbs } : undefined;
+        const dataNota = /^\d{4}-\d{2}-\d{2}$/.test(t(arg.data)) ? t(arg.data) : hojeLocal();
         const vistos = new Set();
         const linhas = grupos.map(l => {
             const produto = l.produto_id ? itemFiscal(estado, l.produto_id) : null;
@@ -240,7 +255,7 @@
                 } else add('Ambiente ' + nomeAmb + ': não há produto fiscal cadastrado para esta peça.');
             } else {
                 const nome = t(produto.descricao) || produto.id;
-                calculo = NC().calcularItem({ linha: l, produto, regime, op: opCalc, ufDest });
+                calculo = NC().calcularItem({ linha: l, produto, regime, op: opCalc, ufDest, aliqIbs, data: dataNota });
                 if (!vistos.has(produto.id)) {
                     vistos.add(produto.id);
                     const proprio = amb ? proprioDoAmbiente(estado, amb) : produto;
@@ -248,10 +263,10 @@
                     const semTabela = PF.tabelasFaltando ? PF.tabelasFaltando(PF.tabelasDoItem(PF.normalizarItem(proprio || produto), regime)) : [];
                     if (semTabela.length) semTabela.forEach(m => add('Produto fiscal "' + nome + '": ' + m));
                     else if (PF.faltaCativSn && PF.faltaCativSn(proprio || produto, estado, regime)) add('Produto fiscal "' + nome + '": ' + PF.MSG_FALTA_CATIV);
-                    else if (PF.situacao(proprio || produto, estado, regime) !== 'conferido') add('Produto fiscal "' + nome + '" não está conferido (Produtos fiscais: ✔ Conferido).');
+                    else if (PF.situacao(proprio || produto, estado, regime, { data: dataNota }) !== 'conferido') add('Produto fiscal "' + nome + '" não está conferido (Produtos fiscais: ✔ Conferido).');
                     // codigo fiscal que nao existe / deixou de valer: mensagem exata da tabela, escolhida pelo codigo da pendencia (o codigo do produto nao muda sozinho)
                     if (!semTabela.length) {
-                        PF.pendenciasDetalhe(proprio || produto, estado, regime).filter(x => PF.CODIGOS_TABELA.includes(x.codigo))
+                        PF.pendenciasDetalhe(proprio || produto, estado, regime, { data: dataNota }).filter(x => PF.CODIGOS_TABELA.includes(x.codigo))
                             .forEach(x => add('Produto fiscal "' + nome + '": ' + x.mensagem));
                     }
                 }
@@ -298,7 +313,7 @@
         return linhas.filter(Boolean).join('\n');
     }
 
-    const api = { emiteNfe, dividir, agrupar, tributos, montar, discriminacaoServico, repartir };
+    const api = { dataDaNota, emiteNfe, dividir, agrupar, tributos, montar, discriminacaoServico, repartir };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     raiz.NotaPedidoCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);

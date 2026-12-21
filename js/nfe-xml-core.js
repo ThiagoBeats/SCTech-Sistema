@@ -2,7 +2,7 @@
 // Nucleo do XML da NF-e 4.00 (modelo 55) a partir da nota do pedido (NotaPedidoCore.montar). Gera a NF-e SEM assinatura:
 // o servidor assina o <infNFe> e embrulha no lote. So funcoes puras — sem DOM, sem db, sem rede, sem relogio, sem aleatorio
 // (cNF e dhEmi entram como parametros). Tudo em centavos inteiros; nenhum imposto e recalculado aqui de outro jeito:
-// os valores vem de NotaPedidoCore.montar (so IBS/CBS, que o montar nao calcula, sao calculados a partir da aliquota configurada).
+// os valores vem de NotaPedidoCore.montar (inclusive o IBS/CBS, calculado de l.calculo.ibscbs).
 // Elementos, ordem e cardinalidade: XSD oficial em servidor/schemas/nfe (leiauteNFe_v4.00 + DFeTiposBasicos_v1.00).
 (function (raiz) {
 
@@ -47,8 +47,6 @@
     const TPAG_SUPORTADOS = ['01', '02', '03', '04', '05', '10', '11', '12', '13', '14', '15', '16', '17', '18', '19', '90', '99'];
     const MOD_FRETE = opcoesDe('mod_frete');
     const IND_PRES = FE.IND_PRES;                          // enumeracao do XSD (ide/indPres)
-    const IBS_COM_GRUPO = ['000', '010', '011'];           // CST do IBS/CBS com gIBSCBS (tributacao normal), sem diferimento/reducao
-    const IBS_SEM_GRUPO = ['400', '410'];                  // CST do IBS/CBS sem gIBSCBS (isencao, imunidade)
 
     // ---------- chave de acesso ----------
     // Mod 11, pesos 2..9 da direita para a esquerda; resto 0 ou 1 -> 0. Caractere alfanumerico (CNPJ) vale ASCII - 48.
@@ -90,24 +88,6 @@
             + 'T' + p2(l.getUTCHours()) + ':' + p2(l.getUTCMinutes()) + ':' + p2(l.getUTCSeconds()) + '-03:00';
     }
 
-    // IBS/CBS (so Regime Normal; MEI nao informa; Simples sem opcao pelo regime regular nao exige gIBSCBS)
-    function ibsCbsItem(l, p, aliq, erros, nome) {
-        const cst = t(p.ibscbs_cst), cc = t(p.cclasstrib);
-        const out = { xml: '', bc: 0, uf: 0, mun: 0, cbs: 0 };
-        if (!/^\d{3}$/.test(cst) || !/^\d{6}$/.test(cc)) { erros.push('Produto fiscal "' + nome + '": informe o CST e o cClassTrib do IBS/CBS (Regime Normal).'); return out; }
-        if (IBS_SEM_GRUPO.includes(cst)) { out.xml = tag('IBSCBS', el('CST', cst), el('cClassTrib', cc)); return out; }
-        if (!IBS_COM_GRUPO.includes(cst)) { erros.push('Produto fiscal "' + nome + '": o CST ' + cst + ' do IBS/CBS ainda não é gerado no XML da NF-e; fale com o contador.'); return out; }
-        const base = l.tributos.base;
-        const v = pct => arred(base * Math.round(numero(pct) * 10000) / 1e6);
-        out.bc = base; out.uf = v(aliq.uf); out.mun = v(aliq.mun); out.cbs = v(aliq.cbs);
-        out.xml = tag('IBSCBS', el('CST', cst), el('cClassTrib', cc), tag('gIBSCBS', el('vBC', dec2(base)),
-            tag('gIBSUF', el('pIBSUF', pct4(aliq.uf)), el('vIBSUF', dec2(out.uf))),
-            tag('gIBSMun', el('pIBSMun', pct4(aliq.mun)), el('vIBSMun', dec2(out.mun))),
-            el('vIBS', dec2(out.uf + out.mun)),
-            tag('gCBS', el('pCBS', pct4(aliq.cbs)), el('vCBS', dec2(out.cbs)))));
-        return out;
-    }
-
     // ---------- montagem ----------
     // Guarda: cada campo do ICMSTot deve ser a soma do campo de mesmo nome nos det emitidos (escopo: o grupo do imposto no det).
     // Devolve o nome da primeira tag que nao confere, ou ''.
@@ -117,7 +97,10 @@
         ['vICMSUFRemet', 'ICMSUFDest', 'vICMSUFRemet'],
         ['vICMSMono', 'ICMS', 'vICMSMono'], ['vICMSMonoReten', 'ICMS', 'vICMSMonoReten'], ['vICMSMonoRet', 'ICMS', 'vICMSMonoRet']];
     // qBCMono, qBCMonoReten e qBCMonoRet ficam fora da guarda: no det sao TDec_1104v (4 casas) e no total TDec_1302 (2 casas), entao nao ha soma exata a comparar.
-    function conferirTotais(dets, icmsTotXml) {
+    // IBSCBSTot x det: [tag do total, tags do det somadas], escopo <IBSCBS> do det e <IBSCBSTot> do total (a soma pega todas as ocorrencias)
+    const CONFERE_IBS = ['vBCIBSCBS', 'vIBSUF', 'vIBSMun', 'vIBS', 'vCBS', 'vDif', 'vCredPres', 'vCredPresCondSus'];
+    const DET_IBS = { vBCIBSCBS: 'vBC' };
+    function conferirTotais(dets, icmsTotXml, ibsTotXml) {
         const cents = (xml, tg) => { const m = new RegExp('<' + tg + '>([0-9]+\\.[0-9]{2})</' + tg + '>').exec(xml); return m ? Math.round(Number(m[1]) * 100) : 0; };
         for (const [tagTot, grupo, tagDet] of CONFERE) {
             let soma = 0;
@@ -126,6 +109,14 @@
                 if (g) { const re = new RegExp('<' + tagDet + '>([0-9]+\\.[0-9]{2})</' + tagDet + '>', 'g'); let x; while ((x = re.exec(g[0]))) soma += Math.round(Number(x[1]) * 100); }
             });
             if (cents(icmsTotXml, tagTot) !== soma) return tagTot;
+        }
+        if (ibsTotXml !== undefined) {
+            const somaTags = (xml, tg) => { let s = 0, x; const re = new RegExp('<' + tg + '>([0-9]+\\.[0-9]{2})</' + tg + '>', 'g'); while ((x = re.exec(xml))) s += Math.round(Number(x[1]) * 100); return s; };
+            for (const tagTot of CONFERE_IBS) {
+                let soma = 0;
+                dets.forEach(d => { const g = /<IBSCBS>.*?<\/IBSCBS>/.exec(d); if (g) soma += somaTags(g[0], DET_IBS[tagTot] || tagTot); });
+                if (somaTags(ibsTotXml, tagTot) !== soma) return tagTot;
+            }
         }
         return '';
     }
@@ -198,9 +189,8 @@
         if (!/^[0-9A-Z]{12}[0-9]{2}$/.test(cnpj)) add('CNPJ do emitente inválido.');
 
         const op = m.operacao || NC().operacao({ ufEmit: ufEmp, ufDest, ie: dest.ie });
-        const aliq = { cbs: trib.p_cbs, uf: trib.p_ibs_uf, mun: trib.p_ibs_mun };
+        const aliqEmpresaInvalida = FE.validarNfe(nfe, regime).some(m => /alíquota/.test(m));
         const itens = [];
-        const tot = { ibsBc: 0, ibsUf: 0, ibsMun: 0, cbs: 0 };
         const linhasTot = [];
         linhas.forEach((l, i) => {
             const p = l.produto;
@@ -217,15 +207,16 @@
             const I = II();
             const parte = r => { (r.erros || []).forEach(e => add('Produto fiscal "' + nome + '": ' + e.mensagem)); return r.xml; };
             const prod = I.prodXml(l, p, calc, crt);
-            let ibs = { xml: '' };
+            // IBS/CBS so no Regime Normal; sem calculo (empresa sem aliquota valida) a falha ja esta nos erros da empresa
+            let ibs = '';
             if (crt === 3) {
-                ibs = ibsCbsItem(l, p, aliq, erros, nome);
-                tot.ibsBc += ibs.bc; tot.ibsUf += ibs.uf; tot.ibsMun += ibs.mun; tot.cbs += ibs.cbs;
+                if (calc.ibscbs) ibs = parte(I.ibsCbsXml(calc.ibscbs));
+                else if (!aliqEmpresaInvalida) add('Item ' + (i + 1) + ': a nota do pedido veio sem o cálculo do IBS/CBS.');
             }
             const imposto = tag('imposto', parte(I.icmsXml(calc.icms)), calc.ipi ? parte(I.ipiXml(calc.ipi)) : '',
                 parte(I.pisCofinsXml('PIS', calc.pis)), calc.pisst ? parte(I.stXml('PISST', calc.pisst.valores)) : '',
                 parte(I.pisCofinsXml('COFINS', calc.cofins)), calc.cofinsst ? parte(I.stXml('COFINSST', calc.cofinsst.valores)) : '',
-                calc.ufdest ? parte(I.ufDestXml(calc.ufdest.valores)) : '', ibs.xml);
+                calc.ufdest ? parte(I.ufDestXml(calc.ufdest.valores)) : '', ibs);
             const infAd = t(p.inf_ad_prod) ? el('infAdProd', txt(p.inf_ad_prod).slice(0, 500).trim()) : '';
             linhasTot.push({ valor: l.valor, desconto: l.desconto, frete: l.frete, seguro: l.seguro, outros: l.outros, calculo: calc });
             itens.push('<det nItem="' + (itens.length + 1) + '">' + prod + imposto + infAd + '</det>');
@@ -244,7 +235,8 @@
         const vNF = tt.vNF;
         const icmsTot = II().icmsTotXml(tt);
         icmsTot.erros.forEach(e => add(e.mensagem));
-        { const falha = conferirTotais(itens, icmsTot.xml); if (falha) add('Erro interno: total da nota não confere com os itens (' + falha + ').'); }
+        const ibsTot = crt === 3 ? II().ibsCbsTotXml(tt.ibscbs) : null;
+        { const falha = conferirTotais(itens, icmsTot.xml, ibsTot ? ibsTot.xml : undefined); if (falha) add('Erro interno: total da nota não confere com os itens (' + falha + ').'); }
         if (erros.length) return { ok: false, erros };
         const cUF = ibge.slice(0, 2);
         const ch = chave({ cUF, aamm: dhEmi.slice(2, 4) + dhEmi.slice(5, 7), cnpj, mod: '55', serie: serieN, nNF: numeroNf, tpEmis, cNF: cnf });
@@ -271,12 +263,7 @@
             t(dest.email) ? el('email', t(dest.email).slice(0, 60)) : '');
 
         const z = '0.00';
-        const total = tag('total', icmsTot.xml,
-            crt === 3 ? tag('IBSCBSTot', el('vBCIBSCBS', dec2(tot.ibsBc)),
-                tag('gIBS', tag('gIBSUF', el('vDif', z), el('vDevTrib', z), el('vIBSUF', dec2(tot.ibsUf))),
-                    tag('gIBSMun', el('vDif', z), el('vDevTrib', z), el('vIBSMun', dec2(tot.ibsMun))),
-                    el('vIBS', dec2(tot.ibsUf + tot.ibsMun)), el('vCredPres', z), el('vCredPresCondSus', z)),
-                tag('gCBS', el('vDif', z), el('vDevTrib', z), el('vCBS', dec2(tot.cbs)), el('vCredPres', z), el('vCredPresCondSus', z))) : '');
+        const total = tag('total', icmsTot.xml, ibsTot ? ibsTot.xml : '');
 
         const tPag = t(pag.tPag);
         const pagXml = tag('pag', tag('detPag', t(pag.indPag) !== '' && pag.indPag != null ? el('indPag', t(pag.indPag)) : '', el('tPag', tPag),

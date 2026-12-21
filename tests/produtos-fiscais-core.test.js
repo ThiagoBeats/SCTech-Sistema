@@ -10,7 +10,7 @@ const M = require('../js/modelos-cortina-core.js');
 const aplicar = (item, extra) => {
     const m = { icms_cod: ['icms', 'cod'], icms_aliq: ['icms', 'p_icms'], icms_red_bc: ['icms', 'p_red_bc'], cred_sn: ['icms', 'p_cred_sn'],
         pis_cst: ['pis', 'cst'], pis_aliq: ['pis', 'aliq'], cofins_cst: ['cofins', 'cst'], cofins_aliq: ['cofins', 'aliq'],
-        mod_bc: ['icms', 'mod_bc'], pis_tipo: ['pis', 'tipo'], cofins_tipo: ['cofins', 'tipo'] };
+        mod_bc: ['icms', 'mod_bc'], ibscbs_cst: ['ibscbs', 'cst'], cclasstrib: ['ibscbs', 'cclasstrib'], pis_tipo: ['pis', 'tipo'], cofins_tipo: ['cofins', 'tipo'] };
     const out = JSON.parse(JSON.stringify(item));
     Object.keys(extra || {}).forEach(k => { if (m[k]) out[m[k][0]][m[k][1]] = extra[k]; else out[k] = extra[k]; });
     // CST 03 guarda o valor por unidade em v_aliq_prod; os demais, o percentual em aliq
@@ -20,8 +20,11 @@ const aplicar = (item, extra) => {
 // valores de teste apenas (nao sao recomendacao fiscal)
 const completo = (extra) => aplicar(P.normalizarItem({
     id: 'cortina', tipo: 'cortina', nome: 'Cortina sob medida', descricao: 'Cortina sob medida', unidade: 'UN', ncm: '63039200', origem: '0',
-    cfop_interno: '5102', cfop_externo: '6102', icms_cod: '102', pis: { cst: '49', tipo: 'aliq', aliq: '1,65' }, cofins: { cst: '49', tipo: 'aliq', aliq: '7,6' }, cativ_sn: '01'
+    cfop_interno: '5102', cfop_externo: '6102', icms_cod: '102', pis: { cst: '49', tipo: 'aliq', aliq: '1,65' }, cofins: { cst: '49', tipo: 'aliq', aliq: '7,6' }, cativ_sn: '01',
+    ibscbs_cst: '000', cclasstrib: '000001'   // Regime Normal exige o IBS/CBS (2b); os demais regimes aceitam
 }), extra);
+// sem IBS/CBS (testes de datas antigas: a tabela do cClassTrib so vale a partir de 2026)
+const semIbs = extra => completo(Object.assign({ ibscbs_cst: '', cclasstrib: '' }, extra));
 const estadoCom = (...itens) => ({ itens: itens.map(P.normalizarItem) });
 
 test('validacao usa as tabelas oficiais (codigos da tabela passam, fora dela nao)', () => {
@@ -34,11 +37,12 @@ test('validacao usa as tabelas oficiais (codigos da tabela passam, fora dela nao
     assert.ok(P.pendencias(completo({ cfop_interno: '5999' }), e, 'simples').some(m => /^CFOP dentro do estado 5999 não existe/.test(m)));
     assert.ok(P.pendencias(completo({ cfop_externo: '6999' }), e, 'simples').some(m => /^CFOP fora do estado 6999 não existe/.test(m)));
     assert.ok(P.pendencias(completo({ cest: '7654321' }), e, 'simples').some(m => /^CEST 7654321 não existe/.test(m)));
-    assert.deepStrictEqual(P.tabelasDoRegime('simples'), ['ncm', 'cest', 'cfop', 'origem', 'cst_icms', 'csosn', 'mod_bc', 'mod_bc_st', 'mot_des_icms', 'cst_ipi', 'cst_pis_cofins', 'cst_ibscbs', 'cclasstrib']);
+    assert.deepStrictEqual(P.tabelasDoRegime('simples'), ['ncm', 'cest', 'cfop', 'origem', 'cst_icms', 'csosn', 'mod_bc', 'mod_bc_st', 'mot_des_icms', 'cst_ipi', 'cst_pis_cofins', 'cst_ibscbs', 'cclasstrib', 'ccredpres']);
     assert.ok(P.tabelasDoRegime('normal').includes('cst_icms'));
 });
 
 test('NCM: inexistente, vencido (deixou de valer) e vigente em outra data', () => {
+    const completo = x => semIbs(x);
     const e = estadoCom(completo());
     assert.deepStrictEqual(P.pendencias(completo({ ncm: '11112222' }), e, 'simples'), ['NCM 11112222 não existe na tabela NCM vigente em 01/12/2026.']);
     assert.deepStrictEqual(P.pendencias(completo({ ncm: '99999999' }), e, 'simples'), ['NCM 99999999 deixou de valer em 01/01/2020.']);
@@ -58,7 +62,7 @@ test('normalizarItem tira pontos e espacos de NCM, CEST e CFOP; item conferido a
 });
 
 test('item conferido com NCM que deixou de valer vira pendente e o codigo nao muda', () => {
-    const salvo = completo({ ncm: '99999999' });
+    const salvo = semIbs({ ncm: '99999999' });
     const e = estadoCom(salvo);
     const conf = P.conferir(salvo, 'ana', new Date('2019-12-17T10:00:00Z'), e, 'simples', { data: '2019-06-01' });
     assert.strictEqual(P.situacao(conf, e, 'simples', { data: '2019-06-01' }), 'conferido');
@@ -88,7 +92,7 @@ test('IBS/CBS: CST e cClassTrib pela tabela; cClassTrib deve pertencer ao CST e 
     assert.ok(P.pendencias(completo({ ibscbs_cst: '000', cclasstrib: '999999' }), e, 'normal').some(m => /^cClassTrib 999999 não existe/.test(m)));
     assert.ok(P.pendencias(completo({ ibscbs_cst: '410', cclasstrib: '000001' }), e, 'normal').includes('cClassTrib 000001 não pertence ao CST 410.'));
     assert.ok(P.pendencias(completo({ ibscbs_cst: '200', cclasstrib: '200001' }), e, 'normal').includes('cClassTrib 200001 não pode ser usado na NF-e.'));
-    assert.ok(P.pendencias(completo({ ibscbs_cst: '000' }), e, 'normal').some(m => /cClassTrib deve ter 6 dígitos/.test(m)));
+    assert.ok(P.pendencias(completo({ ibscbs_cst: '000', cclasstrib: '' }), e, 'simples').some(m => /cClassTrib deve ter 6 dígitos/.test(m)));
 });
 
 test('chaveModelo e nomeModelo', () => {
@@ -247,8 +251,9 @@ test('IPI: so confere quando usa', () => {
 
 test('IBS/CBS: ambos ou nenhum', () => {
     const e = estadoCom(completo());
-    assert.ok(P.pendencias(completo({ ibscbs_cst: '000' }), e, 'simples').some(m => /cClassTrib/.test(m)));
-    assert.ok(P.pendencias(completo({ cclasstrib: '000001' }), e, 'simples').some(m => /CST do IBS/.test(m)));
+    assert.ok(P.pendencias(completo({ cclasstrib: '' }), e, 'simples').some(m => /cClassTrib/.test(m)));
+    assert.ok(P.pendencias(completo({ ibscbs_cst: '' }), e, 'simples').some(m => /CST do IBS/.test(m)));
+    assert.deepStrictEqual(P.pendencias(completo({ ibscbs_cst: '', cclasstrib: '' }), e, 'simples'), []);
     assert.deepStrictEqual(P.pendencias(completo({ ibscbs_cst: '000', cclasstrib: '000001' }), e, 'simples'), []);
 });
 
@@ -617,7 +622,7 @@ test('det/prod: fator, GTIN, NVE, EX TIPI, escala, cBenef', () => {
 test('tabelasDoItem: so as tabelas dos campos usados; tabelasDoRegime traz as duas de ICMS', () => {
     ['simples', 'normal'].forEach(r => ['csosn', 'cst_icms', 'mod_bc', 'mot_des_icms'].forEach(n => assert.ok(P.tabelasDoRegime(r).includes(n), n)));
     const i = comIcms({ cod: '00', mod_bc: '3', p_icms: '18' });
-    assert.deepStrictEqual(P.tabelasDoItem(i, 'normal'), ['ncm', 'cfop', 'origem', 'cst_icms', 'mod_bc', 'cst_pis_cofins']);
+    assert.deepStrictEqual(P.tabelasDoItem(i, 'normal'), ['ncm', 'cfop', 'origem', 'cst_icms', 'mod_bc', 'cst_pis_cofins', 'cst_ibscbs', 'cclasstrib']);
     const j = comIcms({ cod: '10', mod_bc: '3', mod_bc_st: '4', mot_des: '3' });
     const t = P.tabelasDoItem(j, 'normal');
     ['mod_bc', 'mod_bc_st', 'mot_des_icms'].forEach(n => assert.ok(t.includes(n), n));
@@ -689,4 +694,141 @@ test('M6: sem o NfeGruposCore o modelo do bloco falha alto (nao some campo da as
     try {
         assert.throws(() => P.blocoVazio(), /NfeGruposCore/);
     } finally { Module._load = original; require.cache[caminho] = guardado; }
+});
+
+// ---------------------------------------------------------------- bloco ibscbs (NF-e parte 2b, Task 2)
+const ibs = (b, extra) => { const x = completo(extra); x.ibscbs = Object.assign(P.normalizarItem({}).ibscbs, b); return x; };
+const ibsPend = (b, regime, data, extra) => P.pendenciasDetalhe(ibs(b, extra), estadoCom(completo()), regime || 'normal', data ? { data } : undefined).filter(x => /^ibscbs/.test(x.campo));
+const cod = (b, regime, data) => ibsPend(b, regime, data).map(x => x.codigo);
+const msg = (b, regime, data) => ibsPend(b, regime, data).map(x => x.mensagem);
+
+test('ibscbs: migra campos planos e a assinatura antiga não muda', () => {
+    const n = P.normalizarItem(f20());
+    assert.strictEqual(n.ibscbs.cst, '000');
+    assert.strictEqual(n.ibscbs.cclasstrib, '000001');
+    assert.strictEqual(n.ibscbs_cst, undefined);
+    assert.strictEqual(P.assinatura(f20()), SIG_CST20);
+    assert.strictEqual(P.assinatura(f101()), SIG_CSOSN101);
+    assert.strictEqual(P.assinatura(n), SIG_CST20);
+    const salvo = P.normalizarItem(Object.assign({}, f20(), { ibscbs: { cst: '510', cclasstrib: '510001' } }));
+    assert.strictEqual(salvo.ibscbs.cst, '510');
+});
+
+test('ibscbs: linha nova na assinatura só quando preenchida', () => {
+    const a = P.normalizarItem(f20());
+    a.ibscbs.p_cbs = '0';
+    assert.ok(P.assinatura(a).endsWith('|ibscbs.p_cbs=0'));
+    a.ibscbs.p_cbs = '';
+    assert.strictEqual(P.assinatura(a), SIG_CST20);
+    a.ibscbs.cred_pres.cond_sus = true;
+    assert.ok(P.assinatura(a).endsWith('|ibscbs.cred_pres.cond_sus=true'));
+});
+
+test('ibscbs: Regime Normal exige CST e cClassTrib', () => {
+    const vazio = { cst: '', cclasstrib: '' };
+    assert.deepStrictEqual(ibsPend(vazio, 'normal').map(x => [x.codigo, x.mensagem]), [['campo_obrigatorio', 'IBS/CBS: informe o CST e o cClassTrib (obrigatórios no Regime Normal).']]);
+    assert.deepStrictEqual(ibsPend(vazio, 'simples'), []);
+    assert.deepStrictEqual(ibsPend(vazio, 'mei'), []);
+    assert.strictEqual(P.situacao(ibs(vazio), estadoCom(completo()), 'normal'), 'pendente');
+});
+
+test('ibscbs: gDif exige os três percentuais', () => {
+    const base = { cst: '510', cclasstrib: '510001', p_dif_ibs_uf: '1', p_dif_ibs_mun: '1', p_dif_cbs: '1' };
+    assert.deepStrictEqual(ibsPend(base), []);
+    assert.deepStrictEqual(msg(Object.assign({}, base, { p_dif_cbs: '' })), ['IBS/CBS: informe o percentual do diferimento da CBS (pDif).']);
+    assert.deepStrictEqual(msg(Object.assign({}, base, { p_dif_ibs_uf: '' })), ['IBS/CBS: informe o percentual do diferimento do IBS UF (pDif).']);
+    assert.deepStrictEqual(msg(Object.assign({}, base, { p_dif_ibs_mun: '' })), ['IBS/CBS: informe o percentual do diferimento do IBS municipal (pDif).']);
+    assert.deepStrictEqual(cod(Object.assign({}, base, { p_dif_cbs: '' })), ['campo_obrigatorio']);
+});
+
+test('ibscbs: campos de diferimento num CST sem gDif', () => {
+    const r = ibsPend({ cst: '000', cclasstrib: '000001', p_dif_cbs: '10' });
+    assert.deepStrictEqual(r.map(x => [x.codigo, x.mensagem]), [['formato', 'IBS/CBS: o CST 000 não tem diferimento; apague o percentual do diferimento.']]);
+});
+
+test('ibscbs: tributação regular', () => {
+    const b = { cst: '550', cclasstrib: '550001' };
+    assert.deepStrictEqual(cod(b), ['campo_obrigatorio', 'campo_obrigatorio']);
+    assert.deepStrictEqual(ibsPend(Object.assign({}, b, { reg_cst: '000', reg_cclasstrib: '000001' })), []);
+    assert.deepStrictEqual(cod(Object.assign({}, b, { reg_cst: '000', reg_cclasstrib: '200030' })), ['cst_cclasstrib_incompativel']);
+    const c620 = ibsPend(Object.assign({}, b, { reg_cst: '620', reg_cclasstrib: '620001' }));
+    assert.deepStrictEqual(c620.map(x => [x.codigo, x.mensagem]), [['formato', 'IBS/CBS: o CST regular precisa ter o grupo gIBSCBS.']]);
+    assert.deepStrictEqual(cod({ cst: '000', cclasstrib: '000001', reg_cst: '000' }), ['formato']);
+});
+
+test('ibscbs: crédito presumido', () => {
+    const b = { cst: '000', cclasstrib: '000003' };
+    const D = '2027-06-01';
+    assert.deepStrictEqual(cod(b, 'normal', D), ['campo_obrigatorio']);
+    const cp = o => Object.assign({}, b, { cred_pres: Object.assign({ cod: '', p_ibs: '', p_cbs: '', cond_sus: false, dec_pag: false }, o) });
+    assert.deepStrictEqual(cod(cp({ cod: '99' }), 'normal', D), ['codigo_inexistente']);
+    assert.deepStrictEqual(cod(cp({ cod: '05', p_cbs: '1' }), 'normal', D), []);
+    assert.deepStrictEqual(cod(cp({ cod: '05', p_cbs: '1', p_ibs: '2' }), 'normal', D), ['formato']);
+    assert.deepStrictEqual(cod(cp({ cod: '05' }), 'normal', D), ['campo_obrigatorio']);
+    // 01 tem IBS e CBS e a declaracao (decPag)
+    assert.deepStrictEqual(msg(cp({ cod: '01', p_ibs: '1', p_cbs: '1' }), 'normal', D), ['IBS/CBS: marque a declaração do crédito presumido (xDecPag).']);
+    assert.deepStrictEqual(cod(cp({ cod: '01', p_ibs: '1', p_cbs: '1', dec_pag: true }), 'normal', D), []);
+    // 07: so o IBS (a coluna da CBS vem em branco)
+    assert.deepStrictEqual(cod(cp({ cod: '07', p_ibs: '1' }), 'normal', D), []);
+    assert.deepStrictEqual(cod(cp({ cod: '05', p_cbs: '1' }), 'normal', '2026-06-01'), ['codigo_fora_de_vigencia']);
+    // cClassTrib sem credito presumido
+    assert.deepStrictEqual(cod({ cst: '000', cclasstrib: '000001', cred_pres: { cod: '05', p_ibs: '', p_cbs: '1', cond_sus: false, dec_pag: false } }, 'normal', D), ['formato']);
+});
+
+test('ibscbs: doação', () => {
+    assert.deepStrictEqual(ibsPend({ cst: '410', cclasstrib: '410003' }), []);
+    assert.deepStrictEqual(cod({ cst: '000', cclasstrib: '000003', ind_doacao: true, cred_pres: { cod: '', p_ibs: '', p_cbs: '', cond_sus: false, dec_pag: false } }, 'normal', '2027-06-01').filter(c => c === 'formato'), ['formato']);
+    // 000001 tem ind_doacao 2: o contador pode marcar
+    assert.deepStrictEqual(cod({ cst: '000', cclasstrib: '000001', ind_doacao: true }), []);
+});
+
+test('ibscbs: CST não gerado', () => {
+    const r = ibsPend({ cst: '620', cclasstrib: '620001' });
+    assert.deepStrictEqual(r.map(x => [x.codigo, x.mensagem]), [['formato', 'o CST 620 do IBS/CBS ainda não é gerado no XML da NF-e; fale com o contador.']]);
+    assert.strictEqual(P.gruposIbs('620', '620001').naoGerado, true);
+    assert.strictEqual(P.gruposIbs('000', '000001').naoGerado, false);
+});
+
+test('ibscbs: percentuais', () => {
+    const b = { cst: '000', cclasstrib: '000001' };
+    assert.deepStrictEqual(cod(Object.assign({}, b, { p_cbs: '101' })), ['formato']);
+    assert.deepStrictEqual(cod(Object.assign({}, b, { p_cbs: '1,23456' })), ['formato']);
+    assert.deepStrictEqual(cod(Object.assign({}, b, { p_cbs: '1,2345', p_ibs_uf: '0', p_ibs_mun: '100' })), []);
+});
+
+test('ibscbs: gruposIbs lê as tabelas; sem tabela devolve nulos', () => {
+    assert.deepStrictEqual(P.gruposIbs('510', '510001'), { gIBSCBS: true, gRed: false, gDif: true, tribRegular: false, credPres: false, doacao: '0', naoGerado: false });
+    assert.strictEqual(P.gruposIbs('515', '515001').gRed, true);
+    assert.strictEqual(P.gruposIbs('550', '550001').tribRegular, true);
+    assert.strictEqual(P.gruposIbs('410', '410003').doacao, '1');
+    assert.deepStrictEqual(P.gruposIbs('999', '999999'), { gIBSCBS: null, gRed: null, gDif: null, tribRegular: null, credPres: null, doacao: null, naoGerado: false });
+    assert.deepStrictEqual(P.tabelasDoItem(ibs({ cst: '000', cclasstrib: '000003', cred_pres: { cod: '05' } }), 'normal').filter(n => n === 'ccredpres'), ['ccredpres']);
+});
+
+test('ibscbs: cClassTrib que exige grupo fora da 2b é "não gerado" (tabela inteira)', () => {
+    const TCm = require('../js/tabelas-fiscais-core.js');
+    const FLAGS = ['ind_gEstornoCred', 'ind_gMonoPadrao', 'ind_gMonoReten', 'ind_gMonoRet', 'ind_gpBioDiferenca'];
+    const linhas = require('../js/tabelas-fiscais/cclasstrib.js').itens.filter(x => TCm.indAtivo(x.ind_nfe));
+    assert.ok(linhas.length > 100);
+    let comFlag = 0;
+    linhas.forEach(x => {
+        const flag = FLAGS.some(k => x[k] === '1');
+        if (flag) comFlag++;
+        const G = P.gruposIbs(x.cst, x.codigo);
+        if (flag) assert.strictEqual(G.naoGerado, true, x.codigo);
+        else if (!['620', '800', '810', '811'].includes(x.cst)) assert.strictEqual(G.naoGerado, false, x.codigo);
+    });
+    assert.ok(comFlag >= 8);
+    ['200054', '410026', '410030'].forEach(cc => {
+        const cst = cc.slice(0, 3);
+        const r = ibsPend({ cst, cclasstrib: cc });
+        assert.deepStrictEqual(r.map(x => [x.codigo, x.mensagem]), [['formato', 'o cClassTrib ' + cc + ' do IBS/CBS exige um grupo que ainda não é gerado no XML da NF-e; fale com o contador.']], cc);
+    });
+});
+
+test('tabelasDoRegime inclui ccredpres (a nota e a empresa carregam só estas)', () => {
+    ['normal', 'simples', 'mei'].forEach(r => assert.ok(P.tabelasDoRegime(r).includes('ccredpres'), r));
+    const it = ibs({ cst: '000', cclasstrib: '000003', cred_pres: { cod: '05' } });
+    const no = P.tabelasDoRegime('normal');
+    P.tabelasDoItem(it, 'normal').filter(n => n !== 'uf').forEach(n => assert.ok(no.includes(n), n));
 });

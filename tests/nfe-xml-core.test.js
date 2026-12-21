@@ -237,7 +237,10 @@ test('pedido Regime Normal (CST 00 + IBS/CBS): XML passa no XSD oficial; valores
 });
 
 test('Regime Normal exige CST/cClassTrib do IBS/CBS, aliquotas e indPres', () => {
-    const sem = gerar(empresa('normal', base({ icms_cod: '00', icms_aliq: '18' }))).r;
+    // produto sem IBS/CBS no Regime Normal e pendencia do produto (2b): limpado depois de conferido, so para chegar ao XML
+    const emp0 = empresa('normal', base({ icms_cod: '00', icms_aliq: '18' }));
+    emp0.produtos_fiscais.itens.forEach(i => { i.ibscbs.cst = ''; i.ibscbs.cclasstrib = ''; });
+    const sem = gerar(emp0).r;
     assert.strictEqual(sem.ok, false);
     assert.ok(sem.erros.some(m => /IBS\/CBS/.test(m)));
     const item = base({ icms_cod: '00', icms_aliq: '18', ibscbs_cst: '000', cclasstrib: '000001' });
@@ -247,9 +250,15 @@ test('Regime Normal exige CST/cClassTrib do IBS/CBS, aliquotas e indPres', () =>
     const semPres = gerar(empresa('normal', item, { nfe: { natureza_operacao: 'Venda', emite: true, trib: { p_cbs: '0,9', p_ibs_uf: '0,1', p_ibs_mun: '0' } } })).r;
     assert.strictEqual(semPres.ok, false);
     assert.ok(semPres.erros.some(m => /indPres/.test(m)));
-    const naoSup = gerar(empresa('normal', base({ icms_cod: '00', icms_aliq: '18', ibscbs_cst: '200', cclasstrib: '200002' }))).r;
+    // CST 200 agora sai com gRed (valido no XSD); CST 620 ainda nao e gerado
+    const sup = gerar(empresa('normal', base({ icms_cod: '00', icms_aliq: '18', ibscbs: { cst: '200', cclasstrib: '200030' }, ibscbs_cst: '200', cclasstrib: '200030' })));
+    assert.strictEqual(sup.r.ok, true, JSON.stringify(sup.r.erros));
+    assert.ok(/<gRed>/.test(sup.r.xml));
+    const emp620 = empresa('normal', base({ icms_cod: '00', icms_aliq: '18' }));
+    emp620.produtos_fiscais.itens.forEach(i => { i.ibscbs.cst = '620'; i.ibscbs.cclasstrib = '620001'; });   // limpado depois de conferido, so para chegar ao XML
+    const naoSup = gerar(emp620).r;
     assert.strictEqual(naoSup.ok, false);
-    assert.ok(naoSup.erros.some(m => /CST 200 do IBS\/CBS/.test(m)));
+    assert.ok(naoSup.erros.some(m => /^Produto fiscal "Cortina": .*CST 620 do IBS\/CBS ainda não é gerado/.test(m)), JSON.stringify(naoSup.erros));
 });
 
 test('CST de IBS/CBS sem grupo (410) e MEI sem IBSCBS passam no XSD', async () => {
@@ -263,6 +272,123 @@ test('CST de IBS/CBS sem grupo (410) e MEI sem IBSCBS passam no XSD', async () =
     assert.strictEqual(val(mei.r.xml, 'CRT'), '4');
     assert.ok(!/IBSCBS/.test(mei.r.xml));
     await noXsd(mei.r.xml, mei.r.chave);
+});
+
+// ---------- Regime Normal (CRT 3): IBSCBS e IBSCBSTot pela arvore do XSD ----------
+// nota de 1 item (operacao 1000,00) com o bloco IBS/CBS do produto; `data` = data da nota e da conferencia do produto
+const PED1 = { id: 7, valor: 1000, maoObra: 0, ambientes: [amb('Sala', 1000)], itens: [] };
+function notaIbs(ib, data) {
+    data = data || '2026-12-17';
+    const item = base({ icms_cod: '00', icms_aliq: '18', ibscbs: ib, ibscbs_cst: ib.cst, cclasstrib: ib.cclasstrib });
+    const g = gerar(empresa('normal', item, { dataConf: data }), { pedido: PED1, data });
+    const x = g.r.xml || '';
+    const i = x.indexOf('<IBSCBS>');
+    return { g, x, det: i < 0 ? '' : x.slice(i, x.indexOf('</IBSCBS>') + 9), tot: x.includes('<IBSCBSTot>') ? x.slice(x.indexOf('<IBSCBSTot>'), x.indexOf('</IBSCBSTot>') + 12) : '' };
+}
+async function ibsOk(ib, data) {
+    const n = notaIbs(ib, data);
+    assert.deepStrictEqual(n.g.montagem.bloqueios, []);
+    assert.strictEqual(n.g.r.ok, true, JSON.stringify(n.g.r.erros));
+    await noXsd(n.g.r.xml, n.g.r.chave);
+    return n;
+}
+
+test('IBSCBS no XML: 000/000001', async () => {
+    const n = await ibsOk({ cst: '000', cclasstrib: '000001' });
+    assert.strictEqual(n.det, '<IBSCBS><CST>000</CST><cClassTrib>000001</cClassTrib><gIBSCBS><vBC>1000.00</vBC><gIBSUF><pIBSUF>0.1000</pIBSUF><vIBSUF>1.00</vIBSUF></gIBSUF><gIBSMun><pIBSMun>0.0000</pIBSMun><vIBSMun>0.00</vIBSMun></gIBSMun><vIBS>1.00</vIBS><gCBS><pCBS>0.9000</pCBS><vCBS>9.00</vCBS></gCBS></gIBSCBS></IBSCBS>');
+    assert.strictEqual(val(n.tot, 'vBCIBSCBS'), '1000.00');
+    assert.strictEqual(val(n.tot, 'vIBS'), '1.00');
+    assert.strictEqual(val(n.tot, 'vCBS'), '9.00');
+});
+
+test('IBSCBS no XML: 200/200030 com gRed', async () => {
+    const n = await ibsOk({ cst: '200', cclasstrib: '200030' });
+    assert.strictEqual(todos(n.det, 'pRedAliq').join(), '60.0000,60.0000,60.0000');
+    assert.strictEqual(todos(n.det, 'pAliqEfet').join(), '0.0400,0.0000,0.3600');
+    assert.strictEqual(val(n.det, 'vIBS'), '0.40');
+    assert.strictEqual(val(n.det, 'vCBS'), '3.60');
+});
+
+const DIF50 = { p_dif_ibs_uf: '50', p_dif_ibs_mun: '50', p_dif_cbs: '50' };
+test('IBSCBS no XML: 510/510001 com gDif e total com vDif', async () => {
+    const n = await ibsOk(Object.assign({ cst: '510', cclasstrib: '510001' }, DIF50));
+    assert.strictEqual((n.det.match(/<gDif>/g) || []).length, 3);
+    assert.strictEqual(todos(n.det, 'pDif').join(), '50.0000,50.0000,50.0000');
+    assert.strictEqual(todos(n.det, 'vDif').join(), '0.50,0.00,4.50');
+    assert.strictEqual(todos(n.tot, 'vDif').join(), '0.50,0.00,4.50');
+    assert.strictEqual(val(n.tot, 'vCBS'), '4.50');
+});
+
+test('IBSCBS no XML: 515/515001 com gRed e gDif', async () => {
+    const n = await ibsOk(Object.assign({ cst: '515', cclasstrib: '515001' }, DIF50));
+    assert.strictEqual(todos(n.det, 'pAliqEfet').join(), '0.0400,0.0000,0.3600');
+    assert.strictEqual(todos(n.det, 'vDif').join(), '0.20,0.00,1.80');
+});
+
+test('IBSCBS no XML: 550/550001 com gTribRegular', async () => {
+    const n = await ibsOk({ cst: '550', cclasstrib: '550001', p_ibs_uf: '0', p_ibs_mun: '0', p_cbs: '0', reg_cst: '000', reg_cclasstrib: '000001' });
+    assert.ok(n.det.includes('<gTribRegular><CSTReg>000</CSTReg><cClassTribReg>000001</cClassTribReg><pAliqEfetRegIBSUF>0.1000</pAliqEfetRegIBSUF><vTribRegIBSUF>1.00</vTribRegIBSUF><pAliqEfetRegIBSMun>0.0000</pAliqEfetRegIBSMun><vTribRegIBSMun>0.00</vTribRegIBSMun><pAliqEfetRegCBS>0.9000</pAliqEfetRegCBS><vTribRegCBS>9.00</vTribRegCBS></gTribRegular>'), n.det);
+    assert.strictEqual(val(n.tot, 'vIBS'), '0.00');
+});
+
+test('IBSCBS no XML: crédito presumido com xDecPag; condSus vai para vCredPresCondSus', async () => {
+    const ib = { cst: '000', cclasstrib: '000003', cred_pres: { cod: '01', p_ibs: '1', p_cbs: '2', dec_pag: true } };
+    const n = await ibsOk(ib, '2027-01-02');
+    assert.ok(/<gCredPresOper><vBCCredPres>1000\.00<\/vBCCredPres><cCredPres>01<\/cCredPres><xDecPag>Declaro, para fins/.test(n.det));
+    assert.ok(n.det.includes('<gIBSCredPres><pCredPres>1.0000</pCredPres><vCredPres>10.00</vCredPres></gIBSCredPres><gCBSCredPres><pCredPres>2.0000</pCredPres><vCredPres>20.00</vCredPres></gCBSCredPres>'));
+    assert.strictEqual(todos(n.tot, 'vCredPres').join(), '10.00,20.00');
+    assert.strictEqual(todos(n.tot, 'vCredPresCondSus').join(), '0.00,0.00');
+    const s = await ibsOk(Object.assign({}, ib, { cred_pres: Object.assign({}, ib.cred_pres, { cond_sus: true }) }), '2027-01-02');
+    assert.ok(s.det.includes('<gIBSCredPres><pCredPres>1.0000</pCredPres><vCredPresCondSus>10.00</vCredPresCondSus></gIBSCredPres>'));
+    assert.ok(!/<vCredPres>/.test(s.det));
+    assert.strictEqual(todos(s.tot, 'vCredPresCondSus').join(), '10.00,20.00');
+    assert.strictEqual(todos(s.tot, 'vCredPres').join(), '0.00,0.00');
+});
+
+test('IBSCBS no XML: 410/410001 so CST/cClassTrib; 410/410003 com indDoacao', async () => {
+    const n = await ibsOk({ cst: '410', cclasstrib: '410001' });
+    assert.strictEqual(n.det, '<IBSCBS><CST>410</CST><cClassTrib>410001</cClassTrib></IBSCBS>');
+    assert.strictEqual(val(n.tot, 'vBCIBSCBS'), '0.00');
+    const d = await ibsOk({ cst: '410', cclasstrib: '410003', ind_doacao: true });
+    assert.strictEqual(d.det, '<IBSCBS><CST>410</CST><cClassTrib>410003</cClassTrib><indDoacao>1</indDoacao></IBSCBS>');
+});
+
+// nota de 2 itens com blocos de IBS/CBS diferentes (o calculo de cada item entra pronto em linhas[].calculo)
+function nota2Itens(adultera) {
+    const emp = empresa('normal', base({ icms_cod: '00', icms_aliq: '18' }));
+    const montagem = gerar(emp, { pedido: PED1, data: '2026-12-17' }).montagem;
+    const l = montagem.linhas[0];
+    const op = require('../js/nfe-calculo-core.js').operacao({ ufEmit: 'SP', ufDest: 'SP', ie: DEST.ie });
+    const calc = ib => require('../js/nfe-calculo-core.js').calcularItem({ linha: l, produto: Object.assign({}, l.produto, { ibscbs: P.normalizarItem({ ibscbs: ib }).ibscbs }), regime: 'normal', op, ufDest: 'SP', aliqIbs: TRIB, data: '2026-12-17' });
+    const c1 = calc({ cst: '000', cclasstrib: '000001' }), c2 = calc({ cst: '200', cclasstrib: '200030' });
+    assert.deepStrictEqual([c1.erros, c2.erros], [[], []]);
+    if (adultera) adultera(c2);
+    montagem.linhas = [Object.assign({}, l, { calculo: c1 }), Object.assign({}, l, { calculo: c2 })];
+    return X.montar({ montagem, destinatario: DEST, pedidoId: 7, empresa: emp, numero: 12, serie: 1, cnf: '40123456', dhEmi: DH, ambiente: 'homologacao',
+        pagamento: { tPag: '01' }, frete: { modFrete: '9' }, versao: '1.0.0' });
+}
+test('IBSCBSTot de 2 itens (000/000001 + 200/200030): vBCIBSCBS 2000,00, vIBSUF 1,40, vIBS 1,40, vCBS 12,60; passa no XSD', async () => {
+    const r = nota2Itens();
+    assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
+    await noXsd(r.xml, r.chave);
+    const tot = r.xml.slice(r.xml.indexOf('<IBSCBSTot>'));
+    assert.strictEqual(val(tot, 'vBCIBSCBS'), '2000.00');
+    assert.strictEqual(val(tot, 'vIBSUF'), '1.40');
+    assert.strictEqual(val(tot, 'vIBS'), '1.40');
+    assert.strictEqual(val(tot, 'vCBS'), '12.60');
+});
+
+test('guarda: IBSCBSTot adulterado nao confere com os det e nao sai XML', () => {
+    const r = nota2Itens(c => { c.ibscbs.somas.vIBS += 100; });
+    assert.strictEqual(r.ok, false);
+    assert.ok(r.erros.includes('Erro interno: total da nota não confere com os itens (vIBS).'), JSON.stringify(r.erros));
+    assert.strictEqual(r.xml, undefined);
+    const ok = nota2Itens();
+    const dets = ok.xml.split('<det ').slice(1).map(d => '<det ' + d);
+    const icms = ok.xml.slice(ok.xml.indexOf('<ICMSTot>'), ok.xml.indexOf('</ICMSTot>') + 10);
+    const ibs = ok.xml.slice(ok.xml.indexOf('<IBSCBSTot>'), ok.xml.indexOf('</IBSCBSTot>') + 12);
+    assert.strictEqual(X.conferirTotais(dets, icms, ibs), '');
+    assert.strictEqual(X.conferirTotais(dets, icms, ibs.replace(/<vCBS>[^<]*<\/vCBS>/, '<vCBS>1.00</vCBS>')), 'vCBS');
 });
 
 // ---------- varredura dos grupos de ICMS / IPI / PIS / COFINS no XSD ----------
@@ -504,7 +630,7 @@ test('ICMSTot: soma real dos itens (ICMS10 com ST e IPI), vNF pela fórmula ofic
     const r = montarComCalculo(emp, (l, op) => {
         const prodST = Object.assign({}, l.produto, { icms: { cod: '10', mod_bc: '3', p_icms: '18', mod_bc_st: '4', p_mva_st: '40', p_icms_st: '18', p_fcp_st: '2' },
             ipi: { usa: true, cst: '50', enq: '999', tipo: 'aliq', aliq: '10' } });
-        return NCc.calcularItem({ linha: l, produto: prodST, regime: 'normal', op, ufDest: 'SP' });
+        return NCc.calcularItem({ linha: l, produto: prodST, regime: 'normal', op, ufDest: 'SP', aliqIbs: TRIB });
     });
     assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
     const x = r.xml;
@@ -536,7 +662,7 @@ test('guarda: o ICMSTot sempre confere com os det; total inconsistente vira erro
     // calculo inconsistente injetado: somas diferem dos valores que o det emite
     const emp = empresa('normal', base({ icms_cod: '00', icms_aliq: '18', ibscbs_cst: '000', cclasstrib: '000001' }));
     const r = montarComCalculo(emp, (l, op) => {
-        const calc = NCc.calcularItem({ linha: l, produto: l.produto, regime: 'normal', op, ufDest: 'SP' });
+        const calc = NCc.calcularItem({ linha: l, produto: l.produto, regime: 'normal', op, ufDest: 'SP', aliqIbs: TRIB });
         calc.somas.vICMS += 100;
         return calc;
     });
@@ -553,7 +679,7 @@ test('monofásico (CST 02, 15, 53, 61): totais do calculo ao XML, ICMSTot = soma
     const blocos = [{ cod: '02', ad_rem: '1,2' }, { cod: '15', ad_rem: '1,2', ad_rem_reten: '0,5', p_red_ad_rem: '10', mot_red_ad_rem: '1' },
         { cod: '53', ad_rem: '1,2', p_dif_mono: '50' }, { cod: '61', ad_rem_ret: '0,5' }];
     const calcs = blocos.map(b => {
-        const c = NCc.calcularItem({ linha: l0, produto: Object.assign({}, l0.produto, { icms: b }), regime: 'normal', op, ufDest: 'SP' });
+        const c = NCc.calcularItem({ linha: l0, produto: Object.assign({}, l0.produto, { icms: b }), regime: 'normal', op, ufDest: 'SP', aliqIbs: TRIB });
         assert.deepStrictEqual(c.erros, []);
         return c;
     });

@@ -198,7 +198,8 @@ test('desoneracao parcial mostra a pendencia de conjunto na hora', async ({ page
 
 test('item antigo (formato plano) abre com os valores migrados', async ({ page }) => {
     const antigo = { itens: [{ id: 'cortina', tipo: 'cortina', chave: '', nome: 'Cortina sob medida', descricao: 'Cortina sob medida', unidade: 'UN', ncm: '63039200', origem: '0',
-        cfop_interno: '5102', cfop_externo: '6102', icms_cod: '20', icms_aliq: '18', icms_red_bc: '10', pis_cst: '01', pis_aliq: '1.65', cofins_cst: '03', cofins_aliq: '0.5' }] };
+        cfop_interno: '5102', cfop_externo: '6102', icms_cod: '20', icms_aliq: '18', icms_red_bc: '10', pis_cst: '01', pis_aliq: '1.65', cofins_cst: '03', cofins_aliq: '0.5',
+        ibscbs_cst: '000', cclasstrib: '000001' }] };   // Regime Normal exige o IBS/CBS (2b)
     await abrir(page, { sc_empresa: EMPRESA({ produtos_fiscais: antigo }) });
     await editarCortina(page);
     await expect(page.locator('#pf-icms-cod')).toHaveValue('20');
@@ -214,7 +215,7 @@ test('item antigo (formato plano) abre com os valores migrados', async ({ page }
 
 test('IPI antigo (tipo vazio com aliquota) aparece como aliquota e salvar sem mexer nao tira a conferencia', async ({ page }) => {
     const it = PF.normalizarItem({ id: 'cortina', tipo: 'cortina', nome: 'Cortina sob medida', descricao: 'Cortina sob medida', unidade: 'UN', ncm: '63039200', origem: '0',
-        cfop_interno: '5102', cfop_externo: '6102', icms_cod: '00', icms_aliq: '18', pis_cst: '07', cofins_cst: '07' });
+        cfop_interno: '5102', cfop_externo: '6102', icms_cod: '00', icms_aliq: '18', pis_cst: '07', cofins_cst: '07', ibscbs_cst: '000', cclasstrib: '000001' });
     it.icms.mod_bc = '3';
     it.ipi = { usa: true, cst: '50', enq: '999', aliq: '5' };   // sem `tipo`: formato de antes
     const est = { itens: [PF.conferir(it, 'Contador', new Date(2026, 11, 1))] };
@@ -331,6 +332,9 @@ test('caixa de conferencia so com zero pendencias; item completo confere', async
     await page.locator('#pf-icms-mod_bc').selectOption('3');
     await page.locator('#pf-icms-p_icms').fill('18');
     await pisCofins07(page);
+    await expect(page.locator('#pf-pendencias')).toContainText('IBS/CBS: informe o CST e o cClassTrib');   // Regime Normal exige (2b)
+    await escolherFiscal(page, 'pf-ibs-cst', '000');
+    await escolherFiscal(page, 'pf-cclasstrib', '000001');
     await expect(page.locator('#pf-pendencias')).toHaveCount(0);
     await expect(page.locator('#pf-conferido')).toBeVisible();
     await page.locator('#pf-conferido').check();

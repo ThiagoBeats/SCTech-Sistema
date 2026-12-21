@@ -11,7 +11,8 @@ const P = require('../js/produtos-fiscais-core.js');
 const base = (extra) => {
     const i = P.normalizarItem(Object.assign({
         id: 'cortina', tipo: 'cortina', nome: 'Cortina sob medida', descricao: 'Cortina', unidade: 'UN', ncm: '63039200', origem: '0',
-        cfop_interno: '5102', cfop_externo: '6102', icms_cod: '102', pis_cst: '49', cofins_cst: '49', cativ_sn: '01'
+        cfop_interno: '5102', cfop_externo: '6102', icms_cod: '102', pis_cst: '49', cofins_cst: '49', cativ_sn: '01',
+        ibscbs_cst: '000', cclasstrib: '000001'   // Regime Normal exige o IBS/CBS no produto (2b)
     }, extra));
     ['pis', 'cofins'].forEach(n => { if (Number(i[n].cst) >= 49 && !i[n].tipo) { i[n].tipo = 'aliq'; if (i[n].aliq === '') i[n].aliq = '0'; } });
     if ((['00', '20', '70'].includes(i.icms.cod) || (i.icms.cod === '90' && i.icms.p_icms !== '')) && !i.icms.mod_bc) i.icms.mod_bc = '3';
@@ -130,7 +131,7 @@ test('tributos', () => {
     assert.strictEqual(N.tributos(l, cst({ pis_cst: '01', pis_aliq: '1,65' }), 'simples').pis, 165);
     assert.strictEqual(N.tributos({ valor: 10000, desconto: 0, quantidade: 3 }, cst({ pis_cst: '03', pis_aliq: '0,50', cofins_cst: '03', cofins_aliq: '0,50' }), 'simples').pis, 150);
     assert.strictEqual(N.tributos({ valor: 10000, desconto: 2000, quantidade: 1 }, cst({ icms_cod: '00', icms_aliq: '10' }), 'normal').icms, 800);
-    assert.deepStrictEqual(N.tributos(l, null, 'simples'), { base: 10000, icms: 0, bc_icms: 0, cred_sn: 0, ipi: 0, pis: 0, cofins: 0, st: 0, fcp: 0, difal: 0 });
+    assert.deepStrictEqual(N.tributos(l, null, 'simples'), { base: 10000, icms: 0, bc_icms: 0, cred_sn: 0, ipi: 0, pis: 0, cofins: 0, st: 0, fcp: 0, difal: 0, ibs: 0, cbs: 0 });
 });
 
 test('montar: nota completa, CFOP pela UF, totais, sem bloqueios', () => {
@@ -330,4 +331,58 @@ test('montar: UF do destinatario ou do emitente vazia nao calcula DIFAL; so a me
     emp.uf = '';
     const semUfEmit = N.montar({ pedido: pedidoUm, empresa: emp, destinatario: DEST });
     assert.ok(!semUfEmit.bloqueios.some(b => /DIFAL/.test(b)), semUfEmit.bloqueios.join(' | '));
+});
+
+// ---------- NF-e parte 2b, Task 5: IBS/CBS na nota do pedido ----------
+const TRIB_IBS = { p_ibs_uf: '0,1', p_ibs_mun: '0', p_cbs: '0,9' };
+const empIbs = (regime, itens, trib) => Object.assign(empresaCom(regime, ...itens), { nfe: { natureza_operacao: 'Venda', emite: true, trib: trib || TRIB_IBS } });
+const normal00 = extra => base(Object.assign({ icms_cod: '00', icms_aliq: '18' }, extra));
+const pedido1000 = { id: 9, valor: 1000, maoObra: 0, desconto_valor: 0, ambientes: [amb('Sala', 1000)] };
+
+test('montar: Regime Normal com 000/000001 soma IBS e CBS (centavos) nos tributos e nos totais', () => {
+    const r = N.montar({ pedido: pedido1000, empresa: empIbs('normal', [normal00()]), destinatario: DEST });
+    assert.deepStrictEqual(r.bloqueios, []);
+    assert.strictEqual(r.linhas[0].tributos.ibs, 100);
+    assert.strictEqual(r.linhas[0].tributos.cbs, 900);
+    assert.strictEqual(r.totais.ibs, 100);
+    assert.strictEqual(r.totais.cbs, 900);
+    assert.strictEqual(r.linhas[0].calculo.ibscbs.somas.vIBS, 100);
+});
+
+test('montar: Simples com IBS preenchido nao calcula IBS/CBS nem da erro', () => {
+    const r = N.montar({ pedido: pedido1000, empresa: empIbs('simples', [base()]), destinatario: DEST });
+    assert.deepStrictEqual(r.bloqueios, []);
+    assert.strictEqual(r.linhas[0].calculo.ibscbs, null);
+    assert.strictEqual(r.linhas[0].tributos.ibs, 0);
+    assert.strictEqual(r.linhas[0].tributos.cbs, 0);
+    assert.strictEqual(r.totais.ibs, 0);
+    assert.strictEqual(N.tributos({ valor: 10000, desconto: 0, quantidade: 1 }, null, 'simples').ibs, 0);
+});
+
+test('montar: 510 sem pDif no Regime Normal vira erro com o nome do produto', () => {
+    const it = normal00({ descricao: 'Cortina sob medida', ibscbs_cst: '510', cclasstrib: '510001' });
+    const forjado = Object.assign({}, P.normalizarItem(it), { conferido: { por: 'x', em: '2026-12-01T00:00:00.000Z', assinatura: P.assinatura(P.normalizarItem(it)) } });
+    const emp = Object.assign(empIbs('normal', [normal00()]), { produtos_fiscais: { itens: [forjado] } });
+    const r = N.montar({ pedido: pedido1000, empresa: emp, destinatario: DEST });
+    assert.ok(r.bloqueios.some(m => m.startsWith('Produto fiscal "Cortina sob medida": ') && /pDif|diferimento|IBS|CBS/i.test(m)), r.bloqueios.join(' | '));
+});
+
+test('montar: arg.data decide a vigencia (credito presumido 000003+01 so em 2027)', () => {
+    const cp = { cod: '01', p_ibs: '1', p_cbs: '2', dec_pag: true };
+    const mk = () => { const it = normal00({ cclasstrib: '000003' }); it.ibscbs.cred_pres = cp; return it; };
+    const estado = { itens: [P.conferir(mk(), 'teste', new Date('2027-01-05T10:00:00Z'), { itens: [mk()] }, 'normal', { data: '2027-01-05' })] };
+    const emp = Object.assign(empIbs('normal', [normal00()]), { produtos_fiscais: estado });
+    const em27 = N.montar({ pedido: pedido1000, empresa: emp, destinatario: DEST, data: '2027-01-05' });
+    assert.deepStrictEqual(em27.bloqueios, []);
+    assert.strictEqual(em27.linhas[0].calculo.ibscbs.credPres.cod, '01');
+    const hoje = N.montar({ pedido: pedido1000, empresa: emp, destinatario: DEST });
+    assert.ok(hoje.bloqueios.some(m => /Crédito presumido 01 não existe na tabela cCredPres/.test(m)), hoje.bloqueios.join(' | '));
+});
+
+test('dataDaNota: Date/vazio seguem a conta do dhEmi (Brasilia -2 min), texto ISO guardado vale como esta', () => {
+    assert.strictEqual(N.dataDaNota(new Date('2027-01-01T02:00:00Z')), '2026-12-31');
+    assert.strictEqual(N.dataDaNota(new Date('2027-01-01T03:01:00Z')), '2026-12-31');
+    assert.strictEqual(N.dataDaNota(new Date('2027-01-01T03:02:00Z')), '2027-01-01');
+    assert.strictEqual(N.dataDaNota('2026-12-31T23:59:00-03:00'), '2026-12-31');
+    assert.match(N.dataDaNota(), /^\d{4}-\d{2}-\d{2}$/);
 });

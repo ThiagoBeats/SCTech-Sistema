@@ -7,7 +7,7 @@ const TC = require('../js/tabelas-fiscais-core.js');
 const falsa = (nome, titulo, itens) => ({ meta: { nome, titulo, vigente_em: '2026-12-01', gerado_em: '2026-12-01', total: itens.length }, itens });
 
 function registrarTabelasDeTeste() {
-    TC.carregar(['origem', 'cst_icms', 'csosn', 'cst_ipi', 'cst_pis_cofins', 'cfop', 'cst_ibscbs', 'cclasstrib', 'mod_bc', 'mod_bc_st', 'mot_des_icms', 'uf'],
+    TC.carregar(['origem', 'cst_icms', 'csosn', 'cst_ipi', 'cst_pis_cofins', 'cfop', 'cst_ibscbs', 'cclasstrib', 'ccredpres', 'mod_bc', 'mod_bc_st', 'mot_des_icms', 'uf'],
         { base: path.join(__dirname, '..', 'js', 'tabelas-fiscais') + path.sep });
     TC.registrar('ncm', falsa('ncm', 'NCM', [
         { codigo: '63039200', descricao: 'Cortinas de fibras sinteticas' }, { codigo: '63039100', descricao: 'Cortinas de algodao' },

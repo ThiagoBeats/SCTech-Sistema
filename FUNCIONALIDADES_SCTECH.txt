@@ -2995,6 +2995,22 @@ Configuração Fiscal (aba "🧾 Configuração Fiscal" de Configurar Empresa, a
     - vDesc - vICMSDeson + vST + vFCPST + vFrete + vSeg + vOutro + vII + vIPI + vIPIDevol (fórmula oficial do leiaute).
     A tela da nota e o DANFE mostram os mesmos totais (ST, FCP, desoneração e DIFAL), e o DANFE traz o vICMSDeson e uma linha extra de
     totais quando há ST/FCP/DIFAL
+  - Produto fiscal da parte 2b da NF-e (IBS/CBS): o CST e o cClassTrib vêm das tabelas oficiais (só os cClassTrib liberados para NF-e
+    do CST escolhido); nada vem preenchido. O formulário e o XML seguem o leiaute oficial (mapa do XSD, grupos IBSCBS e IBSCBSTot):
+    * Alíquotas: as da empresa valem para todos os produtos; o produto pode ter IBS UF, IBS município e CBS próprios (preenchido vale,
+      inclusive 0). Redução de alíquota (gRed) vem da tabela do cClassTrib (pRedIBS/pRedCBS); alíquota efetiva = alíquota x (1 - redução)
+    * Diferimento (gDif): percentuais do contador por IBS UF, IBS município e CBS; o valor informado é o valor menos o diferido
+    * Tributação regular (gTribRegular): CST e cClassTrib regulares escolhidos pelo contador; usa as alíquotas da empresa com a redução do código regular
+    * Crédito presumido (gCredPresOper): código da tabela cCredPres, oferecido só a partir de 2027 (vigência da tabela); percentuais
+      do contador, "condição suspensiva" marcada por ele e declaração de pagamento quando o código exige
+    * Doação (indDoacao): sai sempre, nunca ou marcada pelo contador, conforme o cClassTrib
+    * Base de cálculo = valor da operação (produtos - desconto + frete + seguro + outros)
+    * Regime Normal: CST e cClassTrib do IBS/CBS são exigidos no produto (sem eles fica "⚠ Pendente"). Simples Nacional e MEI: a tela
+      avisa que o IBS/CBS ainda não sai na nota
+    * Ainda não gerados (o produto fica "⚠ Pendente" com o aviso "ainda não é gerado"): CST 620 (monofasia), 800, 810 e 811, e os cClassTrib
+      que pedem estorno de crédito, monofasia ou biodiesel (200054, 410026, 410030 e 620001 a 620006); fale com o contador
+  - IBSCBSTot com as somas reais dos itens (IBS, CBS, diferimento, crédito presumido e condição suspensiva), com trava de coerência;
+    a tela da nota mostra IBS e CBS nos totais quando maiores que zero. O valor da nota (vNF) não muda
   - NENHUM código ou alíquota vem preenchido. Situações: "⚠ Pendente" (falta ou formato errado, a lista aparece
     no formulário), "⏳ Falta conferir" e "✔ Conferido" (caixa "Classificação conferida pelo contador", só
     disponível sem pendências; grava quem e quando). Mudar qualquer campo fiscal, ou o regime da empresa,

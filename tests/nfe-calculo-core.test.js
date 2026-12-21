@@ -465,3 +465,143 @@ test('I4: desoneracao do ST usa formula_des_st (vICMSSTDeson); produto antigo ca
     const so = calc({ cod: '10', mod_bc: '3', p_icms: '18', mod_bc_st: '6', p_icms_st: '18', formula_des_st: 'fora' }, 'ICMS10');
     assert.deepStrictEqual(so.erros.map(e => e.campo).sort(), ['mot_des_st', 'p_des_st']);
 });
+
+// ---------------------------------------------------------------- IBS/CBS por item (NF-e parte 2b, Task 3). Operacao 1000,00 = 100000 centavos
+const PF = require('../js/produtos-fiscais-core.js');
+const EMP = { p_ibs_uf: '0,1', p_ibs_mun: '0', p_cbs: '0,9' };
+const ibsCalc = (b, extra, data) => C.calcularIbsCbs({ linha: { valor: 100000, quantidade: 1 }, produto: { ibscbs: b }, aliq: EMP, data: data });
+const ibsOk = (b, extra, data) => { const r = ibsCalc(b, extra, data); assert.deepStrictEqual(r.erros, []); return r; };
+
+test('ibscbs: 000/000001', () => {
+    const r = ibsOk({ cst: '000', cclasstrib: '000001' });
+    assert.strictEqual(r.grupo.vBC, 100000);
+    assert.deepStrictEqual(r.grupo.uf, { p: 0.1, v: 100 });
+    assert.deepStrictEqual(r.grupo.mun, { p: 0, v: 0 });
+    assert.strictEqual(r.grupo.vIBS, 100);
+    assert.deepStrictEqual(r.grupo.cbs, { p: 0.9, v: 900 });
+    assert.strictEqual(r.somas.vBCIBSCBS, 100000);
+    assert.strictEqual(r.somas.vIBS, 100);
+    assert.strictEqual(r.somas.vCBS, 900);
+});
+
+test('ibscbs: 200/200030 com redução de 60%', () => {
+    const r = ibsOk({ cst: '200', cclasstrib: '200030' });
+    assert.deepStrictEqual(r.grupo.uf, { p: 0.1, red: { pRed: 60, pEfet: 0.04 }, v: 40 });
+    assert.deepStrictEqual(r.grupo.mun, { p: 0, red: { pRed: 60, pEfet: 0 }, v: 0 });
+    assert.deepStrictEqual(r.grupo.cbs, { p: 0.9, red: { pRed: 60, pEfet: 0.36 }, v: 360 });
+    assert.strictEqual(r.grupo.vIBS, 40);
+});
+
+const DIF50 = { p_dif_ibs_uf: '50', p_dif_ibs_mun: '50', p_dif_cbs: '50' };
+test('ibscbs: 510/510001 com diferimento', () => {
+    const r = ibsOk(Object.assign({ cst: '510', cclasstrib: '510001' }, DIF50));
+    assert.deepStrictEqual(r.grupo.uf, { p: 0.1, dif: { p: 50, v: 50 }, v: 50 });
+    assert.deepStrictEqual(r.grupo.cbs, { p: 0.9, dif: { p: 50, v: 450 }, v: 450 });
+    assert.strictEqual(r.grupo.vIBS, 50);
+    assert.strictEqual(r.somas.vDifUF, 50);
+    assert.strictEqual(r.somas.vDifMun, 0);
+    assert.strictEqual(r.somas.vDifCBS, 450);
+    assert.strictEqual(r.somas.vIBS, 50);
+    assert.strictEqual(r.somas.vCBS, 450);
+});
+
+test('ibscbs: 515/515001 com redução e diferimento', () => {
+    const r = ibsOk(Object.assign({ cst: '515', cclasstrib: '515001' }, DIF50));
+    assert.deepStrictEqual(r.grupo.uf, { p: 0.1, red: { pRed: 60, pEfet: 0.04 }, dif: { p: 50, v: 20 }, v: 20 });
+    assert.deepStrictEqual(r.grupo.cbs, { p: 0.9, red: { pRed: 60, pEfet: 0.36 }, dif: { p: 50, v: 180 }, v: 180 });
+});
+
+test('ibscbs: 550/550001 com tributação regular', () => {
+    const r = ibsOk({ cst: '550', cclasstrib: '550001', p_ibs_uf: '0', p_ibs_mun: '0', p_cbs: '0', reg_cst: '000', reg_cclasstrib: '000001' });
+    assert.deepStrictEqual(r.grupo.uf, { p: 0, v: 0 });
+    assert.deepStrictEqual(r.grupo.mun, { p: 0, v: 0 });
+    assert.deepStrictEqual(r.grupo.cbs, { p: 0, v: 0 });
+    assert.deepStrictEqual(r.grupo.regular, { cst: '000', cclasstrib: '000001', pUF: 0.1, vUF: 100, pMun: 0, vMun: 0, pCBS: 0.9, vCBS: 900 });
+});
+
+test('ibscbs: 000/000003 com crédito presumido', () => {
+    const b = { cst: '000', cclasstrib: '000003', cred_pres: { cod: '01', p_ibs: '1', p_cbs: '2', dec_pag: true } };
+    const r = ibsOk(b, null, '2027-01-02');
+    assert.strictEqual(r.credPres.cod, '01');
+    assert.strictEqual(r.credPres.vBC, 100000);
+    assert.deepStrictEqual(r.credPres.ibs, { p: 1, v: 1000, condSus: false });
+    assert.deepStrictEqual(r.credPres.cbs, { p: 2, v: 2000, condSus: false });
+    assert.ok(r.credPres.xDecPag && /^Declaro/.test(r.credPres.xDecPag));
+    assert.strictEqual(r.somas.vCredPresIBS, 1000);
+    assert.strictEqual(r.somas.vCredPresCBS, 2000);
+    const s = ibsOk(Object.assign({}, b, { cred_pres: Object.assign({}, b.cred_pres, { cond_sus: true }) }), null, '2027-01-02');
+    assert.strictEqual(s.somas.vCredPresCondSusIBS, 1000);
+    assert.strictEqual(s.somas.vCredPresIBS, 0);
+    assert.strictEqual(s.somas.vCredPresCondSusCBS, 2000);
+    assert.strictEqual(s.credPres.ibs.condSus, true);
+});
+
+test('ibscbs: 410/410001 sem grupo', () => {
+    const r = ibsOk({ cst: '410', cclasstrib: '410001' });
+    assert.strictEqual(r.grupo, null);
+    assert.strictEqual(r.cst, '410');
+    for (const k of Object.keys(r.somas)) assert.strictEqual(r.somas[k], 0, k);
+});
+
+test('ibscbs: indDoacao', () => {
+    assert.strictEqual(ibsOk({ cst: '000', cclasstrib: '000001' }).indDoacao, undefined);
+    assert.strictEqual(ibsOk({ cst: '000', cclasstrib: '000001', ind_doacao: true }).indDoacao, '1');
+});
+
+test('ibscbs: alíquota 0 do produto vale', () => {
+    const r = ibsOk({ cst: '000', cclasstrib: '000001', p_cbs: '0' });
+    assert.strictEqual(r.grupo.cbs.v, 0);
+    assert.strictEqual(r.grupo.uf.v, 100);
+});
+
+test('ibscbs: erro do produto vira erro do cálculo', () => {
+    const r = ibsCalc({ cst: '510', cclasstrib: '510001' });
+    const esperado = PF.pendenciasDetalhe({ ibscbs: { cst: '510', cclasstrib: '510001' } }, null, 'normal').filter(x => /^ibscbs/.test(x.campo));
+    assert.ok(esperado.length > 0);
+    assert.deepStrictEqual(r.erros.map(e => e.mensagem), esperado.map(e => e.mensagem));
+    assert.strictEqual(r.grupo, null);
+    assert.strictEqual(r.somas.vIBS, 0);
+});
+
+test('ibscbs: CST não gerado vira erro', () => {
+    const r = ibsCalc({ cst: '620', cclasstrib: '620001' });
+    assert.ok(r.erros.some(e => /ainda não é gerado/.test(e.mensagem)));
+    assert.strictEqual(r.grupo, null);
+});
+
+test('ibscbs: sem alíquota da empresa e sem do produto é erro', () => {
+    const r = C.calcularIbsCbs({ linha: { valor: 100000 }, produto: { ibscbs: { cst: '000', cclasstrib: '000001' } }, aliq: {} });
+    assert.ok(r.erros.length > 0);
+    assert.strictEqual(r.grupo, null);
+});
+
+test('ibscbs: tributação regular sem alíquota da empresa é erro (sem cair na do produto)', () => {
+    const b = { cst: '550', cclasstrib: '550001', p_ibs_uf: '0', p_ibs_mun: '0', p_cbs: '0', reg_cst: '000', reg_cclasstrib: '000001' };
+    const r = C.calcularIbsCbs({ linha: { valor: 100000, quantidade: 1 }, produto: { ibscbs: b }, aliq: { p_ibs_mun: '0', p_cbs: '0,9' } });
+    assert.deepStrictEqual(r.erros.map(e => [e.codigo, e.campo]), [['campo_obrigatorio', 'aliq.p_ibs_uf']]);
+    assert.strictEqual(r.grupo, null);
+});
+
+test('ibscbs: alíquota da empresa fora de 0 a 100 tem mensagem própria', () => {
+    const b = { cst: '000', cclasstrib: '000001' };
+    ['101', '-1'].forEach(v => {
+        const r = C.calcularIbsCbs({ linha: { valor: 100000, quantidade: 1 }, produto: { ibscbs: b }, aliq: Object.assign({}, EMP, { p_cbs: v }) });
+        assert.deepStrictEqual(r.erros.map(e => [e.codigo, e.campo]), [['formato', 'aliq.p_cbs']], v);
+        assert.ok(/deve ser de 0 a 100, com até 4 casas\.$/.test(r.erros[0].mensagem), r.erros[0].mensagem);
+    });
+});
+
+test('ibscbs: calcularItem sem aliqIbs não calcula; com aliqIbs e totais somam', () => {
+    const base = { linha: { valor: 100000, quantidade: 1 }, regime: 'normal', op: { idDest: '1', indFinal: '1', indIEDest: '9' }, ufDest: 'SP' };
+    const icms = { cod: '00', mod_bc: '3', p_icms: '18' };
+    const mk = (ib, aliq) => C.calcularItem(Object.assign({}, base, { produto: { origem: '0', icms, ibscbs: ib }, aliqIbs: aliq }));
+    assert.strictEqual(mk({ cst: '000', cclasstrib: '000001' }, undefined).ibscbs, null);
+    const a = mk({ cst: '000', cclasstrib: '000001' }, EMP), b = mk({ cst: '200', cclasstrib: '200030' }, EMP);
+    assert.strictEqual(a.ibscbs.grupo.vIBS, 100);
+    const t = C.totais([{ valor: 100000, calculo: a }, { valor: 100000, calculo: b }]);
+    assert.strictEqual(t.ibscbs.vBCIBSCBS, 200000);
+    assert.strictEqual(t.ibscbs.vIBSUF, 140);
+    assert.strictEqual(t.ibscbs.vIBS, 140);
+    assert.strictEqual(t.ibscbs.vCBS, 1260);
+    assert.strictEqual(C.totais([{ valor: 100000, calculo: mk({ cst: '000', cclasstrib: '000001' }, undefined) }]).ibscbs.vIBS, 0);
+});

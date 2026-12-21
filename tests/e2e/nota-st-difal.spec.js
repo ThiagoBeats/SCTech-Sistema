@@ -67,6 +67,7 @@ test('produto com ST (CST 10): a tela mostra ICMS ST R$ 7,20 e o XML de ensaio s
     const prod = cortina('normal', it => Object.assign(it.icms, { aliq: '18', p_icms: '18', mod_bc: '3', mod_bc_st: '4', p_mva_st: '40', p_icms_st: '18' }));
     await conferencia(page, EMPRESA('normal', prod), CLIENTES('PR', '80020310'));
     await expect(page.locator('#np-totais')).toContainText('ICMS ST R$ 7,20');
+    await expect(page.locator('#np-totais')).toContainText('IBS R$ 0,10 · CBS R$ 0,90');
     await expect(page.locator('#np-totais')).not.toContainText('DIFAL destino');
     const r = await xmlDaTela(page);
     expect(r.erros || []).toEqual([]);
