@@ -598,6 +598,18 @@ test('devolucao: itens_ref manda; as devolucoes do item 2 nao saem do item 1 (me
     assert.deepStrictEqual(mais.erros, ['Item 2: a quantidade devolvida (5) passa do que ainda pode ser devolvido (4).']);
 });
 
+test('devolucao: o erro de CFOP usa o numero do item da original, nao a posicao entre os escolhidos', () => {
+    const ped = { id: 14, valor: 900, maoObra: 0, desconto_valor: 0, ambientes: [], itens: [{ materialId: 'm1', quantidade: 10, subtotal: 500 }, { materialId: 'm1', quantidade: 10, subtotal: 400 }] };
+    const m0 = N.montar({ pedido: ped, empresa: empAv, destinatario: DEST });
+    const orig = { xml_nfe: xmlItens([{ q: '10.0000', vUn: '50.0000000000', v: '500.00', d: '0.00' }, { q: '10.0000', vUn: '40.0000000000', v: '400.00', d: '0.00' }]), tentativa: { id: CH_ORIG } };
+    const dev = N.devolucao({ pedido: ped, empresa: empAv, original: orig, tentativas: [], selecao: { [m0.linhas[1].chave]: { quantidade: 3 } }, finNFe: '4' });
+    assert.deepStrictEqual(dev.erros, []);
+    const m = N.montar({ pedido: ped, empresa: empAv, destinatario: DEST, operacao: OP_VENDA({ finNFe: '4', tpNF: '0' }), devolucao: dev });
+    assert.strictEqual(m.linhas.length, 1);
+    assert.ok(m.erros.includes('Item 2: informe o CFOP.'), JSON.stringify(m.erros));
+    assert.ok(!m.erros.some(e => /^Item 1:/.test(e)));
+});
+
 test('devolucao: quantidade 0,07 nao e tratada como "pedido mudou"', () => {
     const ped = { id: 15, valor: 7, maoObra: 0, desconto_valor: 0, ambientes: [], itens: [{ materialId: 'm1', quantidade: 0.07, subtotal: 7 }] };
     const orig = { xml_nfe: xmlItens([{ q: '0.0700', vUn: '100.0000000000', v: '7.00', d: '0.00' }]), tentativa: { id: CH_ORIG } };

@@ -227,7 +227,7 @@
             if (!p) return;                                   // o bloqueio do montar ja explica
             const q = Number(l.quantidade) || 0;
             if (!(q > 0) || !(l.valor > 0)) { add('Item ' + (i + 1) + ': quantidade e valor devem ser maiores que zero.'); return; }
-            if (opNota) { const e = NO().validarCfop({ item: i + 1, cfop: l.cfop, tabela: tabela('cfop'), data: dataEmi, tpNF: opNota.tpNF, idDest: op.idDest }); if (e) add(e); }
+            if (opNota) { const e = NO().validarCfop({ item: l.nItem || i + 1, cfop: l.cfop, tabela: tabela('cfop'), data: dataEmi, tpNF: opNota.tpNF, idDest: op.idDest }); if (e) add(e); }
             else if (!/^[56]\d{3}$/.test(t(l.cfop))) add('Item ' + (i + 1) + ': CFOP não definido.');
             // impostoDevol: so em nota de devolucao (finNFe 4); o IPI devolvido e o digitado, nunca calculado aqui
             let devolXml = '', vIPIDevol = 0;

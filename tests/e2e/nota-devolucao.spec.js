@@ -18,6 +18,8 @@ const SHA = 'abc123';
 const PEDIDOS = [
     { id: 27101, clienteId: 2, clienteNome: 'Joao do Parana', status: 'Medição', valor: 500, maoObra: 0, desconto_valor: 0, amb: '', ambientes: [], itens: [{ materialId: 'm1', quantidade: 10, subtotal: 500 }] },
 ];
+let PID = 27101;   // pedido em uso (o de varios itens muda)
+test.beforeEach(() => { PID = 27101; });
 const CLIENTES = [{ id: 2, nome: 'Joao do Parana', cpf: '529.982.247-25', rua: 'Rua B', numero: '20', bairro: 'Batel', cidade: 'Curitiba', uf: 'PR', cep: '80020-310' }];
 const FISCAL = () => ({ ambiente: 'testes', cep: '80020310', municipio_ibge: '4106902', municipio_nome: 'Curitiba', uf: 'PR', inscricao_municipal: '123456',
     op_simples: '3', reg_ap_trib_sn: '1', reg_esp_trib: '0', servico: { c_trib_nac: '140101', c_trib_mun: '', c_nbs: '', descricao_padrao: 'Instalação de cortinas' },
@@ -92,7 +94,7 @@ async function abrirPedidos(page, extras) {
     await page.goto(BASE + '/pedidos.html');
 }
 async function janelaNotas(page) {
-    await page.locator('button[aria-label="Ações do pedido #27101"]').click();
+    await page.locator('button[aria-label="Ações do pedido #' + PID + '"]').click();
     await page.locator('#menu-acoes-flutuante .menu-acoes-item', { hasText: 'Notas fiscais' }).click();
     await expect(page.locator('#nfse-hist')).toBeVisible();
 }
@@ -113,7 +115,7 @@ async function abrirDevolucao(page, acao) {
     await expect(page.locator('#np-linhas')).toBeVisible();
 }
 const lerLS = (page, k) => page.evaluate(c => JSON.parse(localStorage.getItem(c) || 'null'), k);
-const tentativas = async page => (await lerLS(page, 'sc_ped')).find(p => p.id === 27101).nfe_tentativas || [];
+const tentativas = async page => (await lerLS(page, 'sc_ped')).find(p => p.id === PID).nfe_tentativas || [];
 async function preencherDevolucao(page, qtd, extras) {
     await page.locator('#np-op-natop').fill('Devolução de venda');
     await page.locator('#np-op-indpres').selectOption('0');
@@ -300,6 +302,15 @@ test('devolução: o pedido não conta devolução como a nota do pedido', async
     expect(ts[2].escopo).toBeUndefined();   // e uma venda
     expect(ts[2].finalidade).toBe('1');
     expect((await lerLS(page, 'sc_ped'))[0].status).toBe('Medição');   // a devolucao nao muda o pedido
+    // o que a tela de pedidos mostra: o status continua o do pedido, sem "faturado" por causa da devolucao
+    await page.evaluate(() => { _nfFechar('nota-pedido'); _nfFechar('nfse-hist'); });
+    await page.goto(BASE + '/pedidos.html');
+    const botao = page.locator('button[aria-label="Ações do pedido #27101"]');
+    await expect(botao).toBeVisible();
+    const cartao = botao.locator('xpath=ancestor::*[self::tr or contains(@class,"card")][1]');
+    await expect(cartao).toContainText('Medição');
+    await expect(cartao).not.toContainText(/faturad/i);
+    await expect(cartao.locator('.st-faturado')).toHaveCount(0);
 });
 
 test('complementar: itens e valores digitados pelo usuário; a original não muda', async ({ page }) => {
@@ -334,4 +345,28 @@ test('complementar: itens e valores digitados pelo usuário; a original não mud
     expect(ts[1].escopo).toBe('2:' + original.id);
     const nota = (await lerLS(page, 'sc_nf')).find(n => n.chave === ts[1].id);
     expect([nota.finalidade, nota.tp_nf, nota.ref_chave]).toEqual(['2', '1', original.id]);
+});
+
+test('devolução de original com 2 itens: só o item 2; o erro de CFOP diz "Item 2"', async ({ page }) => {
+    PID = 27102;
+    const ped = { id: 27102, clienteId: 2, clienteNome: 'Joao do Parana', status: 'Medição', valor: 900, maoObra: 0, desconto_valor: 0, amb: '', ambientes: [],
+        itens: [{ materialId: 'm1', quantidade: 10, subtotal: 500 }, { materialId: 'm1', quantidade: 10, subtotal: 400 }] };
+    const sefaz = await sefazFalsa(page);
+    await abrirPedidos(page, { sc_ped: [ped] });
+    await venda(page);
+    await abrirDevolucao(page);
+    await expect(page.locator('#np-linhas tbody tr')).toHaveCount(2);
+    await page.locator('#np-op-natop').fill('Devolução de venda');
+    await page.locator('#np-op-indpres').selectOption('0');
+    await page.locator('#np-tpag').selectOption('17');
+    await page.locator('#np-dev-qtd-1').fill('3');
+    await page.locator('#np-cfop-1').fill('5202');
+    await expect(page.locator('#np-erros')).toContainText('Item 2: nota de entrada pede CFOP começando com 1 ou 2.');
+    await expect(page.locator('#np-erros')).not.toContainText('Item 1:');
+    await page.locator('#np-cfop-1').fill('1202');
+    await expect(page.locator('#np-erros')).toHaveCount(0);
+    await page.locator('#np-enviar-nfe').click();
+    await expect(page.locator('#np-resultado-ok')).toBeVisible();
+    expect(sefaz.xmls[1]).toContain('<qCom>3.0000</qCom>');
+    expect((await tentativas(page))[1].itens_ref).toEqual([2]);
 });

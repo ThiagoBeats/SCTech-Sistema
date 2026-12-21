@@ -319,6 +319,7 @@ const NotaPedido = (() => {
     function renderNfref() {
         const alvo = document.getElementById('np-op-nfref');
         if (!alvo) return;
+        const foco = guardarFoco(alvo);
         alvo.innerHTML = est.nfref.map((r, i) => {
             const trava = i === 0 && !!est.origem;
             const pre = 'np-op-nfref-' + i + '-';
@@ -337,6 +338,7 @@ const NotaPedido = (() => {
                 ${trava ? '<div style="font-size:12px">Esta é a NF-e original; não pode ser removida.</div>' : `<button type="button" class="btn btn-outline btn-sm" id="${pre}rem" aria-label="Remover a nota referenciada ${i + 1}" onclick="NotaPedido.remNfref(${i})">Remover</button>`}
             </div>`;
         }).join('');
+        devolverFoco(foco);
     }
     function addNfref() { if (!est) return; est.nfref.push({ tipo: 'refNFe', chave: '' }); renderNfref(); atualizar(); }
     function remNfref(i) {
