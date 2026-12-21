@@ -183,12 +183,10 @@
 
     // ---------- formatador do XML ----------
     // tipo = nome do tipo XSD do No. Dinheiro chega em centavos inteiros; taxa e quantidade em Number.
-    // TDec1302RTC (dinheiro do IBS/CBS) chega em reais, 2 casas; TDec_0302_04RTC (percentual do IBS/CBS) em Number, 4 casas.
-    // Aceita tambem (valor, tipo): se o 1o argumento nao e texto de tipo e o 2o e, troca.
+    // TDec1302RTC (dinheiro do IBS/CBS) chega em centavos inteiros, como TDec_1302; TDec_0302_04RTC (percentual) em Number, 4 casas.
     function formatar(tipo, valor) {
-        if (typeof tipo === 'number' && typeof valor === 'string') { const x = tipo; tipo = valor; valor = x; }
         const nome = String(tipo || '');
-        if (/^TDec1302RTC/.test(nome)) return Number(valor).toFixed(2);
+        if (/^TDec1302RTC/.test(nome)) return (Math.round(Number(valor)) / 100).toFixed(2);
         if (/^TDec_0302_04RTC/.test(nome)) return Number(valor).toFixed(4);
         if (/^TDec_1302/.test(nome)) return (Math.round(Number(valor)) / 100).toFixed(2);
         if (/^TDec_0302a04/.test(nome) || /^TDec_1104/.test(nome) || /^TDec_1204/.test(nome)) return Number(valor).toFixed(4);

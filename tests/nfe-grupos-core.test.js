@@ -335,9 +335,9 @@ test('arvore IBSCBSTot: vBCIBSCBS, gIBS, gCBS', () => {
 });
 
 test('formatar RTC', () => {
-    assert.strictEqual(G.formatar(0.9, 'TDec_0302_04RTC'), '0.9000');
-    assert.strictEqual(G.formatar(12.5, 'TDec1302RTC'), '12.50');
     assert.strictEqual(G.formatar('TDec_0302_04RTC', 0.9), '0.9000');
+    assert.strictEqual(G.formatar('TDec1302RTC', 1250), '12.50');
+    assert.strictEqual(G.formatar('TDec1302RTC', 0), '0.00');
 });
 
 test('arvore de nome desconhecido lança', () => {
