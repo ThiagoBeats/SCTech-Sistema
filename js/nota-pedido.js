@@ -344,6 +344,7 @@ const NotaPedido = (() => {
     function remNfref(i) {
         if (!est || (i === 0 && est.origem) || !est.nfref[i]) return;
         est.nfref.splice(i, 1); renderNfref(); atualizar();
+        const add = document.getElementById('np-op-nfref-add'); if (add) add.focus();   // a lista foi reindexada: o foco guardado cairia no Remover da nota seguinte
     }
 
     // um campo da tela mudou: guarda no estado o que a tabela redesenhada precisa lembrar
@@ -757,7 +758,9 @@ const NfeEnvio = (() => {
             return { ok: false, motivo: 'preparo' };
         }
         if (decisao.acao === 'ja_autorizada') {
-            const ok = typeof showConfirm === 'function' ? await showConfirm('Este pedido já tem a NF-e nº ' + decisao.tentativa.numero + '. Emitir outra mesmo assim?', '⚠️', 'Emitir outra', 'Cancelar') : false;
+            const tipoEsc = { '2': 'o complementar', '3': 'o ajuste', '4': 'a devolução' }[String((dados && dados.escopo) || '').charAt(0)];   // so no escopo de devolução, complementar e ajuste
+            const txtJa = tipoEsc && String((dados && dados.escopo) || '').charAt(1) === ':' ? 'Esta NF-e já tem ' + tipoEsc + ' nº ' + decisao.tentativa.numero + '. Emitir outra mesmo assim?' : 'Este pedido já tem a NF-e nº ' + decisao.tentativa.numero + '. Emitir outra mesmo assim?';
+            const ok = typeof showConfirm === 'function' ? await showConfirm(txtJa, '⚠️', 'Emitir outra', 'Cancelar') : false;
             if (!ok) { mostrarT(decisao.tentativa); return { ok: false, motivo: 'ja_autorizada' }; }
             decisao = { acao: 'novo', confirmada: decisao.tentativa.id };
         }
@@ -867,6 +870,13 @@ const NfeEnvio = (() => {
         if (typeof _nfFechar === 'function') _nfFechar('nfse-hist');
         NotaPedido.abrir(pedidoId, { acao, tentativaId: chave });
     }
+    // "Corrigir e tentar de novo": a venda reabre a janela da nota; devolução, complementar e ajuste reabrem a mesma janela, com a ação e a chave da original tiradas do escopo da tentativa
+    function corrigir(pedidoId, chave) {
+        const t = tentativaDe(pedidoDe(pedidoId), chave);
+        const m = /^([234]):(\d{44})$/.exec(t ? NfeEnvioCore.escopoDe(t) : 'venda');
+        if (!m) { if (typeof NfseHistorico !== 'undefined') NfseHistorico.emitirNota(); return; }
+        emitirDe(pedidoId, m[2], { '2': 'complementar', '3': 'ajuste', '4': 'devolucao' }[m[1]]);
+    }
     function renderLinha(l, pode, ped) {
         const n = l.nota, t = l.tent;
         const st = n ? ((n.status === 'cancelada' || (t && t.status === 'cancelada')) ? 'cancelada' : 'autorizada') : statusDe(t);
@@ -885,7 +895,7 @@ const NfeEnvio = (() => {
         if (st === 'autorizada' && t && pode && !pend) { acoes.push(bt('nfe-cce', 'Carta de correção', `NfeEnvio.carta(${pid}, ${ch})`)); acoes.push(bt('nfe-cancelar', 'Cancelar na SEFAZ', `NfeEnvio.cancelar(${pid}, ${ch})`)); }
         if (st === 'autorizada' && pend && pode) acoes.push(bt('nfe-verificar-canc', 'Verificar na SEFAZ', `NfeEnvio.verificarCancelamento(${pid}, ${ch})`));
         if (t && (st === 'pendente' || (st === 'rejeitada' && NfeEnvioCore.jaIncerta(t))) && pode) acoes.push(bt('nfe-verificar', 'Verificar agora', `NfeEnvio.verificar(${pid}, ${ch})`));
-        if ((st === 'rejeitada' || st === 'nao_enviada') && pode) acoes.push('<button type="button" class="btn btn-success btn-sm nfe-corrigir" onclick="NfseHistorico.emitirNota()">Corrigir e tentar de novo</button>');
+        if ((st === 'rejeitada' || st === 'nao_enviada') && pode) acoes.push(`<button type="button" class="btn btn-success btn-sm nfe-corrigir" onclick="${esc(`NfeEnvio.corrigir(${pid}, ${ch})`)}">Corrigir e tentar de novo</button>`);
         if (st === 'autorizada' && t && pode && !pend && NfeEnvioCore.escopoDe(t) === 'venda' && t.ambiente === AMBIENTE) {   // devolucao, complementar e ajuste nascem de uma NF-e de venda autorizada
             [['devolucao', 'Emitir devolução'], ['complementar', 'Emitir complementar'], ['ajuste', 'Emitir ajuste']].forEach(([a, txt]) => acoes.push(bt('nfe-' + a, txt, `NfeEnvio.emitirDe(${pid}, ${ch}, '${a}')`)));
         }
@@ -1320,5 +1330,5 @@ const NfeEnvio = (() => {
         baixarArquivo(x, 'NFe' + chave + '-canc-procEventoNFe.xml');
     }
 
-    return { emitirDe, cancelar, confirmarCancelar, verificarCancelamento, carta, confirmarCarta, verCarta, baixarCarta, baixarXmlCancelamento, contar, emitir, htmlTentativa, buscarXml, baixarXml, verDanfe, registrarAutorizada, conciliar, bloco, ehNota, limparAviso, verificar, detalhes, resolver, confirmarResolver, MSG_PRODUCAO, VERSAO };
+    return { emitirDe, corrigir, cancelar, confirmarCancelar, verificarCancelamento, carta, confirmarCarta, verCarta, baixarCarta, baixarXmlCancelamento, contar, emitir, htmlTentativa, buscarXml, baixarXml, verDanfe, registrarAutorizada, conciliar, bloco, ehNota, limparAviso, verificar, detalhes, resolver, confirmarResolver, MSG_PRODUCAO, VERSAO };
 })();

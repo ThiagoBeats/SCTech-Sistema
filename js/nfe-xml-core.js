@@ -222,28 +222,28 @@
         const itens = [];
         const linhasTot = [];
         linhas.forEach((l, i) => {
-            const p = l.produto;
+            const p = l.produto, nIt = l.nItem || i + 1;   // numero do item da ORIGINAL na devolucao parcial
             const nome = p ? (t(p.descricao) || p.id) : 'item ' + (i + 1);
             if (!p) return;                                   // o bloqueio do montar ja explica
             const q = Number(l.quantidade) || 0;
-            if (!(q > 0) || !(l.valor > 0)) { add('Item ' + (i + 1) + ': quantidade e valor devem ser maiores que zero.'); return; }
-            if (opNota) { const e = NO().validarCfop({ item: l.nItem || i + 1, cfop: l.cfop, tabela: tabela('cfop'), data: dataEmi, tpNF: opNota.tpNF, idDest: op.idDest }); if (e) add(e); }
-            else if (!/^[56]\d{3}$/.test(t(l.cfop))) add('Item ' + (i + 1) + ': CFOP não definido.');
+            if (!(q > 0) || !(l.valor > 0)) { add('Item ' + nIt + ': quantidade e valor devem ser maiores que zero.'); return; }
+            if (opNota) { const e = NO().validarCfop({ item: nIt, cfop: l.cfop, tabela: tabela('cfop'), data: dataEmi, tpNF: opNota.tpNF, idDest: ufEmp && ufDest ? op.idDest : '' }); if (e) add(e); }   // sem UF so ha a mensagem da UF: nada de "interestadual"
+            else if (!/^[56]\d{3}$/.test(t(l.cfop))) add('Item ' + nIt + ': CFOP não definido.');
             // impostoDevol: so em nota de devolucao (finNFe 4); o IPI devolvido e o digitado, nunca calculado aqui
             let devolXml = '', vIPIDevol = 0;
             if (l.devolucao && typeof l.devolucao === 'object') {
-                if (finNota !== '4') { add('Item ' + (i + 1) + ': o IPI devolvido só vale em nota de devolução.'); return; }
+                if (finNota !== '4') { add('Item ' + nIt + ': o IPI devolvido só vale em nota de devolução.'); return; }
                 const r = II().impostoDevolXml({ pDevol: l.devolucao.pDevol, vIPIDevol: l.devolucao.vIPIDevol });
-                if (r.erros.length) { r.erros.forEach(e => add('Item ' + (i + 1) + ': ' + e.mensagem)); return; }
+                if (r.erros.length) { r.erros.forEach(e => add('Item ' + nIt + ': ' + e.mensagem)); return; }
                 devolXml = r.xml; vIPIDevol = Math.round(Number(l.devolucao.vIPIDevol));
             }
             // calculo do item: vem de NotaPedidoCore.montar (l.calculo); aqui nada e recalculado. A IE invalida do destinatario e avisada uma vez, abaixo.
             const calc = l.calculo;
-            if (!calc) { add('Item ' + (i + 1) + ': a nota do pedido veio sem o cálculo dos impostos.'); return; }
+            if (!calc) { add('Item ' + nIt + ': a nota do pedido veio sem o cálculo dos impostos.'); return; }
             const errosItem = (calc.erros || []).filter(e => e.codigo !== 'ie_invalida').map(e => e.mensagem);
             if (errosItem.length) { errosItem.forEach(m => add('Produto fiscal "' + nome + '": ' + m)); return; }
             // guarda: o DIFAL do item (ICMSUFDest) tem de bater com a operacao do cabecalho (idDest, indFinal, indIEDest, tpNF); so depois dos erros do proprio calculo
-            if (opDiverge || !!calc.ufdest !== NC().exigeDifal(op)) { add(MSG_DIFAL(i + 1)); return; }
+            if (opDiverge || !!calc.ufdest !== NC().exigeDifal(op)) { add(MSG_DIFAL(nIt)); return; }
             const I = II();
             const parte = r => { (r.erros || []).forEach(e => add('Produto fiscal "' + nome + '": ' + e.mensagem)); return r.xml; };
             const prod = I.prodXml(l, p, calc, crt);
@@ -251,7 +251,7 @@
             let ibs = '';
             if (crt === 3) {
                 if (calc.ibscbs) ibs = parte(I.ibsCbsXml(calc.ibscbs));
-                else if (!aliqEmpresaInvalida) add('Item ' + (i + 1) + ': a nota do pedido veio sem o cálculo do IBS/CBS.');
+                else if (!aliqEmpresaInvalida) add('Item ' + nIt + ': a nota do pedido veio sem o cálculo do IBS/CBS.');
             }
             const imposto = tag('imposto', parte(I.icmsXml(calc.icms)), calc.ipi ? parte(I.ipiXml(calc.ipi)) : '',
                 parte(I.pisCofinsXml('PIS', calc.pis)), calc.pisst ? parte(I.stXml('PISST', calc.pisst.valores)) : '',

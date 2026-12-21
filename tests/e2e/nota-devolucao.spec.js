@@ -265,7 +265,7 @@ test('devolução: segunda devolução limitada', async ({ page }) => {
     await expect(page.locator('#np-enviar-nfe')).toBeEnabled();
     // a segunda devolucao da mesma original pede a confirmacao de "ja autorizada"
     await page.locator('#np-enviar-nfe').click();
-    await expect(page.locator('#sc-modal-msg')).toHaveText('Este pedido já tem a NF-e nº 2. Emitir outra mesmo assim?');
+    await expect(page.locator('#sc-modal-msg')).toHaveText('Esta NF-e já tem a devolução nº 2. Emitir outra mesmo assim?');
     await page.locator('#sc-modal-ok').click();
     await expect(page.locator('#np-resultado-ok')).toBeVisible();
     expect(sefaz.xmls).toHaveLength(3);
@@ -369,4 +369,43 @@ test('devolução de original com 2 itens: só o item 2; o erro de CFOP diz "Ite
     await expect(page.locator('#np-resultado-ok')).toBeVisible();
     expect(sefaz.xmls[1]).toContain('<qCom>3.0000</qCom>');
     expect((await tentativas(page))[1].itens_ref).toEqual([2]);
+});
+
+test('corrigir e tentar de novo de uma devolução rejeitada reabre a DEVOLUÇÃO da mesma original, não a venda', async ({ page }) => {
+    await sefazFalsa(page, { autorizar: [null, rejeitada] });
+    await abrirPedidos(page);
+    await venda(page);
+    const original = (await tentativas(page))[0];
+    await abrirDevolucao(page);
+    await preencherDevolucao(page, 4);
+    await page.locator('#np-enviar-nfe').click();
+    await expect(page.locator('#np-resultado-erro')).toBeVisible();   // devolução rejeitada
+    await page.evaluate(() => _nfFechar('nota-pedido'));
+    await janelaNotas(page);
+    await page.locator('#nfse-hist .nfe-linha', { hasText: 'Devolução' }).locator('.nfe-corrigir').click();
+    await expect(page.locator('#nota-pedido')).toBeVisible();
+    await expect(page.locator('#nota-pedido h3')).toContainText('Devolução da NF-e nº 1');
+    await expect(page.locator('#np-op-fin')).toHaveValue('4');
+    await expect(page.locator('#np-op-nfref-0-chave')).toHaveValue(original.id);
+    await expect(page.locator('#np-resultado-erro')).toBeVisible();   // mostra a situação da devolução rejeitada
+});
+
+test('salvar pedido em pedido.html (sem fin-notas.js) com NF-e autorizada não dá erro; devolução fora da soma', async ({ page }) => {
+    const erros = [];
+    page.on('pageerror', e => erros.push(String(e)));
+    const nota = extra => Object.assign({ id: 501, pedido_id: 26001, tipo: 'nfe', numero: '1', serie: '1', chave: null, data_emissao: '2026-11-20', valor: 100, cliente_id: 9, status: 'autorizada',
+        protocolo: null, eventos: [], origem: 'sctech_nfe', criado_em: '2026-11-20T10:00:00Z', criado_por: 1 }, extra || {});
+    await entrar(page, BASE, {
+        sc_ped: [{ id: 26001, clienteId: 9, clienteNome: 'Cli', status: 'Orçamento', valor: 100, ambientes: [{ id: 1, amb: 'Sala', calculado: true, tecidos: [] }], itens: [] }],
+        sc_cli: [{ id: 9, nome: 'Cli' }], sc_vend: [{ id: 1, nome: 'Ana', comissao_pct: 5 }],
+        sc_nf: [nota(), nota({ id: 502, numero: '2', valor: 7, finalidade: '4', tp_nf: '0' })],
+        sc_editando_id: 26001
+    });
+    await page.goto(BASE + '/pedido.html');
+    expect(await page.evaluate(() => typeof _nfEhVenda)).toBe('undefined');   // a página não carrega fin-notas.js
+    await page.selectOption('#ped-vendedor', '1');
+    await page.evaluate(() => { pedidoDraft.ambientes.forEach(a => { a.calculado = true; }); salvarPedido(); });
+    await expect(page.locator('#sc-modal-msg')).toContainText('ficou diferente das notas emitidas (R$ 100,00)');   // só a venda entra na soma
+    await page.locator('#sc-modal-cancel').click();
+    expect(erros).toEqual([]);
 });

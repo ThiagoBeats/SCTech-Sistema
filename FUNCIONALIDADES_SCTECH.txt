@@ -3144,11 +3144,12 @@ Operação da nota da NF-e (parte 3a) — janela "Emitir nota fiscal" do pedido:
     * Com tpNF 0 o DIFAL não é gerado; se a operação o exigiria, a tela bloqueia e manda falar com o contador
   - Cada tentativa de envio tem um escopo: "venda" ou "<finNFe>:<chave da original>". Venda, devolução, complementar e ajuste têm
     cada um a sua fila de regras (a devolução autorizada não vale como "a venda já autorizada"). A numeração e a reserva antes do
-    envio não mudam; cancelamento, carta de correção e inutilização funcionam em qualquer uma
+    envio não mudam; cancelamento e carta de correção funcionam em qualquer uma das notas (por chave); a inutilização é por faixa de
+    números, não por nota, e a faixa considera os números usados por todas as notas, de qualquer escopo
   - Lista de situações: cada tentativa mostra "Venda", "Devolução da NF-e nº N", "Complementar da NF-e nº N" ou "Ajuste da NF-e nº N"
   - Registro em Financeiro > Notas fiscais: guarda finalidade, tipo (tp_nf) e a chave referenciada. "A nota do pedido" é só a venda
-    (finalidade 1). O "Total das autorizadas" não soma as devoluções; complementar e ajuste entram no total
-  - DANFE: imprime as notas referenciadas (e a finalidade) em "Informações complementares", lendo o XML; o XML em si não ganha texto
+    (finalidade 1). O "Total das autorizadas" e a contagem de notas ao lado não incluem as devoluções; complementar e ajuste entram
+  - DANFE: imprime as notas referenciadas em "Informações complementares", lendo o XML; o XML em si não ganha texto
   - Nota sem pedido (avulsa) fica fora por decisão do dono, por enquanto. Exterior (3b), reforma tributária (3c), frete e pagamento
     (parte 4) e regras cruzadas (parte 5) ficam para as próximas partes
 

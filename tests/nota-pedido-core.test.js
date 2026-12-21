@@ -630,3 +630,28 @@ test('devolucao: o desconto das devolucoes nunca passa do desconto do item; a qu
     const b = dev([anterior], 1);
     assert.strictEqual(b.linhas[0].desconto, 2);   // fecha o item: o que sobrou, nao 3
 });
+
+test('montar: UF do emitente vazia nao manda trocar o CFOP (sem mensagem de interestadual); so a da UF', () => {
+    const emp = Object.assign({}, empAv, { uf: '' });
+    const dest = Object.assign({}, DEST, { uf: 'SC' });
+    const r = N.montar({ pedido: pedAv, empresa: emp, destinatario: dest, operacao: OP_VENDA(), cfops: { [chaveAv]: '6102' } });
+    assert.ok(!r.erros.some(e => /interestadual|dentro do estado/.test(e)), JSON.stringify(r.erros));
+    assert.ok(!r.bloqueios.some(e => /interestadual|dentro do estado/.test(e)), JSON.stringify(r.bloqueios));
+    const comUf = N.montar({ pedido: pedAv, empresa: Object.assign({}, empAv, { uf: 'PR' }), destinatario: dest, operacao: OP_VENDA(), cfops: { [chaveAv]: '5102' } });
+    assert.ok(comUf.erros.some(e => /pede CFOP interestadual/.test(e)), JSON.stringify(comUf.erros));
+});
+
+test('devolucao: duas linhas de mesmo preco e desconto diferente nao se fundem; itens_ref do item 2 nao reduz o item 1', () => {
+    const ped = { id: 16, valor: 199.99, maoObra: 0, desconto_valor: 0.01, ambientes: [], itens: [{ materialId: 'm1', quantidade: 2, subtotal: 100 }, { materialId: 'm1', quantidade: 2, subtotal: 100 }] };   // o desconto de 1 centavo cai so numa das linhas
+    const orig = { xml_nfe: xmlItens([{ q: '2.0000', vUn: '50.0000000000', v: '100.00', d: '0.01' }, { q: '2.0000', vUn: '50.0000000000', v: '100.00', d: '0.00' }]), tentativa: { id: CH_ORIG } };
+    const ant = devXml([{ q: '1.0000', vUn: '50.0000000000', v: '50.00', d: '0.00' }], { itens_ref: [2] });
+    const m = N.montar({ pedido: ped, empresa: empAv, destinatario: DEST });
+    const sel = {}; m.linhas.forEach(l => { sel[l.chave] = { quantidade: 1 }; });
+    const r = N.devolucao({ pedido: ped, empresa: empAv, original: orig, tentativas: [ant], selecao: sel, finNFe: '4' });
+    const ks = Object.keys(r.jaDevolvido);
+    assert.strictEqual(ks.length, 2, JSON.stringify(r.jaDevolvido));
+    assert.strictEqual(r.jaDevolvido[ks[0]], 0);
+    assert.strictEqual(r.jaDevolvido[ks[1]], 1);
+    assert.deepStrictEqual(r.linhas.map(l => l.nItem), [1, 2]);
+    assert.deepStrictEqual(r.linhas.map(l => l.desconto), [1, 0]);
+});

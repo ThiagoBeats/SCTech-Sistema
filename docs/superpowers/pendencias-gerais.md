@@ -160,6 +160,15 @@ Dúvidas que ficaram da montagem do XML da NF-e (homologação). Nada abaixo foi
 - dPrevEntrega não entra (fora do projeto).
 - cMunFGIBS não é gerado, mesmo com indPres 5 (decisão 9).
 - tpRegimeIBSCBS (grupo emit, depois do CRT) continua sem gerar; é da 3c.
+- Regexes de parênteses de descricaoDe sem teste direto.
+- CNPJ alfanumérico e chave de acesso: casos de borda sem teste (minúsculas, caracteres não alfanuméricos).
+- A duplicidade de NFref compara o CNPJ com e sem máscara como texto cru.
+- O teste de XML idêntico (sem operação = hoje) cobre só o caso intra-estadual (falta interestadual e contingência).
+- pDevol com mais de 2 casas decimais é arredondado em silêncio.
+- est.chaves é atribuído durante o render (tabela/tabelaAcao).
+- O redesenho da tabela da nota volta a rolagem horizontal ao início.
+- O select de finalidade fica vazio se uma tabela fiscal (fin_nfe) não carregar; a mensagem seria só "finalidade inválida".
+- O indicador da IE continua 2 depois que "isento" é apagado (decisão 7; conferir com o contador).
 
 ### Conferir com o contador (parte 3a)
 - Decisão 2: finalidades 2, 3 e 4 começam com natureza, indPres e CFOP vazios e obrigatórios.

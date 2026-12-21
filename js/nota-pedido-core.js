@@ -319,7 +319,7 @@
             const adE = m => { if (!erros.includes(m)) erros.push(m); };
             NO().validar(opNota, { ie: dest.ie }).forEach(adE);
             NO().validarNfref(opNota.nfref, {}).forEach(adE);
-            linhas.forEach((l, i) => { const e = NO().validarCfop({ item: l.nItem || i + 1, cfop: l.cfop, tabela: tabCfop, data: dataNota, tpNF: opNota.tpNF, idDest: opCalc.idDest }); if (e) adE(e); });
+            linhas.forEach((l, i) => { const e = NO().validarCfop({ item: l.nItem || i + 1, cfop: l.cfop, tabela: tabCfop, data: dataNota, tpNF: opNota.tpNF, idDest: COD_UF.includes(ufEmp) && COD_UF.includes(ufDest) ? opCalc.idDest : '' }); if (e) adE(e); });
         }
         const totais = totaisDe(linhas);
         return { divisao, linhas, totais, operacao: opCalc, bloqueios: bloq, erros };   // opCalc: a operacao realmente usada no calculo

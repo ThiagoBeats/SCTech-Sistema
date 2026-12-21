@@ -986,3 +986,27 @@ test('guarda: UF do destinatario ausente mostra so a mensagem da UF', () => {
     assert.ok(r.erros.includes('Destinatário: informe a UF.'), JSON.stringify(r.erros));
     assert.ok(!r.erros.some(m => /não confere com a operação|DIFAL/.test(m)), JSON.stringify(r.erros));
 });
+
+test('devolução parcial: todos os erros dizem o numero do item da ORIGINAL (Item 2), nao a posicao na selecao', () => {
+    const itemDois = (devolucao, cfop) => comOp(opDevol(), () => ({ nItem: 2, cfop: cfop || '1202', devolucao }), { uma: true });
+    assert.ok(itemDois({ pDevol: '100.01', vIPIDevol: 0 }).erros.includes('Item 2: o percentual devolvido deve ficar entre 0,01 e 100.'));
+    assert.ok(comOp(opVenda(), () => ({ nItem: 2, devolucao: { pDevol: '40.00', vIPIDevol: 1000 } }), { uma: true }).erros.includes('Item 2: o IPI devolvido só vale em nota de devolução.'));
+    assert.ok(comOp(opDevol(), () => ({ nItem: 2, cfop: '1202', quantidade: 0 }), { uma: true }).erros.includes('Item 2: quantidade e valor devem ser maiores que zero.'));
+    assert.ok(comOp(opDevol(), () => ({ nItem: 2, cfop: '5202' }), { uma: true }).erros.some(e => /^Item 2: /.test(e)));
+    assert.ok(!comOp(opDevol(), () => ({ nItem: 2, cfop: '5202', devolucao: { pDevol: '100.01', vIPIDevol: 0 } }), { uma: true }).erros.some(e => /^Item 1/.test(e)));
+    // calculo ausente
+    const emp = empresa('simples', base());
+    const montagem = N.montar({ pedido: PEDIDO, empresa: emp, destinatario: DEST, operacao: opDevol() });
+    montagem.linhas = montagem.linhas.slice(0, 1).map(l => Object.assign({}, l, { nItem: 2, cfop: '1202', calculo: null }));
+    const r = X.montar({ montagem, destinatario: DEST, pedidoId: 7, empresa: emp, numero: 12, serie: 1, cnf: '40123456', dhEmi: DH, ambiente: 'homologacao', pagamento: { tPag: '01' }, frete: { modFrete: '9' }, versao: '1.0.0', operacao: opDevol() });
+    assert.ok(r.erros.includes('Item 2: a nota do pedido veio sem o cálculo dos impostos.'), JSON.stringify(r.erros));
+});
+
+test('UF do emitente vazia: o XML nao manda trocar o CFOP por causa de idDest forcado', () => {
+    const emp = empresa('simples', base()); emp.uf = '';
+    const operacao = opVenda();
+    const montagem = N.montar({ pedido: PEDIDO, empresa: emp, destinatario: Object.assign({}, DEST, { uf: 'SC' }), operacao });
+    montagem.linhas = montagem.linhas.map(l => Object.assign({}, l, { cfop: '6102' }));
+    const r = X.montar({ montagem, destinatario: Object.assign({}, DEST, { uf: 'SC' }), pedidoId: 7, empresa: emp, numero: 12, serie: 1, cnf: '40123456', dhEmi: DH, ambiente: 'homologacao', pagamento: { tPag: '01' }, frete: { modFrete: '9' }, versao: '1.0.0', operacao });
+    assert.ok(!r.erros.some(e => /interestadual|dentro do estado/.test(e)), JSON.stringify(r.erros));
+});

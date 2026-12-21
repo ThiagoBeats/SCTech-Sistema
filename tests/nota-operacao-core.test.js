@@ -241,3 +241,26 @@ test('fin-notas: _nfEhVenda e _nfContaNoTotal seguem a mesma regra do nucleo', (
     assert.strictEqual(O.contaNoTotal({ finalidade: '4', tp_nf: '0' }), false);
     assert.strictEqual(O.contaNoTotal({ finalidade: '2', tp_nf: '1' }), true);
 });
+
+test('chaveValida: chave oficial de exemplo (independente do gerador) passa; digito verificador trocado nao', () => {
+    const O = require('../js/nota-operacao-core.js');
+    const oficial = '35080599999090910270550010000000015180051273';
+    assert.deepStrictEqual(O.chaveValida(oficial, { modelos: ['55'] }), { ok: true, motivo: '' });
+    const ruim = oficial.slice(0, 43) + '4';
+    const r = O.chaveValida(ruim, { modelos: ['55'] });
+    assert.strictEqual(r.ok, false);
+    assert.strictEqual(r.motivo, 'dv');
+});
+
+test('app.js: _notaEhVendaApp (sem fin-notas.js na pagina) segue a mesma regra do nucleo e nao usa _nfEhVenda', () => {
+    const O = require('../js/nota-operacao-core.js');
+    const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'js', 'app.js'), 'utf8');
+    assert.ok(!/_nfEhVenda/.test(src), 'app.js nao pode depender de nome definido so em fin-notas.js');
+    const m = /function _notaEhVendaApp\(n\) \{ return ([^\n]*?); \}/.exec(src);
+    assert.ok(m, '_notaEhVendaApp nao encontrada');
+    const casos = [undefined, null, {}, { finalidade: '' }, { finalidade: '1' }, { finalidade: 1 }, { finalidade: '2' }, { finalidade: '3' }, { finalidade: '4' }];
+    [undefined, O].forEach(core => {
+        const f = new Function('NotaOperacaoCore', 'n', 'return ' + m[1].replace(/typeof NotaOperacaoCore !== 'undefined'/, 'true && typeof NotaOperacaoCore !== "undefined" && NotaOperacaoCore'));
+        casos.forEach(c => assert.strictEqual(!!f(core, c), O.ehVenda(c), JSON.stringify(c)));
+    });
+});

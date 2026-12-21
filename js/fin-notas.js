@@ -858,8 +858,9 @@ function _nfListaFiltrar(zerarPagina) {
             <td style="text-align:right;white-space:nowrap">R$ ${_nfBrl(n.valor)}</td><td><span class="fin-badge ${cls}">${_nfEsc(rot)}</span>${_nfBotaoDanfe(n) ? ' ' + _nfBotaoDanfe(n) : ''}</td></tr>`;
     }).join('') : '<tr><td colspan="7" style="text-align:center;color:var(--muted);padding:20px">Nenhuma nota fiscal encontrada.</td></tr>';
     const aut = lista.filter(n => n.status === 'autorizada');
-    const tot = aut.filter(_nfContaNoTotal).reduce((s, n) => s + (Number(n.valor) || 0), 0);
-    document.getElementById('nfl-total').innerHTML = `Total das autorizadas: <strong>R$ ${_nfBrl(tot)}</strong> · ${aut.length} ${aut.length === 1 ? 'nota' : 'notas'}`;
+    const cont = aut.filter(_nfContaNoTotal);   // a contagem acompanha o valor: devolucao fica fora dos dois
+    const tot = cont.reduce((s, n) => s + (Number(n.valor) || 0), 0);
+    document.getElementById('nfl-total').innerHTML = `Total das autorizadas: <strong>R$ ${_nfBrl(tot)}</strong> · ${cont.length} ${cont.length === 1 ? 'nota' : 'notas'}`;
 }
 
 async function exportarListaNotasExcel() {
