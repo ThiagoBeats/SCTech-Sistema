@@ -482,3 +482,16 @@ test('sem exterior nada muda', () => {
     // sha256 do HTML gerado pelo codigo de antes da Task 4 (mesmos parametros)
     assert.strictEqual(c.createHash('sha256').update(h).digest('hex'), '79b0b3f861134c939df3c63481c1c9d5cbef7ecc0652d5615f41bf1ee72b94dc');
 });
+
+test('exterior: idEstrangeiro, exporta e pais com < & saem escapados no DANFE', () => {
+    let x = procExp({ exporta: { UFSaidaPais: 'SP', xLocExporta: 'Santos', xLocDespacho: '' } });
+    x = x.replace('<idEstrangeiro>AB12345</idEstrangeiro>', '<idEstrangeiro>AB&lt;12&gt;5</idEstrangeiro>')
+        .replace('<xLocExporta>Santos</xLocExporta>', '<xLocExporta>Porto &lt;A&gt; &amp; B</xLocExporta>')
+        .replace(/<xPais>[^<]*<\/xPais>/, '<xPais>Pa&lt;is&gt; &amp; Co</xPais>');
+    assert.ok(x.includes('AB&lt;12&gt;5') && x.includes('Porto &lt;A&gt;') && x.includes('Pa&lt;is&gt;'));
+    const h = D.danfeHtml(x, { logo: '' });
+    assert.ok(h.includes('AB&lt;12&gt;5'));
+    assert.ok(h.includes('Porto &lt;A&gt; &amp; B'));
+    assert.ok(h.includes('Pa&lt;is&gt; &amp; Co'));
+    assert.ok(!h.includes('<12>') && !h.includes('<A>') && !h.includes('Pa<is>'));
+});

@@ -166,7 +166,7 @@
             + el('pCredPresumido', Number(x.pCredPresumido).toFixed(4)) + el('vCredPresumido', dec2(x.vCredPresumido)) + '</gCred>').join('');
         const din = (n, v) => (Number(v) > 0 ? el(n, dec2(v)) : '');
         // detExport (exportacao): nDraw? e exportInd tudo ou nada; so com registros (a lista ja vem normalizada e validada)
-        const detExp = (Array.isArray(l.detExport) ? l.detExport : []).map(r => '<detExport>' + (t(r.nDraw) ? el('nDraw', t(r.nDraw)) : '')
+        const detExp = NOP().normalizarDetExport(l.detExport).map(r => '<detExport>' + (t(r.nDraw) ? el('nDraw', t(r.nDraw)) : '')
             + (t(r.nRE) && t(r.chNFe) && NOP().qExportXml(r.qExport) ? '<exportInd>' + el('nRE', t(r.nRE)) + el('chNFe', t(r.chNFe)) + el('qExport', NOP().qExportXml(r.qExport)) + '</exportInd>' : '') + '</detExport>').join('');
         return '<prod>' + el('cProd', p.id) + el('cEAN', gtin || 'SEM GTIN') + (t(p.cbarra) ? el('cBarra', t(p.cbarra)) : '')
             + el('xProd', txt(l.descricao).slice(0, 120).trim()) + el('NCM', p.ncm) + nve.map(x => el('NVE', x)).join('')

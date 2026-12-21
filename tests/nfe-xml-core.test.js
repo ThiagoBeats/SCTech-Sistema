@@ -1183,3 +1183,10 @@ test('regressão: sem exterior o XML é igual ao de antes (contingência tpEmis 
     const { r } = gerar(empresa('simples', base()), { contingencia: { tpEmis: 6, dhCont: DH, xJust: 'SEFAZ do estado fora do ar desde as 09h' } });
     assert.strictEqual(r.xml, XML_ANTES.conting);
 });
+
+test('exterior: UF diferente de EX com pais e idEstrangeiro devolve o erro e nao gera XML', () => {
+    const r = comOp(opVenda({ exterior: { cPais: paisX.codigo, idEstrangeiro: 'AB12345' } }));
+    assert.strictEqual(r.ok, false);
+    assert.ok(r.erros.includes('Destinatário: país e documento no exterior só valem com o destinatário no exterior.'), JSON.stringify(r.erros));
+    assert.ok(!('xml' in r));
+});

@@ -467,3 +467,30 @@ test('iniciar sem detExport não cria o campo', () => {
     const t2 = E.iniciar({}, dados(10, { detExport: {} }));
     assert.ok(!('det_export' in t2));
 });
+
+test('iniciar: reenvio com operacao e sem detExport apaga o det_export antigo; sem operacao mantem', () => {
+    const ped = {};
+    const t = E.iniciar(ped, dados(11, { operacao: { finNFe: '1', tpNF: '1' }, detExport: { 'k': [{ nDraw: '1', nRE: '', chNFe: '', qExport: '' }] } }));
+    assert.ok('det_export' in t);
+    t.status = 'rejeitada';
+    E.iniciar(ped, dados(11, { detExport: { 'k': [{ nDraw: '1', nRE: '', chNFe: '', qExport: '' }] } }));   // sem operacao: nao mexe
+    t.status = 'rejeitada';
+    E.iniciar(ped, dados(11, {}));
+    assert.deepStrictEqual(t.det_export, { 'k': [{ nDraw: '1', nRE: '', chNFe: '', qExport: '' }] });
+    t.status = 'rejeitada';
+    E.iniciar(ped, dados(11, { operacao: { finNFe: '1', tpNF: '1' } }));
+    assert.ok(!('det_export' in t));
+});
+
+test('iniciar: detExport so com listas vazias ou registros em branco nao grava e limpa no reenvio', () => {
+    const vazio = { k: [], j: [{ nDraw: '', nRE: '  ', chNFe: '', qExport: '' }] };
+    const ped = {};
+    const t = E.iniciar(ped, dados(12, { detExport: vazio }));
+    assert.ok(!('det_export' in t));
+    E.iniciar(ped, dados(13, { detExport: { k: [{ nDraw: '5', nRE: '', chNFe: '', qExport: '' }] } }));
+    const t2 = ped.nfe_tentativas[1];
+    assert.ok('det_export' in t2);
+    t2.status = 'rejeitada';
+    E.iniciar(ped, dados(13, { operacao: { finNFe: '1', tpNF: '1' }, detExport: vazio }));
+    assert.ok(!('det_export' in t2));
+});

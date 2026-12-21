@@ -296,7 +296,7 @@
             // CFOP escolhido (cfops[chave]) vale mais que o do produto; so a venda (finalidade 1) sugere o do produto, devolucao/complementar/ajuste nao sugerem nada
             const sugere = !opNota || opNota.finNFe === '1';
             const cfop = Object.prototype.hasOwnProperty.call(cfops, l.chave) ? t(cfops[l.chave])
-                : (!sugere || !produto || !ufDest ? '' : (ufDest === ufEmp ? t(produto.cfop_interno) : t(produto.cfop_externo)));
+                : (!sugere || !produto || !ufDest || ufDest === 'EX' ? '' : (ufDest === ufEmp ? t(produto.cfop_interno) : t(produto.cfop_externo)));
             const det = NO().normalizarDetExport(detExp[l.chave]);
             return Object.assign({}, l, {
                 produto, cfop, calculo, bloco: calculo ? calculo.bloco : null, origemBloco: calculo ? calculo.origemBloco : null,

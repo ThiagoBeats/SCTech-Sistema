@@ -418,3 +418,13 @@ test('prodXml: sem detExport igual a hoje', () => {
     assert.strictEqual(I.prodXml(Object.assign({}, l, { detExport: [] }), p, { qTrib: 1, prod: { gCred: [] } }, 1), antes);
     assert.strictEqual(I.prodXml(Object.assign({}, l, { detExport: undefined }), p, { qTrib: 1, prod: { gCred: [] } }, 1), antes);
 });
+
+test('prodXml: normaliza o detExport cru (nunca emite o texto de entrada)', () => {
+    const l = { quantidade: 1, valor: 110000, desconto: 0, cfop: '7101', descricao: 'Cortina', detExport: [
+        { nDraw: ' 7 ', nRE: '12-3', chNFe: 'a'.repeat(44), qExport: '1,5' },
+        { nDraw: '', nRE: '', chNFe: '', qExport: '' }, 'lixo', null,
+        { nDraw: '', nRE: '9', chNFe: 'b'.repeat(44), qExport: '0' }] };
+    const x = I.prodXml(l, { id: 'cortina', unidade: 'UN', ncm: '63039200', cativ_sn: '01' }, { qTrib: 1, prod: {} }, 1);
+    assert.ok(x.endsWith('<detExport><nDraw>7</nDraw><exportInd><nRE>123</nRE><chNFe>' + 'A'.repeat(44) + '</chNFe><qExport>1.5000</qExport></exportInd></detExport><detExport></detExport></prod>'), x);
+    assert.strictEqual((x.match(/<detExport>/g) || []).length, 2);
+});

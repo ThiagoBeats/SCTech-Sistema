@@ -752,3 +752,11 @@ test('destinoDe: nota brasileira tem campos de exterior vazios; idEstrangeiro va
     const e = N.devolucao({ pedido: pedAv, empresa: empAv, original: { xml_nfe: xmlExp().replace('<idEstrangeiro>AB12345</idEstrangeiro>', '<idEstrangeiro></idEstrangeiro>'), tentativa: { id: CH_ORIG } }, tentativas: [], selecao: {}, finNFe: '4' }).destinatario;
     assert.deepStrictEqual([e.idEstrangeiro, e.doc, e.uf, e.cPais], ['', '', 'EX', paisVigT.codigo]);
 });
+
+test('montar: com o exterior o CFOP nao e sugerido (fica vazio) e o digitado e mantido', () => {
+    const sem = mEx({ cfops: {} });
+    assert.strictEqual(sem.linhas[0].cfop, '');
+    assert.strictEqual(mEx().linhas[0].cfop, cfopVig('7'));
+    // no Brasil a sugestao continua
+    assert.strictEqual(N.montar({ pedido: pedAv, empresa: empAv, destinatario: DEST, operacao: OP_VENDA() }).linhas[0].cfop, '5102');
+});

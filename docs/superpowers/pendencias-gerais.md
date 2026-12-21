@@ -81,7 +81,7 @@ Dúvidas que ficaram da montagem do XML da NF-e (homologação). Nada abaixo foi
 - Dica de regime ("o regime pede CSOSN/CST") não aparece na tela depois de trocar o regime: a página carrega só a tabela ICMS do regime atual. Correção: tabelasDoRegime carregar cst_icms e csosn (as duas são pequenas).
 - Cartão NF-e na tela inicial fica neutro até abrir Configurar NF-e (para não baixar o ncm.js de 4,4 MB em toda abertura); a contagem "N produtos sem conferência" só aparece depois. Confirmar com o dono se está bom.
 - Produtos fiscais: novo() não fica bloqueado enquanto as tabelas carregam; nota-pedido-core filtra pendências por texto (regex).
-- CFOP: só 5xxx/6xxx são oferecidos; entrada de importação (3xxx) fica para a parte 3b, se o dono precisar (ver "NF-e completa, parte 3b").
+- CFOP: só 5xxx/6xxx são oferecidos; entrada de importação (3xxx) fica fora da 3b (nota sem pedido, fora por enquanto) e segue pendente (ver "NF-e completa, parte 3b").
 - PIS/COFINS sem descrição oficial no XSD para alguns códigos (49-98 têm texto do grupo); tentar a Tabela 4.3.3 do SPED.
 - Geradores: gerar-cfop descarta códigos x00 sem avisar; faltam testes de "não escreve" em CFOP/tPag/RTC e um fixture xlsx; textoPuro corta texto depois de "<" solto; descricaoDe depende da ordem do XSD; escreverMetas recarrega o ncm.js a cada tabela gravada.
 - RTC: revisto na parte 2b. A planilha do cClassTrib não tem colunas de alíquota (pRedIBS/pRedCBS já são importados) e as colunas de texto/alíquota do cCredPres não são necessárias. Fica como pendência só a "nota referenciada" (dicas do cClassTrib).
@@ -172,13 +172,16 @@ Dúvidas que ficaram da montagem do XML da NF-e (homologação). Nada abaixo foi
 
 ## NF-e completa, parte 3b (exterior) — menores deixados para depois
 - Importação fora desta parte: DI/adi, `II`, `nFCI` e CFOP 3xxx de entrada com `tpNF` 0 e `finNFe` 1. Só a devolução de exportação (3xxx, `tpNF` 0, `finNFe` 4) foi feita.
-- PERGUNTA AO DONO: o SCTech precisa emitir nota de importação? Isso depende da nota avulsa (sem pedido, fora por enquanto) e das fórmulas do contador para o imposto de importação. O dono liberou a parte 3a sem responder; ficou de fora.
+- PERGUNTA AO DONO: o SCTech precisa emitir nota de importação? Isso depende da nota avulsa (sem pedido, fora por enquanto) e das fórmulas do contador para o imposto de importação. O dono respondeu na 3a: "não precisa de nota sem pedido por enquanto". Ao fazer o merge do #73 ele disse "pode seguir" sem responder a pergunta da 3b; ficou de fora.
 - `ISUF` e `IM` do destinatário (prometidos pela 3a) continuam sem sair.
 - `fone` do destinatário no exterior não é gerado.
 - CST de PIS/COFINS/IPI próprio para exportação: hoje há um só por produto, igual em qualquer operação; só o ICMS tem bloco por operação (`icms_exterior`).
 - `indFinal` 0 em exportação a não contribuinte (`indIEDest` 9) segue bloqueado pela regra da 3a.
 - `exporta` é opcional; não é obrigatório para CFOP 7xxx, nem a tela avisa quando falta.
 - IBS/CBS no exterior (grupos de operação, imunidade, `cClassTrib` de exportação): parte 3c; hoje `idDest` 3 usa o `ibscbs` do produto.
+- `nRE` e `chNFe` são normalizados em silêncio (só dígitos no `nRE`; espaços e minúsculas no `chNFe`), sem aviso ao usuário.
+- O histórico do cadastro do cliente ignora mudanças só em país e documento no exterior (`ClienteSync.camposAlterados`); falta incluir os dois campos e um rótulo.
+- A lista de países do cadastro mostra também os países com vigência encerrada (a nota os bloqueia com mensagem própria); opcionalmente filtrar só os vigentes.
 - `nRE` vazio é aceito pelo XSD (`[0-9]{0,12}`), mas o sistema exige de 1 a 12 dígitos quando há `exportInd`.
 
 ### Conferir com o contador (parte 3b)

@@ -234,9 +234,13 @@ test('exporta: dados não vazam ao voltar para o Brasil', async ({ page }) => {
     await page.locator('#np-op-exp-uf').selectOption('SP');
     await page.locator('#np-op-exp-loc').fill('Santos');
     await page.locator('#np-d-exterior').uncheck();
-    await expect(page.locator('#np-op-exporta')).toBeHidden();
+    await expect(page.locator('#np-op-exporta')).toBeVisible();
     await expect(erros(page)).toContainText('Exportação: o local de exportação só se informa em nota de saída para o exterior.');
     await expect(page.locator('#np-enviar-nfe')).toBeDisabled();
+    await page.locator('#np-op-exp-uf').selectOption('');
+    await page.locator('#np-op-exp-loc').fill('');
+    await expect(page.locator('#np-op-exporta')).toBeHidden();
+    await expect(erros(page)).not.toContainText('Exportação:');
 });
 
 test('produto sem bloco do exterior bloqueia', async ({ page }) => {

@@ -100,7 +100,8 @@
     // Grava (na memoria do pedido) que vai enviar: cria a tentativa ou reabre a existente (mesma chave) como 'enviando'.
     // NUNCA reabre autorizada/denegada/cancelada -> devolve null (nada muda).
     // dados: { chave, numero, serie, cnf, ambiente, tpEmis? (1 normal | 6 SVC-AN | 7 SVC-RS), escopo?, operacao?, ref_chave? }
-    const temDetExport = d => !!d.detExport && typeof d.detExport === 'object' && !Array.isArray(d.detExport) && Object.keys(d.detExport).length > 0;
+    const temDetExport = d => !!d.detExport && typeof d.detExport === 'object' && !Array.isArray(d.detExport)
+        && Object.keys(d.detExport).some(k => Array.isArray(d.detExport[k]) && d.detExport[k].some(r => r && typeof r === 'object' && ['nDraw', 'nRE', 'chNFe', 'qExport'].some(c => String(r[c] == null ? '' : r[c]).trim() !== '')));   // so conta com ao menos um registro de verdade
     function iniciar(ped, dados, agora) {
         agora = Number.isFinite(agora) ? agora : Date.now();
         const id = dados.chave || dados.id;

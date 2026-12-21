@@ -231,6 +231,11 @@ const NotaPedido = (() => {
         if (f.ini != null) { try { e.setSelectionRange(f.ini, f.fim); } catch (x) { /* sem cursor */ } }
     }
 
+    function detExportPodado() {   // so as chaves com registro de verdade (a lista vazia ou em branco nao vai para a nota nem para a tentativa)
+        const out = {};
+        Object.keys(est.detExport).forEach(k => { const r = NotaOperacaoCore.normalizarDetExport(est.detExport[k]); if (r.length) out[k] = r; });
+        return out;
+    }
     function atualizar() {
         const corpo = document.getElementById('np-nfe-corpo');
         if (!corpo || !est) return;
@@ -250,7 +255,7 @@ const NotaPedido = (() => {
             { const dd = destinatarioDaTela(); NotaOperacaoCore.validar(op, { ie: dd.ie, exterior: dd.uf === NotaOperacaoCore.UF_EXTERIOR }).forEach(add); }
             NotaOperacaoCore.validarNfref(op.nfref, {}).forEach(add);
         }
-        { const ex = document.getElementById('np-op-exporta'); if (ex) ex.style.display = m.operacao && m.operacao.idDest === '3' && op.tpNF === '1' ? '' : 'none'; }   // idDest vem do nucleo, nunca da tela
+        { const ex = document.getElementById('np-op-exporta'); if (ex) { const temDados = ['np-op-exp-uf', 'np-op-exp-loc', 'np-op-exp-desp'].some(id => v(id) !== ''); ex.style.display = (m.operacao && m.operacao.idDest === '3' && op.tpNF === '1') || temDados ? '' : 'none'; } }   // idDest vem do nucleo, nunca da tela; com dados fica visivel para o erro ter saida
         est.erros = lista;
         const bloq = lista.length
             ? `<div id="np-bloqueios" style="color:#F43927;font-size:13px;margin-top:8px"><strong>Antes de emitir a NF-e:</strong><ul class="nf-falta" id="np-erros">${lista.map(b => `<li>${esc(b)}</li>`).join('')}</ul></div>`
@@ -282,7 +287,7 @@ const NotaPedido = (() => {
         if (!bt || bt.disabled) return;
         est.enviando = true;
         bt.disabled = true;
-        const dados = { destinatario: destinatarioDaTela(), pagamento: pagamentoDaTela(), frete: freteDaTela(), operacao: lerOperacao(), cfops: Object.assign({}, est.cfops), detExport: JSON.parse(JSON.stringify(est.detExport)),
+        const dados = { destinatario: destinatarioDaTela(), pagamento: pagamentoDaTela(), frete: freteDaTela(), operacao: lerOperacao(), cfops: Object.assign({}, est.cfops), detExport: detExportPodado(),
             escopo: est.escopo, ref_chave: est.origem ? est.origem.chave : '', devolucao: devolucaoAtual() };
         const pedidoId = est.pedidoId;
         try { await NfeEnvio.emitir(pedidoId, dados, mostrarResultado); }
