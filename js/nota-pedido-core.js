@@ -7,6 +7,7 @@
     const PF = typeof require === 'function' ? require('./produtos-fiscais-core.js') : raiz.ProdutosFiscaisCore;
     const FE = typeof require === 'function' ? require('./fiscal-empresa-core.js') : raiz.FiscalEmpresaCore;
     // calculo unico da NF-e (js/nfe-calculo-core.js); resolvido na hora do uso
+    const XC = () => (typeof require === 'function' ? require('./nfe-xml-core.js') : raiz.NfeXmlCore);
     const NC = () => (typeof require === 'function' ? require('./nfe-calculo-core.js') : raiz.NfeCalculoCore);
 
     const t = v => String(v == null ? '' : v).trim();
@@ -199,7 +200,13 @@
     }
 
     // ---------- montagem da NF-e ----------
-    const hojeLocal = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); };
+    // Data da nota (AAAA-MM-DD) = a da dhEmi do XML: texto ISO guardado (reenvio) -> seus 10 primeiros caracteres; Date ou vazio -> a mesma conta
+    // do XML (NfeXmlCore.dataHora: Brasilia -03:00 menos 2 min), nao o calendario do PC.
+    function dataDaNota(dhEmi) {
+        if (typeof dhEmi === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(dhEmi)) return dhEmi.slice(0, 10);
+        return XC().dataHora(dhEmi instanceof Date ? dhEmi : new Date()).slice(0, 10);
+    }
+    const hojeLocal = () => dataDaNota();
     // arg.data (AAAA-MM-DD, opcional): data da nota para as tabelas com vigencia (padrao: hoje)
     function montar(arg) {
         arg = arg || {};
@@ -306,7 +313,7 @@
         return linhas.filter(Boolean).join('\n');
     }
 
-    const api = { emiteNfe, dividir, agrupar, tributos, montar, discriminacaoServico, repartir };
+    const api = { dataDaNota, emiteNfe, dividir, agrupar, tributos, montar, discriminacaoServico, repartir };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     raiz.NotaPedidoCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);

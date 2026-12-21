@@ -378,3 +378,11 @@ test('montar: arg.data decide a vigencia (credito presumido 000003+01 so em 2027
     const hoje = N.montar({ pedido: pedido1000, empresa: emp, destinatario: DEST });
     assert.ok(hoje.bloqueios.some(m => /Crédito presumido 01 não existe na tabela cCredPres/.test(m)), hoje.bloqueios.join(' | '));
 });
+
+test('dataDaNota: Date/vazio seguem a conta do dhEmi (Brasilia -2 min), texto ISO guardado vale como esta', () => {
+    assert.strictEqual(N.dataDaNota(new Date('2027-01-01T02:00:00Z')), '2026-12-31');
+    assert.strictEqual(N.dataDaNota(new Date('2027-01-01T03:01:00Z')), '2026-12-31');
+    assert.strictEqual(N.dataDaNota(new Date('2027-01-01T03:02:00Z')), '2027-01-01');
+    assert.strictEqual(N.dataDaNota('2026-12-31T23:59:00-03:00'), '2026-12-31');
+    assert.match(N.dataDaNota(), /^\d{4}-\d{2}-\d{2}$/);
+});
