@@ -331,7 +331,7 @@
             NO().validarExterior(opNota, { ufDest, data: dataNota }).forEach(adE);
             NO().validarExporta(opNota, { idDest: idDestValido }).forEach(adE);
             linhas.forEach((l, i) => { const e = NO().validarCfop({ item: l.nItem || i + 1, cfop: l.cfop, tabela: tabCfop, data: dataNota, tpNF: opNota.tpNF, idDest: idDestValido }); if (e) adE(e); });
-        }
+        } else if (exterior) NO().validarExterior(NO().normalizar({}), { ufDest, data: dataNota }).forEach(adE);   // sem operacao, UF EX vale a operacao vazia: pede o pais
         linhas.forEach((l, i) => { if (l.detExport) NO().validarDetExport(l.detExport, { item: l.nItem || i + 1 }).forEach(adE); });
         const totais = totaisDe(linhas);
         return { divisao, linhas, totais, operacao: opCalc, bloqueios: bloq, erros };   // opCalc: a operacao realmente usada no calculo

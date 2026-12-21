@@ -412,3 +412,73 @@ test('sem NFref nada muda', () => {
     assert.strictEqual(d.finNFe, '1');
     assert.strictEqual(d.infCpl, 'Pedido #7');
 });
+
+// ---------- NF-e 3b, Task 4: exterior no DANFE ----------
+const PAISES_D = require('../js/tabelas-fiscais/paises.js');
+const CFOP_D = require('../js/tabelas-fiscais/cfop.js');
+const paisD = PAISES_D.itens.find(i => !i.fim && i.codigo !== '1058');
+const cfopD = CFOP_D.itens.find(i => !i.fim && String(i.codigo)[0] === '7').codigo;
+const PED_D = { id: 7, valor: 1000, maoObra: 0, desconto_valor: 0, ambientes: [amb('Sala', 1000)] };
+const DEST_D = { nome: 'Foreign Buyer Ltd', doc: '', ie: '', cep: '', rua: 'Main St', numero: '5', complemento: '', bairro: 'Downtown', cidade: 'Lisboa', uf: 'EX', ibge: '' };
+const OP_D = extra => Object.assign({ finNFe: '1', tpNF: '1', natOp: 'Exportacao', indFinal: '1', indPres: '1', indIEDest: '9', exterior: { cPais: paisD.codigo, idEstrangeiro: 'AB12345' } }, extra);
+function procExp(extra, nfref) {
+    const emp = empresa('simples', base({ icms_exterior: { cod: '102' } }));
+    const operacao = OP_D(extra);
+    const montagem = N.montar({ pedido: PED_D, empresa: emp, destinatario: DEST_D, operacao, cfops: { '0:cortina': cfopD } });
+    const r = X.montar({ montagem, destinatario: DEST_D, pedidoId: 7, empresa: emp, numero: 12, serie: 1, cnf: '40123456', dhEmi: DH, ambiente: 'homologacao',
+        pagamento: { tPag: '01' }, frete: { modFrete: '9' }, versao: '1.0.0', operacao });
+    assert.ok(r.ok, JSON.stringify(r.erros) + JSON.stringify(montagem.bloqueios));
+    const prot = '<protNFe versao="4.00"><infProt><tpAmb>2</tpAmb><verAplic>X</verAplic><chNFe>' + r.chave + '</chNFe><dhRecbto>2026-12-17T10:00:05-03:00</dhRecbto>'
+        + '<nProt>135260000000001</nProt><digVal>abc=</digVal><cStat>100</cStat><xMotivo>Autorizado o uso da NF-e</xMotivo></infProt></protNFe>';
+    return '<?xml version="1.0" encoding="UTF-8"?><nfeProc versao="4.00" xmlns="http://www.portalfiscal.inf.br/nfe">' + r.xml + prot + '</nfeProc>';
+}
+const MARCA_DOC = html => { const i = html.indexOf('CNPJ / CPF'); return html.slice(i, i + 400); };
+
+test('dest: idEstrangeiro vai para CNPJ / CPF sem máscara', () => {
+    const d = D.lerNfeProc(procExp());
+    assert.strictEqual(d.dest.idEstrangeiro, 'AB12345');
+    assert.strictEqual(d.dest.docEstrangeiro, true);
+    assert.ok(MARCA_DOC(D.danfeHtml(procExp(), { logo: '' })).includes('>AB12345<'));
+    // numeros de 11 e 14 digitos sairiam mascarados como CPF/CNPJ: o de estrangeiro sai como esta
+    ['12345678901', '12345678901234'].forEach(v => {
+        const h = D.danfeHtml(procExp({ exterior: { cPais: paisD.codigo, idEstrangeiro: v } }), { logo: '' });
+        assert.ok(MARCA_DOC(h).includes('>' + v + '<'), v);
+    });
+    // nota brasileira: o CPF continua mascarado
+    assert.strictEqual(D.lerNfeProc(proc('simples', base()).xml).dest.docEstrangeiro, false);
+    assert.ok(MARCA_DOC(D.danfeHtml(proc('simples', base()).xml, { logo: '' })).includes('529.982.247-25'));
+});
+
+test('dest: país no endereço', () => {
+    const d = D.lerNfeProc(procExp());
+    const desc = paisD.descricao;
+    assert.strictEqual(d.dest.xPais, desc);
+    const h = D.danfeHtml(procExp(), { logo: '' });
+    assert.ok(h.includes('Main St, 5 \u2014 ' + desc.replace(/&/g, '&amp;')), 'endereco com pais');
+    // o emitente nao ganha pais
+    assert.ok(!h.includes('Rua A, 10 \u2014'));
+});
+
+test('exporta: aparece em Informações complementares', () => {
+    const x = procExp({ exporta: { UFSaidaPais: 'SP', xLocExporta: 'Santos', xLocDespacho: 'Porto de Santos' } });
+    const d = D.lerNfeProc(x);
+    assert.strictEqual(d.exporta, 'Exportação: UF de saída do País SP; local de exportação: Santos; local de despacho: Porto de Santos.');
+    assert.ok(D.danfeHtml(x, { logo: '' }).includes('Exportação: UF de saída do País SP; local de exportação: Santos; local de despacho: Porto de Santos.'));
+    const sem = D.lerNfeProc(procExp({ exporta: { UFSaidaPais: 'SP', xLocExporta: 'Santos', xLocDespacho: '' } }));
+    assert.strictEqual(sem.exporta, 'Exportação: UF de saída do País SP; local de exportação: Santos.');
+    assert.strictEqual(D.lerNfeProc(procExp()).exporta, '');
+});
+
+test('exporta: com referências, separado por " | "', () => {
+    const ch = X.chave({ cUF: '35', aamm: '2612', cnpj: '11222333000181', mod: '55', serie: 1, nNF: 123, tpEmis: 1, cNF: '12345678' });
+    const x = procExp({ exporta: { UFSaidaPais: 'SP', xLocExporta: 'Santos', xLocDespacho: '' } }).replace('</ide>', '<NFref><refNFe>' + ch + '</refNFe></NFref></ide>');
+    const h = D.danfeHtml(x, { logo: '' });
+    assert.ok(h.includes('Pedido #7 | NF-e referenciada: ' + ch + ' | Exportação: UF de saída do País SP; local de exportação: Santos.'));
+});
+
+test('sem exterior nada muda', () => {
+    const c = require('crypto');
+    const h = D.danfeHtml(proc('simples', base()).xml, { logo: '' });
+    // sha256 do HTML gerado pelo codigo de antes da Task 4 (mesmos parametros)
+    assert.strictEqual(c.createHash('sha256').update(h).digest('hex'), '79b0b3f861134c939df3c63481c1c9d5cbef7ecc0652d5615f41bf1ee72b94dc');
+});
