@@ -43,7 +43,7 @@
     // Carrega as tabelas que a validacao consulta (inclui o NCM, grande). Falha nao quebra: as pendencias mostram "Nao foi possivel carregar".
     function garantirTabelas() {
         if (!TC) return Promise.resolve({ ok: false, faltando: [] });
-        return TC.carregar(PC.tabelasDoRegime(regime()).concat(['uf', 'ccredpres']), { versao: versaoTabelas });
+        return TC.carregar(PC.tabelasDoRegime(regime()).concat(['uf']), { versao: versaoTabelas });
     }
     const TEXTO_CARREGANDO = 'Carregando tabelas fiscais…';
     const avisoTabelas = () => (TC ? PC.tabelasFaltando(PC.tabelasDoRegime(regime())) : []);
@@ -270,7 +270,7 @@
         try { const no = achar(NG.arvore('IBSCBS')); return no && no.enum && no.enum.length ? no.enum[0] : ''; } catch (e) { return ''; }
     }
     const filtroCstRegular = c => sim(c.ind_gIBSCBS);
-    function ibsDet(id, titulo, corpo) { return '<details class="pf-det" id="' + id + '"><summary>' + esc(titulo) + '</summary>' + corpo + '</details>'; }
+    function ibsDet(id, titulo, corpo, aberto) { return '<details class="pf-det" id="' + id + '"' + (aberto ? ' open' : '') + '><summary>' + esc(titulo) + '</summary>' + corpo + '</details>'; }
     function htmlIbs(i) {
         const b = i.ibscbs, cp = b.cred_pres;
         const G = PC.gruposIbs(b.cst, b.cclasstrib);
@@ -279,13 +279,13 @@
         h += '<div class="form-row">' + sfCampo('pf-ibs-cst', 'cst_ibscbs', 'CST do IBS/CBS (3 dígitos)', b.cst)
             + (seletores.push(specCclass(b.cst, b.cclasstrib)), '<div class="form-group" id="pf-cclasstrib-box"></div>') + '</div>'
             + '<div class="nf-dica">Se preencher um, precisa dos dois.</div>';
-        if (G.naoGerado) h += '<div class="nf-dica" id="pf-ibs-nao-gerado">O CST ' + esc(b.cst) + ' do IBS/CBS ainda não é gerado no XML da NF-e; fale com o contador.</div>';
+        if (G.naoGerado) { const m = PC.msgNaoGerado(b.cst, b.cclasstrib); h += '<div class="nf-dica" id="pf-ibs-nao-gerado">' + esc(m.charAt(0).toUpperCase() + m.slice(1)) + '</div>'; }
         if (G.gIBSCBS) {
             h += ibsDet('pf-det-ibs-aliq', 'Alíquotas próprias do produto (opcional)',
                 '<div class="nf-dica">Dica: vazio usa a alíquota da empresa. Zero (0) é uma alíquota válida e fica gravado.</div><div class="form-row">'
                 + campo('pf-ibs-p-uf', 'Alíquota do IBS UF, em % (pIBSUF)', b.p_ibs_uf, DEC)
                 + campo('pf-ibs-p-mun', 'Alíquota do IBS municipal, em % (pIBSMun)', b.p_ibs_mun, DEC)
-                + campo('pf-ibs-p-cbs', 'Alíquota da CBS, em % (pCBS)', b.p_cbs, DEC) + '</div>');
+                + campo('pf-ibs-p-cbs', 'Alíquota da CBS, em % (pCBS)', b.p_cbs, DEC) + '</div>', b.p_ibs_uf !== '' || b.p_ibs_mun !== '' || b.p_cbs !== '');
         }
         if (G.gRed) {
             const ct = obterTab('cclasstrib', b.cclasstrib);
@@ -297,13 +297,13 @@
             h += ibsDet('pf-det-ibs-dif', 'Diferimento', '<div class="form-row">'
                 + campo('pf-ibs-dif-uf', 'Diferimento do IBS UF, em % (pDif)', b.p_dif_ibs_uf, DEC)
                 + campo('pf-ibs-dif-mun', 'Diferimento do IBS municipal, em % (pDif)', b.p_dif_ibs_mun, DEC)
-                + campo('pf-ibs-dif-cbs', 'Diferimento da CBS, em % (pDif)', b.p_dif_cbs, DEC) + '</div>');
+                + campo('pf-ibs-dif-cbs', 'Diferimento da CBS, em % (pDif)', b.p_dif_cbs, DEC) + '</div>', b.p_dif_ibs_uf === '' || b.p_dif_ibs_mun === '' || b.p_dif_cbs === '');
         }
         if (G.tribRegular) {
             h += ibsDet('pf-det-ibs-reg', 'Tributação regular', '<div class="form-row">'
                 + sfCampo('pf-ibs-reg-cst', 'cst_ibscbs', 'CST da tributação regular (CSTReg)', b.reg_cst, { filtro: filtroCstRegular })
                 + sfCampo('pf-ibs-reg-cclasstrib', 'cclasstrib', 'cClassTrib da tributação regular (cClassTribReg)', b.reg_cclasstrib,
-                    { filtro: c => c.cst === b.reg_cst && sim(c.ind_nfe), vazio: b.reg_cst === '' ? 'Escolha antes o CST da tributação regular' : 'Digite o código ou parte da descrição' }) + '</div>');
+                    { filtro: c => c.cst === b.reg_cst && sim(c.ind_nfe), vazio: b.reg_cst === '' ? 'Escolha antes o CST da tributação regular' : 'Digite o código ou parte da descrição' }) + '</div>', b.reg_cst === '' || b.reg_cclasstrib === '');
         }
         if (G.credPres) {
             const r = obterTab('ccredpres', cp.cod);
@@ -315,9 +315,10 @@
                 c += '</div>' + checkbox('pf-ibs-cp-sus', 'Crédito sob condição suspensiva (vCredPresCondSus)', cp.cond_sus);
                 if (sim(r.ind_dec_pag)) c += '<div>' + checkbox('pf-ibs-cp-dec', textoDecPag() || 'Declaração do pagamento ao fornecedor (xDecPag)', cp.dec_pag) + '</div>';
             }
-            h += ibsDet('pf-det-ibs-cp', 'Crédito presumido', c);
+            const cpAberto = cp.cod === '' || (!!r && ((sim(r.ind_gIBSCredPres) && cp.p_ibs === '') || (sim(r.ind_gCBSCredPres) && cp.p_cbs === '') || (sim(r.ind_dec_pag) && !cp.dec_pag)));
+            h += ibsDet('pf-det-ibs-cp', 'Crédito presumido', c, cpAberto);
         }
-        if (G.doacao === '2') h += ibsDet('pf-det-ibs-doacao', 'Doação', checkbox('pf-ibs-doacao', 'Operação de doação (indDoacao)', b.ind_doacao));
+        if (G.doacao === '2') h += ibsDet('pf-det-ibs-doacao', 'Doação', checkbox('pf-ibs-doacao', 'Operação de doação (indDoacao)', b.ind_doacao), !!b.ind_doacao);
         else if (G.doacao === '1') h += ibsDet('pf-det-ibs-doacao', 'Doação', '<div class="nf-dica" id="pf-ibs-doacao-fixa">Para este cClassTrib a indicação de doação (indDoacao) sai sempre na nota.</div>');
         return h;
     }
@@ -475,7 +476,8 @@
             if (el('pf-ibs-cp-dec')) cp.dec_pag = el('pf-ibs-cp-dec').checked;
             const r = obterTab('ccredpres', cp.cod);
             if (cp.cod === '') o.cred_pres = { cod: '', p_ibs: '', p_cbs: '', cond_sus: false, dec_pag: false };
-            else if (r) {
+            else if (!r) { cp.p_ibs = ''; cp.p_cbs = ''; cp.cond_sus = false; cp.dec_pag = false; }
+            else {
                 if (!sim(r.ind_gIBSCredPres)) cp.p_ibs = '';
                 if (!sim(r.ind_gCBSCredPres)) cp.p_cbs = '';
                 if (!sim(r.ind_dec_pag)) cp.dec_pag = false;

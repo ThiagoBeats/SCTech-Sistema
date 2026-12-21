@@ -277,7 +277,7 @@ conferir com o contador.
 22. Diferimento (`gDif`): `p_dif_ibs_uf`, `p_dif_ibs_mun`, `p_dif_cbs` do contador (obrigatórios quando o CST tem gDif);
     `vDif = valor × pDif/100` e o `vIBSUF`/`vIBSMun`/`vCBS` informado é o valor **menos** o vDif. Conferir com o contador.
 23. Tributação regular (`gTribRegular`): `reg_cst` e `reg_cclasstrib` do contador (cClassTrib do CST regular, válido
-    na NF-e, CST com gIBSCBS); alíquota efetiva regular = alíquota (empresa/produto) × (1 − pRed do código regular).
+    na NF-e, CST com gIBSCBS); alíquota efetiva regular = alíquota da empresa × (1 − pRed do código regular).
 24. Crédito presumido (`gCredPresOper`): código da tabela `ccredpres` (válido na NF-e e vigente na data da nota);
     `vBCCredPres` = vBC do item; percentuais IBS/CBS do contador conforme `ind_gIBSCredPres`/`ind_gCBSCredPres`;
     o contador marca "condição suspensiva" (sai `vCredPresCondSus` em vez de `vCredPres`); quando `ind_dec_pag` = 1,
@@ -290,3 +290,6 @@ conferir com o contador.
 28. DANFE não muda na 2b (o leiaute do DANFE para IBS/CBS fica para quando houver modelo oficial); a tela da nota
     mostra IBS e CBS nos totais quando maiores que zero. Pendência.
 29. `tpRegimeIBSCBS` (ide) não é gerado — é da operação (parte 3).
+30. cClassTrib cujas colunas oficiais pedem um grupo fora da 2b (`ind_gEstornoCred`, `ind_gMonoPadrao`, `ind_gMonoReten`,
+    `ind_gMonoRet`, `ind_gpBioDiferenca` = 1) é "ainda não é gerado", como o CST 620 (decisão 17): o produto fica Pendente e a
+    nota não sai, com a mensagem do cClassTrib. Hoje: 200054, 410026 e 410030 (estorno de crédito) e os 620001–620006.

@@ -107,11 +107,13 @@
         const c = TC();
         const r = { gIBSCBS: null, gRed: null, gDif: null, tribRegular: null, credPres: null, doacao: null, naoGerado: false };
         const a = c && c.obter('cst_ibscbs', t(cst));
+        let porCst = false;
         if (a) {
             r.gIBSCBS = ind(a.ind_gIBSCBS) === '1';
             r.gRed = ind(a.ind_gRed) === '1';
             r.gDif = ind(a.ind_gDif) === '1';
-            r.naoGerado = !r.gIBSCBS && ['ind_gIBSCBSMono', 'ind_gTransfCred', 'ind_gCredPresIBSZFM', 'ind_gAjusteCompet'].some(k => ind(a[k]) === '1');
+            porCst = !r.gIBSCBS && ['ind_gIBSCBSMono', 'ind_gTransfCred', 'ind_gCredPresIBSZFM', 'ind_gAjusteCompet']            .some(k => ind(a[k]) === '1');
+            r.naoGerado = porCst;
         }
         const b = c && c.obter('cclasstrib', t(cclasstrib));
         if (b) {
@@ -119,8 +121,17 @@
             r.credPres = ind(b.ind_gCredPresOper) === '1';
             const d = t(b.ind_doacao);
             r.doacao = d === '1' || d === '2' ? d : '0';
+            // grupos que o cClassTrib exige e que a NF-e deste projeto ainda não gera (estorno de crédito, monofasia, biodiesel)
+            if (['ind_gEstornoCred', 'ind_gMonoPadrao', 'ind_gMonoReten', 'ind_gMonoRet', 'ind_gpBioDiferenca'].some(k => ind(b[k]) === '1')) r.naoGerado = true;
         }
         return r;
+    }
+    // mensagem do "ainda não é gerado": diz o CST ou o cClassTrib, conforme a causa
+    function msgNaoGerado(cst, cclasstrib) {
+        const c = TC(), a = c && c.obter('cst_ibscbs', t(cst));
+        const porCst = !!a && ind(a.ind_gIBSCBS) !== '1' && ['ind_gIBSCBSMono', 'ind_gTransfCred', 'ind_gCredPresIBSZFM', 'ind_gAjusteCompet'].some(k => ind(a[k]) === '1');
+        return porCst ? 'o CST ' + cst + ' do IBS/CBS ainda não é gerado no XML da NF-e; fale com o contador.'
+            : 'o cClassTrib ' + cclasstrib + ' do IBS/CBS exige um grupo que ainda não é gerado no XML da NF-e; fale com o contador.';
     }
 
     // --- modelos de persiana ---
@@ -219,7 +230,7 @@
 
     // tabelas oficiais que o regime usa (a tela e as paginas de nota carregam estas antes de conferir produtos)
     function tabelasDoRegime(regime) {
-        return ['ncm', 'cest', 'cfop', 'origem', 'cst_icms', 'csosn', 'mod_bc', 'mod_bc_st', 'mot_des_icms', 'cst_ipi', 'cst_pis_cofins', 'cst_ibscbs', 'cclasstrib'];
+        return ['ncm', 'cest', 'cfop', 'origem', 'cst_icms', 'csosn', 'mod_bc', 'mod_bc_st', 'mot_des_icms', 'cst_ipi', 'cst_pis_cofins', 'cst_ibscbs', 'cclasstrib', 'ccredpres'];
     }
     // tabelas que ESTE item precisa para validar (so as dos campos que a validacao consulta)
     function tabelasDoItem(i, regime) {
@@ -435,7 +446,7 @@
         if (!par) return;
 
         const G = gruposIbs(ic, cc);
-        if (G.naoGerado) { add('formato', 'ibscbs.cst', 'o CST ' + ic + ' do IBS/CBS ainda não é gerado no XML da NF-e; fale com o contador.'); return; }
+        if (G.naoGerado) { add('formato', 'ibscbs.cst', msgNaoGerado(ic, cc)); return; }
         if (!G.gIBSCBS) {
             if (ALIQ.some(([k]) => b[k] !== '')) add('formato', 'ibscbs.p_cbs', P + 'o CST ' + ic + ' não tem alíquota própria; apague as alíquotas do produto.');
         }
@@ -762,7 +773,7 @@
     }
 
     const CODIGOS_TABELA = ['codigo_inexistente', 'codigo_fora_de_vigencia', 'cst_cclasstrib_incompativel', 'cclasstrib_fora_da_nfe'];
-    const api = { gruposIbs, CODIGOS_TABELA, ipiTipo, pendenciasDetalhe, exigeCativSn, faltaCativSn, MSG_FALTA_CATIV, CATIV_SN, tabelasDoRegime, tabelasFaltando, tabelasDoItem, chaveModelo, nomeModelo, modelosDasPersianas, normalizarItem, normalizarEstado,
+    const api = { gruposIbs, msgNaoGerado, CODIGOS_TABELA, ipiTipo, pendenciasDetalhe, exigeCativSn, faltaCativSn, MSG_FALTA_CATIV, CATIV_SN, tabelasDoRegime, tabelasFaltando, tabelasDoItem, chaveModelo, nomeModelo, modelosDasPersianas, normalizarItem, normalizarEstado,
         sincronizar, tabelaIcms, blocoVazio, pendencias, assinatura, situacao, conferir, salvarItem, novoAvulso, excluir, ordenar,
         produtoDoAmbiente, produtoDoMaterial, resumo };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;

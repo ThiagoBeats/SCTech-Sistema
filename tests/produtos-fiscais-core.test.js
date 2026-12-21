@@ -37,7 +37,7 @@ test('validacao usa as tabelas oficiais (codigos da tabela passam, fora dela nao
     assert.ok(P.pendencias(completo({ cfop_interno: '5999' }), e, 'simples').some(m => /^CFOP dentro do estado 5999 não existe/.test(m)));
     assert.ok(P.pendencias(completo({ cfop_externo: '6999' }), e, 'simples').some(m => /^CFOP fora do estado 6999 não existe/.test(m)));
     assert.ok(P.pendencias(completo({ cest: '7654321' }), e, 'simples').some(m => /^CEST 7654321 não existe/.test(m)));
-    assert.deepStrictEqual(P.tabelasDoRegime('simples'), ['ncm', 'cest', 'cfop', 'origem', 'cst_icms', 'csosn', 'mod_bc', 'mod_bc_st', 'mot_des_icms', 'cst_ipi', 'cst_pis_cofins', 'cst_ibscbs', 'cclasstrib']);
+    assert.deepStrictEqual(P.tabelasDoRegime('simples'), ['ncm', 'cest', 'cfop', 'origem', 'cst_icms', 'csosn', 'mod_bc', 'mod_bc_st', 'mot_des_icms', 'cst_ipi', 'cst_pis_cofins', 'cst_ibscbs', 'cclasstrib', 'ccredpres']);
     assert.ok(P.tabelasDoRegime('normal').includes('cst_icms'));
 });
 
@@ -803,4 +803,32 @@ test('ibscbs: gruposIbs lê as tabelas; sem tabela devolve nulos', () => {
     assert.strictEqual(P.gruposIbs('410', '410003').doacao, '1');
     assert.deepStrictEqual(P.gruposIbs('999', '999999'), { gIBSCBS: null, gRed: null, gDif: null, tribRegular: null, credPres: null, doacao: null, naoGerado: false });
     assert.deepStrictEqual(P.tabelasDoItem(ibs({ cst: '000', cclasstrib: '000003', cred_pres: { cod: '05' } }), 'normal').filter(n => n === 'ccredpres'), ['ccredpres']);
+});
+
+test('ibscbs: cClassTrib que exige grupo fora da 2b é "não gerado" (tabela inteira)', () => {
+    const TCm = require('../js/tabelas-fiscais-core.js');
+    const FLAGS = ['ind_gEstornoCred', 'ind_gMonoPadrao', 'ind_gMonoReten', 'ind_gMonoRet', 'ind_gpBioDiferenca'];
+    const linhas = require('../js/tabelas-fiscais/cclasstrib.js').itens.filter(x => TCm.indAtivo(x.ind_nfe));
+    assert.ok(linhas.length > 100);
+    let comFlag = 0;
+    linhas.forEach(x => {
+        const flag = FLAGS.some(k => x[k] === '1');
+        if (flag) comFlag++;
+        const G = P.gruposIbs(x.cst, x.codigo);
+        if (flag) assert.strictEqual(G.naoGerado, true, x.codigo);
+        else if (!['620', '800', '810', '811'].includes(x.cst)) assert.strictEqual(G.naoGerado, false, x.codigo);
+    });
+    assert.ok(comFlag >= 8);
+    ['200054', '410026', '410030'].forEach(cc => {
+        const cst = cc.slice(0, 3);
+        const r = ibsPend({ cst, cclasstrib: cc });
+        assert.deepStrictEqual(r.map(x => [x.codigo, x.mensagem]), [['formato', 'o cClassTrib ' + cc + ' do IBS/CBS exige um grupo que ainda não é gerado no XML da NF-e; fale com o contador.']], cc);
+    });
+});
+
+test('tabelasDoRegime inclui ccredpres (a nota e a empresa carregam só estas)', () => {
+    ['normal', 'simples', 'mei'].forEach(r => assert.ok(P.tabelasDoRegime(r).includes('ccredpres'), r));
+    const it = ibs({ cst: '000', cclasstrib: '000003', cred_pres: { cod: '05' } });
+    const no = P.tabelasDoRegime('normal');
+    P.tabelasDoItem(it, 'normal').filter(n => n !== 'uf').forEach(n => assert.ok(no.includes(n), n));
 });

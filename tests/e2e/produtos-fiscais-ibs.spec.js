@@ -43,11 +43,12 @@ test('ibs: 510 mostra diferimento e pede os três percentuais', async ({ page })
     await expect(page.locator('#pf-det-ibs-reg')).toHaveCount(0);
     await expect(page.locator('#pf-det-ibs-cp')).toHaveCount(0);
     await expect(page.locator('#pf-det-ibs-doacao')).toHaveCount(0);
-    await expect(page.locator('#pf-det-ibs-dif')).not.toHaveAttribute('open', '');   // comeca fechada
+    await expect(page.locator('#pf-det-ibs-dif')).toHaveAttribute('open', '');   // tem campo obrigatorio vazio: ja vem aberta
+    await expect(page.locator('#pf-det-ibs-aliq')).not.toHaveAttribute('open', '');   // opcional e vazia: fechada
+    await expect(page.locator('#pf-ibs-dif-uf')).toBeVisible();
     await expect(page.locator('#pf-pendencias')).toContainText('informe o percentual do diferimento do IBS UF');
     await expect(page.locator('#pf-pendencias')).toContainText('informe o percentual do diferimento do IBS municipal');
     await expect(page.locator('#pf-pendencias')).toContainText('informe o percentual do diferimento da CBS');
-    await abrirSecao(page, 'pf-det-ibs-dif');
     await page.locator('#pf-ibs-dif-uf').fill('100');
     await page.locator('#pf-ibs-dif-mun').fill('100');
     await page.locator('#pf-ibs-dif-cbs').fill('100');
@@ -73,7 +74,7 @@ test('ibs: 550001 pede a tributação regular', async ({ page }) => {
     await expect(page.locator('#pf-det-ibs-reg')).toBeVisible();
     await expect(page.locator('#pf-pendencias')).toContainText('informe o CST da tributação regular');
     await expect(page.locator('#pf-pendencias')).toContainText('informe o cClassTrib da tributação regular');
-    await abrirSecao(page, 'pf-det-ibs-reg');
+    await expect(page.locator('#pf-det-ibs-reg')).toHaveAttribute('open', '');
     await escolherFiscal(page, 'pf-ibs-reg-cst', '000');
     await escolherFiscal(page, 'pf-ibs-reg-cclasstrib', '000001');
     await expect(page.locator('#pf-pendencias')).not.toContainText('tributação regular');
@@ -83,7 +84,6 @@ test('ibs: trocar CST de 510 para 000 apaga o diferimento da assinatura', async 
     await abrir(page);
     await escolherFiscal(page, 'pf-ibs-cst', '510');
     await escolherFiscal(page, 'pf-cclasstrib', '510001');
-    await abrirSecao(page, 'pf-det-ibs-dif');
     await page.locator('#pf-ibs-dif-uf').fill('50');
     await page.locator('#pf-ibs-dif-mun').fill('50');
     await page.locator('#pf-ibs-dif-cbs').fill('50');
@@ -125,8 +125,9 @@ test('ibs: crédito presumido mostra os percentuais e a declaração do código 
     await escolherFiscal(page, 'pf-cclasstrib', '000003');
     await expect(page.locator('#pf-det-ibs-cp')).toBeVisible();
     await expect(page.locator('#pf-pendencias')).toContainText('escolha o código do crédito presumido');
-    await abrirSecao(page, 'pf-det-ibs-cp');
+    await expect(page.locator('#pf-det-ibs-cp')).toHaveAttribute('open', '');   // codigo obrigatorio vazio: ja vem aberta
     await escolherFiscal(page, 'pf-ibs-cp-cod', '01');
+    await expect(page.locator('#pf-det-ibs-cp')).toHaveAttribute('open', '');   // percentuais obrigatorios vazios
     await expect(page.locator('#pf-ibs-cp-ibs')).toBeVisible();
     await expect(page.locator('#pf-ibs-cp-cbs')).toBeVisible();
     await expect(page.locator('#pf-det-ibs-cp')).toContainText('Declaro, para fins de apropriação do crédito presumido');

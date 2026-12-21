@@ -563,7 +563,7 @@
         if (erros.length) return r;
         if (b.cst === '' && b.cclasstrib === '') return r;
         const G2 = PF().gruposIbs(b.cst, b.cclasstrib);
-        if (G2.naoGerado) { erros.push({ codigo: 'formato', campo: 'ibscbs.cst', mensagem: 'IBS/CBS: o CST ' + b.cst + ' do IBS/CBS ainda não é gerado no XML da NF-e; fale com o contador.' }); return r; }
+        if (G2.naoGerado) { erros.push({ codigo: 'formato', campo: 'ibscbs.cst', mensagem: 'IBS/CBS: ' + PF().msgNaoGerado(b.cst, b.cclasstrib) }); return r; }
         if (G2.doacao === '1' || (G2.doacao === '2' && b.ind_doacao)) r.indDoacao = '1';
         const vBC = valorOperacao(E.linha);
         const empresa = E.aliq || {};
@@ -572,10 +572,22 @@
         const aliq = {};
         Object.keys(nomes).forEach(k => {
             const v = b[k] !== '' ? dec(b[k]) : dec(empresa[k]);
-            if (Number.isNaN(v) || v > 100) erros.push({ codigo: 'campo_obrigatorio', campo: 'aliq.' + k, mensagem: 'IBS/CBS: informe a alíquota do ' + nomes[k] + ' no produto ou nos dados da empresa.' });
+            const neg = /^\s*-/.test(String(b[k] !== '' ? b[k] : (empresa[k] == null ? '' : empresa[k])));
+            if (Number.isNaN(v) && !neg) erros.push({ codigo: 'campo_obrigatorio', campo: 'aliq.' + k, mensagem: 'IBS/CBS: informe a alíquota do ' + nomes[k] + ' no produto ou nos dados da empresa.' });
+            else if (neg || v < 0 || v > 100) erros.push({ codigo: 'formato', campo: 'aliq.' + k, mensagem: 'IBS/CBS: a alíquota do ' + nomes[k] + ' deve ser de 0 a 100, com até 4 casas.' });
             else aliq[k] = r4(v);
         });
         if (erros.length) return r;
+        // tributação regular usa só a alíquota da empresa (sem cair na do produto)
+        if (G2.gIBSCBS && G2.tribRegular) {
+            Object.keys(nomes).forEach(k => {
+                const v = dec(empresa[k]);
+                const neg = /^\s*-/.test(String(empresa[k] == null ? '' : empresa[k]));
+                if (Number.isNaN(v) && !neg) erros.push({ codigo: 'campo_obrigatorio', campo: 'aliq.' + k, mensagem: 'IBS/CBS: a tributação regular usa a alíquota da empresa; informe a alíquota do ' + nomes[k] + ' nos dados da empresa.' });
+                else if (neg || v < 0 || v > 100) erros.push({ codigo: 'formato', campo: 'aliq.' + k, mensagem: 'IBS/CBS: a alíquota da empresa do ' + nomes[k] + ' deve ser de 0 a 100, com até 4 casas.' });
+            });
+            if (erros.length) return r;
+        }
         const cl = TF() && TF().obter('cclasstrib', b.cclasstrib);
         const pRed = { uf: cl ? dec(cl.p_red_ibs) || 0 : 0, mun: cl ? dec(cl.p_red_ibs) || 0 : 0, cbs: cl ? dec(cl.p_red_cbs) || 0 : 0 };
 
@@ -596,7 +608,7 @@
                 const rc = TF() && TF().obter('cclasstrib', b.reg_cclasstrib);
                 const ri = r4(rc ? dec(rc.p_red_ibs) || 0 : 0), rb = r4(rc ? dec(rc.p_red_cbs) || 0 : 0);
                 // a regular usa as alíquotas da empresa (as do produto valem só para o grupo do CST dele)
-                const emp = k => { const v = dec(empresa[k]); return Number.isNaN(v) ? aliq[k] : r4(v); };
+                const emp = k => r4(dec(empresa[k]));
                 const pu = r4(emp('p_ibs_uf') * (1 - ri / 100)), pm = r4(emp('p_ibs_mun') * (1 - ri / 100)), pc = r4(emp('p_cbs') * (1 - rb / 100));
                 g.regular = { cst: b.reg_cst, cclasstrib: b.reg_cclasstrib, pUF: pu, vUF: arred(vBC * pu / 100), pMun: pm, vMun: arred(vBC * pm / 100), pCBS: pc, vCBS: arred(vBC * pc / 100) };
             }

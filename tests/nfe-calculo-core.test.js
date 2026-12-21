@@ -575,6 +575,22 @@ test('ibscbs: sem alíquota da empresa e sem do produto é erro', () => {
     assert.strictEqual(r.grupo, null);
 });
 
+test('ibscbs: tributação regular sem alíquota da empresa é erro (sem cair na do produto)', () => {
+    const b = { cst: '550', cclasstrib: '550001', p_ibs_uf: '0', p_ibs_mun: '0', p_cbs: '0', reg_cst: '000', reg_cclasstrib: '000001' };
+    const r = C.calcularIbsCbs({ linha: { valor: 100000, quantidade: 1 }, produto: { ibscbs: b }, aliq: { p_ibs_mun: '0', p_cbs: '0,9' } });
+    assert.deepStrictEqual(r.erros.map(e => [e.codigo, e.campo]), [['campo_obrigatorio', 'aliq.p_ibs_uf']]);
+    assert.strictEqual(r.grupo, null);
+});
+
+test('ibscbs: alíquota da empresa fora de 0 a 100 tem mensagem própria', () => {
+    const b = { cst: '000', cclasstrib: '000001' };
+    ['101', '-1'].forEach(v => {
+        const r = C.calcularIbsCbs({ linha: { valor: 100000, quantidade: 1 }, produto: { ibscbs: b }, aliq: Object.assign({}, EMP, { p_cbs: v }) });
+        assert.deepStrictEqual(r.erros.map(e => [e.codigo, e.campo]), [['formato', 'aliq.p_cbs']], v);
+        assert.ok(/deve ser de 0 a 100, com até 4 casas\.$/.test(r.erros[0].mensagem), r.erros[0].mensagem);
+    });
+});
+
 test('ibscbs: calcularItem sem aliqIbs não calcula; com aliqIbs e totais somam', () => {
     const base = { linha: { valor: 100000, quantidade: 1 }, regime: 'normal', op: { idDest: '1', indFinal: '1', indIEDest: '9' }, ufDest: 'SP' };
     const icms = { cod: '00', mod_bc: '3', p_icms: '18' };
