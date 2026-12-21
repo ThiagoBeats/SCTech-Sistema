@@ -368,3 +368,82 @@ test('SVC incerta (6/7) bloqueia emissao normal (bloqueio_svc); com o modo ligad
     assert.strictEqual(E.decidir(p3, ctx({ agora })).acao, 'consultar');
     assert.strictEqual(E.MSG_INCERTA_SVC, 'Esta NF-e ficou sem resposta da contingência SVC. Verifique antes de emitir de novo.');
 });
+
+// ---------- NF-e parte 3a, Task 5: escopo da tentativa ----------
+const CH_ORIG = '35261211222333000181550010000001231123456780';
+const nova = (ped, n, status, extra) => { const t = E.iniciar(ped, dados(n, extra)); t.status = status; return t; };
+
+test('escopo: tentativa sem escopo e venda', () => {
+    assert.strictEqual(E.escopoDe({ id: 'x' }), 'venda');
+    assert.strictEqual(E.escopoDe(null), 'venda');
+    assert.strictEqual(E.escopoDe({ escopo: '4:' + CH_ORIG }), '4:' + CH_ORIG);
+});
+
+test('decidir: devolucao autorizada nao bloqueia a venda', () => {
+    const ped = {};
+    const venda = nova(ped, 1, 'rejeitada');
+    nova(ped, 2, 'autorizada', { escopo: '4:' + CH_ORIG });
+    const d = E.decidir(ped, ctx({ escopo: 'venda' }));
+    assert.strictEqual(d.acao, 'reusar');
+    assert.strictEqual(d.tentativa, venda);
+});
+
+test('decidir: venda autorizada nao bloqueia a primeira devolucao', () => {
+    const ped = {};
+    nova(ped, 1, 'autorizada');
+    assert.strictEqual(E.decidir(ped, ctx({ escopo: '4:' + CH_ORIG })).acao, 'novo');
+    assert.strictEqual(E.decidir(ped, ctx()).acao, 'ja_autorizada');
+});
+
+test('decidir: segunda devolucao da mesma original -> ja_autorizada; outra original e independente', () => {
+    const ped = {};
+    nova(ped, 1, 'autorizada');
+    const dev = nova(ped, 2, 'autorizada', { escopo: '4:' + CH_ORIG });
+    const d = E.decidir(ped, ctx({ escopo: '4:' + CH_ORIG }));
+    assert.strictEqual(d.acao, 'ja_autorizada');
+    assert.strictEqual(d.tentativa, dev);
+    assert.strictEqual(E.decidir(ped, ctx({ escopo: '4:' + '1'.repeat(44) })).acao, 'novo');
+    assert.strictEqual(E.decidir(ped, ctx({ escopo: '2:' + CH_ORIG })).acao, 'novo');
+});
+
+test('decidir: tentativa enviando de outro escopo nao faz aguardar nem consultar', () => {
+    const ped = {};
+    const dev = E.iniciar(ped, dados(2, { escopo: '4:' + CH_ORIG }), T0);
+    assert.strictEqual(dev.status, 'enviando');
+    assert.strictEqual(E.decidir(ped, ctx({ escopo: 'venda' })).acao, 'novo');
+    assert.strictEqual(E.decidir(ped, ctx({ escopo: '4:' + CH_ORIG })).acao, 'aguardar');
+});
+
+test('iniciar grava escopo, operacao e ref_chave; venda nao ganha escopo', () => {
+    const ped = {};
+    const op = { finNFe: '4', tpNF: '0', natOp: 'Devolução', nfref: [{ tipo: 'refNFe', chave: CH_ORIG }] };
+    const t = E.iniciar(ped, dados(5, { escopo: '4:' + CH_ORIG, operacao: op, ref_chave: CH_ORIG }));
+    assert.strictEqual(t.escopo, '4:' + CH_ORIG);
+    assert.deepStrictEqual(t.operacao, op);
+    assert.notStrictEqual(t.operacao, op);   // copia
+    assert.strictEqual(t.ref_chave, CH_ORIG);
+    assert.strictEqual(t.finalidade, '4');
+    assert.strictEqual(t.tp_nf, '0');
+    const v = E.iniciar(ped, dados(6));
+    assert.strictEqual('escopo' in v, false);
+    assert.strictEqual('operacao' in v, false);
+});
+
+test('decidir sem ctx.escopo se comporta como hoje (tentativas sem escopo)', () => {
+    const ped = {};
+    nova(ped, 1, 'rejeitada');
+    assert.strictEqual(E.decidir(ped, ctx()).acao, 'reusar');
+    assert.strictEqual(E.decidir(ped, ctx({ escopo: undefined })).acao, 'reusar');
+});
+
+test('iniciar grava itens_ref; o reuso de rejeitada atualiza operacao, tp_nf e finalidade', () => {
+    const ped = {};
+    const op1 = { finNFe: '4', tpNF: '0', natOp: 'A' };
+    const t = E.iniciar(ped, dados(7, { escopo: '4:' + CH_ORIG, operacao: op1, ref_chave: CH_ORIG, itens_ref: [2, 1] }));
+    assert.deepStrictEqual(t.itens_ref, [2, 1]);
+    t.status = 'rejeitada';
+    const op2 = { finNFe: '3', tpNF: '1', natOp: 'B' };
+    const t2 = E.iniciar(ped, dados(7, { escopo: '4:' + CH_ORIG, operacao: op2, ref_chave: CH_ORIG, itens_ref: [1] }));
+    assert.strictEqual(t2, t);
+    assert.deepStrictEqual([t.operacao.natOp, t.tp_nf, t.finalidade, t.itens_ref], ['B', '1', '3', [1]]);
+});

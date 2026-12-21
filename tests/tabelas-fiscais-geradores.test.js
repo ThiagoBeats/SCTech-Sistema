@@ -62,6 +62,24 @@ test('extrair: tabelas simples do XSD oficial', () => {
     assert.deepStrictEqual(cods('ind_pres'), ['0', '1', '2', '3', '4', '5', '9']);
 });
 
+test('extrair: tp_nf, id_dest, ind_final, ind_iedest e ind_intermed do XSD oficial', () => {
+    assert.deepStrictEqual(cods('tp_nf'), ['0', '1']);
+    assert.deepStrictEqual(cods('id_dest'), ['1', '2', '3']);
+    assert.deepStrictEqual(cods('ind_final'), ['0', '1']);
+    assert.deepStrictEqual(cods('ind_iedest'), ['1', '2', '9']);
+    assert.deepStrictEqual(cods('ind_intermed'), ['0', '1']);
+    for (const n of ['tp_nf', 'id_dest', 'ind_final', 'ind_iedest', 'ind_intermed']) assert.ok(tab[n].every(i => i.descricao.trim()), n + ' com descricao vazia');
+    assert.match(tab.tp_nf.find(i => i.codigo === '1').descricao, /sa[ií]da/i);
+    assert.match(tab.ind_iedest.find(i => i.codigo === '9').descricao, /n[ãa]o contribuinte/i);
+});
+
+test('extrair: correcao de erro de digitacao do XSD so atinge ind_iedest 1', () => {
+    assert.deepStrictEqual(gerarXsd.CORRECOES, { ind_iedest: { '1': 'Contribuinte ICMS' } });
+    assert.strictEqual(tab.ind_iedest.find(i => i.codigo === '1').descricao, 'Contribuinte ICMS');
+    assert.strictEqual(tab.ind_iedest.find(i => i.codigo === '2').descricao, 'Contribuinte isento de inscrição');
+    assert.strictEqual(tab.ind_iedest.find(i => i.codigo === '9').descricao, 'Não Contribuinte');
+});
+
 test('extrair: CSOSN e CST ICMS com grupos', () => {
     const c101 = tab.csosn.find(i => i.codigo === '101');
     assert.deepStrictEqual(c101.grupos, ['ICMSSN101']);
@@ -77,10 +95,10 @@ test('extrair: XSD sem os elementos esperados falha', () => {
     assert.throws(() => gerarXsd.extrair('<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"></xs:schema>'));
 });
 
-test('gerar: escreve as 11 tabelas num diretorio temporario e todas carregam', () => {
+test('gerar: escreve as 16 tabelas num diretorio temporario e todas carregam', () => {
     const dir = tmp();
     const caminhos = gerarXsd.gerar({ dir });
-    assert.strictEqual(caminhos.length, 11);
+    assert.strictEqual(caminhos.length, 16);
     for (const c of caminhos) {
         const t = require(c);
         assert.strictEqual(t.meta.total, t.itens.length);
@@ -127,7 +145,7 @@ test('gerar: falha de validacao em qualquer tabela nao escreve nenhuma', () => {
     assert.deepStrictEqual(fs.readdirSync(dir), []);
 });
 
-test('_metas.js: igual aos metas das 21 tabelas geradas (sem carregar itens)', () => {
+test('_metas.js: igual aos metas das 26 tabelas geradas (sem carregar itens)', () => {
     const dir = path.join(__dirname, '..', 'js', 'tabelas-fiscais');
     const metas = require(path.join(dir, '_metas.js'));
     const { TITULOS } = require('../js/tabelas-fiscais-core.js');

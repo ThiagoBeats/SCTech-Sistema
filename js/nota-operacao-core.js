@@ -1,0 +1,294 @@
+'use strict';
+// Nucleo da operacao da nota (NF-e parte 3a): natureza, finalidade, tipo, consumidor final, presenca,
+// indicador da IE, data de saida, intermediador e notas referenciadas. So funcoes puras — sem DOM, sem db, sem rede.
+// Regras: docs/superpowers/specs/2026-12-21-nfe-p3a-operacao-design.md.
+(function (raiz) {
+
+    const FE = typeof require === 'function' ? require('./fiscal-empresa-core.js') : raiz.FiscalEmpresaCore;
+    // no navegador a pagina carrega o nfe-xml-core depois deste arquivo: resolvido na hora do uso
+    const nx = () => (typeof require === 'function' ? require('./nfe-xml-core.js') : raiz.NfeXmlCore);
+
+    const nc = () => (typeof require === 'function' ? require('./nfe-calculo-core.js') : raiz.NfeCalculoCore);
+
+    const t = v => (typeof v === 'string' ? v.trim() : (typeof v === 'number' ? String(v) : ''));
+    const soDig = v => t(v).replace(/\D/g, '');
+    const FINALIDADES_GERADAS = ['1', '2', '3', '4'];
+    const PRES_COM_INTERMED = ['2', '3', '4', '9'];
+
+    // Tabelas oficiais (js/tabelas-fiscais): no Node por require, no navegador pela pagina; ctx.tabelas pode substituir.
+    function codigos(nome, ctx) {
+        const sub = ctx && ctx.tabelas && ctx.tabelas[nome];
+        let tab = sub;
+        if (!tab && typeof require === 'function') { try { tab = require('./tabelas-fiscais/' + nome + '.js'); } catch (e) { /* cai no global */ } }
+        if (!tab) tab = raiz.TabelasFiscais && raiz.TabelasFiscais[nome];
+        return ((tab && tab.itens) || []).map(i => i.codigo);
+    }
+
+    const vazia = () => ({ finNFe: '1', tpNF: '1', natOp: '', indFinal: '1', indPres: '', indIEDest: '', dhSaiEnt: '', indIntermed: '', intermed: { cnpj: '', id: '' }, nfref: [], origem: null });
+
+    function padrao(empresa) {
+        const nfe = FE.normalizarNfe(empresa && empresa.nfe);
+        return Object.assign(vazia(), { natOp: nfe.natureza_operacao, indPres: nfe.trib.ind_pres });
+    }
+
+    function padraoDeOrigem(empresa, finNFe, original) {
+        const o = original && typeof original === 'object' ? original : {};
+        const fin = FINALIDADES_GERADAS.includes(t(finNFe)) && t(finNFe) !== '1' ? t(finNFe) : '4';
+        const chave = t(o.chave);
+        return Object.assign(vazia(), {
+            finNFe: fin,
+            tpNF: fin === '4' ? '0' : '1',
+            natOp: '',
+            indPres: '',
+            indFinal: t(o.ide && o.ide.indFinal),
+            indIEDest: t(o.dest && o.dest.indIEDest),
+            nfref: [{ tipo: 'refNFe', chave }],
+            origem: { chave, tentativa_id: t(o.tentativa_id) }
+        });
+    }
+
+    function normalizar(op) {
+        const x = op && typeof op === 'object' ? op : {};
+        const im = x.intermed && typeof x.intermed === 'object' ? x.intermed : {};
+        const nfref = (Array.isArray(x.nfref) ? x.nfref : []).filter(r => r && typeof r === 'object').map(r => {
+            const n = {};
+            Object.keys(r).forEach(k => { n[k] = typeof r[k] === 'string' || typeof r[k] === 'number' ? t(r[k]) : ''; });
+            n.tipo = t(r.tipo);
+            return n;
+        });
+        const og = x.origem && typeof x.origem === 'object' ? { chave: t(x.origem.chave), tentativa_id: t(x.origem.tentativa_id) } : null;
+        return {
+            finNFe: t(x.finNFe), tpNF: t(x.tpNF), natOp: t(x.natOp), indFinal: t(x.indFinal), indPres: t(x.indPres),
+            indIEDest: t(x.indIEDest), dhSaiEnt: t(x.dhSaiEnt), indIntermed: t(x.indIntermed),
+            intermed: { cnpj: soDig(im.cnpj), id: t(im.id) },
+            nfref, origem: og
+        };
+    }
+
+    function tipoIE(ie) {
+        const s = t(ie);
+        if (s === '') return 'vazia';
+        if (/^\d+$/.test(s)) return 'digitos';
+        if (s.toLocaleLowerCase('pt-BR') === 'isento') return 'isento';
+        return 'outro';
+    }
+    function indIEDestPermitidos(ie) {
+        const k = tipoIE(ie);
+        return k === 'digitos' ? ['1'] : k === 'isento' ? ['2'] : k === 'vazia' ? ['2', '9'] : [];
+    }
+    function indIEDestPadrao(ie) {
+        const k = tipoIE(ie);
+        return k === 'digitos' ? '1' : k === 'isento' ? '2' : k === 'vazia' ? '9' : '';
+    }
+
+    // 'AAAA-MM-DDTHH:MM[:SS]' valido (calendario e hora) -> ms em -03:00; senao null
+    function msSaida(s) {
+        const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(s);
+        if (!m) return null;
+        const [a, mo, d, h, mi, se] = m.slice(1).map(v => (v === undefined ? 0 : Number(v)));
+        const dt = new Date(Date.UTC(a, mo - 1, d, h, mi, se));
+        if (dt.getUTCFullYear() !== a || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d || h > 23 || mi > 59 || se > 59) return null;
+        return dt.getTime() + 3 * 3600 * 1000;
+    }
+
+    function validar(opEntrada, ctx) {
+        const op = normalizar(opEntrada);
+        const c = ctx || {};
+        const ie = c.ie;
+        const erros = [];
+        const add = m => erros.push(m);
+
+        // natureza
+        if (op.natOp === '') add('Opera\u00e7\u00e3o: informe a natureza da opera\u00e7\u00e3o.');
+        else if (op.natOp.length > 60) add('Opera\u00e7\u00e3o: a natureza da opera\u00e7\u00e3o pode ter at\u00e9 60 caracteres.');
+
+        // finalidade
+        const pendencia = FE.pendenciaFinalidade(op.finNFe);
+        if (pendencia) add(pendencia);
+        else if (!FINALIDADES_GERADAS.includes(op.finNFe) || !codigos('fin_nfe', c).includes(op.finNFe)) add('Opera\u00e7\u00e3o: finalidade inv\u00e1lida.');
+
+        // tipo
+        if (!codigos('tp_nf', c).includes(op.tpNF)) add('Opera\u00e7\u00e3o: escolha o tipo da nota (entrada ou sa\u00edda).');
+        else if (op.tpNF === '0' && (op.finNFe === '1' || op.finNFe === '2')) add('Opera\u00e7\u00e3o: nota de entrada (tpNF 0) s\u00f3 vale para devolu\u00e7\u00e3o.');
+
+        // consumidor final
+        if (!codigos('ind_final', c).includes(op.indFinal)) add('Opera\u00e7\u00e3o: escolha se o destinat\u00e1rio \u00e9 consumidor final.');
+        else if (op.indFinal === '0' && op.indIEDest === '9') add('Opera\u00e7\u00e3o: destinat\u00e1rio n\u00e3o contribuinte do ICMS precisa ser consumidor final.');
+
+        // indicador da IE
+        const k = tipoIE(ie);
+        if (k === 'outro') add('Destinat\u00e1rio: inscri\u00e7\u00e3o estadual inv\u00e1lida.');
+        else if (!codigos('ind_iedest', c).includes(op.indIEDest)) add('Destinat\u00e1rio: escolha o indicador da inscri\u00e7\u00e3o estadual.');
+        else if (!indIEDestPermitidos(ie).includes(op.indIEDest)) {
+            if (k === 'digitos') add('Destinat\u00e1rio: com inscri\u00e7\u00e3o estadual informada, o indicador da IE \u00e9 "1 \u2014 Contribuinte".');
+            else if (k === 'isento') add('Destinat\u00e1rio: com inscri\u00e7\u00e3o estadual "isento", o indicador da IE \u00e9 "2 \u2014 Contribuinte isento".');
+            else if (op.indIEDest === '1') add('Destinat\u00e1rio: contribuinte do ICMS precisa da inscri\u00e7\u00e3o estadual.');
+        }
+
+        // presenca
+        const presOk = codigos('ind_pres', c).includes(op.indPres);
+        if (!presOk) add('Opera\u00e7\u00e3o: escolha o indicador de presen\u00e7a.');
+
+        // intermediador
+        const indOk = op.indIntermed === '' || codigos('ind_intermed', c).includes(op.indIntermed);
+        if (presOk) {
+            if (PRES_COM_INTERMED.includes(op.indPres)) {
+                if (op.indIntermed === '' || !indOk) add('Opera\u00e7\u00e3o: informe se houve intermediador (obrigat\u00f3rio para presen\u00e7a 2, 3, 4 ou 9).');
+            } else if (op.indIntermed !== '') add('Opera\u00e7\u00e3o: o intermediador s\u00f3 se informa nas presen\u00e7as 2, 3, 4 ou 9.');
+        }
+        if (op.indIntermed === '1') {
+            if (op.intermed.cnpj === '') add('Intermediador: informe o CNPJ.');
+            else if (!FE.cnpjValido(op.intermed.cnpj)) add('Intermediador: CNPJ inv\u00e1lido.');
+            if (op.intermed.id.length < 2 || op.intermed.id.length > 60) add('Intermediador: informe o identificador cadastrado (2 a 60 caracteres).');
+        }
+
+        // data/hora de saida
+        if (op.dhSaiEnt !== '') {
+            const s = msSaida(op.dhSaiEnt);
+            if (s === null) add('Opera\u00e7\u00e3o: data/hora de sa\u00edda inv\u00e1lida.');
+            else {
+                const e = Date.parse(t(c.dhEmi));
+                if (Number.isFinite(e) && s < e) add('Opera\u00e7\u00e3o: a data/hora de sa\u00edda n\u00e3o pode ser anterior \u00e0 emiss\u00e3o.');
+            }
+        }
+
+        // referencias (so a contagem; cada referencia se valida em validarNfref)
+        if (['2', '3', '4'].includes(op.finNFe) && op.nfref.length === 0) add('Opera\u00e7\u00e3o: a finalidade ' + op.finNFe + ' exige pelo menos uma nota referenciada.');
+
+        return erros;
+    }
+
+    // ---------- chave de acesso ----------
+    function itensDe(nome, ctx) {
+        const sub = ctx && ctx.tabelas && ctx.tabelas[nome];
+        let tab = sub;
+        if (!tab && typeof require === 'function') { try { tab = require('./tabelas-fiscais/' + nome + '.js'); } catch (e) { /* cai no global */ } }
+        if (!tab) tab = raiz.TabelasFiscais && raiz.TabelasFiscais[nome];
+        return (tab && tab.itens) || [];
+    }
+    const ufsDe = ctx => (ctx && Array.isArray(ctx.ufs) ? ctx.ufs : itensDe('uf', ctx));
+    const ibgeValido = (cuf, ctx) => ufsDe(ctx).some(u => u.ibge === cuf);
+
+    // chave de 44 caracteres (6 digitos, 12 alfanumericos, 26 digitos, como o TChNFe do XSD): tamanho, UF, mes, DV, modelo
+    function chaveValida(chave, opc) {
+        const o = opc || {};
+        const c = t(chave);
+        if (!/^[0-9]{6}[0-9A-Z]{12}[0-9]{26}$/.test(c)) return { ok: false, motivo: 'tamanho' };
+        if (!ibgeValido(c.slice(0, 2), o)) return { ok: false, motivo: 'uf' };
+        if (!/^(0[1-9]|1[0-2])$/.test(c.slice(4, 6))) return { ok: false, motivo: 'mes' };
+        if (nx().dv(c.slice(0, 43)) !== Number(c[43])) return { ok: false, motivo: 'dv' };
+        if (Array.isArray(o.modelos) && !o.modelos.includes(c.slice(20, 22))) return { ok: false, motivo: 'modelo' };
+        return { ok: true, motivo: '' };
+    }
+
+    // ---------- notas referenciadas (NFref) ----------
+    const MODELOS_CHAVE = { refNFe: ['55', '65'], refNFeSig: ['55'], refCTe: ['57', '67'] };
+    const DIG = (v, a, b) => new RegExp('^\\d{' + a + ',' + b + '}$').test(v);
+    function cpfValido(d) {
+        const dps = typeof require === 'function' ? require('./nfse-dps-core.js') : raiz.NfseDpsCore;
+        return !!(dps && dps.cpfValido(d));
+    }
+
+    function erroNfref(r, ctx) {
+        const tipo = r.tipo;
+        if (tipo === 'refNFe' || tipo === 'refNFeSig' || tipo === 'refCTe') {
+            const modelos = MODELOS_CHAVE[tipo];
+            const v = chaveValida(r.chave, { modelos, ufs: ctx.ufs });
+            if (!v.ok) {
+                if (v.motivo === 'tamanho') return 'a chave de acesso deve ter 44 caracteres.';
+                if (v.motivo === 'uf') return 'a UF da chave n\u00e3o existe.';
+                if (v.motivo === 'mes') return 'o m\u00eas da chave \u00e9 inv\u00e1lido.';
+                if (v.motivo === 'dv') return 'o d\u00edgito verificador da chave est\u00e1 errado.';
+                return 'o modelo da chave \u00e9 ' + r.chave.slice(20, 22) + '; aqui vale ' + modelos.join(' ou ') + '.';
+            }
+            if (tipo === 'refNFeSig' && r.chave.slice(35, 43) !== '00000000') return 'a chave sem sigilo deve ter o c\u00f3digo num\u00e9rico 00000000.';
+            return '';
+        }
+        if (tipo === 'refNF' || tipo === 'refNFP') {
+            const nfp = tipo === 'refNFP';
+            if (!ibgeValido(r.cUF, ctx)) return 'informe a UF do emitente.';
+            if (!/^\d{2}(0[1-9]|1[0-2])$/.test(r.aamm)) return 'informe o m\u00eas e o ano (AAMM) com m\u00eas de 01 a 12.';
+            if (nfp) {
+                const cnpj = soDig(r.cnpj), cpf = soDig(r.cpf);
+                if ((cnpj !== '') === (cpf !== '')) return 'informe CNPJ ou CPF do produtor (um s\u00f3).';
+                if (cnpj !== '' && !FE.cnpjValido(cnpj)) return 'CNPJ do produtor inv\u00e1lido.';
+                if (cpf !== '' && !cpfValido(cpf)) return 'CPF do produtor inv\u00e1lido.';
+                const ie = r.ie;
+                if (!(ie === 'ISENTO' || DIG(ie, 2, 14))) return 'inscri\u00e7\u00e3o estadual: "ISENTO" ou de 2 a 14 d\u00edgitos.';
+                if (!['01', '04'].includes(r.mod)) return 'modelo: escolha 01 (NF avulsa) ou 04 (NF de produtor).';
+            } else {
+                if (!FE.cnpjValido(soDig(r.cnpj))) return 'CNPJ do emitente inv\u00e1lido.';
+                if (!['01', '02'].includes(r.mod)) return 'modelo: escolha 01 (NF 1/1A) ou 02.';
+            }
+            if (!/^(0|[1-9]\d{0,2})$/.test(r.serie)) return 's\u00e9rie de 0 a 999.';
+            if (!/^[1-9]\d{0,8}$/.test(r.nNF)) return 'n\u00famero de 1 a 999999999.';
+            return '';
+        }
+        if (tipo === 'refECF') {
+            if (!['2B', '2C', '2D'].includes(r.mod)) return 'modelo: escolha 2B, 2C ou 2D.';
+            if (!DIG(r.nECF, 1, 3)) return 'n\u00famero do ECF de 1 a 3 d\u00edgitos.';
+            if (!DIG(r.nCOO, 1, 6)) return 'COO de 1 a 6 d\u00edgitos.';
+            return '';
+        }
+        return 'escolha o tipo da nota referenciada.';
+    }
+
+    // lista (cada item { tipo, ...campos }) -> mensagens; ctx = { ufs }
+    function validarNfref(lista, ctx) {
+        const c = ctx || {};
+        const itens = (Array.isArray(lista) ? lista : []).filter(r => r && typeof r === 'object').map(r => normalizar({ nfref: [r] }).nfref[0]);
+        if (itens.length > 999) return ['Opera\u00e7\u00e3o: no m\u00e1ximo 999 notas referenciadas.'];
+        const erros = [];
+        const vistos = new Set();
+        itens.forEach((r, i) => {
+            const pre = 'Nota referenciada ' + (i + 1) + ': ';
+            const e = erroNfref(r, c);
+            if (e) { erros.push(pre + e); return; }
+            const k = JSON.stringify(Object.keys(r).sort().map(x => [x, r[x]]));
+            if (vistos.has(k)) erros.push(pre + 'j\u00e1 foi informada acima.');
+            vistos.add(k);
+        });
+        return erros;
+    }
+
+    // ---------- CFOP por item ----------
+    const dataBR = iso => iso.slice(8, 10) + '/' + iso.slice(5, 7) + '/' + iso.slice(0, 4);
+    function validarCfop(p) {
+        const x = p || {};
+        const pre = 'Item ' + (x.item || 1) + ': ';
+        const c = soDig(x.cfop);
+        if (c === '') return pre + 'informe o CFOP.';
+        const itens = ((x.tabela && x.tabela.itens) || []).filter(i => i.codigo === c);
+        if (!itens.length) return pre + 'o CFOP ' + c + ' n\u00e3o existe na tabela oficial.';
+        const data = t(x.data) || new Date().toISOString().slice(0, 10);
+        if (!itens.some(i => !(i.inicio && data < i.inicio) && !(i.fim && data > i.fim))) {
+            const futuros = itens.filter(i => i.inicio && data < i.inicio).map(i => i.inicio).sort();
+            if (futuros.length) return pre + 'o CFOP ' + c + ' s\u00f3 vale a partir de ' + dataBR(futuros[0]) + '.';
+            return pre + 'o CFOP ' + c + ' deixou de valer em ' + dataBR(itens.map(i => i.fim).sort().pop()) + '.';
+        }
+        const d = c[0];
+        if (d === '3' || d === '7') return pre + 'CFOP ' + c + ' (opera\u00e7\u00e3o com o exterior) ainda n\u00e3o \u00e9 gerado pelo sistema.';
+        if (t(x.tpNF) === '1' && !['5', '6'].includes(d)) return pre + 'nota de sa\u00edda pede CFOP come\u00e7ando com 5 ou 6.';
+        if (t(x.tpNF) === '0' && !['1', '2'].includes(d)) return pre + 'nota de entrada pede CFOP come\u00e7ando com 1 ou 2.';
+        if (t(x.idDest) === '1' && !['1', '5'].includes(d)) return pre + 'opera\u00e7\u00e3o dentro do estado pede CFOP interno (1xxx ou 5xxx); o CFOP ' + c + ' \u00e9 interestadual.';
+        if (t(x.idDest) === '2' && !['2', '6'].includes(d)) return pre + 'opera\u00e7\u00e3o interestadual pede CFOP interestadual (2xxx ou 6xxx); o CFOP ' + c + ' \u00e9 interno.';
+        return '';
+    }
+
+    // Operacao de calculo (idDest, indFinal, indIEDest, tpNF) a partir do op da nota: UNICA derivacao, usada pelo NotaPedidoCore (calculo dos itens)
+    // e pelo NfeXmlCore (cabecalho e guarda). e: { ufEmit, ufDest, ie }.
+    function paraCalculo(opEntrada, e) {
+        const op = normalizar(opEntrada), x = e || {};
+        return nc().operacao({ ufEmit: x.ufEmit, ufDest: x.ufDest, ie: x.ie, indFinal: op.indFinal, indIEDest: op.indIEDest, tpNF: op.tpNF });
+    }
+
+    // "a NF-e do pedido" (venda, finalidade 1): nota do registro sem finalidade (NFS-e, notas antigas) conta como venda
+    const ehVenda = n => !n || !n.finalidade || String(n.finalidade) === '1';
+
+    // soma de "Total das autorizadas": devolucao (tpNF 0) sai; venda, complementar e ajuste (tpNF 1) entram
+    const contaNoTotal = n => !n || String(n.tp_nf) !== '0';
+
+    const api = { contaNoTotal, ehVenda, paraCalculo, chaveValida, validarNfref, validarCfop, padrao, padraoDeOrigem, normalizar, indIEDestPermitidos, indIEDestPadrao, validar, FINALIDADES_GERADAS, PRES_COM_INTERMED };
+    if (typeof module !== 'undefined' && module.exports) module.exports = api;
+    raiz.NotaOperacaoCore = api;
+})(typeof window !== 'undefined' ? window : globalThis);

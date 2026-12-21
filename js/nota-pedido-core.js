@@ -8,6 +8,7 @@
     const FE = typeof require === 'function' ? require('./fiscal-empresa-core.js') : raiz.FiscalEmpresaCore;
     // calculo unico da NF-e (js/nfe-calculo-core.js); resolvido na hora do uso
     const XC = () => (typeof require === 'function' ? require('./nfe-xml-core.js') : raiz.NfeXmlCore);
+    const NO = () => (typeof require === 'function' ? require('./nota-operacao-core.js') : raiz.NotaOperacaoCore);
     const NC = () => (typeof require === 'function' ? require('./nfe-calculo-core.js') : raiz.NfeCalculoCore);
 
     const t = v => String(v == null ? '' : v).trim();
@@ -23,6 +24,11 @@
         if (!tab) tab = raiz.TabelasFiscais && raiz.TabelasFiscais.uf;
         return ((tab && tab.itens) || []).map(i => i.codigo);
     })();
+    // tabela oficial do CFOP (js/tabelas-fiscais/cfop.js): no Node por require, no navegador pela pagina
+    const tabelaCfop = () => {
+        if (typeof require === 'function') { try { return require('./tabelas-fiscais/cfop.js'); } catch (e) { /* cai no global */ } }
+        return (raiz.TabelasFiscais && raiz.TabelasFiscais.cfop) || { itens: [] };
+    };
     const MSG_VALORES = 'Os valores do pedido não fecham com as peças, a mão de obra e o desconto; salve o pedido de novo.';
 
     function cpfValido(d) {
@@ -221,9 +227,12 @@
         const add = m => { if (!bloq.includes(m)) bloq.push(m); };
         divisao.erros.forEach(add);
 
-        const grupos = agrupar(divisao.linhas);
+        // arg.devolucao (resultado de NotaPedidoCore.devolucao): as linhas da nota sao as escolhidas da original, ja com quantidade, valor e desconto proprios
+        const atuais = chaveiar(agrupar(divisao.linhas));
+        const grupos = arg.devolucao && Array.isArray(arg.devolucao.linhas) ? arg.devolucao.linhas : atuais;
+        const erros = [];
         if (!grupos.length) {
-            return { divisao, linhas: [], totais: totaisDe([]), operacao: null, bloqueios: bloq };
+            return { divisao, linhas: [], totais: totaisDe([]), operacao: null, bloqueios: bloq, erros };
         }
 
         FE.validarDados(dados).filter(m => m !== 'Escolha o regime tributário.').forEach(m => add('Dados fiscais: ' + m));
@@ -232,7 +241,9 @@
 
         const ufEmp = t(dados.uf).toUpperCase();
         const ufDest = t(dest.uf).toUpperCase();
-        const operacao = NC().operacao({ ufEmit: ufEmp, ufDest, ie: dest.ie });
+        // arg.operacao (op normalizado da nota): a mesma derivacao do NfeXmlCore (NotaOperacaoCore.paraCalculo); sem ele, a venda de sempre
+        const operacao = arg.operacao && typeof arg.operacao === 'object' ? NO().paraCalculo(arg.operacao, { ufEmit: ufEmp, ufDest, ie: dest.ie })
+            : NC().operacao({ ufEmit: ufEmp, ufDest, ie: dest.ie });
         const temRegime = !!PF.tabelaIcms(regime);
         // UF do emitente ou do destinatario ausente: ja ha a mensagem da UF; nao calcula DIFAL (nem pede o DIFAL de uma UF vazia)
         const opCalc = COD_UF.includes(ufEmp) && COD_UF.includes(ufDest) ? operacao : Object.assign({}, operacao, { idDest: '1' });
@@ -241,6 +252,9 @@
         const aliqIbs = t(regime) === 'normal' && !FE.validarNfe(nfeEmp, regime).some(m => /alíquota/.test(m))
             ? { p_ibs_uf: nfeEmp.trib.p_ibs_uf, p_ibs_mun: nfeEmp.trib.p_ibs_mun, p_cbs: nfeEmp.trib.p_cbs } : undefined;
         const dataNota = /^\d{4}-\d{2}-\d{2}$/.test(t(arg.data)) ? t(arg.data) : hojeLocal();
+        const opNota = arg.operacao && typeof arg.operacao === 'object' ? NO().normalizar(arg.operacao) : null;
+        const cfops = arg.cfops && typeof arg.cfops === 'object' ? arg.cfops : {};
+        const tabCfop = opNota ? tabelaCfop() : null;
         const vistos = new Set();
         const linhas = grupos.map(l => {
             const produto = l.produto_id ? itemFiscal(estado, l.produto_id) : null;
@@ -276,7 +290,10 @@
                     add('Produto fiscal "' + nome + '": ' + e.mensagem);
                 });
             }
-            const cfop = !produto || !ufDest ? '' : (ufDest === ufEmp ? t(produto.cfop_interno) : t(produto.cfop_externo));
+            // CFOP escolhido (cfops[chave]) vale mais que o do produto; so a venda (finalidade 1) sugere o do produto, devolucao/complementar/ajuste nao sugerem nada
+            const sugere = !opNota || opNota.finNFe === '1';
+            const cfop = Object.prototype.hasOwnProperty.call(cfops, l.chave) ? t(cfops[l.chave])
+                : (!sugere || !produto || !ufDest ? '' : (ufDest === ufEmp ? t(produto.cfop_interno) : t(produto.cfop_externo)));
             return Object.assign({}, l, {
                 produto, cfop, calculo, bloco: calculo ? calculo.bloco : null, origemBloco: calculo ? calculo.origemBloco : null,
                 tributos: calculo ? resumoDe(calculo) : tributos(l, null, regime)
@@ -297,8 +314,132 @@
         if (!/^\d{7}$/.test(soDig(dest.ibge))) add('Destinatário: informe o código IBGE do município (7 dígitos).');
 
         if (operacao.indIEDest === null) add('Destinatário: inscrição estadual inválida.');
+        // erros do nucleo da operacao (indIEDest, finalidade, referencias, CFOP por item): so com operacao; a tela mostra junto com os bloqueios
+        if (opNota) {
+            const adE = m => { if (!erros.includes(m)) erros.push(m); };
+            NO().validar(opNota, { ie: dest.ie }).forEach(adE);
+            NO().validarNfref(opNota.nfref, {}).forEach(adE);
+            linhas.forEach((l, i) => { const e = NO().validarCfop({ item: l.nItem || i + 1, cfop: l.cfop, tabela: tabCfop, data: dataNota, tpNF: opNota.tpNF, idDest: COD_UF.includes(ufEmp) && COD_UF.includes(ufDest) ? opCalc.idDest : '' }); if (e) adE(e); });
+        }
         const totais = totaisDe(linhas);
-        return { divisao, linhas, totais, operacao, bloqueios: bloq };
+        return { divisao, linhas, totais, operacao: opCalc, bloqueios: bloq, erros };   // opCalc: a operacao realmente usada no calculo
+    }
+
+    // chave estavel da linha: posicao no agrupamento + produto (a mesma na tela, no CFOP escolhido e na devolucao)
+    function chaveiar(grupos) { return grupos.map((l, i) => Object.assign({}, l, { chave: i + ':' + (l.produto_id || '') })); }
+
+    // ---------- devolucao / complementar / ajuste (a partir de uma NF-e autorizada do pedido) ----------
+    const decXml = s => String(s == null ? '' : s).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
+    const tagXml = (x, n) => { const m = new RegExp('<' + n + '(?:\\s[^>]*)?>([\\s\\S]*?)</' + n + '>').exec(x || ''); return m ? decXml(m[1]).trim() : ''; };
+    const blocoXml = (x, n) => { const m = new RegExp('<' + n + '(?:\\s[^>]*)?>([\\s\\S]*?)</' + n + '>').exec(x || ''); return m ? m[1] : ''; };
+    const dets = x => { const r = []; const re = /<det\s[^>]*>([\s\S]*?)<\/det>/g; let m; while ((m = re.exec(x || ''))) r.push(m[1]); return r; };
+    const centDe = s => { const m = /^(\d+)(?:\.(\d+))?$/.exec(t(s)); return m ? Number(m[1]) * 100 + Math.round(Number(('0.' + (m[2] || '0'))) * 100 + 1e-9) : 0; };
+    const num4 = v => Math.round(Number(String(v == null ? '' : v).replace(',', '.')) * 1e4 + 1e-6);   // quantidade em decimos de milesimo
+    const fmtQ = n4 => String(n4 / 1e4).replace('.', ',');
+    const meioParaCima = (a, b) => (b > 0n ? Number((2n * a + b) / (2n * b)) : 0);   // a / b arredondado (a, b >= 0)
+    // vUnCom (ate 10 casas) x quantidade (4 casas) -> centavos, meio-para-cima
+    function valorDe(vUn, q4) {
+        const m = /^(\d+)(?:\.(\d+))?$/.exec(t(vUn));
+        if (!m) return 0;
+        const u = BigInt(m[1] + (m[2] || '').padEnd(10, '0').slice(0, 10));
+        return meioParaCima(u * BigInt(q4) * 100n, 10n ** 14n);
+    }
+    const itensDaNota = xml => dets(xml).map((d, i) => {
+        const p = blocoXml(d, 'prod');
+        return { nItem: i + 1, cProd: tagXml(p, 'cProd'), xProd: tagXml(p, 'xProd'), qCom: tagXml(p, 'qCom'), vUnCom: tagXml(p, 'vUnCom'),
+            vProd: centDe(tagXml(p, 'vProd')), vDesc: centDe(tagXml(p, 'vDesc')), q4: num4(tagXml(p, 'qCom')) };
+    });
+    function destinoDe(xml) {
+        const d = blocoXml(xml, 'dest'), e = blocoXml(d, 'enderDest');
+        const indIEDest = tagXml(d, 'indIEDest');
+        return { nome: tagXml(d, 'xNome'), doc: tagXml(d, 'CNPJ') || tagXml(d, 'CPF'), ie: tagXml(d, 'IE') || (indIEDest === '2' ? 'ISENTO' : ''), indIEDest,
+            email: tagXml(d, 'email'), cep: tagXml(e, 'CEP'), rua: tagXml(e, 'xLgr'), numero: tagXml(e, 'nro'), complemento: tagXml(e, 'xCpl'),
+            bairro: tagXml(e, 'xBairro'), cidade: tagXml(e, 'xMun'), uf: tagXml(e, 'UF'), ibge: tagXml(e, 'cMun') };
+    }
+
+    // arg: { pedido, empresa? (produtos fiscais, para a chave das linhas), original: { xml_nfe, tentativa }, tentativas (do pedido), selecao: { [chave]: { quantidade, valor?, v_ipi_devol?, p_devol? } }, finNFe: '2'|'3'|'4' }
+    // v_ipi_devol e valor (complementar/ajuste) em centavos. -> { ok, erros, linhas, destinatario, ide, jaDevolvido, itens }
+    function devolucao(arg) {
+        arg = arg || {};
+        const fin = t(arg.finNFe) || '4';
+        const nome = fin === '4' ? 'Devolução' : fin === '2' ? 'Complementar' : 'Ajuste';
+        const orig = arg.original || {};
+        const xml = t(orig.xml_nfe);
+        const chaveOrig = t(orig.tentativa && orig.tentativa.id);
+        const vazio = (erros) => ({ ok: false, erros, linhas: [], destinatario: null, ide: null, jaDevolvido: {}, itens: [] });
+        if (!xml) return vazio([nome + ': a NF-e original não guardou o arquivo XML; peça ao contador para emitir pela nota avulsa.']);
+        const ideX = blocoXml(xml, 'ide');
+        const ide = { indFinal: tagXml(ideX, 'indFinal'), tpNF: tagXml(ideX, 'tpNF'), idDest: tagXml(ideX, 'idDest'), nNF: tagXml(ideX, 'nNF'), serie: tagXml(ideX, 'serie'), finNFe: tagXml(ideX, 'finNFe') };
+        const destinatario = destinoDe(xml);
+        const num = ide.nNF || t(orig.tentativa && orig.tentativa.numero);
+        const itens = itensDaNota(xml);
+        const ped = arg.pedido || {};
+        const estado = PF.normalizarEstado(arg.empresa && arg.empresa.produtos_fiscais);
+        const atuais = chaveiar(agrupar(dividir(ped, estado).linhas));
+        const bate = atuais.length === itens.length && itens.every((it, i) => num4(atuais[i].quantidade) === it.q4 && atuais[i].valor === it.vProd);
+        if (!bate) return vazio([nome + ': o pedido mudou depois da NF-e nº ' + num + '; não dá para conferir os itens. Peça ao contador para emitir pela nota avulsa.']);
+
+        // ja devolvido: devolucoes autorizadas (nao canceladas) desta original, lidas do XML delas. Cada linha da devolucao guarda o numero do item
+        // da original (tt.itens_ref, na ordem dos det); tentativa antiga sem isso casa por produto e descricao (sem o valor unitario) no primeiro item com saldo.
+        const jaDevolvido = {};
+        atuais.forEach(a => { jaDevolvido[a.chave] = 0; });
+        const soma4 = {}, somaD = {};
+        if (fin === '4') {
+            (Array.isArray(arg.tentativas) ? arg.tentativas : []).forEach(tt => {
+                if (!tt || tt.status !== 'autorizada' || tt.escopo !== '4:' + chaveOrig) return;
+                const dts = itensDaNota(t(tt.xml_nfe));
+                const refs = Array.isArray(tt.itens_ref) && tt.itens_ref.length === dts.length ? tt.itens_ref : null;
+                dts.forEach((it, k) => {
+                    let i = refs ? itens.findIndex(o => o.nItem === Number(refs[k])) : -1;
+                    if (i < 0 && !refs) {
+                        const cand = itens.map((o, j) => j).filter(j => itens[j].cProd === it.cProd && itens[j].xProd === it.xProd);
+                        i = cand.find(j => itens[j].q4 - (soma4[j] || 0) > 0);
+                        if (i === undefined) i = cand.length ? cand[0] : -1;
+                    }
+                    if (i >= 0) { soma4[i] = (soma4[i] || 0) + it.q4; somaD[i] = (somaD[i] || 0) + it.vDesc; }
+                });
+            });
+            atuais.forEach((a, i) => { jaDevolvido[a.chave] = (soma4[i] || 0) / 1e4; });
+        }
+
+        const erros = [];
+        const sel = arg.selecao && typeof arg.selecao === 'object' ? arg.selecao : {};
+        const linhas = [];
+        atuais.forEach((a, i) => {
+            if (!Object.prototype.hasOwnProperty.call(sel, a.chave) || !sel[a.chave]) return;
+            const s = sel[a.chave], it = itens[i], n = i + 1, pre = 'Item ' + n + ': ';
+            const q4 = num4(s.quantidade);
+            let valor, desconto = 0;
+            if (!(q4 > 0)) { erros.push(pre + (fin === '4' ? 'informe a quantidade a devolver (maior que zero).' : 'informe a quantidade (maior que zero).')); return; }
+            if (fin === '4') {
+                const resta4 = it.q4 - (soma4[i] || 0);
+                if (q4 > resta4) { erros.push(pre + 'a quantidade devolvida (' + fmtQ(q4) + ') passa do que ainda pode ser devolvido (' + fmtQ(Math.max(0, resta4)) + ').'); return; }
+                valor = q4 === it.q4 ? it.vProd : valorDe(it.vUnCom, q4);
+                // desconto proporcional; a soma de todas as devolucoes nunca passa do desconto do item, e a que fecha o item leva o que sobrou
+                const saldoD = Math.max(0, it.vDesc - (somaD[i] || 0));
+                desconto = q4 === resta4 ? Math.min(saldoD, valor) : Math.min(saldoD, valor, meioParaCima(BigInt(it.vDesc) * BigInt(q4), BigInt(it.q4)));
+            } else {
+                valor = Number(s.valor);
+                if (!Number.isInteger(valor) || valor <= 0) { erros.push(pre + 'informe o valor (maior que zero).'); return; }
+            }
+            const pDig = Number.isFinite(Number(s.p_devol)) && t(s.p_devol) !== '' ? t(s.p_devol) : null;
+            const h = meioParaCima(BigInt(q4) * 10000n, BigInt(it.q4));   // percentual em centesimos
+            const pSug = Math.floor(h / 100) + '.' + String(h % 100).padStart(2, '0');
+            const l = Object.assign({}, a, { nItem: n, quantidade: q4 / 1e4, valor, desconto, p_devol: pDig !== null ? pDig : pSug });
+            const ipi = s.v_ipi_devol;
+            if (ipi !== undefined && ipi !== null && ipi !== '') {
+                if (fin !== '4') { erros.push(pre + 'o IPI devolvido só vale em nota de devolução.'); return; }
+                const p = Number(String(l.p_devol).replace(',', '.'));
+                if (!Number.isFinite(p) || p < 0.01 || p > 100) { erros.push(pre + 'o percentual devolvido deve ficar entre 0,01 e 100.'); return; }
+                if (!Number.isInteger(Number(ipi)) || Number(ipi) < 0) { erros.push(pre + 'o IPI devolvido deve ser um valor em reais, zero ou maior.'); return; }
+                l.devolucao = { pDevol: String(l.p_devol), vIPIDevol: Number(ipi) };
+            }
+            linhas.push(l);
+        });
+        if (!Object.keys(sel).some(k => sel[k] && atuais.some(a => a.chave === k))) erros.unshift(nome + ': escolha pelo menos um item.');
+        if (fin === '4' && ide.idDest === '2' && ide.indFinal === '1' && destinatario.indIEDest === '9') erros.push('Devolução interestadual a consumidor final: o DIFAL da devolução ainda não é gerado pelo sistema; fale com o contador.');
+        const itensTela = atuais.map((a, i) => ({ chave: a.chave, nItem: i + 1, descricao: a.descricao, quantidade: itens[i].q4 / 1e4, valor: itens[i].vProd, desconto: itens[i].vDesc, restante: (itens[i].q4 - (soma4[i] || 0)) / 1e4 }));
+        return { ok: erros.length === 0, erros, linhas, destinatario, ide, jaDevolvido, itens: itensTela };
     }
 
     // ---------- NFS-e ----------
@@ -313,7 +454,7 @@
         return linhas.filter(Boolean).join('\n');
     }
 
-    const api = { dataDaNota, emiteNfe, dividir, agrupar, tributos, montar, discriminacaoServico, repartir };
+    const api = { dataDaNota, emiteNfe, dividir, agrupar, tributos, montar, devolucao, discriminacaoServico, repartir };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     raiz.NotaPedidoCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -2,7 +2,7 @@
 (function (raiz, dados) {
     if (typeof module === 'object' && module.exports) module.exports = dados;
     else { raiz.TabelasFiscais = raiz.TabelasFiscais || {}; raiz.TabelasFiscais['csosn'] = dados; }
-})(typeof self !== 'undefined' ? self : this, {"meta":{"titulo":"CSOSN","fonte":"Esquema oficial da NF-e (pacote do leiaute em servidor/schemas/nfe)","url":"https://www.nfe.fazenda.gov.br/portal/listaConteudo.aspx?tipoConteudo=BMPFMBoln3w=","ato_ou_versao":"Pacote PL_010i v1.02 (NT 2025.002 v1.60 + NT 2026.011 v1.00, publicado em 07/12/2026)","vigente_em":"","nome":"csosn","gerado_em":"2026-12-20","total":10},"itens":[
+})(typeof self !== 'undefined' ? self : this, {"meta":{"titulo":"CSOSN","fonte":"Esquema oficial da NF-e (pacote do leiaute em servidor/schemas/nfe)","url":"https://www.nfe.fazenda.gov.br/portal/listaConteudo.aspx?tipoConteudo=BMPFMBoln3w=","ato_ou_versao":"Pacote PL_010i v1.02 (NT 2025.002 v1.60 + NT 2026.011 v1.00, publicado em 07/12/2026)","vigente_em":"","nome":"csosn","gerado_em":"2026-12-21","total":10},"itens":[
 {"codigo":"101","descricao":"Tributada pelo Simples Nacional com permissão de crédito. (v.2.0)","grupos":["ICMSSN101"]},
 {"codigo":"102","descricao":"Tributada pelo Simples Nacional sem permissão de crédito","grupos":["ICMSSN102"]},
 {"codigo":"103","descricao":"Isenção do ICMS no Simples Nacional para faixa de receita bruta","grupos":["ICMSSN102"]},

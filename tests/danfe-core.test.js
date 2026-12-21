@@ -35,11 +35,11 @@ const PEDIDO = { id: 7, valor: 4500, maoObra: 600, desconto_valor: 500, ambiente
 const DH = new Date('2026-12-17T13:00:00Z');
 
 // nfeProc fictício: NFe montada pelo sistema (+ assinatura de enfeite) + protNFe
-function proc(regime, item, { tpAmb = '2', cStat = '100', semProt = false } = {}) {
+function proc(regime, item, { tpAmb = '2', cStat = '100', semProt = false, operacao } = {}) {
     const emp = empresa(regime, item);
     const montagem = N.montar({ pedido: PEDIDO, empresa: emp, destinatario: DEST });
     const r = X.montar({ montagem, destinatario: DEST, pedidoId: 7, empresa: emp, numero: 12, serie: 1, cnf: '40123456', dhEmi: DH,
-        ambiente: tpAmb === '1' ? 'producao' : 'homologacao', pagamento: { tPag: '01' }, frete: { modFrete: '9' }, versao: '1.0.0' });
+        ambiente: tpAmb === '1' ? 'producao' : 'homologacao', pagamento: { tPag: '01' }, frete: { modFrete: '9' }, versao: '1.0.0', operacao });
     assert.ok(r.ok, JSON.stringify(r.erros));
     const sig = '<Signature xmlns="http://www.w3.org/2000/09/xmldsig#"><SignedInfo><Reference URI="#NFe' + r.chave + '"/></SignedInfo><SignatureValue>AAAA</SignatureValue></Signature>';
     const nfe = r.xml.replace('</infNFe></NFe>', '</infNFe>' + sig + '</NFe>');
@@ -375,4 +375,40 @@ test('lerNfeProc: item de ICMS60 imprime vBC e vICMS vazios; CSOSN 101 continua 
     assert.strictEqual(it.vICMS, '');
     const sn = xml.replace(/<ICMS00>[\s\S]*?<\/ICMS00>/, '<ICMSSN101><orig>0</orig><CSOSN>101</CSOSN><pCredSN>1.0000</pCredSN><vCredICMSSN>0.10</vCredICMSSN></ICMSSN101>');
     assert.strictEqual(D.lerNfeProc(sn).itens[0].cst, '0101');
+});
+
+// ---------- NF-e 3a: notas referenciadas nas informações complementares ----------
+test('refs: NF-e referenciada aparece nas informações complementares', () => {
+    const chave = X.chave({ cUF: '35', aamm: '2612', cnpj: '11222333000181', mod: '55', serie: 1, nNF: 123, tpEmis: 1, cNF: '12345678' });
+    const op = { finNFe: '2', tpNF: '1', natOp: 'Complemento de venda', indFinal: '1', indPres: '0', indIEDest: '9', nfref: [{ tipo: 'refNFe', chave }] };
+    const { xml } = proc('simples', base(), { operacao: op });
+    const d = D.lerNfeProc(xml);
+    assert.strictEqual(d.finNFe, '2');
+    assert.strictEqual(d.tpNF, '1');
+    assert.deepStrictEqual(d.refs, ['NF-e referenciada: ' + chave]);
+    assert.strictEqual(d.infCpl, 'Pedido #7');
+    assert.ok(D.danfeHtml(xml).includes('Pedido #7 | NF-e referenciada: ' + chave));
+});
+
+test('refs: as seis opções viram uma linha cada', () => {
+    const chv = (mod, nNF, cNF) => X.chave({ cUF: '35', aamm: '2612', cnpj: '11222333000181', mod, serie: 1, nNF, tpEmis: 1, cNF });
+    const nfref = [{ tipo: 'refNFe', chave: chv('55', 123, '12345678') }, { tipo: 'refNFeSig', chave: chv('55', 2, '00000000') },
+        { tipo: 'refNF', cUF: '35', aamm: '2611', cnpj: '11222333000181', mod: '01', serie: '1', nNF: '55' },
+        { tipo: 'refNFP', cUF: '35', aamm: '2611', cpf: '52998224725', ie: 'ISENTO', mod: '04', serie: '0', nNF: '9' },
+        { tipo: 'refCTe', chave: chv('57', 9, '87654321') }, { tipo: 'refECF', mod: '2D', nECF: '3', nCOO: '1234' }];
+    const { xml } = proc('simples', base(), { operacao: { finNFe: '1', tpNF: '1', natOp: 'Venda', indFinal: '1', indPres: '1', indIEDest: '9', nfref } });
+    const refs = D.lerNfeProc(xml).refs;
+    assert.strictEqual(refs.length, 6);
+    assert.ok(refs[0].startsWith('NF-e referenciada: 3526'));
+    assert.strictEqual(refs[2], 'NF referenciada: modelo 01, série 1, número 55 (2611)');
+    assert.strictEqual(refs[3], 'NF de produtor referenciada: modelo 04, série 0, número 9 (2611)');
+    assert.ok(refs[4].startsWith('CT-e referenciado: 3526'));
+    assert.strictEqual(refs[5], 'Cupom fiscal referenciado: ECF 3, COO 1234');
+});
+
+test('sem NFref nada muda', () => {
+    const d = D.lerNfeProc(proc('simples', base()).xml);
+    assert.deepStrictEqual(d.refs, []);
+    assert.strictEqual(d.finNFe, '1');
+    assert.strictEqual(d.infCpl, 'Pedido #7');
 });

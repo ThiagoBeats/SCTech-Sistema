@@ -236,8 +236,8 @@ test('DIFAL: base única e dupla, FCP', () => {
 });
 
 test('operacao, exigeDifal e escolherBloco', () => {
-    assert.deepStrictEqual(C.operacao({ ufEmit: 'SP', ufDest: 'SP', ie: '' }), { idDest: '1', indFinal: '1', indIEDest: '9' });
-    assert.deepStrictEqual(C.operacao({ ufEmit: 'SP', ufDest: 'RJ', ie: 'ISENTO' }), { idDest: '2', indFinal: '1', indIEDest: '2' });
+    assert.deepStrictEqual(C.operacao({ ufEmit: 'SP', ufDest: 'SP', ie: '' }), { idDest: '1', indFinal: '1', indIEDest: '9', tpNF: '1' });
+    assert.deepStrictEqual(C.operacao({ ufEmit: 'SP', ufDest: 'RJ', ie: 'ISENTO' }), { idDest: '2', indFinal: '1', indIEDest: '2', tpNF: '1' });
     assert.deepStrictEqual(C.operacao({ ufEmit: 'SP', ufDest: 'RJ', ie: 'Isento' }).indIEDest, '2');
     assert.strictEqual(C.operacao({ ufEmit: 'SP', ufDest: 'RJ', ie: '123.456' }).indIEDest, '1');
     assert.strictEqual(C.exigeDifal({ idDest: '2', indFinal: '1', indIEDest: '9' }), true);
@@ -604,4 +604,37 @@ test('ibscbs: calcularItem sem aliqIbs não calcula; com aliqIbs e totais somam'
     assert.strictEqual(t.ibscbs.vIBS, 140);
     assert.strictEqual(t.ibscbs.vCBS, 1260);
     assert.strictEqual(C.totais([{ valor: 100000, calculo: mk({ cst: '000', cclasstrib: '000001' }, undefined) }]).ibscbs.vIBS, 0);
+});
+
+test('operacao: sem campos novos é igual a hoje', () => {
+    assert.deepStrictEqual(C.operacao({ ufEmit: 'SP', ufDest: 'RJ', ie: '' }), { idDest: '2', indFinal: '1', indIEDest: '9', tpNF: '1' });
+    assert.strictEqual(C.exigeDifal(C.operacao({ ufEmit: 'SP', ufDest: 'RJ', ie: '' })), true);
+    assert.strictEqual(C.exigeDifal({ idDest: '2', indFinal: '1', indIEDest: '9' }), true);   // tpNF ausente conta como saída
+});
+
+test('operacao: indFinal 0 desliga o DIFAL', () => {
+    const op = C.operacao({ ufEmit: 'SP', ufDest: 'RJ', ie: '', indFinal: '0' });
+    assert.strictEqual(op.indFinal, '0');
+    assert.strictEqual(C.exigeDifal(op), false);
+    const r = item(prodItem(), { op, ufDest: 'RJ' });
+    assert.strictEqual(r.ufdest, null);
+    assert.strictEqual(r.somas.vICMSUFDest, 0);
+});
+
+test('operacao: tpNF 0 desliga o DIFAL', () => {
+    const op = C.operacao({ ufEmit: 'SP', ufDest: 'RJ', ie: '', tpNF: '0' });
+    assert.strictEqual(op.tpNF, '0');
+    assert.strictEqual(C.exigeDifal(op), false);
+});
+
+test('operacao: indIEDest escolhido vale; IE inválida continua null', () => {
+    assert.strictEqual(C.operacao({ ufEmit: 'SP', ufDest: 'RJ', ie: '', indIEDest: '2' }).indIEDest, '2');
+    assert.strictEqual(C.operacao({ ufEmit: 'SP', ufDest: 'RJ', ie: 'abc', indIEDest: '2' }).indIEDest, null);
+});
+
+test('totais: soma vIPIDevol dos itens', () => {
+    const calculo = { somas: {} };
+    const t = C.totais([{ valor: 10000, calculo, vIPIDevol: 1000 }, { valor: 5000, calculo, vIPIDevol: 250 }]);
+    assert.strictEqual(t.vIPIDevol, 1250);
+    assert.strictEqual(t.vNF, 15000 + 1250);
 });

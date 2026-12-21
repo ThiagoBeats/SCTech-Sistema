@@ -3124,6 +3124,35 @@ Configuração Fiscal (aba "🧾 Configuração Fiscal" de Configurar Empresa, a
   - "Dados da Empresa" não tem mais Regime Tributário, % de imposto estimado nem Tipo de nota mais usado:
     o % estimado do Resultado financeiro passa a vir daqui (tributos aproximados)
 
+Operação da nota da NF-e (parte 3a) — janela "Emitir nota fiscal" do pedido:
+  - Bloco "Operação" por nota: natureza da operação, finalidade (finNFe), tipo (entrada/saída, tpNF), consumidor final (indFinal),
+    presença (indPres), indicador da IE do destinatário (indIEDest), data/hora de saída (opcional, fuso -03:00 como a emissão),
+    intermediador (indIntermed; CNPJ e identificador quando houver) e a lista de notas referenciadas (NFref). A configuração da
+    empresa (natureza e presença) vale só como padrão da venda; o indFinal e o indIEDest escolhidos alimentam o cálculo (DIFAL)
+  - CFOP por item: o do produto aparece como sugestão e pode ser trocado; vale a tabela oficial (existência e vigência) e a
+    coerência com a operação (saída 5/6, entrada 1/2, dentro ou fora do estado). CFOP 3xxx e 7xxx: "ainda não é gerado"
+  - Notas referenciadas (NFref), as seis opções do leiaute: NF-e, NF-e sem sigilo, NF modelo 1/1A ou 2, NF de produtor, CT-e e cupom
+    fiscal (ECF), cada uma com a validação exata do campo (chave de 44 caracteres com dígito verificador, UF, mês, modelo etc.)
+  - Devolução, complementar e ajuste: ações na lista "Situação da NF-e do pedido", só sobre a NF-e de venda autorizada. A nota
+    original nunca é alterada: a ação gera outra NF-e. Natureza da operação, presença e CFOP começam vazios (nada é presumido);
+    o destinatário é o da original, somente leitura; a nota original entra como referência travada
+    * Devolução (finNFe 4): escolhe os itens e as quantidades; o limite é a quantidade original menos o que já foi devolvido por
+      devoluções autorizadas e não canceladas. Cada devolução guarda itens_ref (o número do item da original de cada linha), que
+      ajuda a calcular o que ainda pode ser devolvido. O IPI devolvido (impostoDevol) só sai quando o usuário o preenche
+      (pDevol sugerido pela proporção e editável; vIPIDevol nunca é calculado pelo sistema)
+    * Complementar (finNFe 2) e ajuste (finNFe 3): itens, quantidades e valores digitados pelo usuário
+    * Com tpNF 0 o DIFAL não é gerado; se a operação o exigiria, a tela bloqueia e manda falar com o contador
+  - Cada tentativa de envio tem um escopo: "venda" ou "<finNFe>:<chave da original>". Venda, devolução, complementar e ajuste têm
+    cada um a sua fila de regras (a devolução autorizada não vale como "a venda já autorizada"). A numeração e a reserva antes do
+    envio não mudam; cancelamento e carta de correção funcionam em qualquer uma das notas (por chave); a inutilização é por faixa de
+    números, não por nota, e a faixa considera os números usados por todas as notas, de qualquer escopo
+  - Lista de situações: cada tentativa mostra "Venda", "Devolução da NF-e nº N", "Complementar da NF-e nº N" ou "Ajuste da NF-e nº N"
+  - Registro em Financeiro > Notas fiscais: guarda finalidade, tipo (tp_nf) e a chave referenciada. "A nota do pedido" é só a venda
+    (finalidade 1). O "Total das autorizadas" e a contagem de notas ao lado não incluem as devoluções; complementar e ajuste entram
+  - DANFE: imprime as notas referenciadas em "Informações complementares", lendo o XML; o XML em si não ganha texto
+  - Nota sem pedido (avulsa) fica fora por decisão do dono, por enquanto. Exterior (3b), reforma tributária (3c), frete e pagamento
+    (parte 4) e regras cruzadas (parte 5) ficam para as próximas partes
+
 Emitir NFS-e no pedido (entrega 2; o envio à Receita vem na entrega 3):
   - Menu ⋮ do pedido (Pedidos, Painel inicial, Painel de Produção) > "🧾 Notas fiscais" abre a janela "Emitir NFS-e — Pedido #N"
     (continua só para pedido fora de Orçamento ou com nota registrada)

@@ -64,11 +64,16 @@
         return Array.isArray(ped && ped.nfe_tentativas) ? ped.nfe_tentativas.filter(t => t && typeof t === 'object' && t.id) : [];
     }
 
-    // ctx: { serie:'1', ambiente:'homologacao', agora:ms, tpEmis:1|6|7 }
+    // Escopo da tentativa: 'venda' (a NF-e do pedido, finalidade 1) ou '<finNFe>:<chave da original>' (devolucao, complementar, ajuste).
+    // Cada escopo tem a sua propria fila de regras: uma devolucao autorizada nao e "a venda ja autorizada", nem o contrario.
+    function escopoDe(t) { return t && typeof t.escopo === 'string' && t.escopo ? t.escopo : 'venda'; }
+
+    // ctx: { serie:'1', ambiente:'homologacao', agora:ms, tpEmis:1|6|7, escopo?:'venda' (padrao) | '<finNFe>:<chave>' }
     function decidir(ped, ctx) {
         ctx = ctx || {};
         const agora = Number.isFinite(ctx.agora) ? ctx.agora : Date.now();
-        const lista = tentativas(ped);
+        const escopo = ctx.escopo || 'venda';
+        const lista = tentativas(ped).filter(t => escopoDe(t) === escopo);
         for (const t of lista) {
             if (t.status === 'enviando') {
                 const i = idade(t, agora);
@@ -94,7 +99,7 @@
 
     // Grava (na memoria do pedido) que vai enviar: cria a tentativa ou reabre a existente (mesma chave) como 'enviando'.
     // NUNCA reabre autorizada/denegada/cancelada -> devolve null (nada muda).
-    // dados: { chave, numero, serie, cnf, ambiente, tpEmis? (1 normal | 6 SVC-AN | 7 SVC-RS) }
+    // dados: { chave, numero, serie, cnf, ambiente, tpEmis? (1 normal | 6 SVC-AN | 7 SVC-RS), escopo?, operacao?, ref_chave? }
     function iniciar(ped, dados, agora) {
         agora = Number.isFinite(agora) ? agora : Date.now();
         const id = dados.chave || dados.id;
@@ -107,9 +112,26 @@
             t = { id, numero: dados.numero, serie: String(dados.serie), cnf: dados.cnf, ambiente: dados.ambiente, tpEmis: Number(dados.tpEmis) || 1, status: 'enviando',
                 criada_em: iso(agora), atualizada_em: iso(agora), envios: 0, mensagem: '', cstat: '', xmotivo: '', protocolo: '', dh_recbto: '',
                 xml_proc: '', xml_assinado: '', erros_xsd: [], historico: [] };
+            if (dados.escopo && dados.escopo !== 'venda') t.escopo = String(dados.escopo);
+            if (dados.operacao && typeof dados.operacao === 'object') {
+                t.operacao = JSON.parse(JSON.stringify(dados.operacao));
+                if (t.operacao.finNFe) t.finalidade = String(t.operacao.finNFe);
+                if (t.operacao.tpNF !== undefined && t.operacao.tpNF !== '') t.tp_nf = String(t.operacao.tpNF);
+            }
+            if (dados.ref_chave) t.ref_chave = String(dados.ref_chave);
+            if (Array.isArray(dados.itens_ref)) t.itens_ref = dados.itens_ref.map(Number);   // devolucao: numero do item da original de cada linha (na ordem dos det)
             ped.nfe_tentativas.push(t);
         }
         if (reabre) t.incerta = true;
+        if (existente) {   // reenvio da mesma chave: a operacao pode ter mudado na tela; o registro guarda a de agora
+            if (dados.operacao && typeof dados.operacao === 'object') {
+                t.operacao = JSON.parse(JSON.stringify(dados.operacao));
+                if (t.operacao.finNFe) t.finalidade = String(t.operacao.finNFe);
+                if (t.operacao.tpNF !== undefined && t.operacao.tpNF !== '') t.tp_nf = String(t.operacao.tpNF);
+            }
+            if (dados.ref_chave) t.ref_chave = String(dados.ref_chave);
+            if (Array.isArray(dados.itens_ref)) t.itens_ref = dados.itens_ref.map(Number);
+        }
         t.status = 'enviando'; t.atualizada_em = iso(agora); t.envios = (t.envios || 0) + 1; t.mensagem = ''; t.erros_xsd = [];
         return t;
     }
@@ -214,7 +236,7 @@
         return { ok: true };
     }
 
-    const api = { podeResolver, resolverManual, MSG_CONFLITO, MSG_AGUARDE_5, BLOQUEADAS, decidir, iniciar, aplicarRetorno, aplicarConsulta, jaIncerta, tentativas, ENVIANDO_RECENTE_MS, DESCONHECIDO_MIN_MS, FINAIS, MSG_AINDA_NAO, MSG_DENEGADA, MSG_DUPLICIDADE, MSG_SEM_RESPOSTA, MSG_CANCELADA, MSG_INCERTA_CONTINGENCIA, MSG_INCERTA_SVC, tpEmisDe };
+    const api = { podeResolver, resolverManual, MSG_CONFLITO, MSG_AGUARDE_5, BLOQUEADAS, decidir, escopoDe, iniciar, aplicarRetorno, aplicarConsulta, jaIncerta, tentativas, ENVIANDO_RECENTE_MS, DESCONHECIDO_MIN_MS, FINAIS, MSG_AINDA_NAO, MSG_DENEGADA, MSG_DUPLICIDADE, MSG_SEM_RESPOSTA, MSG_CANCELADA, MSG_INCERTA_CONTINGENCIA, MSG_INCERTA_SVC, tpEmisDe };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     if (raiz) raiz.NfeEnvioCore = api;
 })(typeof window !== 'undefined' ? window : null);

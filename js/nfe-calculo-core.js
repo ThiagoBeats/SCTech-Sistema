@@ -506,9 +506,13 @@
         else if (/^isento$/i.test(ie)) indIEDest = '2';
         else if (/\d/.test(ie)) indIEDest = '1';
         else indIEDest = null;
-        return { idDest: t(x.ufEmit) === t(x.ufDest) ? '1' : '2', indFinal: '1', indIEDest };
+        // campos novos (NF-e 3a): indFinal e indIEDest escolhidos na nota; sem eles vale o de hoje
+        const indFinal = ['0', '1'].includes(t(x.indFinal)) ? t(x.indFinal) : '1';
+        if (['1', '2', '9'].includes(t(x.indIEDest)) && indIEDest !== null) indIEDest = t(x.indIEDest);
+        return { idDest: t(x.ufEmit) === t(x.ufDest) ? '1' : '2', indFinal, indIEDest, tpNF: t(x.tpNF) === '0' ? '0' : '1' };
     }
-    const exigeDifal = op => !!op && op.idDest === '2' && op.indFinal === '1' && op.indIEDest === '9';
+    // DIFAL so em saida (tpNF 1; ausente conta como saida) interestadual a consumidor final nao contribuinte
+    const exigeDifal = op => !!op && op.idDest === '2' && op.indFinal === '1' && op.indIEDest === '9' && op.tpNF !== '0';
 
     // bloco de ICMS da operacao: interna usa `icms`; interestadual prefere a UF, depois `icms_inter`, depois `icms`
     function escolherBloco(produto, op, ufDest) {
@@ -749,7 +753,7 @@
     // ---------- totais da nota (ICMSTot) ----------
     // linhas: [{ valor, desconto, frete, seguro, outros, calculo }] (centavos); calculo: resultado de calcularItem sem erros.
     // vNF = vProd - vDesc - vICMSDesonDeduz + vST + vFCPST + vFrete + vSeg + vOutro + vII + vIPI + vIPIDevol + vPISSTsoma + vCOFINSSTsoma
-    // (vICMSDeson do total e a soma de todos os itens; o vICMSSTDeson nao entra). vII e vIPIDevol: o sistema nao gera esses grupos.
+    // (vICMSDeson do total e a soma de todos os itens; o vICMSSTDeson nao entra). vII: o sistema nao gera esse grupo; vIPIDevol vem de linha.vIPIDevol (devolucao).
     const MONO = { mono: ['qBCMono', 'vICMSMono'], reten: ['qBCMonoReten', 'vICMSMonoReten'], ret: ['qBCMonoRet', 'vICMSMonoRet'] };
     function totais(linhas) {
         const T = { vProd: 0, vDesc: 0, vFrete: 0, vSeg: 0, vOutro: 0, vII: 0, vIPIDevol: 0 };
@@ -760,6 +764,7 @@
         const n = x => (finito(Number(x)) ? Number(x) : 0);
         const I = zeroIbs();
         (Array.isArray(linhas) ? linhas : []).forEach(l => {
+            T.vIPIDevol += n(l.vIPIDevol);
             T.vProd += n(l.valor); T.vDesc += n(l.desconto); T.vFrete += n(l.frete); T.vSeg += n(l.seguro); T.vOutro += n(l.outros);
             const c = l.calculo || {};
             SOMAS.forEach(k => { S[k] += n(c.somas && c.somas[k]); });
