@@ -237,7 +237,10 @@ test('pedido Regime Normal (CST 00 + IBS/CBS): XML passa no XSD oficial; valores
 });
 
 test('Regime Normal exige CST/cClassTrib do IBS/CBS, aliquotas e indPres', () => {
-    const sem = gerar(empresa('normal', base({ icms_cod: '00', icms_aliq: '18' }))).r;
+    // produto sem IBS/CBS no Regime Normal e pendencia do produto (2b): limpado depois de conferido, so para chegar ao XML
+    const emp0 = empresa('normal', base({ icms_cod: '00', icms_aliq: '18' }));
+    emp0.produtos_fiscais.itens.forEach(i => { i.ibscbs.cst = ''; i.ibscbs.cclasstrib = ''; });
+    const sem = gerar(emp0).r;
     assert.strictEqual(sem.ok, false);
     assert.ok(sem.erros.some(m => /IBS\/CBS/.test(m)));
     const item = base({ icms_cod: '00', icms_aliq: '18', ibscbs_cst: '000', cclasstrib: '000001' });
@@ -247,6 +250,7 @@ test('Regime Normal exige CST/cClassTrib do IBS/CBS, aliquotas e indPres', () =>
     const semPres = gerar(empresa('normal', item, { nfe: { natureza_operacao: 'Venda', emite: true, trib: { p_cbs: '0,9', p_ibs_uf: '0,1', p_ibs_mun: '0' } } })).r;
     assert.strictEqual(semPres.ok, false);
     assert.ok(semPres.erros.some(m => /indPres/.test(m)));
+    // CST 200 vale no produto (2b); o XML ainda nao o gera (Task 4 da parte 2b muda este trecho)
     const naoSup = gerar(empresa('normal', base({ icms_cod: '00', icms_aliq: '18', ibscbs_cst: '200', cclasstrib: '200002' }))).r;
     assert.strictEqual(naoSup.ok, false);
     assert.ok(naoSup.erros.some(m => /CST 200 do IBS\/CBS/.test(m)));

@@ -92,7 +92,7 @@
 
     // IBS/CBS (so Regime Normal; MEI nao informa; Simples sem opcao pelo regime regular nao exige gIBSCBS)
     function ibsCbsItem(l, p, aliq, erros, nome) {
-        const cst = t(p.ibscbs_cst), cc = t(p.cclasstrib);
+        const cst = t((p.ibscbs || {}).cst), cc = t((p.ibscbs || {}).cclasstrib);
         const out = { xml: '', bc: 0, uf: 0, mun: 0, cbs: 0 };
         if (!/^\d{3}$/.test(cst) || !/^\d{6}$/.test(cc)) { erros.push('Produto fiscal "' + nome + '": informe o CST e o cClassTrib do IBS/CBS (Regime Normal).'); return out; }
         if (IBS_SEM_GRUPO.includes(cst)) { out.xml = tag('IBSCBS', el('CST', cst), el('cClassTrib', cc)); return out; }

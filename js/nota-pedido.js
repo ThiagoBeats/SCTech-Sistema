@@ -79,7 +79,8 @@ const NotaPedido = (() => {
             const cof = p && p.cofins.cst ? esc(p.cofins.cst) + ' · ' + brl(t.cofins) : sem;
             const codIcms = (l.bloco && l.bloco.cod) || (p && p.icms.cod);   // o CST do bloco realmente usado (interno, interestadual ou da UF)
             const icms = p && codIcms ? esc(codIcms) + ' · ' + brl(t.icms) : sem;
-            const ibs = p && (p.ibscbs_cst || p.cclasstrib) ? esc(p.ibscbs_cst) + ' / ' + esc(p.cclasstrib) : sem;
+            const ib = p && p.ibscbs ? p.ibscbs : {};
+            const ibs = ib.cst || ib.cclasstrib ? esc(ib.cst) + ' / ' + esc(ib.cclasstrib) : sem;
             return `<tr class="np-linha"><td>${p ? esc(p.nome || p.descricao) : sem}</td><td>${esc(l.descricao)}</td><td>${esc(l.quantidade)}</td>
                 <td>${p ? esc(p.unidade) : ''}</td><td>${brl(l.valor)}</td><td>${brl(l.desconto)}</td><td>${p ? esc(p.ncm) : ''}</td>
                 <td>${esc(l.cfop) || sem}</td><td>${icms}</td><td>${ipi}</td><td>${pis}</td><td>${cof}</td><td>${ibs}</td></tr>`;

@@ -313,8 +313,8 @@
         h += htmlIpi(i) + htmlPisCofins('PIS', 'pis', i.pis) + htmlPisCofins('COFINS', 'cofins', i.cofins);
 
         h += '<h4 class="pf-sec">IBS/CBS (Reforma Tributária, opcional)</h4><div class="form-row">'
-            + sfCampo('pf-ibs-cst', 'cst_ibscbs', 'CST do IBS/CBS (3 dígitos)', i.ibscbs_cst)
-            + (seletores.push(specCclass(i.ibscbs_cst, i.cclasstrib)), '<div class="form-group" id="pf-cclasstrib-box"></div>') + '</div>'
+            + sfCampo('pf-ibs-cst', 'cst_ibscbs', 'CST do IBS/CBS (3 dígitos)', i.ibscbs.cst)
+            + (seletores.push(specCclass(i.ibscbs.cst, i.ibscbs.cclasstrib)), '<div class="form-group" id="pf-cclasstrib-box"></div>') + '</div>'
             + '<div class="nf-dica">Se preencher um, precisa dos dois.</div>';
         return h;
     }
@@ -443,7 +443,7 @@
             ncm: dig('pf-ncm'), cest: dig('pf-cest'), origem: v('pf-origem'), cfop_interno: dig('pf-cfop-int'), cfop_externo: dig('pf-cfop-ext'),
             gtin: dig('pf-gtin'), cbarra: t(v('pf-cbarra')), nve: v('pf-nve').split(/[\s,;]+/).map(x => x.toUpperCase()).filter(Boolean).slice(0, 8),
             extipi: dig('pf-extipi'), ind_escala: v('pf-ind-escala'), cnpj_fab: dig('pf-cnpj-fab'), inf_ad_prod: t(v('pf-inf-ad-prod')),
-            ibscbs_cst: dig('pf-ibs-cst'), cclasstrib: dig('pf-cclasstrib')
+            ibscbs: Object.assign({}, base.ibscbs, { cst: dig('pf-ibs-cst'), cclasstrib: dig('pf-cclasstrib') })
         });
         // o fator e o GTIN tributavel so existem quando a unidade tributavel e outra
         if (mostraFator(base)) { base.fator_trib = t(v('pf-fator-trib')); base.gtin_trib = dig('pf-gtin-trib'); } else { base.fator_trib = ''; base.gtin_trib = ''; }
@@ -636,7 +636,7 @@
                 if (el(id + '-busca')) { if (SF && SF.focar) SF.focar(id); } else { const e = el(id); if (e) e.focus(); }
             } else if (ev.type === 'change' && ev.target.id === 'pf-ibs-cst') {
                 // o cClassTrib oferecido depende do CST do IBS/CBS: remonta a lista (o codigo ja escolhido nao e trocado)
-                if (SF && el('pf-cclasstrib-box')) SF.montar(el('pf-cclasstrib-box'), specCclass(rasc.ibscbs_cst, rasc.cclasstrib));
+                if (SF && el('pf-cclasstrib-box')) SF.montar(el('pf-cclasstrib-box'), specCclass(rasc.ibscbs.cst, rasc.ibscbs.cclasstrib));
                 atualizarStatus();
             } else {
                 atualizarStatus();
