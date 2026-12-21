@@ -536,12 +536,102 @@
     }
     const qTrib = (linha, produto) => qTribDetalhe(linha, produto).valor;
 
+    // ---------- IBS/CBS ----------
+    const PF = () => (noNode ? require('./produtos-fiscais-core.js') : raiz.ProdutosFiscaisCore);
+    const TF = () => (noNode ? require('./tabelas-fiscais-core.js') : raiz.TabelasFiscaisCore);
+    const r4 = x => Math.round(x * 10000 + 1e-9) / 10000;
+    const IBS_SOMAS = ['vBCIBSCBS', 'vIBSUF', 'vIBSMun', 'vIBS', 'vCBS', 'vDifUF', 'vDifMun', 'vDifCBS',
+        'vCredPresIBS', 'vCredPresCondSusIBS', 'vCredPresCBS', 'vCredPresCondSusCBS'];
+    const zeroIbs = () => { const s = {}; IBS_SOMAS.forEach(k => { s[k] = 0; }); return s; };
+    // texto fixo do leiaute para xDecPag: o valor do enum do no na arvore do IBSCBS
+    function textoDecPag() {
+        const achar = n => { if (n.tag === 'xDecPag') return n; for (const f of n.filhos || []) { const x = achar(f); if (x) return x; } return null; };
+        const no = achar(G().arvore('IBSCBS'));
+        return no && no.enum && no.enum.length ? no.enum[0] : '';
+    }
+
+    // e: { linha, produto, aliq: { p_ibs_uf, p_ibs_mun, p_cbs } (da empresa), data }. Dinheiro em centavos; percentuais com 4 casas.
+    function calcularIbsCbs(e) {
+        const E = e || {};
+        const produto = Object.assign({}, E.produto || {}, { usa_produto: '' });
+        const b = PF().normalizarItem(produto).ibscbs;
+        const erros = [];
+        const r = { cst: b.cst, cclasstrib: b.cclasstrib, grupo: null, somas: zeroIbs(), erros };
+        // o produto e a fonte das regras: as mesmas mensagens da validacao do produto fiscal
+        PF().pendenciasDetalhe(produto, null, 'normal', E.data ? { data: E.data } : undefined)
+            .filter(x => /^ibscbs/.test(x.campo)).forEach(x => erros.push(x));
+        if (erros.length) return r;
+        if (b.cst === '' && b.cclasstrib === '') return r;
+        const G2 = PF().gruposIbs(b.cst, b.cclasstrib);
+        if (G2.naoGerado) { erros.push({ codigo: 'formato', campo: 'ibscbs.cst', mensagem: 'IBS/CBS: o CST ' + b.cst + ' do IBS/CBS ainda não é gerado no XML da NF-e; fale com o contador.' }); return r; }
+        if (G2.doacao === '1' || (G2.doacao === '2' && b.ind_doacao)) r.indDoacao = '1';
+        const vBC = valorOperacao(E.linha);
+        const empresa = E.aliq || {};
+        // aliquota: a do produto vale quando preenchida (inclusive 0); senao a da empresa
+        const nomes = { p_ibs_uf: 'IBS UF (pIBSUF)', p_ibs_mun: 'IBS municipal (pIBSMun)', p_cbs: 'CBS (pCBS)' };
+        const aliq = {};
+        Object.keys(nomes).forEach(k => {
+            const v = b[k] !== '' ? dec(b[k]) : dec(empresa[k]);
+            if (Number.isNaN(v) || v > 100) erros.push({ codigo: 'campo_obrigatorio', campo: 'aliq.' + k, mensagem: 'IBS/CBS: informe a alíquota do ' + nomes[k] + ' no produto ou nos dados da empresa.' });
+            else aliq[k] = r4(v);
+        });
+        if (erros.length) return r;
+        const cl = TF() && TF().obter('cclasstrib', b.cclasstrib);
+        const pRed = { uf: cl ? dec(cl.p_red_ibs) || 0 : 0, mun: cl ? dec(cl.p_red_ibs) || 0 : 0, cbs: cl ? dec(cl.p_red_cbs) || 0 : 0 };
+
+        if (G2.gIBSCBS) {
+            const trib = (p, red, difP) => {
+                const o = { p };
+                let pe = p;
+                if (G2.gRed) { pe = r4(p * (1 - red / 100)); o.red = { pRed: r4(red), pEfet: pe }; }
+                const valor = arred(vBC * pe / 100);
+                let v = valor;
+                if (G2.gDif) { const pd = r4(dec(difP)); const vd = arred(valor * pd / 100); o.dif = { p: pd, v: vd }; v = valor - vd; }
+                o.v = v;
+                return o;
+            };
+            const uf = trib(aliq.p_ibs_uf, pRed.uf, b.p_dif_ibs_uf), mun = trib(aliq.p_ibs_mun, pRed.mun, b.p_dif_ibs_mun), cbs = trib(aliq.p_cbs, pRed.cbs, b.p_dif_cbs);
+            const g = { vBC, uf, mun, vIBS: uf.v + mun.v, cbs };
+            if (G2.tribRegular) {
+                const rc = TF() && TF().obter('cclasstrib', b.reg_cclasstrib);
+                const ri = r4(rc ? dec(rc.p_red_ibs) || 0 : 0), rb = r4(rc ? dec(rc.p_red_cbs) || 0 : 0);
+                // a regular usa as alíquotas da empresa (as do produto valem só para o grupo do CST dele)
+                const emp = k => { const v = dec(empresa[k]); return Number.isNaN(v) ? aliq[k] : r4(v); };
+                const pu = r4(emp('p_ibs_uf') * (1 - ri / 100)), pm = r4(emp('p_ibs_mun') * (1 - ri / 100)), pc = r4(emp('p_cbs') * (1 - rb / 100));
+                g.regular = { cst: b.reg_cst, cclasstrib: b.reg_cclasstrib, pUF: pu, vUF: arred(vBC * pu / 100), pMun: pm, vMun: arred(vBC * pm / 100), pCBS: pc, vCBS: arred(vBC * pc / 100) };
+            }
+            r.grupo = g;
+            const S = r.somas;
+            S.vBCIBSCBS = vBC; S.vIBSUF = uf.v; S.vIBSMun = mun.v; S.vIBS = g.vIBS; S.vCBS = cbs.v;
+            S.vDifUF = uf.dif ? uf.dif.v : 0; S.vDifMun = mun.dif ? mun.dif.v : 0; S.vDifCBS = cbs.dif ? cbs.dif.v : 0;
+        }
+
+        if (G2.credPres) {
+            const cp = b.cred_pres;
+            const c = { cod: cp.cod, vBC };
+            if (cp.dec_pag) c.xDecPag = textoDecPag();
+            const parte = (p, soma, somaSus) => {
+                if (p === '') return undefined;
+                const pp = r4(dec(p)), v = arred(vBC * pp / 100);
+                S[cp.cond_sus ? somaSus : soma] += v;
+                return { p: pp, v, condSus: cp.cond_sus === true };
+            };
+            const S = r.somas;
+            const ibs = parte(cp.p_ibs, 'vCredPresIBS', 'vCredPresCondSusIBS'), cbs = parte(cp.p_cbs, 'vCredPresCBS', 'vCredPresCondSusCBS');
+            if (ibs) c.ibs = ibs;
+            if (cbs) c.cbs = cbs;
+            r.credPres = c;
+        }
+        return r;
+    }
+
     // ---------- item completo ----------
     const SOMAS = ['vBC', 'vICMS', 'vICMSDeson', 'vICMSDesonDeduz', 'vFCP', 'vBCST', 'vST', 'vFCPST', 'vFCPSTRet', 'vFCPUFDest', 'vICMSUFDest', 'vICMSUFRemet',
         'qBCMono', 'vICMSMono', 'qBCMonoReten', 'vICMSMonoReten', 'qBCMonoRet', 'vICMSMonoRet', 'vIPI', 'vPIS', 'vCOFINS', 'vPISSTsoma', 'vCOFINSSTsoma'];
     const DO_ICMS = ['vBC', 'vICMS', 'vICMSDeson', 'vFCP', 'vBCST', 'vFCPST', 'vFCPSTRet', 'qBCMono', 'vICMSMono', 'qBCMonoReten', 'vICMSMonoReten', 'qBCMonoRet', 'vICMSMonoRet'];
 
-    // e: { linha: { valor, desconto, frete, seguro, outros, quantidade }, produto, regime, op, ufDest }
+    // e: { linha: { valor, desconto, frete, seguro, outros, quantidade }, produto, regime, op, ufDest, aliqIbs, data }
+    // aliqIbs (alíquotas do IBS/CBS da empresa): sem ele o IBS/CBS não é calculado (ibscbs: null)
     function calcularItem(e) {
         const g = G();
         const E = e || {};
@@ -552,7 +642,7 @@
         const r = {
             op: valorOperacao(linha), qCom: Number(linha.quantidade), qTrib: NaN, bloco: null, origemBloco: null,
             icms: null, ipi: null, pis: null, cofins: null, pisst: null, cofinsst: null, ufdest: null,
-            prod: { gCred: [] }, somas, erros
+            prod: { gCred: [] }, ibscbs: null, somas, erros
         };
         if (!finito(linha.valor)) erros.push({ codigo: 'campo_obrigatorio', campo: 'valor', mensagem: 'Informe o valor do item.' });
         if (!finito(r.qCom) || r.qCom <= 0) erros.push({ codigo: 'quantidade', campo: 'quantidade', mensagem: 'Informe a quantidade do item (maior que 0).' });
@@ -625,6 +715,9 @@
             }
         }
 
+        // IBS/CBS
+        if (E.aliqIbs) { r.ibscbs = calcularIbsCbs({ linha, produto, aliq: E.aliqIbs, data: E.data }); erros.push(...r.ibscbs.erros); }
+
         // somas: so de partes calculadas sem erro
         const soma = (k, v) => { if (finito(v)) somas[k] += v; };
         if (icmsOk) {
@@ -653,26 +746,28 @@
         let temUFDest = false;
         const monoGrupos = { mono: false, reten: false, ret: false };
         const n = x => (finito(Number(x)) ? Number(x) : 0);
+        const I = zeroIbs();
         (Array.isArray(linhas) ? linhas : []).forEach(l => {
             T.vProd += n(l.valor); T.vDesc += n(l.desconto); T.vFrete += n(l.frete); T.vSeg += n(l.seguro); T.vOutro += n(l.outros);
             const c = l.calculo || {};
             SOMAS.forEach(k => { S[k] += n(c.somas && c.somas[k]); });
+            if (c.ibscbs && c.ibscbs.somas) IBS_SOMAS.forEach(k => { I[k] += n(c.ibscbs.somas[k]); });
             if (c.ufdest) temUFDest = true;
             const iv = c.icms && c.icms.valores ? c.icms.valores : {};
             Object.keys(MONO).forEach(g => { if (MONO[g].some(k => iv[k] !== undefined)) monoGrupos[g] = true; });
         });
-        const r4 = x => Math.round(x * 10000 + 1e-9) / 10000;
         const out = Object.assign({}, T);
         ['vBC', 'vICMS', 'vICMSDeson', 'vFCP', 'vBCST', 'vST', 'vFCPST', 'vFCPSTRet', 'vFCPUFDest', 'vICMSUFDest', 'vICMSUFRemet',
             'vICMSMono', 'vICMSMonoReten', 'vICMSMonoRet', 'vIPI', 'vPIS', 'vCOFINS'].forEach(k => { out[k] = S[k]; });
         ['qBCMono', 'qBCMonoReten', 'qBCMonoRet'].forEach(k => { out[k] = r4(S[k]); });
         out.vNF = out.vProd - out.vDesc - S.vICMSDesonDeduz + out.vST + out.vFCPST + out.vFrete + out.vSeg + out.vOutro + out.vII
             + out.vIPI + out.vIPIDevol + S.vPISSTsoma + S.vCOFINSSTsoma;
+        out.ibscbs = I;
         out.temUFDest = temUFDest;
         out.temMono = monoGrupos.mono || monoGrupos.reten || monoGrupos.ret;
         out.monoGrupos = monoGrupos;
         return out;
     }
 
-    return { valorOperacao, calcularIcms, calcularIpi, calcularPisCofins, calcularDifal, operacao, exigeDifal, escolherBloco, qTrib, calcularItem, totais };
+    return { valorOperacao, calcularIcms, calcularIpi, calcularPisCofins, calcularDifal, calcularIbsCbs, operacao, exigeDifal, escolherBloco, qTrib, calcularItem, totais };
 });
