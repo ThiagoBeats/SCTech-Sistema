@@ -3104,7 +3104,11 @@ async function salvarCliente() {
     const partes = enderecoLer('cli');
     if (!partes.cidade) { await _avisoCidade('cli'); return; }
     const end = EnderecoCore.textoEndereco(partes);
-    const campos = { ...partes, end };
+    const pais = document.getElementById('cli-pais')?.value.trim() || '';
+    const id_estrangeiro = document.getElementById('cli-id-estrangeiro')?.value.trim() || '';
+    const errosExt = EnderecoCore.validarExterior({ pais, id_estrangeiro });
+    if (errosExt.length) { await showAlert(errosExt.join('\n'), '⚠️'); return; }
+    const campos = { ...partes, end, pais, id_estrangeiro };
     if (cpf) {
         const cpfNorm = cpf.replace(/\D/g, '');
         const dup = db.clientes.find(c => c.cpf && c.cpf.replace(/\D/g, '') === cpfNorm && c.id != editandoIdCliente);
@@ -3138,6 +3142,8 @@ function editarCliente(id) {
     document.getElementById('cli-tel').value   = c.tel   || '';
     document.getElementById('cli-email').value = c.email || '';
     document.getElementById('cli-cpf').value   = c.cpf   || '';
+    const cliPais = document.getElementById('cli-pais'); if (cliPais) cliPais.value = c.pais || '';
+    const cliIdEst = document.getElementById('cli-id-estrangeiro'); if (cliIdEst) cliIdEst.value = c.id_estrangeiro || '';
     // Cadastro antigo (texto livre, sem "rua"): o texto inteiro vai para Rua e a cidade antiga continua.
     enderecoPreencher('cli', c.rua === undefined ? EnderecoCore.partesDeRegistroAntigo(c.end, c.cidade) : c);
     const tit = document.getElementById('cli-form-titulo');
@@ -3151,7 +3157,7 @@ function editarCliente(id) {
 }
 function cancelarEdicaoCliente() {
     editandoIdCliente = null;
-    ['cli-nome','cli-tel','cli-email','cli-cpf'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+    ['cli-nome','cli-tel','cli-email','cli-cpf','cli-pais','cli-id-estrangeiro'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
     enderecoPreencher('cli', {});
     const tit = document.getElementById('cli-form-titulo');
     const btn = document.getElementById('cli-btn-salvar');
@@ -15556,6 +15562,10 @@ document.addEventListener('DOMContentLoaded', () => {
     if (document.getElementById('tb-clientes')) {
         if (!temAcesso('clientes', 'completo')) document.getElementById('cli-form-card')?.style.setProperty('display', 'none');
         const cliCampos = document.getElementById('cli-end-campos');
+        const cliPaisSel = document.getElementById('cli-pais');
+        if (cliPaisSel && window.TabelasFiscais && window.TabelasFiscais.paises) {
+            cliPaisSel.insertAdjacentHTML('beforeend', window.TabelasFiscais.paises.itens.map(i => `<option value="${escapeHtml(i.codigo)}">${escapeHtml(i.descricao)}</option>`).join(''));
+        }
         if (cliCampos) { cliCampos.innerHTML = enderecoCamposHtml('cli', { obrigRua: false, ir: true }); enderecoAnexar('cli'); }
         renderTabelaClientes(db.clientes);
     }
