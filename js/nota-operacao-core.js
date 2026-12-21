@@ -281,7 +281,7 @@
         if ((idDest === '1' || idDest === '2') && (d === '3' || d === '7')) return pre + 'o CFOP ' + c + ' \u00e9 de opera\u00e7\u00e3o com o exterior, mas o destinat\u00e1rio est\u00e1 no Brasil.';
         if (idDest === '3') {
             if (tpNF === '0') { if (d !== '3') return pre + 'devolu\u00e7\u00e3o de opera\u00e7\u00e3o com o exterior pede CFOP come\u00e7ando com 3; o CFOP ' + c + ' n\u00e3o \u00e9 de importa\u00e7\u00e3o.'; }
-            else if (d !== '7') return pre + 'opera\u00e7\u00e3o com o exterior (sa\u00edda) pede CFOP come\u00e7ando com 7; o CFOP ' + c + ' n\u00e3o \u00e9 de exporta\u00e7\u00e3o.';
+            else if (tpNF === '1' && d !== '7') return pre + 'opera\u00e7\u00e3o com o exterior (sa\u00edda) pede CFOP come\u00e7ando com 7; o CFOP ' + c + ' n\u00e3o \u00e9 de exporta\u00e7\u00e3o.';
         }
         const comExt = idDest !== '1' && idDest !== '2';   // sem UF valida (idDest vazio) ou exterior: so o primeiro digito pelo tpNF
         if (tpNF === '1' && !(comExt ? ['5', '6', '7'] : ['5', '6']).includes(d)) return pre + 'nota de sa\u00edda pede CFOP come\u00e7ando com ' + (comExt ? '5, 6 ou 7' : '5 ou 6') + '.';
@@ -341,7 +341,7 @@
     function normalizarDetExport(lista) {
         return (Array.isArray(lista) ? lista : []).filter(r => r && typeof r === 'object' && !Array.isArray(r)).map(r => ({
             nDraw: t(r.nDraw), nRE: soDig(r.nRE), chNFe: t(r.chNFe).toUpperCase().replace(/[^0-9A-Z]/g, ''), qExport: t(r.qExport)
-        }));
+        })).filter(r => r.nDraw !== '' || r.nRE !== '' || r.chNFe !== '' || r.qExport !== '');   // registro todo vazio nao gera <detExport>
     }
 
     // texto -> 'N.NNNN' (sem ponto flutuante); '' se invalido ou zero
@@ -350,7 +350,7 @@
         if (!m) return '';
         const dec = (m[2] || '').padEnd(4, '0');
         if (/^0*$/.test(m[1] + dec)) return '';
-        return m[1] + '.' + dec;
+        return (m[1].replace(/^0+/, '') || '0') + '.' + dec;
     }
 
     // c = { item (nItem), ufs? }

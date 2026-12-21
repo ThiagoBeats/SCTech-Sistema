@@ -392,3 +392,24 @@ test('cfop: idDest 3', () => {
     assert.strictEqual(v(c3, { idDest: '', tpNF: '0' }), '');
     assert.strictEqual(v(c6, { idDest: '' }), '');
 });
+
+test('fix 1: qExportXml tira zeros a esquerda', () => {
+    assert.strictEqual(N.qExportXml('007'), '7.0000');
+    assert.strictEqual(N.qExportXml('0,5'), '0.5000');
+    assert.strictEqual(N.qExportXml('00,5'), '0.5000');
+    assert.strictEqual(N.qExportXml('010,25'), '10.2500');
+    assert.strictEqual(N.qExportXml('0'), '');
+});
+
+test('fix 2: cfop idDest 3 com tpNF fora de 0 e 1 nao da mensagem de exterior', () => {
+    const c5 = cfopDe('5');
+    const v = tp => N.validarCfop({ cfop: c5, item: 1, tpNF: tp, idDest: '3', data: '2026-12-21', tabela: CFOP });
+    assert.strictEqual(v(''), '');
+    assert.strictEqual(v('2'), '');
+});
+
+test('fix 3: registro de exportacao todo vazio e ignorado', () => {
+    assert.deepStrictEqual(N.validarDetExport([{ nDraw: '', nRE: '', chNFe: '', qExport: '' }, {}], { item: 2 }), []);
+    assert.deepStrictEqual(N.normalizarDetExport([{ nDraw: ' ', nRE: '', chNFe: '', qExport: '' }, {}, { nDraw: '1' }]),
+        [{ nDraw: '1', nRE: '', chNFe: '', qExport: '' }]);
+});
