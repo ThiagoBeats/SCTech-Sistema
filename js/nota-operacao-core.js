@@ -8,6 +8,8 @@
     // no navegador a pagina carrega o nfe-xml-core depois deste arquivo: resolvido na hora do uso
     const nx = () => (typeof require === 'function' ? require('./nfe-xml-core.js') : raiz.NfeXmlCore);
 
+    const nc = () => (typeof require === 'function' ? require('./nfe-calculo-core.js') : raiz.NfeCalculoCore);
+
     const t = v => (typeof v === 'string' ? v.trim() : (typeof v === 'number' ? String(v) : ''));
     const soDig = v => t(v).replace(/\D/g, '');
     const FINALIDADES_GERADAS = ['1', '2', '3', '4'];
@@ -273,7 +275,14 @@
         return '';
     }
 
-    const api = { chaveValida, validarNfref, validarCfop, padrao, padraoDeOrigem, normalizar, indIEDestPermitidos, indIEDestPadrao, validar, FINALIDADES_GERADAS, PRES_COM_INTERMED };
+    // Operacao de calculo (idDest, indFinal, indIEDest, tpNF) a partir do op da nota: UNICA derivacao, usada pelo NotaPedidoCore (calculo dos itens)
+    // e pelo NfeXmlCore (cabecalho e guarda). e: { ufEmit, ufDest, ie }.
+    function paraCalculo(opEntrada, e) {
+        const op = normalizar(opEntrada), x = e || {};
+        return nc().operacao({ ufEmit: x.ufEmit, ufDest: x.ufDest, ie: x.ie, indFinal: op.indFinal, indIEDest: op.indIEDest, tpNF: op.tpNF });
+    }
+
+    const api = { paraCalculo, chaveValida, validarNfref, validarCfop, padrao, padraoDeOrigem, normalizar, indIEDestPermitidos, indIEDestPadrao, validar, FINALIDADES_GERADAS, PRES_COM_INTERMED };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     raiz.NotaOperacaoCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -8,6 +8,7 @@
     const FE = typeof require === 'function' ? require('./fiscal-empresa-core.js') : raiz.FiscalEmpresaCore;
     // calculo unico da NF-e (js/nfe-calculo-core.js); resolvido na hora do uso
     const XC = () => (typeof require === 'function' ? require('./nfe-xml-core.js') : raiz.NfeXmlCore);
+    const NO = () => (typeof require === 'function' ? require('./nota-operacao-core.js') : raiz.NotaOperacaoCore);
     const NC = () => (typeof require === 'function' ? require('./nfe-calculo-core.js') : raiz.NfeCalculoCore);
 
     const t = v => String(v == null ? '' : v).trim();
@@ -232,7 +233,9 @@
 
         const ufEmp = t(dados.uf).toUpperCase();
         const ufDest = t(dest.uf).toUpperCase();
-        const operacao = NC().operacao({ ufEmit: ufEmp, ufDest, ie: dest.ie });
+        // arg.operacao (op normalizado da nota): a mesma derivacao do NfeXmlCore (NotaOperacaoCore.paraCalculo); sem ele, a venda de sempre
+        const operacao = arg.operacao && typeof arg.operacao === 'object' ? NO().paraCalculo(arg.operacao, { ufEmit: ufEmp, ufDest, ie: dest.ie })
+            : NC().operacao({ ufEmit: ufEmp, ufDest, ie: dest.ie });
         const temRegime = !!PF.tabelaIcms(regime);
         // UF do emitente ou do destinatario ausente: ja ha a mensagem da UF; nao calcula DIFAL (nem pede o DIFAL de uma UF vazia)
         const opCalc = COD_UF.includes(ufEmp) && COD_UF.includes(ufDest) ? operacao : Object.assign({}, operacao, { idDest: '1' });

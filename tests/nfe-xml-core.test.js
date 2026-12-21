@@ -745,11 +745,11 @@ const opDevol = extra => Object.assign({ finNFe: '4', tpNF: '0', natOp: 'Devoluc
 // montagem de hoje + operacao; aj(linhas) pode trocar CFOP/quantidade/devolucao (o calculo do item e refeito)
 function comOp(operacao, aj, extra) {
     const emp = empresa('simples', base());
-    const montagem = N.montar({ pedido: PEDIDO, empresa: emp, destinatario: DEST });
+    const montagem = N.montar({ pedido: PEDIDO, empresa: emp, destinatario: DEST, operacao });
     if (extra && extra.uma) montagem.linhas = montagem.linhas.slice(0, 1);   // so o primeiro item (os valores conferidos a mao)
     if (aj) montagem.linhas = montagem.linhas.map((l, i) => {
         const n = Object.assign({}, l, aj(l, i));
-        n.calculo = NCc.calcularItem({ linha: n, produto: n.produto, regime: 'simples', op: NCc.operacao({ ufEmit: 'SP', ufDest: 'SP', ie: '' }), ufDest: 'SP', aliqIbs: TRIB });
+        n.calculo = NCc.calcularItem({ linha: n, produto: n.produto, regime: 'simples', op: montagem.operacao, ufDest: 'SP', aliqIbs: TRIB });
         return n;
     });
     return X.montar(Object.assign({ montagem, destinatario: DEST, pedidoId: 7, empresa: emp, numero: 12, serie: 1, cnf: '40123456', dhEmi: DH, ambiente: 'homologacao',
@@ -909,7 +909,61 @@ test('operação inválida devolve os erros do núcleo', () => {
 test('devolução interestadual a consumidor final bloqueia: DIFAL da devolução não é gerado', () => {
     const sc = Object.assign({}, DEST, { uf: 'SC', ibge: '4205407', cep: '88010-000', cidade: 'Florianopolis' });
     const emp = empresa('simples', base());
-    const montagem = N.montar({ pedido: PEDIDO, empresa: emp, destinatario: DEST });
+    const montagem = N.montar({ pedido: PEDIDO, empresa: emp, destinatario: sc, operacao: opDevol() });
     const r = X.montar({ montagem, destinatario: sc, pedidoId: 7, empresa: emp, numero: 12, serie: 1, cnf: '40123456', dhEmi: DH, pagamento: { tPag: '01' }, operacao: opDevol() });
     assert.ok(r.erros.includes('Devolução interestadual a consumidor final: o DIFAL da devolução ainda não é gerado pelo sistema; fale com o contador.'), JSON.stringify(r.erros));
+});
+
+// ---------- uma fonte so para o DIFAL (NotaPedidoCore.montar e NfeXmlCore.montar usam NotaOperacaoCore.paraCalculo) ----------
+const SC = Object.assign({}, DEST, { uf: 'SC', ibge: '4205407', cep: '88010-000', cidade: 'Florianopolis' });
+const empDifal = () => { const i = base(); Object.assign(i.icms, { p_icms_uf_dest: '17', p_icms_inter: '12', difal_base: 'unica' }); return empresa('simples', i); };
+const argXml = (emp, montagem, dest, operacao) => ({ montagem, destinatario: dest, pedidoId: 7, empresa: emp, numero: 12, serie: 1, cnf: '40123456', dhEmi: DH, ambiente: 'homologacao',
+    pagamento: { tPag: '01' }, frete: { modFrete: '9' }, versao: '1.0.0', operacao });
+
+test('interestadual com indFinal 0 pelo NotaPedidoCore.montar real: sem ICMSUFDest, ide indFinal 0, passa no XSD', async () => {
+    const emp = empDifal();
+    // indFinal 0 com indIEDest 9 e barrado pelo nucleo; aqui o destinatario e contribuinte isento (2)
+    const op2 = opVenda({ indFinal: '0', indIEDest: '2' });
+    const dest = Object.assign({}, SC, { ie: 'ISENTO' });
+    const montagem = N.montar({ pedido: PEDIDO, empresa: emp, destinatario: dest, operacao: op2 });
+    assert.deepStrictEqual(montagem.bloqueios, []);
+    assert.strictEqual(montagem.operacao.indFinal, '0');
+    assert.ok(montagem.linhas.every(l => !l.calculo.ufdest));
+    const r = X.montar(argXml(emp, montagem, dest, op2));
+    assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
+    assert.ok(!/ICMSUFDest/.test(r.xml));
+    assert.strictEqual(val(r.xml, 'indFinal'), '0');
+    assert.strictEqual(val(r.xml, 'idDest'), '2');
+    await noXsd(r.xml, r.chave);
+});
+
+test('interestadual consumidor final (indFinal 1) pelo NotaPedidoCore.montar real: ICMSUFDest sai e passa no XSD', async () => {
+    const emp = empDifal();
+    const op = opVenda();
+    const montagem = N.montar({ pedido: PEDIDO, empresa: emp, destinatario: SC, operacao: op });
+    const r = X.montar(argXml(emp, montagem, SC, op));
+    assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
+    assert.match(r.xml, /<ICMSUFDest>/);
+    await noXsd(r.xml, r.chave);
+});
+
+test('guarda: item calculado com outra operacao que a da nota (DIFAL) vira erro', () => {
+    const emp = empDifal();
+    // itens calculados como consumidor final (com DIFAL), mas a nota diz indFinal 0 / destinatario com IE
+    const montagem = N.montar({ pedido: PEDIDO, empresa: emp, destinatario: SC, operacao: opVenda() });
+    const msg = 'Item 1: o cálculo do item não confere com a operação da nota (DIFAL). Monte a nota de novo.';
+    const dest = Object.assign({}, SC, { ie: 'ISENTO' });
+    const r = X.montar(argXml(emp, montagem, dest, opVenda({ indFinal: '0', indIEDest: '2' })));
+    assert.strictEqual(r.ok, false);
+    assert.ok(r.erros.includes(msg), JSON.stringify(r.erros));
+    // so o item: calculo com DIFAL numa montagem cuja operacao nao exige DIFAL
+    const m2 = Object.assign({}, montagem, { operacao: Object.assign({}, montagem.operacao, { indFinal: '0' }) });
+    const r2 = X.montar(argXml(emp, m2, SC, opVenda({ indFinal: '0' })));
+    assert.strictEqual(r2.ok, false);
+    assert.ok(r2.erros.includes(msg), JSON.stringify(r2.erros));
+    // o inverso: montagem calculada sem DIFAL (indFinal 0) e nota que o exige
+    const m3 = N.montar({ pedido: PEDIDO, empresa: emp, destinatario: Object.assign({}, SC, { ie: 'ISENTO' }), operacao: opVenda({ indFinal: '0', indIEDest: '2' }) });
+    const r3 = X.montar(argXml(emp, m3, SC, opVenda()));
+    assert.strictEqual(r3.ok, false);
+    assert.ok(r3.erros.includes(msg), JSON.stringify(r3.erros));
 });

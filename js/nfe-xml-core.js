@@ -207,8 +207,11 @@
         const cnpj = t(dados.cnpj).toUpperCase().replace(/[.\/-]/g, '');
         if (!/^[0-9A-Z]{12}[0-9]{2}$/.test(cnpj)) add('CNPJ do emitente inválido.');
 
-        const op = opNota ? NC().operacao({ ufEmit: ufEmp, ufDest, ie: dest.ie, indFinal: opNota.indFinal, indIEDest: opNota.indIEDest, tpNF: opNota.tpNF })
-            : (m.operacao || NC().operacao({ ufEmit: ufEmp, ufDest, ie: dest.ie }));
+        // a operacao do calculo vem da montagem (m.operacao, a que calculou os itens); sem ela, e derivada aqui pela mesma funcao
+        const esperada = opNota ? NO().paraCalculo(opNota, { ufEmit: ufEmp, ufDest, ie: dest.ie }) : null;
+        const op = m.operacao && m.operacao.idDest ? m.operacao : (esperada || NC().operacao({ ufEmit: ufEmp, ufDest, ie: dest.ie }));
+        const MSG_DIFAL = n => 'Item ' + n + ': o cálculo do item não confere com a operação da nota (DIFAL). Monte a nota de novo.';
+        const opDiverge = !!esperada && ['idDest', 'indFinal', 'indIEDest', 'tpNF'].some(k => op[k] !== esperada[k]);
         if (opNota) {
             NO().validar(opNota, { ie: dest.ie, dhEmi }).forEach(add);
             NO().validarNfref(opNota.nfref, {}).forEach(add);
@@ -237,6 +240,8 @@
             // calculo do item: vem de NotaPedidoCore.montar (l.calculo); aqui nada e recalculado. A IE invalida do destinatario e avisada uma vez, abaixo.
             const calc = l.calculo;
             if (!calc) { add('Item ' + (i + 1) + ': a nota do pedido veio sem o cálculo dos impostos.'); return; }
+            // guarda: o DIFAL do item (ICMSUFDest) tem de bater com a operacao do cabecalho (idDest, indFinal, indIEDest, tpNF)
+            if (opDiverge || !!calc.ufdest !== NC().exigeDifal(op)) { add(MSG_DIFAL(i + 1)); return; }
             const errosItem = (calc.erros || []).filter(e => e.codigo !== 'ie_invalida').map(e => e.mensagem);
             if (errosItem.length) { errosItem.forEach(m => add('Produto fiscal "' + nome + '": ' + m)); return; }
             const I = II();
