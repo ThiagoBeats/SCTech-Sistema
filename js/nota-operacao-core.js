@@ -285,7 +285,10 @@
     // "a NF-e do pedido" (venda, finalidade 1): nota do registro sem finalidade (NFS-e, notas antigas) conta como venda
     const ehVenda = n => !n || !n.finalidade || String(n.finalidade) === '1';
 
-    const api = { ehVenda, paraCalculo, chaveValida, validarNfref, validarCfop, padrao, padraoDeOrigem, normalizar, indIEDestPermitidos, indIEDestPadrao, validar, FINALIDADES_GERADAS, PRES_COM_INTERMED };
+    // soma de "Total das autorizadas": devolucao (tpNF 0) sai; venda, complementar e ajuste (tpNF 1) entram
+    const contaNoTotal = n => !n || String(n.tp_nf) !== '0';
+
+    const api = { contaNoTotal, ehVenda, paraCalculo, chaveValida, validarNfref, validarCfop, padrao, padraoDeOrigem, normalizar, indIEDestPermitidos, indIEDestPadrao, validar, FINALIDADES_GERADAS, PRES_COM_INTERMED };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     raiz.NotaOperacaoCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -119,9 +119,19 @@
                 if (t.operacao.tpNF !== undefined && t.operacao.tpNF !== '') t.tp_nf = String(t.operacao.tpNF);
             }
             if (dados.ref_chave) t.ref_chave = String(dados.ref_chave);
+            if (Array.isArray(dados.itens_ref)) t.itens_ref = dados.itens_ref.map(Number);   // devolucao: numero do item da original de cada linha (na ordem dos det)
             ped.nfe_tentativas.push(t);
         }
         if (reabre) t.incerta = true;
+        if (existente) {   // reenvio da mesma chave: a operacao pode ter mudado na tela; o registro guarda a de agora
+            if (dados.operacao && typeof dados.operacao === 'object') {
+                t.operacao = JSON.parse(JSON.stringify(dados.operacao));
+                if (t.operacao.finNFe) t.finalidade = String(t.operacao.finNFe);
+                if (t.operacao.tpNF !== undefined && t.operacao.tpNF !== '') t.tp_nf = String(t.operacao.tpNF);
+            }
+            if (dados.ref_chave) t.ref_chave = String(dados.ref_chave);
+            if (Array.isArray(dados.itens_ref)) t.itens_ref = dados.itens_ref.map(Number);
+        }
         t.status = 'enviando'; t.atualizada_em = iso(agora); t.envios = (t.envios || 0) + 1; t.mensagem = ''; t.erros_xsd = [];
         return t;
     }

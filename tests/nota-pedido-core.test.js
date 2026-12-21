@@ -559,3 +559,62 @@ test('devolucao: complementar pede quantidade e valor (sem limite superior)', ()
     assert.deepStrictEqual(N.devolucao(devArg({ [chaveAv]: { quantidade: 1 } }, { finNFe: '3' })).erros, ['Item 1: informe o valor (maior que zero).']);
     assert.deepStrictEqual(N.devolucao(devArg({}, { finNFe: '3' })).erros, ['Ajuste: escolha pelo menos um item.']);
 });
+
+// ---------- Task 5, correcao 1: referencia explicita ao item, quantidade fracionada, desconto limitado ----------
+const xmlItens = (itens) => xmlOriginal({ itens });
+const devXml = (itens, extra) => Object.assign({ id: String(Math.random()).slice(2).padStart(44, '7'), status: 'autorizada', escopo: '4:' + CH_ORIG, xml_nfe: xmlItens(itens) }, extra || {});
+const unAv = (q, v, d) => ({ q: q.toFixed(4), vUn: '1.0000000000', v: (v / 100).toFixed(2), d: ((d || 0) / 100).toFixed(2) });
+
+test('devolucao: vUn de dizima (3 un = 100,00): 1 + 1 + 1 e a quarta bloqueada, mesmo com vUnCom diferente na devolucao', () => {
+    const ped = { id: 12, valor: 100, maoObra: 0, desconto_valor: 0, ambientes: [], itens: [{ materialId: 'm1', quantidade: 3, subtotal: 100 }] };
+    const orig = { xml_nfe: xmlItens([{ q: '3.0000', vUn: '33.3333333333', v: '100.00', d: '0.00' }]), tentativa: { id: CH_ORIG } };
+    const k = N.montar({ pedido: ped, empresa: empAv, destinatario: DEST }).linhas[0].chave;
+    const um = () => devXml([{ q: '1.0000', vUn: '33.3300000000', v: '33.33', d: '0.00' }], { itens_ref: [1] });
+    const base3 = (tent, q) => N.devolucao({ pedido: ped, empresa: empAv, original: orig, tentativas: tent, selecao: { [k]: { quantidade: q } }, finNFe: '4' });
+    assert.deepStrictEqual(base3([um(), um()], 1).erros, []);
+    assert.deepStrictEqual(base3([um(), um(), um()], 1).erros, ['Item 1: a quantidade devolvida (1) passa do que ainda pode ser devolvido (0).']);
+    // tentativa antiga, sem itens_ref: o vUnCom diferente nao atrapalha
+    const antiga = () => { const x = um(); delete x.itens_ref; return x; };
+    assert.deepStrictEqual(base3([antiga(), antiga(), antiga()], 1).erros, ['Item 1: a quantidade devolvida (1) passa do que ainda pode ser devolvido (0).']);
+    assert.strictEqual(base3([antiga(), antiga()], 1).jaDevolvido[k], 2);
+});
+
+test('devolucao: itens_ref manda; as devolucoes do item 2 nao saem do item 1 (mesmo produto, descricao e preco)', () => {
+    const empDois = empAv;
+    const pedDois = { id: 14, valor: 1000, maoObra: 0, desconto_valor: 0, ambientes: [], itens: [{ materialId: 'm1', quantidade: 10, subtotal: 500 }, { materialId: 'm1', quantidade: 10, subtotal: 500 }] };
+    const ls = N.dividir(pedDois, P.normalizarEstado(empDois.produtos_fiscais)).linhas;
+    assert.ok(ls.length === 2);
+    // forca duas linhas distintas no agrupamento: valores diferentes, mesma descricao
+    const ped = Object.assign({}, pedDois, { valor: 900, itens: [{ materialId: 'm1', quantidade: 10, subtotal: 500 }, { materialId: 'm1', quantidade: 10, subtotal: 400 }] });
+    const m = N.montar({ pedido: ped, empresa: empDois, destinatario: DEST });
+    assert.strictEqual(m.linhas.length, 2);
+    const orig = { xml_nfe: xmlItens([{ q: '10.0000', vUn: '50.0000000000', v: '500.00', d: '0.00' }, { q: '10.0000', vUn: '40.0000000000', v: '400.00', d: '0.00' }]), tentativa: { id: CH_ORIG } };
+    const d2 = devXml([{ q: '6.0000', vUn: '40.0000000000', v: '240.00', d: '0.00' }], { itens_ref: [2] });
+    const r = N.devolucao({ pedido: ped, empresa: empDois, original: orig, tentativas: [d2], selecao: { [m.linhas[0].chave]: { quantidade: 10 }, [m.linhas[1].chave]: { quantidade: 4 } }, finNFe: '4' });
+    assert.deepStrictEqual(r.erros, []);
+    assert.strictEqual(r.jaDevolvido[m.linhas[0].chave], 0);
+    assert.strictEqual(r.jaDevolvido[m.linhas[1].chave], 6);
+    const mais = N.devolucao({ pedido: ped, empresa: empDois, original: orig, tentativas: [d2], selecao: { [m.linhas[1].chave]: { quantidade: 5 } }, finNFe: '4' });
+    assert.deepStrictEqual(mais.erros, ['Item 2: a quantidade devolvida (5) passa do que ainda pode ser devolvido (4).']);
+});
+
+test('devolucao: quantidade 0,07 nao e tratada como "pedido mudou"', () => {
+    const ped = { id: 15, valor: 7, maoObra: 0, desconto_valor: 0, ambientes: [], itens: [{ materialId: 'm1', quantidade: 0.07, subtotal: 7 }] };
+    const orig = { xml_nfe: xmlItens([{ q: '0.0700', vUn: '100.0000000000', v: '7.00', d: '0.00' }]), tentativa: { id: CH_ORIG } };
+    const k = N.montar({ pedido: ped, empresa: empAv, destinatario: DEST }).linhas[0].chave;
+    const r = N.devolucao({ pedido: ped, empresa: empAv, original: orig, tentativas: [], selecao: { [k]: { quantidade: 0.07 } }, finNFe: '4' });
+    assert.deepStrictEqual(r.erros, []);
+    assert.strictEqual(r.linhas[0].valor, 700);
+});
+
+test('devolucao: o desconto das devolucoes nunca passa do desconto do item; a que fecha o item leva o que sobrou', () => {
+    const ped = { id: 16, valor: 1.95, maoObra: 0, desconto_valor: 0.05, ambientes: [], itens: [{ materialId: 'm1', quantidade: 2, subtotal: 2 }] };
+    const orig = { xml_nfe: xmlItens([{ q: '2.0000', vUn: '1.0000000000', v: '2.00', d: '0.05' }]), tentativa: { id: CH_ORIG } };
+    const k = N.montar({ pedido: ped, empresa: empAv, destinatario: DEST }).linhas[0].chave;
+    const dev = (tent, q) => N.devolucao({ pedido: ped, empresa: empAv, original: orig, tentativas: tent, selecao: { [k]: { quantidade: q } }, finNFe: '4' });
+    const a = dev([], 1);
+    assert.strictEqual(a.linhas[0].desconto, 3);   // 0,025 -> 0,03 (meio para cima)
+    const anterior = devXml([{ q: '1.0000', vUn: '1.0000000000', v: '1.00', d: '0.03' }], { itens_ref: [1] });
+    const b = dev([anterior], 1);
+    assert.strictEqual(b.linhas[0].desconto, 2);   // fecha o item: o que sobrou, nao 3
+});

@@ -376,18 +376,28 @@
         const ped = arg.pedido || {};
         const estado = PF.normalizarEstado(arg.empresa && arg.empresa.produtos_fiscais);
         const atuais = chaveiar(agrupar(dividir(ped, estado).linhas));
-        const bate = atuais.length === itens.length && itens.every((it, i) => atuais[i].quantidade * 1e4 === it.q4 && atuais[i].valor === it.vProd);
+        const bate = atuais.length === itens.length && itens.every((it, i) => num4(atuais[i].quantidade) === it.q4 && atuais[i].valor === it.vProd);
         if (!bate) return vazio([nome + ': o pedido mudou depois da NF-e nº ' + num + '; não dá para conferir os itens. Peça ao contador para emitir pela nota avulsa.']);
 
-        // ja devolvido: devolucoes autorizadas (nao canceladas) desta original, lidas do XML delas e casadas por produto, descricao e valor unitario
+        // ja devolvido: devolucoes autorizadas (nao canceladas) desta original, lidas do XML delas. Cada linha da devolucao guarda o numero do item
+        // da original (tt.itens_ref, na ordem dos det); tentativa antiga sem isso casa por produto e descricao (sem o valor unitario) no primeiro item com saldo.
         const jaDevolvido = {};
         atuais.forEach(a => { jaDevolvido[a.chave] = 0; });
-        const idxDe = it => itens.findIndex(o => o.cProd === it.cProd && o.xProd === it.xProd && o.vUnCom === it.vUnCom);
-        const soma4 = {};
+        const soma4 = {}, somaD = {};
         if (fin === '4') {
             (Array.isArray(arg.tentativas) ? arg.tentativas : []).forEach(tt => {
                 if (!tt || tt.status !== 'autorizada' || tt.escopo !== '4:' + chaveOrig) return;
-                itensDaNota(t(tt.xml_nfe)).forEach(it => { const i = idxDe(it); if (i >= 0) soma4[i] = (soma4[i] || 0) + it.q4; });
+                const dts = itensDaNota(t(tt.xml_nfe));
+                const refs = Array.isArray(tt.itens_ref) && tt.itens_ref.length === dts.length ? tt.itens_ref : null;
+                dts.forEach((it, k) => {
+                    let i = refs ? itens.findIndex(o => o.nItem === Number(refs[k])) : -1;
+                    if (i < 0 && !refs) {
+                        const cand = itens.map((o, j) => j).filter(j => itens[j].cProd === it.cProd && itens[j].xProd === it.xProd);
+                        i = cand.find(j => itens[j].q4 - (soma4[j] || 0) > 0);
+                        if (i === undefined) i = cand.length ? cand[0] : -1;
+                    }
+                    if (i >= 0) { soma4[i] = (soma4[i] || 0) + it.q4; somaD[i] = (somaD[i] || 0) + it.vDesc; }
+                });
             });
             atuais.forEach((a, i) => { jaDevolvido[a.chave] = (soma4[i] || 0) / 1e4; });
         }
@@ -405,7 +415,9 @@
                 const resta4 = it.q4 - (soma4[i] || 0);
                 if (q4 > resta4) { erros.push(pre + 'a quantidade devolvida (' + fmtQ(q4) + ') passa do que ainda pode ser devolvido (' + fmtQ(Math.max(0, resta4)) + ').'); return; }
                 valor = q4 === it.q4 ? it.vProd : valorDe(it.vUnCom, q4);
-                desconto = q4 === it.q4 ? it.vDesc : Math.min(valor, meioParaCima(BigInt(it.vDesc) * BigInt(q4), BigInt(it.q4)));
+                // desconto proporcional; a soma de todas as devolucoes nunca passa do desconto do item, e a que fecha o item leva o que sobrou
+                const saldoD = Math.max(0, it.vDesc - (somaD[i] || 0));
+                desconto = q4 === resta4 ? Math.min(saldoD, valor) : Math.min(saldoD, valor, meioParaCima(BigInt(it.vDesc) * BigInt(q4), BigInt(it.q4)));
             } else {
                 valor = Number(s.valor);
                 if (!Number.isInteger(valor) || valor <= 0) { erros.push(pre + 'informe o valor (maior que zero).'); return; }

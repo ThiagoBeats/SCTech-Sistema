@@ -435,3 +435,15 @@ test('decidir sem ctx.escopo se comporta como hoje (tentativas sem escopo)', () 
     assert.strictEqual(E.decidir(ped, ctx()).acao, 'reusar');
     assert.strictEqual(E.decidir(ped, ctx({ escopo: undefined })).acao, 'reusar');
 });
+
+test('iniciar grava itens_ref; o reuso de rejeitada atualiza operacao, tp_nf e finalidade', () => {
+    const ped = {};
+    const op1 = { finNFe: '4', tpNF: '0', natOp: 'A' };
+    const t = E.iniciar(ped, dados(7, { escopo: '4:' + CH_ORIG, operacao: op1, ref_chave: CH_ORIG, itens_ref: [2, 1] }));
+    assert.deepStrictEqual(t.itens_ref, [2, 1]);
+    t.status = 'rejeitada';
+    const op2 = { finNFe: '3', tpNF: '1', natOp: 'B' };
+    const t2 = E.iniciar(ped, dados(7, { escopo: '4:' + CH_ORIG, operacao: op2, ref_chave: CH_ORIG, itens_ref: [1] }));
+    assert.strictEqual(t2, t);
+    assert.deepStrictEqual([t.operacao.natOp, t.tp_nf, t.finalidade, t.itens_ref], ['B', '1', '3', [1]]);
+});

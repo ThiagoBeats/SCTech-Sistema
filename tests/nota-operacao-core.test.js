@@ -230,3 +230,14 @@ test('ehVenda: sem finalidade ou finalidade 1 e a nota do pedido; 2, 3 e 4 nao',
     assert.strictEqual(O.ehVenda({ finalidade: 1 }), true);
     ['2', '3', '4'].forEach(f => assert.strictEqual(O.ehVenda({ finalidade: f }), false, f));
 });
+
+test('fin-notas: _nfEhVenda e _nfContaNoTotal seguem a mesma regra do nucleo', () => {
+    const O = require('../js/nota-operacao-core.js');
+    const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'js', 'fin-notas.js'), 'utf8');
+    const pega = nome => new Function('return ' + /=\s*(n\s*=>[^;\n]*);/.exec(new RegExp('const ' + nome + '\\s*=\\s*(n\\s*=>[^;\\n]*);').exec(src) ? src.match(new RegExp('const ' + nome + '\\s*=\\s*(n\\s*=>[^;\\n]*);'))[0] : '')[1])();
+    const venda = pega('_nfEhVenda'), conta = pega('_nfContaNoTotal');
+    const casos = [undefined, null, {}, { finalidade: '' }, { finalidade: '1' }, { finalidade: 1 }, { finalidade: '2', tp_nf: '1' }, { finalidade: '3', tp_nf: '1' }, { finalidade: '4', tp_nf: '0' }, { tp_nf: '0' }, { tp_nf: '1' }];
+    casos.forEach(c => { assert.strictEqual(venda(c), O.ehVenda(c), JSON.stringify(c)); assert.strictEqual(conta(c), O.contaNoTotal(c), JSON.stringify(c)); });
+    assert.strictEqual(O.contaNoTotal({ finalidade: '4', tp_nf: '0' }), false);
+    assert.strictEqual(O.contaNoTotal({ finalidade: '2', tp_nf: '1' }), true);
+});

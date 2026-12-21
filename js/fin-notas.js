@@ -28,6 +28,7 @@ const _nfDataBr = d => /^\d{4}-\d{2}-\d{2}/.test(String(d || '')) ? String(d).sl
 const _nfDataHora = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }); };
 // "A nota do pedido" (venda): devolucao, complementar e ajuste (finalidade 2, 3, 4) tem o proprio registro e nao conta como ela. Mesma regra de NotaOperacaoCore.ehVenda.
 const _nfEhVenda = n => !n || !n.finalidade || String(n.finalidade) === '1';
+const _nfContaNoTotal = n => !n || String(n.tp_nf) !== '0';   // mesma regra de NotaOperacaoCore.contaNoTotal (devolucao nao entra no total)
 const _nfRotuloTipo = t => t === 'nfe' ? 'NF-e' : 'NFS-e';
 // NF-e emitida pelo SCTech (js/nota-pedido.js): o cancelamento e feito na SEFAZ (NfeEnvio.cancelar), nao o "Cancelar nota" manual.
 const _nfEhNfeSctech = n => !!n && n.tipo === 'nfe' && n.origem === 'sctech_nfe';
@@ -857,7 +858,7 @@ function _nfListaFiltrar(zerarPagina) {
             <td style="text-align:right;white-space:nowrap">R$ ${_nfBrl(n.valor)}</td><td><span class="fin-badge ${cls}">${_nfEsc(rot)}</span>${_nfBotaoDanfe(n) ? ' ' + _nfBotaoDanfe(n) : ''}</td></tr>`;
     }).join('') : '<tr><td colspan="7" style="text-align:center;color:var(--muted);padding:20px">Nenhuma nota fiscal encontrada.</td></tr>';
     const aut = lista.filter(n => n.status === 'autorizada');
-    const tot = aut.reduce((s, n) => s + (Number(n.valor) || 0), 0);
+    const tot = aut.filter(_nfContaNoTotal).reduce((s, n) => s + (Number(n.valor) || 0), 0);
     document.getElementById('nfl-total').innerHTML = `Total das autorizadas: <strong>R$ ${_nfBrl(tot)}</strong> · ${aut.length} ${aut.length === 1 ? 'nota' : 'notas'}`;
 }
 
@@ -870,7 +871,7 @@ async function exportarListaNotasExcel() {
     const aoa = [[emp.nome_fantasia || emp.razao_social || 'SCTech'], ['Notas fiscais'], ['Período: ' + periodo], [],
         ['Número', 'Tipo', 'Cliente', 'Pedido', 'Data', 'Valor', 'Status']]
         .concat(lista.map(n => [n.numero || '', _nfRotuloTipo(n.tipo), _nfNomeCliente(n), '#' + formatPedidoId(n.pedido_id), _nfDataBr(n.data_emissao), Number(n.valor) || 0, (NF_STATUS[n.status] || [n.status])[0]]));
-    const total = lista.filter(n => n.status === 'autorizada').reduce((s, n) => s + (Number(n.valor) || 0), 0);
+    const total = lista.filter(n => n.status === 'autorizada' && _nfContaNoTotal(n)).reduce((s, n) => s + (Number(n.valor) || 0), 0);
     aoa.push([], ['Total das autorizadas', '', '', '', '', total]);
     await _dreBaixarExcel('Notas_fiscais_' + (v('nfl-de') || v('nfl-ate') ? (v('nfl-de') || 'inicio') + '_a_' + (v('nfl-ate') || 'hoje') : 'todas_as_datas') + '.xlsx', 'Notas fiscais', aoa);
 }
