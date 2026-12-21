@@ -282,7 +282,10 @@
         return nc().operacao({ ufEmit: x.ufEmit, ufDest: x.ufDest, ie: x.ie, indFinal: op.indFinal, indIEDest: op.indIEDest, tpNF: op.tpNF });
     }
 
-    const api = { paraCalculo, chaveValida, validarNfref, validarCfop, padrao, padraoDeOrigem, normalizar, indIEDestPermitidos, indIEDestPadrao, validar, FINALIDADES_GERADAS, PRES_COM_INTERMED };
+    // "a NF-e do pedido" (venda, finalidade 1): nota do registro sem finalidade (NFS-e, notas antigas) conta como venda
+    const ehVenda = n => !n || !n.finalidade || String(n.finalidade) === '1';
+
+    const api = { ehVenda, paraCalculo, chaveValida, validarNfref, validarCfop, padrao, padraoDeOrigem, normalizar, indIEDestPermitidos, indIEDestPadrao, validar, FINALIDADES_GERADAS, PRES_COM_INTERMED };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     raiz.NotaOperacaoCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);

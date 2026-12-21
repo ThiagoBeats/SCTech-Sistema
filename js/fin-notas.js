@@ -26,6 +26,8 @@ const _nfEsc = s => escapeHtml(String(s == null ? '' : s));
 const _nfBrl = v => (Number(v) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const _nfDataBr = d => /^\d{4}-\d{2}-\d{2}/.test(String(d || '')) ? String(d).slice(8, 10) + '/' + String(d).slice(5, 7) + '/' + String(d).slice(0, 4) : '';
 const _nfDataHora = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }); };
+// "A nota do pedido" (venda): devolucao, complementar e ajuste (finalidade 2, 3, 4) tem o proprio registro e nao conta como ela. Mesma regra de NotaOperacaoCore.ehVenda.
+const _nfEhVenda = n => !n || !n.finalidade || String(n.finalidade) === '1';
 const _nfRotuloTipo = t => t === 'nfe' ? 'NF-e' : 'NFS-e';
 // NF-e emitida pelo SCTech (js/nota-pedido.js): o cancelamento e feito na SEFAZ (NfeEnvio.cancelar), nao o "Cancelar nota" manual.
 const _nfEhNfeSctech = n => !!n && n.tipo === 'nfe' && n.origem === 'sctech_nfe';
@@ -407,7 +409,7 @@ async function _nfAoEscolherXml(input) {
             } else {
                 const { ped, cli, emp } = _nfDadosForm(_nfEst.pedidoId, 'nfse');
                 _nfEst.nota = nota; _nfEst.xmlTexto = texto; _nfEst.xmlNome = file.name;
-                _nfEst.avisos = FiscalCore.conferir(nota, { pedido: ped, cliente: cli, empresa: emp, notasDoPedido: _nfNotas().filter(n => String(n.pedido_id) === String(ped.id)) });
+                _nfEst.avisos = FiscalCore.conferir(nota, { pedido: ped, cliente: cli, empresa: emp, notasDoPedido: _nfNotas().filter(n => String(n.pedido_id) === String(ped.id) && _nfEhVenda(n)) });
                 document.getElementById('nf-lido').hidden = false;
                 document.getElementById('nf-numero').value = nota.numero || '';
                 document.getElementById('nf-serie').value = nota.serie || nota.codigo_verificacao || '';

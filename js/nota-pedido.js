@@ -134,7 +134,7 @@ const NotaPedido = (() => {
         finally { if (est) { est.enviando = false; atualizar(); } }
     }
     function mostrarSituacaoDoPedido(ped) {
-        const lista = NfeEnvioCore.tentativas(ped);
+        const lista = NfeEnvioCore.tentativas(ped).filter(x => NfeEnvioCore.escopoDe(x) === 'venda');   // a situacao da nota do pedido; devolucao tem a propria janela
         if (lista.length) mostrarResultado(NfeEnvio.htmlTentativa(lista[lista.length - 1], ped.id));
     }
 
@@ -276,7 +276,7 @@ const NfeEnvio = (() => {
     const tentativaDe = (ped, id) => NfeEnvioCore.tentativas(ped).find(x => x.id === id);
     const contingenciaDe = emp => NotaPedido.contingenciaDaEmpresa(emp);
     const msgBloqueio = acao => acao === 'bloqueio_svc' ? NfeEnvioCore.MSG_INCERTA_SVC : NfeEnvioCore.MSG_INCERTA_CONTINGENCIA;
-    const ctxDecisao = (nfe, emp) => ({ serie: nfe.serie, ambiente: AMBIENTE, agora: Date.now(), tpEmis: (contingenciaDe(emp) || { tpEmis: 1 }).tpEmis });
+    const ctxDecisao = (nfe, emp, escopo) => ({ serie: nfe.serie, ambiente: AMBIENTE, agora: Date.now(), tpEmis: (contingenciaDe(emp) || { tpEmis: 1 }).tpEmis, escopo: escopo || 'venda' });
     const chamar = async (rota, corpo, ms) => { try { return await NfseServidor.apiNfe(rota, corpo, ms); } catch (e) { return { semResposta: true, mensagem: e.mensagem }; } };
 
     // ---------- nota em db.notas_fiscais ----------
@@ -294,6 +294,7 @@ const NfeEnvio = (() => {
         const reg = {
             id: _nfNovoId(), tipo: 'nfe', origem: ORIGEM, pedido_id: ped.id, cliente_id: ped.clienteId != null ? ped.clienteId : null,
             ambiente: t.ambiente, serie: String(t.serie), numero: String(t.numero), chave: t.id, protocolo: t.protocolo || '', codigo_verificacao: null,
+            finalidade: String(t.finalidade || (t.operacao && t.operacao.finNFe) || '1'), tp_nf: String(t.tp_nf || (t.operacao && t.operacao.tpNF) || '1'), ref_chave: t.ref_chave || '',
             status: 'autorizada', data_emissao: dataDe(t.xml_nfe) || String(t.dh_recbto || iso).slice(0, 10), valor: Number(t.v_nf) || vNfDe(t.xml_nfe),
             emitida_em: t.dh_recbto || iso, xml: t.xml_proc || '', xml_nome: 'NFe' + t.id + '-procNFe.xml', erros: [], criado_em: iso
         };
@@ -345,8 +346,9 @@ const NfeEnvio = (() => {
     }
     function montarXml(ped, emp, dados, o) {
         const dh = o.dhEmi || new Date();   // uma so dhEmi: a do XML e a data do calculo
-        const m = NotaPedidoCore.montar({ pedido: ped, empresa: emp, destinatario: dados.destinatario, data: NotaPedidoCore.dataDaNota(dh) });
-        return NfeXmlCore.montar({ montagem: m, empresa: emp, destinatario: dados.destinatario, pedidoId: ped.id, numero: o.numero, serie: o.serie, cnf: o.cnf,
+        const m = NotaPedidoCore.montar({ pedido: ped, empresa: emp, destinatario: dados.destinatario, data: NotaPedidoCore.dataDaNota(dh),
+            operacao: dados.operacao, cfops: dados.cfops, devolucao: dados.devolucao });
+        return NfeXmlCore.montar({ montagem: m, operacao: dados.operacao, empresa: emp, destinatario: dados.destinatario, pedidoId: ped.id, numero: o.numero, serie: o.serie, cnf: o.cnf,
             dhEmi: dh, ambiente: AMBIENTE, pagamento: dados.pagamento, frete: dados.frete, versao: VERSAO, contingencia: o.contingencia });
     }
     // Em varias abas, a reserva roda dentro de um lock do navegador; sem ele, o bloco sincrono abaixo.
@@ -365,7 +367,7 @@ const NfeEnvio = (() => {
         const { texto: empTexto, emp } = empresaCrua();
         const nfe = FiscalEmpresaCore.normalizarNfe(emp.nfe);
         if (nfe.ambiente === 'producao') return { erro: [MSG_PRODUCAO] };
-        const fresca = NfeEnvioCore.decidir(ped, ctxDecisao(nfe, emp));
+        const fresca = NfeEnvioCore.decidir(ped, ctxDecisao(nfe, emp, dados && dados.escopo));
         if (fresca.acao === 'bloqueio_contingencia' || fresca.acao === 'bloqueio_svc') return { erro: [msgBloqueio(fresca.acao)], outra: true };
         if (['consultar', 'aguardar', 'conflito'].includes(fresca.acao)) return { erro: [fresca.acao === 'consultar' ? MSG_CONSULTAR_ANTES : MSG_OUTRA_JANELA], outra: true };
         const igual = ['novo', 'reusar'].includes(fresca.acao) && fresca.acao === decisao.acao && (fresca.acao !== 'reusar' || (decisao.tentativa && fresca.tentativa.id === decisao.tentativa.id));
@@ -401,7 +403,8 @@ const NfeEnvio = (() => {
             if (v === null) delete ped.nfe_tentativas; else ped.nfe_tentativas = v;
             if (!reusar) { try { localStorage.setItem('sc_empresa', empTexto || '{}'); } catch (e) { /* melhor esforco */ } }
         };
-        const t = NfeEnvioCore.iniciar(ped, { chave: r.chave, numero, serie: nfe.serie, cnf, ambiente: AMBIENTE, tpEmis }, Date.now());
+        const t = NfeEnvioCore.iniciar(ped, { chave: r.chave, numero, serie: nfe.serie, cnf, ambiente: AMBIENTE, tpEmis,
+            escopo: dados && dados.escopo, operacao: dados && dados.operacao, ref_chave: dados && dados.ref_chave }, Date.now());
         if (!t) return { erro: ['Esta NF-e já está concluída ou bloqueada neste pedido. Atualize a tela. Nada foi enviado.'], outra: true };
         t.xml_nfe = r.xml; t.v_nf = vNfDe(r.xml);
         t.dh_emi = (/<dhEmi>([^<]+)<\/dhEmi>/.exec(r.xml) || [])[1] || '';
@@ -466,7 +469,7 @@ const NfeEnvio = (() => {
         }
 
         // 2) o que ja existe neste pedido manda: aguardar, consultar, reusar o numero ou pedir confirmacao
-        const decidir = () => NfeEnvioCore.decidir(pedidoDe(pedidoId), ctxDecisao(nfe, empresaCrua().emp));
+        const decidir = () => NfeEnvioCore.decidir(pedidoDe(pedidoId), ctxDecisao(nfe, empresaCrua().emp, dados && dados.escopo));
         let decisao = null;
         const consultadas = new Set();
         for (;;) {

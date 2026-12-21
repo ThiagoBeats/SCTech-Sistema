@@ -386,3 +386,176 @@ test('dataDaNota: Date/vazio seguem a conta do dhEmi (Brasilia -2 min), texto IS
     assert.strictEqual(N.dataDaNota('2026-12-31T23:59:00-03:00'), '2026-12-31');
     assert.match(N.dataDaNota(), /^\d{4}-\d{2}-\d{2}$/);
 });
+
+// ---------- NF-e parte 3a, Task 5: operacao, CFOP e devolucao ----------
+const NOpC = require('../js/nota-operacao-core.js');
+const CH_ORIG = '35261211222333000181550010000001231123456780';
+const empAv = empresaCom('simples', base(), base({ id: 'av:1', tipo: 'avulso', nome: 'Trilho', descricao: 'Trilho de aluminio', material_id: 'm1' }));
+const pedAv = { id: 11, valor: 500, maoObra: 0, desconto_valor: 0, ambientes: [], itens: [{ materialId: 'm1', quantidade: 10, subtotal: 500 }] };
+const OP_VENDA = (extra) => Object.assign(NOpC.normalizar(NOpC.padrao(empAv)), { indIEDest: '9', natOp: 'Venda', indPres: '0' }, extra);
+const OP_DEV = (extra) => Object.assign(NOpC.normalizar(NOpC.padraoDeOrigem(empAv, '4', { chave: CH_ORIG, ide: { indFinal: '1' }, dest: { indIEDest: '9' } })), { natOp: 'Devolução de venda', indPres: '0' }, extra);
+const chaveAv = N.montar({ pedido: pedAv, empresa: empAv, destinatario: DEST }).linhas[0].chave;
+
+function xmlOriginal(o) {
+    o = o || {};
+    const det = (o.itens || [{ q: '10.0000', vUn: '50.0000000000', v: '500.00', d: '0.00' }]).map((i, n) =>
+        '<det nItem="' + (n + 1) + '"><prod><cProd>av:1</cProd><xProd>Trilho de aluminio</xProd><qCom>' + i.q + '</qCom><vUnCom>' + i.vUn + '</vUnCom><vProd>' + i.v + '</vProd>' + (Number(i.d) > 0 ? '<vDesc>' + i.d + '</vDesc>' : '') + '</prod><imposto/></det>').join('');
+    return '<NFe xmlns="http://www.portalfiscal.inf.br/nfe"><infNFe Id="NFe' + CH_ORIG + '"><ide><cUF>35</cUF><serie>1</serie><nNF>123</nNF><tpNF>1</tpNF><idDest>' + (o.idDest || '1') + '</idDest><finNFe>1</finNFe><indFinal>' + (o.indFinal || '1') + '</indFinal></ide>'
+        + '<dest><CPF>52998224725</CPF><xNome>Maria &amp; Filhos</xNome><enderDest><xLgr>Rua B</xLgr><nro>5</nro><xBairro>Centro</xBairro><cMun>3550308</cMun><xMun>Sao Paulo</xMun><UF>SP</UF><CEP>01001000</CEP></enderDest><indIEDest>' + (o.indIEDest || '9') + '</indIEDest><email>m@x.com</email></dest>'
+        + det + '</infNFe></NFe>';
+}
+const devArg = (sel, extra) => Object.assign({ pedido: pedAv, empresa: empAv, original: { xml_nfe: xmlOriginal(), tentativa: { id: CH_ORIG, numero: 123 } }, tentativas: [], selecao: sel, finNFe: '4' }, extra || {});
+const jaDev = (q, status) => ({ id: '9'.repeat(44), status: status || 'autorizada', escopo: '4:' + CH_ORIG,
+    xml_nfe: xmlOriginal({ itens: [{ q: q + '.0000', vUn: '50.0000000000', v: (q * 50) + '.00', d: '0.00' }] }) });
+
+test('montar: sem operacao e igual a hoje (erros vazios, chave e cfop do produto)', () => {
+    const r = N.montar({ pedido: pedAv, empresa: empAv, destinatario: DEST });
+    assert.deepStrictEqual(r.bloqueios, []);
+    assert.deepStrictEqual(r.erros, []);
+    assert.strictEqual(r.linhas[0].cfop, '5102');
+    assert.strictEqual(r.linhas[0].chave, '0:av:1');
+    const com = N.montar({ pedido: pedAv, empresa: empAv, destinatario: DEST, operacao: OP_VENDA() });
+    assert.deepStrictEqual(com.erros, []);
+    assert.strictEqual(com.linhas[0].cfop, '5102');
+    assert.strictEqual(com.linhas[0].valor, r.linhas[0].valor);
+});
+
+test('montar: indFinal 0 tira o DIFAL do item interestadual', () => {
+    const rj = Object.assign({}, DEST, { uf: 'RJ', ie: '123456789' });
+    const it = base({ id: 'av:1', tipo: 'avulso', nome: 'Trilho', descricao: 'Trilho', material_id: 'm1' });
+    it.icms_uf = { RJ: Object.assign({}, it.icms, { p_icms_uf_dest: '20', p_icms_inter: '12', difal_base: 'unica' }) };
+    const emp = empresaCom('simples', base(), it);
+    const rjSemIe = Object.assign({}, rj, { ie: '' });
+    const com = N.montar({ pedido: pedAv, empresa: emp, destinatario: rjSemIe, operacao: OP_VENDA({ indFinal: '1', indIEDest: '9' }) });
+    assert.ok(com.totais.vICMSUFDest > 0);
+    const sem = N.montar({ pedido: pedAv, empresa: emp, destinatario: Object.assign({}, rjSemIe, { ie: 'ISENTO' }), operacao: OP_VENDA({ indFinal: '0', indIEDest: '2' }) });
+    assert.strictEqual(sem.totais.vICMSUFDest || 0, 0);
+    assert.strictEqual(sem.operacao.indFinal, '0');
+});
+
+test('montar: CFOP escolhido vale mais que o do produto', () => {
+    const r = N.montar({ pedido: pedAv, empresa: empAv, destinatario: DEST, operacao: OP_VENDA(), cfops: { [chaveAv]: '5949' } });
+    assert.strictEqual(r.linhas[0].cfop, '5949');
+    assert.deepStrictEqual(r.erros, []);
+    const ruim = N.montar({ pedido: pedAv, empresa: empAv, destinatario: DEST, operacao: OP_VENDA(), cfops: { [chaveAv]: '6102' } });
+    assert.ok(ruim.erros.some(e => /^Item 1: .*interno/.test(e)), ruim.erros.join('|'));
+});
+
+test('montar: finalidade 4 nao sugere CFOP', () => {
+    const r = N.montar({ pedido: pedAv, empresa: empAv, destinatario: DEST, operacao: OP_DEV({ tpNF: '0' }) });
+    assert.strictEqual(r.linhas[0].cfop, '');
+    assert.ok(r.erros.includes('Item 1: informe o CFOP.'), r.erros.join('|'));
+    const ok = N.montar({ pedido: pedAv, empresa: empAv, destinatario: DEST, operacao: OP_DEV({ tpNF: '0' }), cfops: { [chaveAv]: '1202' } });
+    assert.strictEqual(ok.linhas[0].cfop, '1202');
+    assert.ok(!ok.erros.some(e => /CFOP/.test(e)), ok.erros.join('|'));
+});
+
+test('montar: indIEDest 9 com IE de digitos da a mensagem do nucleo (nos erros, nao nos bloqueios)', () => {
+    const r = N.montar({ pedido: pedAv, empresa: empAv, destinatario: Object.assign({}, DEST, { ie: '123456789' }), operacao: OP_VENDA({ indIEDest: '9' }) });
+    assert.ok(r.erros.includes('Destinatário: com inscrição estadual informada, o indicador da IE é "1 — Contribuinte".'), r.erros.join('|'));
+    assert.ok(!r.bloqueios.some(b => /indicador da IE/.test(b)));
+});
+
+test('devolucao: itens e dest lidos do XML', () => {
+    const r = N.devolucao(devArg({ [chaveAv]: { quantidade: 4 } }));
+    assert.deepStrictEqual(r.erros, []);
+    assert.strictEqual(r.ok, true);
+    assert.strictEqual(r.destinatario.nome, 'Maria & Filhos');
+    assert.strictEqual(r.destinatario.doc, '52998224725');
+    assert.strictEqual(r.destinatario.uf, 'SP');
+    assert.strictEqual(r.destinatario.ibge, '3550308');
+    assert.strictEqual(r.destinatario.cep, '01001000');
+    assert.strictEqual(r.destinatario.indIEDest, '9');
+    assert.strictEqual(r.destinatario.email, 'm@x.com');
+    assert.deepStrictEqual([r.ide.indFinal, r.ide.tpNF, r.ide.idDest], ['1', '1', '1']);
+    assert.strictEqual(r.itens[0].quantidade, 10);
+});
+
+test('devolucao: uma linha por linha da tabela (4, 10, 11)', () => {
+    const quatro = N.devolucao(devArg({ [chaveAv]: { quantidade: 4 } }));
+    assert.strictEqual(quatro.linhas.length, 1);
+    assert.strictEqual(quatro.linhas[0].quantidade, 4);
+    assert.strictEqual(quatro.linhas[0].valor, 20000);
+    assert.strictEqual(quatro.linhas[0].p_devol, '40.00');
+    assert.strictEqual(quatro.linhas[0].produto_id, 'av:1');
+    assert.strictEqual(quatro.linhas[0].chave, chaveAv);
+    assert.strictEqual(N.devolucao(devArg({ [chaveAv]: { quantidade: 10 } })).linhas[0].p_devol, '100.00');
+    assert.deepStrictEqual(N.devolucao(devArg({ [chaveAv]: { quantidade: 11 } })).erros,
+        ['Item 1: a quantidade devolvida (11) passa do que ainda pode ser devolvido (10).']);
+    assert.deepStrictEqual(N.devolucao(devArg({ [chaveAv]: { quantidade: 0 } })).erros, ['Item 1: informe a quantidade a devolver (maior que zero).']);
+    assert.deepStrictEqual(N.devolucao(devArg({})).erros, ['Devolução: escolha pelo menos um item.']);
+});
+
+test('devolucao: a linha vai por montar e o calculo normal (quantidade, valor, total)', () => {
+    const dv = N.devolucao(devArg({ [chaveAv]: { quantidade: 4 } }));
+    const m = N.montar({ pedido: pedAv, empresa: empAv, destinatario: dv.destinatario, operacao: OP_DEV({ tpNF: '0' }), cfops: { [chaveAv]: '1202' }, devolucao: dv });
+    assert.deepStrictEqual(m.bloqueios, []);
+    assert.deepStrictEqual(m.erros, []);
+    assert.strictEqual(m.linhas.length, 1);
+    assert.strictEqual(m.linhas[0].quantidade, 4);
+    assert.strictEqual(m.totais.vProd, 20000);
+});
+
+test('devolucao: soma das ja devolvidas; cancelada nao conta', () => {
+    const aut = N.devolucao(devArg({ [chaveAv]: { quantidade: 7 } }, { tentativas: [jaDev(4)] }));
+    assert.deepStrictEqual(aut.erros, ['Item 1: a quantidade devolvida (7) passa do que ainda pode ser devolvido (6).']);
+    assert.strictEqual(aut.jaDevolvido[chaveAv], 4);
+    const canc = N.devolucao(devArg({ [chaveAv]: { quantidade: 10 } }, { tentativas: [jaDev(4, 'cancelada')] }));
+    assert.deepStrictEqual(canc.erros, []);
+    assert.strictEqual(canc.jaDevolvido[chaveAv], 0);
+    const outra = Object.assign(jaDev(4), { escopo: '4:' + '1'.repeat(44) });
+    assert.deepStrictEqual(N.devolucao(devArg({ [chaveAv]: { quantidade: 10 } }, { tentativas: [outra] })).erros, []);
+    const rej = N.devolucao(devArg({ [chaveAv]: { quantidade: 10 } }, { tentativas: [jaDev(4, 'rejeitada')] }));
+    assert.deepStrictEqual(rej.erros, []);
+});
+
+test('devolucao: desconto proporcional', () => {
+    const xml = xmlOriginal({ itens: [{ q: '10.0000', vUn: '50.0000000000', v: '500.00', d: '10.00' }] });
+    const ped = Object.assign({}, pedAv, { valor: 490, desconto_valor: 10 });
+    const r = N.devolucao(devArg({ [chaveAv]: { quantidade: 4 } }, { pedido: ped, original: { xml_nfe: xml, tentativa: { id: CH_ORIG } } }));
+    assert.deepStrictEqual(r.erros, []);
+    assert.strictEqual(r.linhas[0].desconto, 400);
+    assert.strictEqual(r.linhas[0].valor, 20000);
+    assert.strictEqual(N.devolucao(devArg({ [chaveAv]: { quantidade: 10 } }, { pedido: ped, original: { xml_nfe: xml, tentativa: { id: CH_ORIG } } })).linhas[0].desconto, 1000);
+});
+
+test('devolucao: pedido mudou', () => {
+    const ped = Object.assign({}, pedAv, { itens: [{ materialId: 'm1', quantidade: 9, subtotal: 450 }], valor: 450 });
+    const r = N.devolucao(devArg({ [chaveAv]: { quantidade: 1 } }, { pedido: ped }));
+    assert.strictEqual(r.ok, false);
+    assert.deepStrictEqual(r.erros, ['Devolução: o pedido mudou depois da NF-e nº 123; não dá para conferir os itens. Peça ao contador para emitir pela nota avulsa.']);
+});
+
+test('devolucao: IPI devolvido preenche p_devol e v_ipi_devol; sem IPI nao gera', () => {
+    const com = N.devolucao(devArg({ [chaveAv]: { quantidade: 4, v_ipi_devol: 0 } }));
+    assert.deepStrictEqual(com.linhas[0].devolucao, { pDevol: '40.00', vIPIDevol: 0 });
+    const com2 = N.devolucao(devArg({ [chaveAv]: { quantidade: 4, v_ipi_devol: 1234 } }));
+    assert.deepStrictEqual(com2.linhas[0].devolucao, { pDevol: '40.00', vIPIDevol: 1234 });
+    const sem = N.devolucao(devArg({ [chaveAv]: { quantidade: 4 } }));
+    assert.strictEqual('devolucao' in sem.linhas[0], false);
+    const comp = N.devolucao(devArg({ [chaveAv]: { quantidade: 1, valor: 1000, v_ipi_devol: 100 } }, { finNFe: '2' }));
+    assert.deepStrictEqual(comp.erros, ['Item 1: o IPI devolvido só vale em nota de devolução.']);
+});
+
+test('devolucao: p_devol fora de 0,01 a 100 da a mensagem', () => {
+    const r = N.devolucao(devArg({ [chaveAv]: { quantidade: 4, v_ipi_devol: 0, p_devol: '150' } }));
+    assert.deepStrictEqual(r.erros, ['Item 1: o percentual devolvido deve ficar entre 0,01 e 100.']);
+    const z = N.devolucao(devArg({ [chaveAv]: { quantidade: 4, v_ipi_devol: 0, p_devol: '0' } }));
+    assert.deepStrictEqual(z.erros, ['Item 1: o percentual devolvido deve ficar entre 0,01 e 100.']);
+});
+
+test('devolucao: DIFAL com tpNF 0 (interestadual, consumidor final, indIEDest 9)', () => {
+    const xml = xmlOriginal({ idDest: '2' });
+    const r = N.devolucao(devArg({ [chaveAv]: { quantidade: 4 } }, { original: { xml_nfe: xml, tentativa: { id: CH_ORIG } } }));
+    assert.deepStrictEqual(r.erros, ['Devolução interestadual a consumidor final: o DIFAL da devolução ainda não é gerado pelo sistema; fale com o contador.']);
+    const naoFinal = N.devolucao(devArg({ [chaveAv]: { quantidade: 4 } }, { original: { xml_nfe: xmlOriginal({ idDest: '2', indFinal: '0' }), tentativa: { id: CH_ORIG } } }));
+    assert.deepStrictEqual(naoFinal.erros, []);
+});
+
+test('devolucao: complementar pede quantidade e valor (sem limite superior)', () => {
+    const r = N.devolucao(devArg({ [chaveAv]: { quantidade: 50, valor: 12345 } }, { finNFe: '2' }));
+    assert.deepStrictEqual(r.erros, []);
+    assert.deepStrictEqual([r.linhas[0].quantidade, r.linhas[0].valor, r.linhas[0].desconto], [50, 12345, 0]);
+    assert.deepStrictEqual(N.devolucao(devArg({ [chaveAv]: { quantidade: 1 } }, { finNFe: '3' })).erros, ['Item 1: informe o valor (maior que zero).']);
+    assert.deepStrictEqual(N.devolucao(devArg({}, { finNFe: '3' })).erros, ['Ajuste: escolha pelo menos um item.']);
+});

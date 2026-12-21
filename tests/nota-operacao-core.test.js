@@ -221,3 +221,12 @@ test('cfop: casos', () => {
     const velho = { itens: [{ codigo: '5949', descricao: 'x', inicio: '2000-01-01', fim: '2020-05-31' }] };
     assert.strictEqual(v('5949', { tabela: velho }), 'Item 1: o CFOP 5949 deixou de valer em 31/05/2020.');
 });
+
+test('ehVenda: sem finalidade ou finalidade 1 e a nota do pedido; 2, 3 e 4 nao', () => {
+    const O = require('../js/nota-operacao-core.js');
+    assert.strictEqual(O.ehVenda({}), true);
+    assert.strictEqual(O.ehVenda({ finalidade: '' }), true);
+    assert.strictEqual(O.ehVenda({ finalidade: '1' }), true);
+    assert.strictEqual(O.ehVenda({ finalidade: 1 }), true);
+    ['2', '3', '4'].forEach(f => assert.strictEqual(O.ehVenda({ finalidade: f }), false, f));
+});

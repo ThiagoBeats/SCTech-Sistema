@@ -4923,7 +4923,7 @@ function _seloNfsePedido(p) {
 }
 // Pedido salvo com valor diferente da soma das notas autorizadas: pergunta antes.
 async function confirmarValorContraNotas(pedidoId, valor) {
-    const aut = (db.notas_fiscais || []).filter(n => n && n.pedido_id == pedidoId && n.status === 'autorizada');
+    const aut = (db.notas_fiscais || []).filter(n => n && n.pedido_id == pedidoId && n.status === 'autorizada' && _nfEhVenda(n));   // devolucao/complementar/ajuste nao entram na soma
     if (!aut.length) return true;
     const soma = aut.reduce((s, n) => s + (Number(n.valor) || 0), 0);
     if (Math.round(soma * 100) === Math.round((Number(valor) || 0) * 100)) return true;
