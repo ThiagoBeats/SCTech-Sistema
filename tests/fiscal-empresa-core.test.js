@@ -187,10 +187,11 @@ test('contingencia: entrar de novo depois de sair grava um dh_entrada novo', () 
     assert.deepStrictEqual(n.contingencia.historico.map(h => h.acao), ['entrada', 'saida', 'entrada']);
 });
 
-test('pendenciaFinalidade: so a finalidade 1 e gerada; mensagem com as descricoes da tabela', () => {
+test('pendenciaFinalidade: 1 a 4 sao geradas; 5 e 6 dizem so que nao sao geradas', () => {
     const t = require('../js/tabelas-fiscais/fin_nfe.js').itens;
     const d = c => t.find(i => i.codigo === c).descricao;
     assert.strictEqual(F.pendenciaFinalidade('1'), '');
     assert.strictEqual(F.pendenciaFinalidade(''), '');
-    for (const c of ['2', '3', '4', '5', '6']) assert.strictEqual(F.pendenciaFinalidade(c), 'Finalidade ' + c + ' — ' + d(c) + ' ainda não é gerada pelo sistema. Por enquanto use 1 — ' + d('1') + '.');
+    for (const c of ['2', '3', '4']) assert.strictEqual(F.pendenciaFinalidade(c), '');
+    for (const c of ['5', '6']) assert.strictEqual(F.pendenciaFinalidade(c), 'Finalidade ' + c + ' — ' + d(c) + ' ainda não é gerada pelo sistema.');
 });

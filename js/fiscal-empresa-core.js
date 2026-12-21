@@ -198,12 +198,12 @@
         return p;
     }
 
-    // Por enquanto so a finalidade 1 e gerada (parte 1 das tabelas); as demais sao oficiais mas ainda sem leiaute proprio.
+    // Geradas: 1 a 4 (parte 3a). 5 e 6 sao oficiais mas ainda sem leiaute proprio.
     const descFin = cod => { const i = tabela('fin_nfe').itens.find(x => x.codigo === cod); return i ? i.descricao : ''; };
     function pendenciaFinalidade(cod) {
         const c = t(cod);
-        if (c === '' || c === '1') return '';
-        return 'Finalidade ' + c + ' \u2014 ' + descFin(c) + ' ainda n\u00e3o \u00e9 gerada pelo sistema. Por enquanto use 1 \u2014 ' + descFin('1') + '.';
+        if (c !== '5' && c !== '6') return '';
+        return 'Finalidade ' + c + ' \u2014 ' + descFin(c) + ' ainda n\u00e3o \u00e9 gerada pelo sistema.';
     }
 
     const api = { pendenciaFinalidade, REGIMES, FINALIDADES, IND_PRES, opSimplesDoRegime, regimeDoOpSimples, crtDoRegime, dadosFiscais, normalizarDados, validarDados, aplicarNaEmpresa, normalizarNfe, validarNfe, entrarContingencia, sairContingencia };
