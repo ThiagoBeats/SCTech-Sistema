@@ -73,6 +73,13 @@ test('extrair: tp_nf, id_dest, ind_final, ind_iedest e ind_intermed do XSD ofici
     assert.match(tab.ind_iedest.find(i => i.codigo === '9').descricao, /n[ãa]o contribuinte/i);
 });
 
+test('extrair: correcao de erro de digitacao do XSD so atinge ind_iedest 1', () => {
+    assert.deepStrictEqual(gerarXsd.CORRECOES, { ind_iedest: { '1': 'Contribuinte ICMS' } });
+    assert.strictEqual(tab.ind_iedest.find(i => i.codigo === '1').descricao, 'Contribuinte ICMS');
+    assert.strictEqual(tab.ind_iedest.find(i => i.codigo === '2').descricao, 'Contribuinte isento de inscrição');
+    assert.strictEqual(tab.ind_iedest.find(i => i.codigo === '9').descricao, 'Não Contribuinte');
+});
+
 test('extrair: CSOSN e CST ICMS com grupos', () => {
     const c101 = tab.csosn.find(i => i.codigo === '101');
     assert.deepStrictEqual(c101.grupos, ['ICMSSN101']);

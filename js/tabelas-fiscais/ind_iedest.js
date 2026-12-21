@@ -3,7 +3,7 @@
     if (typeof module === 'object' && module.exports) module.exports = dados;
     else { raiz.TabelasFiscais = raiz.TabelasFiscais || {}; raiz.TabelasFiscais['ind_iedest'] = dados; }
 })(typeof self !== 'undefined' ? self : this, {"meta":{"titulo":"Indicador da IE do destinatário","fonte":"Esquema oficial da NF-e (pacote do leiaute em servidor/schemas/nfe)","url":"https://www.nfe.fazenda.gov.br/portal/listaConteudo.aspx?tipoConteudo=BMPFMBoln3w=","ato_ou_versao":"Pacote PL_010i v1.02 (NT 2025.002 v1.60 + NT 2026.011 v1.00, publicado em 07/12/2026)","vigente_em":"","nome":"ind_iedest","gerado_em":"2026-12-21","total":3},"itens":[
-{"codigo":"1","descricao":"Contribuinte ICMSpagamento à vista"},
+{"codigo":"1","descricao":"Contribuinte ICMS"},
 {"codigo":"2","descricao":"Contribuinte isento de inscrição"},
 {"codigo":"9","descricao":"Não Contribuinte"}
 ]});

@@ -170,6 +170,10 @@ function mesclarGrupos(ctx, nomesGrupo, elementoCodigo) {
     return mapa;
 }
 
+// Erros de digitacao conhecidos no texto oficial do XSD (corrigidos de forma literal e minima).
+// indIEDest, leiauteNFe_v4.00.xsd: '1 – Contribuinte ICMSpagamento à vista;' (falta separador entre 'ICMS' e 'pagamento').
+const CORRECOES = { ind_iedest: { '1': 'Contribuinte ICMS' } };
+
 // xsdTextos: texto do leiauteNFe (ou lista com os XSDs que o completam, ex.: tiposBasico).
 function extrair(xsdTextos) {
     const ctx = montarContexto(xsdTextos);
@@ -223,6 +227,13 @@ function extrair(xsdTextos) {
     saida.ind_intermed = porElemento('indIntermed');
 
     saida.mod_frete = paraItens(uniaoPorElemento(ctx, 'modFrete'));
+    for (const tabela of Object.keys(CORRECOES)) {
+        for (const codigo of Object.keys(CORRECOES[tabela])) {
+            const it = saida[tabela].find(i => i.codigo === codigo);
+            if (!it) throw new Error('Correcao para codigo inexistente: ' + tabela + '/' + codigo);
+            it.descricao = CORRECOES[tabela][codigo];
+        }
+    }
     return saida;
 }
 
@@ -266,7 +277,7 @@ function gerar(opcoes) {
     return caminhos;
 }
 
-module.exports = { extrair, gerar, REGRAS, analisarXml, percorrer, montarContexto, enumeracoes, descricaoDe, documentacao, versaoDoPacote };
+module.exports = { CORRECOES, extrair, gerar, REGRAS, analisarXml, percorrer, montarContexto, enumeracoes, descricaoDe, documentacao, versaoDoPacote };
 
 if (require.main === module) {
     const caminhos = gerar();
