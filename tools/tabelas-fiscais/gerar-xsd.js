@@ -77,7 +77,10 @@ function enumeracoes(ctx, elemento) {
 // Descricao oficial de um valor: segmento "valor - texto" / "valor= texto" na documentacao.
 function descricaoDe(valor, docs) {
     for (const d of docs) {
-        for (const seg0 of d.split(/[\n;]/)) {
+        for (const seg00 of d.split(/[\n;]/)) {
+            // lista entre parenteses na mesma linha: 'Titulo (0 - a; 1 - b)' -> '0 - a' / '1 - b'
+            let seg0 = seg00.replace(/^[^()]*\(\s*(?=[0-9A-Za-z]+\s*[-=\u2013])/, '');
+            if (/\)\s*$/.test(seg0) && (seg0.match(/\(/g) || []).length < (seg0.match(/\)/g) || []).length) seg0 = seg0.replace(/\)\s*$/, '');
             // aceita prefixo "texto: " antes do par "valor - descricao" (ex.: "origem da mercadoria: 0-Nacional")
             const seg = /^\s*[0-9A-Za-z]+\s*[-=\u2013]/.test(seg0) ? seg0 : seg0.replace(/^[^:]*:\s*/, '');
             const m = seg.match(/^\s*(?:CST\s+|CSOSN\s+)?([0-9A-Za-z]+)\s*[-=\u2013:]\s*(.+?)\s*$/);
@@ -203,12 +206,21 @@ function extrair(xsdTextos) {
     ef.valores.forEach(v => acumular(mf, v, (elFin ? [documentacao(elFin)] : []).concat(ef.docs)));
     saida.fin_nfe = paraItens(mf);
 
-    const elPres = elementosNomeados(ctx.arvore, 'indPres')[0];
-    const ep = elPres ? enumeracoes(ctx, elPres) : null;
-    if (!ep || !ep.valores.length) throw new Error('Elemento indPres nao encontrado no XSD');
-    const mp = new Map();
-    ep.valores.forEach(v => acumular(mp, v, ep.docs));
-    saida.ind_pres = paraItens(mp);
+    // enumeracao do elemento nomeado + documentacao do elemento (primeira ocorrencia)
+    const porElemento = nome => {
+        const el = elementosNomeados(ctx.arvore, nome)[0];
+        const e = el ? enumeracoes(ctx, el) : null;
+        if (!e || !e.valores.length) throw new Error('Elemento ' + nome + ' nao encontrado no XSD');
+        const m = new Map();
+        e.valores.forEach(v => acumular(m, v, e.docs));
+        return paraItens(m);
+    };
+    saida.ind_pres = porElemento('indPres');
+    saida.tp_nf = porElemento('tpNF');
+    saida.id_dest = porElemento('idDest');
+    saida.ind_final = porElemento('indFinal');
+    saida.ind_iedest = porElemento('indIEDest');
+    saida.ind_intermed = porElemento('indIntermed');
 
     saida.mod_frete = paraItens(uniaoPorElemento(ctx, 'modFrete'));
     return saida;
@@ -225,7 +237,12 @@ const REGRAS = {
     cst_pis_cofins: { formato: /^\d{2}$/, minimo: 30 },
     fin_nfe: { formato: /^\d$/, minimo: 6 },
     ind_pres: { formato: /^\d$/, minimo: 7 },
-    mod_frete: { formato: /^\d$/, minimo: 6 }
+    mod_frete: { formato: /^\d$/, minimo: 6 },
+    tp_nf: { formato: /^\d$/, minimo: 2 },
+    id_dest: { formato: /^\d$/, minimo: 3 },
+    ind_final: { formato: /^\d$/, minimo: 2 },
+    ind_iedest: { formato: /^\d$/, minimo: 3 },
+    ind_intermed: { formato: /^\d$/, minimo: 2 }
 };
 
 function versaoDoPacote(textoLeiaMe) {

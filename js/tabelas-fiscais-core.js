@@ -12,7 +12,9 @@
         mod_bc: 'Modalidade da BC do ICMS', mod_bc_st: 'Modalidade da BC do ICMS ST', mot_des_icms: 'Motivo da desoneração do ICMS',
         cst_ipi: 'CST IPI', cst_pis_cofins: 'CST PIS/COFINS', fin_nfe: 'Finalidade da NF-e', ind_pres: 'Indicador de presença',
         mod_frete: 'Modalidade do frete', tpag: 'Meio de pagamento', uf: 'UF', municipios: 'Municípios IBGE', paises: 'Países',
-        cst_ibscbs: 'CST IBS/CBS', cclasstrib: 'cClassTrib', ccredpres: 'cCredPres'
+        cst_ibscbs: 'CST IBS/CBS', cclasstrib: 'cClassTrib', ccredpres: 'cCredPres',
+        tp_nf: 'Tipo do documento (entrada/saída)', id_dest: 'Local de destino da operação', ind_final: 'Consumidor final',
+        ind_iedest: 'Indicador da IE do destinatário', ind_intermed: 'Intermediador da transação'
     };
     const NAO_NUMERICAS = { uf: true };
     const DIAS_ANTIGA = 90;
