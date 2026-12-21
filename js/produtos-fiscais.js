@@ -476,7 +476,10 @@
             if (el('pf-ibs-cp-dec')) cp.dec_pag = el('pf-ibs-cp-dec').checked;
             const r = obterTab('ccredpres', cp.cod);
             if (cp.cod === '') o.cred_pres = { cod: '', p_ibs: '', p_cbs: '', cond_sus: false, dec_pag: false };
-            else if (!r) { cp.p_ibs = ''; cp.p_cbs = ''; cp.cond_sus = false; cp.dec_pag = false; }
+            else if (!r) {
+                // so limpa quando a tabela carregou e o codigo nao existe; tabela ainda carregando nao apaga o que esta gravado
+                if (TC && TC.disponivel('ccredpres')) { cp.p_ibs = ''; cp.p_cbs = ''; cp.cond_sus = false; cp.dec_pag = false; }
+            }
             else {
                 if (!sim(r.ind_gIBSCredPres)) cp.p_ibs = '';
                 if (!sim(r.ind_gCBSCredPres)) cp.p_cbs = '';

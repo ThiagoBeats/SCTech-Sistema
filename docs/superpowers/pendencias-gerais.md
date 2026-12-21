@@ -116,6 +116,8 @@ Dúvidas que ficaram da montagem do XML da NF-e (homologação). Nada abaixo foi
 - Conferir com o contador o campo novo cEANTrib (gtin_trib) quando a unidade tributável difere da comercial.
 
 ## NF-e completa, parte 2b (menores)
+- Seção do IBS/CBS com campo obrigatório vazio reabre a cada nova montagem da tela, mesmo se o contador fechar.
+- A mensagem de alíquota fora da faixa fala "até 4 casas", mas mais casas ainda não são recusadas nessa conferência.
 - Monofásico (CST 620, gIBSCBSMono) não é gerado: todos os cClassTrib 620 são de combustíveis, que exigem o grupo comb (fora do projeto). Escolher 620 dá "ainda não é gerado" (decisão 17).
 - Também "ainda não é gerado": CST 800 (transferência de crédito), 810 (crédito presumido IBS ZFM) e 811 (ajustes de competência), que têm cClassTrib na NF-e, e os cClassTrib com estorno de crédito (gEstornoCred: 200054, 410026, 410030), monofasia ou biodiesel (620001 a 620006), pela decisão 30. Quando o 620 entrar, as classes de alíquota uniforme setorial (620001 a 620006) não usam as alíquotas da empresa.
 - Redutor de base (gRedBC, CST 222) não é oferecido: nenhum cClassTrib do CST 222 vale na NF-e (decisão 18). Se a tabela mudar, voltar a oferecer.
