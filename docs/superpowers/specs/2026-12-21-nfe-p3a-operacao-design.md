@@ -121,7 +121,7 @@ ou da nota referenciada, 1 em diante.
 - Finalidade 2, 3 ou 4 sem referência: `Operação: a finalidade <n> exige pelo menos uma nota referenciada.`
 
 ### Notas referenciadas (`NFref`)
-- Máximo: `Operação: no máximo 999 notas referenciadas.`; repetida: `Nota referenciada <n>: já foi informada acima.`
+- Tipo desconhecido: `Nota referenciada <n>: escolha o tipo da nota referenciada.` Máximo: `Operação: no máximo 999 notas referenciadas.`; repetida: `Nota referenciada <n>: já foi informada acima.`
 - `refNFe` / `refNFeSig` / `refCTe` (chave de 44 caracteres: 6 dígitos, 12 alfanuméricos, 26 dígitos — o CNPJ pode ser alfanumérico):
   `Nota referenciada <n>: a chave de acesso deve ter 44 caracteres.`,
   `... o dígito verificador da chave está errado.` (módulo 11 da `NfeXmlCore.dv`), `... a UF da chave não existe.`,
@@ -129,14 +129,14 @@ ou da nota referenciada, 1 em diante.
   `refNFeSig`: `... a chave sem sigilo deve ter o código numérico 00000000.`
 - `refNF`: `... informe a UF do emitente.`, `... informe o mês e o ano (AAMM) com mês de 01 a 12.`, `... CNPJ do emitente inválido.`,
   `... modelo: escolha 01 (NF 1/1A) ou 02.`, `... série de 0 a 999.`, `... número de 1 a 999999999.`
-- `refNFP`: os de `refNF` + `... informe CNPJ ou CPF do produtor (um só).`, `... inscrição estadual: "ISENTO" ou de 2 a 14 dígitos.`,
+- `refNFP`: os de `refNF` (CNPJ com `... CNPJ do produtor inválido.`; CPF com `... CPF do produtor inválido.`) + `... informe CNPJ ou CPF do produtor (um só).`, `... inscrição estadual: "ISENTO" ou de 2 a 14 dígitos.`,
   `... modelo: escolha 01 (NF avulsa) ou 04 (NF de produtor).`
 - `refECF`: `... modelo: escolha 2B, 2C ou 2D.`, `... número do ECF de 1 a 3 dígitos.`, `... COO de 1 a 6 dígitos.`
 
 ### CFOP por item (`NotaOperacaoCore.validarCfop`)
 Existência e vigência na tabela `cfop` (campo `inicio`) e coerência com a operação:
 - `Item <n>: informe o CFOP.`
-- `Item <n>: o CFOP <c> não existe na tabela oficial.` / `Item <n>: o CFOP <c> só vale a partir de <data>.`
+- `Item <n>: o CFOP <c> não existe na tabela oficial.` / `Item <n>: o CFOP <c> só vale a partir de <data>.` / `Item <n>: o CFOP <c> deixou de valer em <data>.`
 - Saída (tpNF 1) pede 5xxx ou 6xxx: `Item <n>: nota de saída pede CFOP começando com 5 ou 6.`
   Entrada (tpNF 0) pede 1xxx ou 2xxx: `Item <n>: nota de entrada pede CFOP começando com 1 ou 2.`
 - 3xxx e 7xxx: `Item <n>: CFOP <c> (operação com o exterior) ainda não é gerado pelo sistema.`

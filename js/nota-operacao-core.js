@@ -5,6 +5,8 @@
 (function (raiz) {
 
     const FE = typeof require === 'function' ? require('./fiscal-empresa-core.js') : raiz.FiscalEmpresaCore;
+    // no navegador a pagina carrega o nfe-xml-core depois deste arquivo: resolvido na hora do uso
+    const nx = () => (typeof require === 'function' ? require('./nfe-xml-core.js') : raiz.NfeXmlCore);
 
     const t = v => (typeof v === 'string' ? v.trim() : (typeof v === 'number' ? String(v) : ''));
     const soDig = v => t(v).replace(/\D/g, '');
@@ -148,13 +150,130 @@
             }
         }
 
-        // referencias (so a contagem; cada referencia e validada na Task 3)
+        // referencias (so a contagem; cada referencia se valida em validarNfref)
         if (['2', '3', '4'].includes(op.finNFe) && op.nfref.length === 0) add('Opera\u00e7\u00e3o: a finalidade ' + op.finNFe + ' exige pelo menos uma nota referenciada.');
 
         return erros;
     }
 
-    const api = { padrao, padraoDeOrigem, normalizar, indIEDestPermitidos, indIEDestPadrao, validar, FINALIDADES_GERADAS, PRES_COM_INTERMED };
+    // ---------- chave de acesso ----------
+    function itensDe(nome, ctx) {
+        const sub = ctx && ctx.tabelas && ctx.tabelas[nome];
+        let tab = sub;
+        if (!tab && typeof require === 'function') { try { tab = require('./tabelas-fiscais/' + nome + '.js'); } catch (e) { /* cai no global */ } }
+        if (!tab) tab = raiz.TabelasFiscais && raiz.TabelasFiscais[nome];
+        return (tab && tab.itens) || [];
+    }
+    const ufsDe = ctx => (ctx && Array.isArray(ctx.ufs) ? ctx.ufs : itensDe('uf', ctx));
+    const ibgeValido = (cuf, ctx) => ufsDe(ctx).some(u => u.ibge === cuf);
+
+    // chave de 44 caracteres (6 digitos, 12 alfanumericos, 26 digitos, como o TChNFe do XSD): tamanho, UF, mes, DV, modelo
+    function chaveValida(chave, opc) {
+        const o = opc || {};
+        const c = t(chave);
+        if (!/^[0-9]{6}[0-9A-Z]{12}[0-9]{26}$/.test(c)) return { ok: false, motivo: 'tamanho' };
+        if (!ibgeValido(c.slice(0, 2), o)) return { ok: false, motivo: 'uf' };
+        if (!/^(0[1-9]|1[0-2])$/.test(c.slice(4, 6))) return { ok: false, motivo: 'mes' };
+        if (nx().dv(c.slice(0, 43)) !== Number(c[43])) return { ok: false, motivo: 'dv' };
+        if (Array.isArray(o.modelos) && !o.modelos.includes(c.slice(20, 22))) return { ok: false, motivo: 'modelo' };
+        return { ok: true, motivo: '' };
+    }
+
+    // ---------- notas referenciadas (NFref) ----------
+    const MODELOS_CHAVE = { refNFe: ['55', '65'], refNFeSig: ['55'], refCTe: ['57', '67'] };
+    const DIG = (v, a, b) => new RegExp('^\\d{' + a + ',' + b + '}$').test(v);
+    function cpfValido(d) {
+        const dps = typeof require === 'function' ? require('./nfse-dps-core.js') : raiz.NfseDpsCore;
+        return !!(dps && dps.cpfValido(d));
+    }
+
+    function erroNfref(r, ctx) {
+        const tipo = r.tipo;
+        if (tipo === 'refNFe' || tipo === 'refNFeSig' || tipo === 'refCTe') {
+            const modelos = MODELOS_CHAVE[tipo];
+            const v = chaveValida(r.chave, { modelos, ufs: ctx.ufs });
+            if (!v.ok) {
+                if (v.motivo === 'tamanho') return 'a chave de acesso deve ter 44 caracteres.';
+                if (v.motivo === 'uf') return 'a UF da chave n\u00e3o existe.';
+                if (v.motivo === 'mes') return 'o m\u00eas da chave \u00e9 inv\u00e1lido.';
+                if (v.motivo === 'dv') return 'o d\u00edgito verificador da chave est\u00e1 errado.';
+                return 'o modelo da chave \u00e9 ' + r.chave.slice(20, 22) + '; aqui vale ' + modelos.join(' ou ') + '.';
+            }
+            if (tipo === 'refNFeSig' && r.chave.slice(35, 43) !== '00000000') return 'a chave sem sigilo deve ter o c\u00f3digo num\u00e9rico 00000000.';
+            return '';
+        }
+        if (tipo === 'refNF' || tipo === 'refNFP') {
+            const nfp = tipo === 'refNFP';
+            if (!ibgeValido(r.cUF, ctx)) return 'informe a UF do emitente.';
+            if (!/^\d{2}(0[1-9]|1[0-2])$/.test(r.aamm)) return 'informe o m\u00eas e o ano (AAMM) com m\u00eas de 01 a 12.';
+            if (nfp) {
+                const cnpj = soDig(r.cnpj), cpf = soDig(r.cpf);
+                if ((cnpj !== '') === (cpf !== '')) return 'informe CNPJ ou CPF do produtor (um s\u00f3).';
+                if (cnpj !== '' && !FE.cnpjValido(cnpj)) return 'CNPJ do produtor inv\u00e1lido.';
+                if (cpf !== '' && !cpfValido(cpf)) return 'CPF do produtor inv\u00e1lido.';
+                const ie = r.ie;
+                if (!(ie === 'ISENTO' || DIG(ie, 2, 14))) return 'inscri\u00e7\u00e3o estadual: "ISENTO" ou de 2 a 14 d\u00edgitos.';
+                if (!['01', '04'].includes(r.mod)) return 'modelo: escolha 01 (NF avulsa) ou 04 (NF de produtor).';
+            } else {
+                if (!FE.cnpjValido(soDig(r.cnpj))) return 'CNPJ do emitente inv\u00e1lido.';
+                if (!['01', '02'].includes(r.mod)) return 'modelo: escolha 01 (NF 1/1A) ou 02.';
+            }
+            if (!/^(0|[1-9]\d{0,2})$/.test(r.serie)) return 's\u00e9rie de 0 a 999.';
+            if (!/^[1-9]\d{0,8}$/.test(r.nNF)) return 'n\u00famero de 1 a 999999999.';
+            return '';
+        }
+        if (tipo === 'refECF') {
+            if (!['2B', '2C', '2D'].includes(r.mod)) return 'modelo: escolha 2B, 2C ou 2D.';
+            if (!DIG(r.nECF, 1, 3)) return 'n\u00famero do ECF de 1 a 3 d\u00edgitos.';
+            if (!DIG(r.nCOO, 1, 6)) return 'COO de 1 a 6 d\u00edgitos.';
+            return '';
+        }
+        return 'escolha o tipo da nota referenciada.';
+    }
+
+    // lista (cada item { tipo, ...campos }) -> mensagens; ctx = { ufs }
+    function validarNfref(lista, ctx) {
+        const c = ctx || {};
+        const itens = (Array.isArray(lista) ? lista : []).filter(r => r && typeof r === 'object').map(r => normalizar({ nfref: [r] }).nfref[0]);
+        if (itens.length > 999) return ['Opera\u00e7\u00e3o: no m\u00e1ximo 999 notas referenciadas.'];
+        const erros = [];
+        const vistos = new Set();
+        itens.forEach((r, i) => {
+            const pre = 'Nota referenciada ' + (i + 1) + ': ';
+            const e = erroNfref(r, c);
+            if (e) { erros.push(pre + e); return; }
+            const k = JSON.stringify(Object.keys(r).sort().map(x => [x, r[x]]));
+            if (vistos.has(k)) erros.push(pre + 'j\u00e1 foi informada acima.');
+            vistos.add(k);
+        });
+        return erros;
+    }
+
+    // ---------- CFOP por item ----------
+    const dataBR = iso => iso.slice(8, 10) + '/' + iso.slice(5, 7) + '/' + iso.slice(0, 4);
+    function validarCfop(p) {
+        const x = p || {};
+        const pre = 'Item ' + (x.item || 1) + ': ';
+        const c = soDig(x.cfop);
+        if (c === '') return pre + 'informe o CFOP.';
+        const itens = ((x.tabela && x.tabela.itens) || []).filter(i => i.codigo === c);
+        if (!itens.length) return pre + 'o CFOP ' + c + ' n\u00e3o existe na tabela oficial.';
+        const data = t(x.data) || new Date().toISOString().slice(0, 10);
+        if (!itens.some(i => !(i.inicio && data < i.inicio) && !(i.fim && data > i.fim))) {
+            const futuros = itens.filter(i => i.inicio && data < i.inicio).map(i => i.inicio).sort();
+            if (futuros.length) return pre + 'o CFOP ' + c + ' s\u00f3 vale a partir de ' + dataBR(futuros[0]) + '.';
+            return pre + 'o CFOP ' + c + ' deixou de valer em ' + dataBR(itens.map(i => i.fim).sort().pop()) + '.';
+        }
+        const d = c[0];
+        if (d === '3' || d === '7') return pre + 'CFOP ' + c + ' (opera\u00e7\u00e3o com o exterior) ainda n\u00e3o \u00e9 gerado pelo sistema.';
+        if (t(x.tpNF) === '1' && !['5', '6'].includes(d)) return pre + 'nota de sa\u00edda pede CFOP come\u00e7ando com 5 ou 6.';
+        if (t(x.tpNF) === '0' && !['1', '2'].includes(d)) return pre + 'nota de entrada pede CFOP come\u00e7ando com 1 ou 2.';
+        if (t(x.idDest) === '1' && !['1', '5'].includes(d)) return pre + 'opera\u00e7\u00e3o dentro do estado pede CFOP interno (1xxx ou 5xxx); o CFOP ' + c + ' \u00e9 interestadual.';
+        if (t(x.idDest) === '2' && !['2', '6'].includes(d)) return pre + 'opera\u00e7\u00e3o interestadual pede CFOP interestadual (2xxx ou 6xxx); o CFOP ' + c + ' \u00e9 interno.';
+        return '';
+    }
+
+    const api = { chaveValida, validarNfref, validarCfop, padrao, padraoDeOrigem, normalizar, indIEDestPermitidos, indIEDestPadrao, validar, FINALIDADES_GERADAS, PRES_COM_INTERMED };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     raiz.NotaOperacaoCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);
