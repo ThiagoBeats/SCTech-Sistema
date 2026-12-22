@@ -919,3 +919,15 @@ test('devolução de nota sem endereço', () => {
     const m = N.montar({ pedido: pedAv, empresa: empAv, destinatario: d.destinatario, operacao: OP_DEV(), cfops: { [chaveAv]: '1202' }, devolucao: d });
     assert.ok(m.bloqueios.includes('Destinatário: informe a rua.'), m.bloqueios.join('|'));
 });
+
+// ---------- 3c2b Task 3: bemUsado em empresa sem IBS/CBS ----------
+test('montar: bemUsado em empresa sem IBS/CBS', () => {
+    const it = () => prod3c1('000', '000001', { icms_cod: '102', icms_aliq: '' });
+    const sem = empSn('simples', it(), TRIB_3C1);
+    const ch = m3c1(sem).linhas.map(l => l.chave);
+    const so = m3c1(sem, { ibsItem: { [ch[0]]: { bemUsado: { indBemMovelUsado: '2' } } } });
+    assert.ok(!so.bloqueios.some(m => /não gera IBS\/CBS/.test(m)), so.bloqueios.join('|'));
+    assert.strictEqual(so.linhas[0].calculo.prod.indBemMovelUsado, '2');
+    const dev = m3c1(sem, { ibsItem: { [ch[0]]: { bemUsado: { indBemMovelUsado: '2' }, devUF: { vDevTrib: '1' } } } });
+    assert.deepStrictEqual(dev.bloqueios.filter(m => /não gera IBS\/CBS/.test(m)), [MSG_SEM_GERA(1)]);
+});

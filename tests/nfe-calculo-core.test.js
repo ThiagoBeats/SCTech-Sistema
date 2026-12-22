@@ -831,3 +831,63 @@ test('calcularIbsCbs: Simples com CST', () => {
     assert.deepStrictEqual(sn.grupo, nm.grupo);
     assert.deepStrictEqual(sn.somas, nm.somas);
 });
+
+// ---------------------------------------------------------------- 3c2b Task 3: grupos opcionais da reforma no item
+const B000 = { cst: '000', cclasstrib: '000001' };
+test('calcularIbsCbs: gDevTrib', () => {
+    const r = ibsItemOk(B000, { devUF: { pDevTrib: '7,5', vDevTrib: '12,34' } });
+    assert.deepStrictEqual(r.devTrib, { uf: { p: 7.5, v: 1234 } });
+    assert.strictEqual(r.somas.vDevTribUF, 1234);
+    assert.strictEqual(r.somas.vDevTribMun, 0);
+    assert.strictEqual(r.somas.vDevTribCBS, 0);
+    assert.deepStrictEqual(r.erros, []);
+    const z = ibsItemOk(B000, { devCBS: { vDevTrib: '0' } });
+    assert.deepStrictEqual(z.devTrib, { cbs: { v: 0 } });
+    assert.strictEqual(z.somas.vDevTribCBS, 0);
+});
+
+test('calcularIbsCbs: item sem gIBSCBS com grupo novo', () => {
+    const r = ibsItemCalc({ cst: '410', cclasstrib: '410003' }, { devCBS: { vDevTrib: '1' } }, { item: 2 });
+    assert.deepStrictEqual(r.erros.map(e => e.mensagem), ['Item 2: este item não gera o grupo gIBSCBS do IBS/CBS; apague a devolução de tributo da CBS (gDevTrib).']);
+    assert.strictEqual(r.erros[0].codigo, 'ibs_item');
+    const q = ibsItemCalc(B000, { redBC: { vRedBCIBS: '1' }, bemUsado: { indBemMovelUsado: '1' } }, { item: 1 });
+    assert.deepStrictEqual(q.erros.map(e => e.mensagem), ['Item 1: a redução da base (gRedBC) só vale com o indicador de bem móvel usado 2 ou 3.']);
+});
+
+test('calcularIbsCbs: vBC, vIBS e vCBS não mudam', () => {
+    const a = ibsItemOk(B000, undefined);
+    const b = ibsItemOk(B000, { devUF: { pDevTrib: '1', vDevTrib: '5' }, devMun: { vDevTrib: '1' }, devCBS: { vDevTrib: '2' }, redBC: { vRedBCIBS: '3', vRedBCCBS: '4' },
+        bemUsado: { indBemMovelUsado: '2' }, transicao: { indTransicao408: '1' }, zfmCBS: { tpALCZFMCBS: '1', pAliqEfetRegCBS: '1', vTribRegCBS: '1' } });
+    assert.deepStrictEqual(b.grupo, a.grupo);
+    ['vBCIBSCBS', 'vIBSUF', 'vIBSMun', 'vIBS', 'vCBS'].forEach(k => assert.strictEqual(b.somas[k], a.somas[k], k));
+    assert.deepStrictEqual(b.redBC, { vRedBCIBS: 300, vRedBCCBS: 400 });
+    assert.strictEqual(b.transicao408, true);
+    assert.deepStrictEqual(b.zfmCBS, { tp: '1', pAliqEf: 1, vTrib: 100 });
+    assert.strictEqual(a.devTrib, undefined);
+    assert.strictEqual(a.redBC, undefined);
+    assert.strictEqual(a.transicao408, undefined);
+    assert.strictEqual(a.zfmCBS, undefined);
+});
+
+test('calcularItem: indBemMovelUsado', () => {
+    const mk = (ibsItem, aliq) => C.calcularItem({ linha: { valor: 100000, quantidade: 1 }, regime: 'normal', op: OPI, ufDest: 'SP', aliqIbs: aliq, data: DATA_3C1,
+        produto: prodItem({ ibscbs: B000 }), ibsItem, item: 5 });
+    [EMP, undefined].forEach(aliq => {
+        const r = mk({ bemUsado: { indBemMovelUsado: '2' } }, aliq);
+        assert.strictEqual(r.prod.indBemMovelUsado, '2');
+        assert.ok(!r.erros.some(e => e.codigo === 'ibs_item'));
+        const e = mk({ bemUsado: { indBemMovelUsado: '7' } }, aliq);
+        assert.deepStrictEqual(e.erros.filter(x => x.codigo === 'ibs_item'), [{ codigo: 'ibs_item', campo: 'ibs_item', mensagem: 'Item 5: o indicador de bem móvel usado (indBemMovelUsado) deve ser 1, 2 ou 3.' }]);
+        assert.ok(!('indBemMovelUsado' in e.prod));
+        assert.ok(!('indBemMovelUsado' in mk({}, aliq).prod));
+        assert.ok(!('indBemMovelUsado' in mk(undefined, aliq).prod));
+    });
+});
+
+test('totais: vDevTrib por escopo', () => {
+    const mk = somas => ({ valor: 100000, calculo: { somas: {}, ibscbs: { somas } } });
+    const t = C.totais([mk({ vDevTribUF: 100 }), mk({ vDevTribCBS: 50 })]);
+    assert.strictEqual(t.ibscbs.vDevTribUF, 100);
+    assert.strictEqual(t.ibscbs.vDevTribMun, 0);
+    assert.strictEqual(t.ibscbs.vDevTribCBS, 50);
+});

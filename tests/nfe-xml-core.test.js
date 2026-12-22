@@ -1535,3 +1535,130 @@ test('venda com cMunFGIBS em contingência', async () => {
     assert.match(r.xml, /<cMunFGIBS>3550308<\/cMunFGIBS>/);
     await noXsd(r.xml, r.chave);
 });
+
+// ---------- 3c2b Task 3: gDevTrib, gRedBC, indBemMovelUsado, indTransicao408 e gALCZFMCBS ----------
+const MSG_SEM_GERA_X = n => 'Item ' + n + ': esta empresa não gera IBS/CBS na NF-e com este regime e este tpRegimeIBSCBS; apague os valores da reforma deste item.';
+const emp000 = () => emp3c1('000', '000001');
+const gNovo = (v, emp) => { const e = emp || emp000(); return gerar(e, { ibsItem: paraTodas(e, v) }); };
+async function okNovo(v, emp) {
+    const g = gNovo(v, emp);
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros) + JSON.stringify(g.montagem.bloqueios));
+    await noXsd(g.r.xml, g.r.chave);
+    const p = partesDoXml(g.r.xml);
+    assert.strictEqual(X.conferirTotais(p.dets, p.icms, p.ibs), '');
+    return g.r.xml;
+}
+
+test('gDevTrib: UF, município e CBS na posição do XSD', async () => {
+    const x = await okNovo({ devUF: { pDevTrib: '7,5', vDevTrib: '12,34' }, devMun: { vDevTrib: '3' }, devCBS: { pDevTrib: '1', vDevTrib: '0' } });
+    assert.ok(/<\/gDif>|<pIBSUF>[^<]*<\/pIBSUF><gDevTrib><pDevTrib>7\.5000<\/pDevTrib><vDevTrib>12\.34<\/vDevTrib><\/gDevTrib><(gRed|vIBSUF)>/.test(x));
+    assert.ok(/<pIBSMun>[^<]*<\/pIBSMun><gDevTrib><vDevTrib>3\.00<\/vDevTrib><\/gDevTrib><(gRed|vIBSMun)>/.test(x));
+    assert.ok(/<pCBS>[^<]*<\/pCBS><gDevTrib><pDevTrib>1\.0000<\/pDevTrib><vDevTrib>0\.00<\/vDevTrib><\/gDevTrib><(gRed|vCBS)>/.test(x));
+    const p = partesDoXml(x);
+    assert.strictEqual(todos(p.dets[0], 'vDevTrib').length, 3);
+});
+
+test('gDevTrib: depois do gDif e antes do gRed', async () => {
+    const e = empresa('normal', prod3c1('515', '515001', { ibscbs: { cst: '515', cclasstrib: '515001', p_dif_ibs_uf: '50', p_dif_ibs_mun: '50', p_dif_cbs: '50' } }));
+    const g = gerar(e, { ibsItem: paraTodas(e, { devUF: { pDevTrib: '7,5', vDevTrib: '12,34' } }) });
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros) + JSON.stringify(g.montagem.bloqueios));
+    assert.ok(/<\/gDif><gDevTrib><pDevTrib>7\.5000<\/pDevTrib><vDevTrib>12\.34<\/vDevTrib><\/gDevTrib><gRed>/.test(g.r.xml));
+    await noXsd(g.r.xml, g.r.chave);
+    const p = partesDoXml(g.r.xml);
+    assert.strictEqual(X.conferirTotais(p.dets, p.icms, p.ibs), '');
+});
+
+test('gRedBC: depois do vBC e antes do gIBSUF', async () => {
+    const x = await okNovo({ bemUsado: { indBemMovelUsado: '2' }, redBC: { vRedBCIBS: '5', vRedBCCBS: '6,5' } });
+    assert.ok(/<vBC>[^<]*<\/vBC><gRedBC><vRedBCIBS>5\.00<\/vRedBCIBS><vRedBCCBS>6\.50<\/vRedBCCBS><\/gRedBC><gIBSUF>/.test(x));
+    const a = await okNovo({ bemUsado: { indBemMovelUsado: '3' }, redBC: { vRedBCIBS: '5' } });
+    assert.ok(a.includes('<gRedBC><vRedBCIBS>5.00</vRedBCIBS></gRedBC>'));
+    const b = await okNovo({ bemUsado: { indBemMovelUsado: '3' }, redBC: { vRedBCCBS: '0' } });
+    assert.ok(b.includes('<gRedBC><vRedBCCBS>0.00</vRedBCCBS></gRedBC>'));
+});
+
+test('indBemMovelUsado: no prod, depois do indTot', async () => {
+    const x = await okNovo({ bemUsado: { indBemMovelUsado: '2' } });
+    assert.ok(x.includes('<indTot>1</indTot><indBemMovelUsado>2</indBemMovelUsado></prod>'));
+    const e = empresa('simples', base({ cativ_sn: '01' }), { nfe: { natureza_operacao: 'Venda', emite: true, trib: TRIB } });
+    const g = gNovo({ bemUsado: { indBemMovelUsado: '1' } }, e);
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros) + JSON.stringify(g.montagem.bloqueios));
+    assert.ok(g.r.xml.includes('<indTot>1</indTot><indBemMovelUsado>1</indBemMovelUsado><cAtivSN>01</cAtivSN></prod>'));
+    await noXsd(g.r.xml, g.r.chave);
+});
+
+test('indTransicao408: logo depois do pCBS', async () => {
+    const x = await okNovo({ transicao: { indTransicao408: '1' } });
+    assert.ok(/<pCBS>[^<]*<\/pCBS><indTransicao408>1<\/indTransicao408>/.test(x));
+});
+
+test('gALCZFMCBS: depois do gRed e antes do vCBS', async () => {
+    const a = await okNovo({ zfmCBS: { tpALCZFMCBS: '1', nProcSuframa: '12345678', pAliqEfetRegCBS: '0,9', vTribRegCBS: '9' } });
+    assert.ok(/<gALCZFMCBS><tpALCZFMCBS>1<\/tpALCZFMCBS><nProcSuframa>12345678<\/nProcSuframa><pAliqEfetRegCBS>0\.9000<\/pAliqEfetRegCBS><vTribRegCBS>9\.00<\/vTribRegCBS><\/gALCZFMCBS><vCBS>/.test(a));
+    const b = await okNovo({ zfmCBS: { tpALCZFMCBS: '2', pAliqEfetRegCBS: '1', vTribRegCBS: '0' } });
+    assert.ok(/<gALCZFMCBS><tpALCZFMCBS>2<\/tpALCZFMCBS><pAliqEfetRegCBS>1\.0000<\/pAliqEfetRegCBS><vTribRegCBS>0\.00<\/vTribRegCBS><\/gALCZFMCBS><vCBS>/.test(b));
+});
+
+test('todos os grupos juntos', async () => {
+    const x = await okNovo({ devUF: { pDevTrib: '1', vDevTrib: '1' }, devMun: { vDevTrib: '2' }, devCBS: { vDevTrib: '3' }, redBC: { vRedBCIBS: '1', vRedBCCBS: '2' },
+        bemUsado: { indBemMovelUsado: '2' }, transicao: { indTransicao408: '1' }, zfmCBS: { tpALCZFMCBS: '1', pAliqEfetRegCBS: '1', vTribRegCBS: '1' } });
+    ['gDevTrib', 'gRedBC', 'indBemMovelUsado', 'indTransicao408', 'gALCZFMCBS'].forEach(t => assert.ok(x.includes('<' + t + '>'), t));
+});
+
+test('total: vDevTrib é a soma dos itens por escopo', async () => {
+    const e = emp000();
+    const [k1, k2] = chavesDeLinha(e);
+    const g = gerar(e, { ibsItem: { [k1]: { devUF: { vDevTrib: '1,10' } }, [k2]: { devUF: { vDevTrib: '2,20' }, devCBS: { vDevTrib: '4' } } } });
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros));
+    const p = partesDoXml(g.r.xml);
+    assert.ok(/<gIBSUF><vDif>[^<]*<\/vDif><vDevTrib>3\.30<\/vDevTrib><vIBSUF>/.test(p.ibs));
+    assert.ok(/<gIBSMun><vDif>[^<]*<\/vDif><vDevTrib>0\.00<\/vDevTrib><vIBSMun>/.test(p.ibs));
+    assert.ok(/<gCBS><vDif>[^<]*<\/vDif><vDevTrib>4\.00<\/vDevTrib><vCBS>/.test(p.ibs));
+    assert.strictEqual(X.conferirTotais(p.dets, p.icms, p.ibs), '');
+    await noXsd(g.r.xml, g.r.chave);
+});
+
+test('conferirTotais: vDevTrib de um escopo diferente', () => {
+    const det = '<det nItem="1"><imposto><IBSCBS><CST>000</CST><cClassTrib>000001</cClassTrib><gIBSCBS><vBC>0.00</vBC>'
+        + '<gIBSUF><gDevTrib><vDevTrib>1.00</vDevTrib></gDevTrib><vIBSUF>0.00</vIBSUF></gIBSUF><gIBSMun><vIBSMun>0.00</vIBSMun></gIBSMun><vIBS>0.00</vIBS>'
+        + '<gCBS><gDevTrib><vDevTrib>2.00</vDevTrib></gDevTrib><vCBS>0.00</vCBS></gCBS></gIBSCBS></IBSCBS></imposto></det>';
+    const tot = (u, m, c) => '<IBSCBSTot><vBCIBSCBS>0.00</vBCIBSCBS><gIBS><gIBSUF><vDif>0.00</vDif><vDevTrib>' + u + '</vDevTrib><vIBSUF>0.00</vIBSUF></gIBSUF>'
+        + '<gIBSMun><vDif>0.00</vDif><vDevTrib>' + m + '</vDevTrib><vIBSMun>0.00</vIBSMun></gIBSMun><vIBS>0.00</vIBS></gIBS>'
+        + '<gCBS><vDif>0.00</vDif><vDevTrib>' + c + '</vDevTrib><vCBS>0.00</vCBS></gCBS></IBSCBSTot>';
+    assert.strictEqual(X.conferirTotais([det], '', tot('1.00', '0.00', '2.00')), '');
+    assert.strictEqual(X.conferirTotais([det], '', tot('1.00', '0.00', '9.00')), 'vDevTrib (gCBS)');
+    assert.strictEqual(X.conferirTotais([det], '', tot('2.00', '0.00', '1.00')), 'vDevTrib (gIBSUF)');
+    assert.strictEqual(X.conferirTotais([det], '', tot('1.00', '2.00', '0.00')), 'vDevTrib (gIBSMun)');
+});
+
+test('Simples sem a opção com bemUsado', async () => {
+    const e = empresa('simples', base({ cativ_sn: '01' }));
+    const g = gNovo({ bemUsado: { indBemMovelUsado: '2' } }, e);
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros) + JSON.stringify(g.montagem.bloqueios));
+    assert.ok(!g.r.xml.includes('<IBSCBS>'));
+    assert.ok(g.r.xml.includes('<indBemMovelUsado>2</indBemMovelUsado>'));
+    await noXsd(g.r.xml, g.r.chave);
+});
+
+test('Simples sem a opção com gDevTrib', () => {
+    const e = empresa('simples', base({ cativ_sn: '01' }));
+    const g = gNovo({ devUF: { vDevTrib: '1' } }, e);
+    assert.strictEqual(g.r.ok, false);
+    assert.ok(g.montagem.bloqueios.includes(MSG_SEM_GERA_X(1)) || g.r.erros.includes(MSG_SEM_GERA_X(1)), JSON.stringify(g.montagem.bloqueios) + JSON.stringify(g.r.erros));
+});
+
+test('item 410 com grupo novo não gera XML', () => {
+    const e = emp3c1('410', '410003');
+    const g = gNovo({ devCBS: { vDevTrib: '1' } }, e);
+    assert.strictEqual(g.r.ok, false);
+    const msg = 'Item 1: este item não gera o grupo gIBSCBS do IBS/CBS; apague a devolução de tributo da CBS (gDevTrib).';
+    assert.ok(g.montagem.bloqueios.includes(msg) || g.r.erros.includes(msg), JSON.stringify(g.montagem.bloqueios) + JSON.stringify(g.r.erros));
+});
+
+test('sem os campos novos nenhuma tag nova', () => {
+    const g = gerar(emp000());
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros));
+    assert.ok(!/gDevTrib|gRedBC|indBemMovelUsado|indTransicao408|gALCZFMCBS/.test(g.r.xml));
+    const p = partesDoXml(g.r.xml);
+    assert.deepStrictEqual(todos(p.ibs, 'vDevTrib'), ['0.00', '0.00', '0.00']);
+});

@@ -551,7 +551,7 @@
     const NI = () => (noNode ? require('./nota-ibs-item-core.js') : raiz.NotaIbsItemCore);
     const r4 = x => Math.round(x * 10000 + 1e-9) / 10000;
     const IBS_SOMAS = ['vBCIBSCBS', 'vIBSUF', 'vIBSMun', 'vIBS', 'vCBS', 'vDifUF', 'vDifMun', 'vDifCBS',
-        'vCredPresIBS', 'vCredPresCondSusIBS', 'vCredPresCBS', 'vCredPresCondSusCBS', 'vIBSEstCred', 'vCBSEstCred'];
+        'vCredPresIBS', 'vCredPresCondSusIBS', 'vCredPresCBS', 'vCredPresCondSusCBS', 'vIBSEstCred', 'vCBSEstCred', 'vDevTribUF', 'vDevTribMun', 'vDevTribCBS'];
     const zeroIbs = () => { const s = {}; IBS_SOMAS.forEach(k => { s[k] = 0; }); return s; };
     // texto fixo do leiaute para xDecPag: o valor do enum do no na arvore do IBSCBS
     function textoDecPag() {
@@ -656,10 +656,22 @@
         if (pede.length || digitado) {
             if (pede.length) r.pede = pede;
             const cc = 'cClassTrib ' + b.cclasstrib, cs = 'CST ' + b.cst;
-            const msgs = NI().validar(E.ibsItem, { item: E.item, pede, data: E.data, fonte: { estorno: cc, transf: cs, ajuste: cs, zfm: cs, cstClass: cs + ', ' + cc } });
+            // 3c2b: gDevTrib, gRedBC, indTransicao408 e gALCZFMCBS so valem no ramo gIBSCBS (sem transferencia nem ajuste)
+            const gera = !!r.grupo && !pede.includes('transf') && !pede.includes('ajuste');
+            const msgs = NI().validar(E.ibsItem, { item: E.item, pede, data: E.data, geraGIBSCBS: gera, fonte: { estorno: cc, transf: cs, ajuste: cs, zfm: cs, cstClass: cs + ', ' + cc } });
             if (msgs.length) { msgs.forEach(m => erros.push({ codigo: 'ibs_item', campo: 'ibs_item', mensagem: m })); return r; }
+            const v = NI().paraCalculo(E.ibsItem, pede);
+            // 3c2b: so o que foi digitado; nada e calculado (vBC, vIBS e vCBS nao mudam)
+            const dev = {};
+            [['uf', 'devUF', 'vDevTribUF'], ['mun', 'devMun', 'vDevTribMun'], ['cbs', 'devCBS', 'vDevTribCBS']].forEach(([esc, g, soma]) => {
+                if (!v[g]) return;
+                dev[esc] = v[g]; r.somas[soma] += v[g].v;
+            });
+            if (Object.keys(dev).length) r.devTrib = dev;
+            if (v.redBC) r.redBC = v.redBC;
+            if (v.zfmCBS) r.zfmCBS = v.zfmCBS;
+            if (v.transicao) r.transicao408 = true;
             if (pede.length) {
-                const v = NI().paraCalculo(E.ibsItem, pede);
                 if (v.estorno) { r.estorno = v.estorno; r.somas.vIBSEstCred = v.estorno.vIBS; r.somas.vCBSEstCred = v.estorno.vCBS; }
                 if (v.transf) r.transf = v.transf;
                 if (v.ajuste) r.ajuste = v.ajuste;
@@ -762,6 +774,10 @@
 
         // IBS/CBS
         if (E.aliqIbs) { r.ibscbs = calcularIbsCbs({ linha, produto, regime: E.regime, aliq: E.aliqIbs, data: E.data, ibsItem: E.ibsItem, item: E.item }); erros.push(...r.ibscbs.erros); }
+        // indBemMovelUsado e do prod e vale em qualquer item (tambem na empresa que nao gera IBS/CBS)
+        NI().validarProd(E.ibsItem, { item: E.item }).forEach(m => erros.push({ codigo: 'ibs_item', campo: 'ibs_item', mensagem: m }));
+        const bemUsado = NI().normalizar(E.ibsItem).bemUsado.indBemMovelUsado;
+        if (bemUsado !== '' && !NI().validarProd(E.ibsItem).length) r.prod.indBemMovelUsado = bemUsado;
 
         // somas: so de partes calculadas sem erro
         const soma = (k, v) => { if (finito(v)) somas[k] += v; };
