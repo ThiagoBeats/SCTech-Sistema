@@ -3176,7 +3176,7 @@ Reforma tributária por item na NF-e (parte 3c1) — grupos de estorno, transfer
   - Tentativa de envio: grava ibs_item (os valores digitados por linha, só das linhas com algum campo), como o detExport. Sem esses
     grupos o XML é idêntico ao de antes (teste de regressão)
   - NÃO existe: monofasia/CST 620 (precisa do grupo comb) e o gMono do total (IBSCBSTot/gMono); a parte 3c2a (tpRegimeIBSCBS, cMunFGIBS, cIndOp e IBS/CBS no Simples com a opção; ver
-    abaixo), a parte 3c2b (compra governamental, gALCZFMCBS, gDevTrib, gRedBC, indBemMovelUsado, indTransicao408),
+    abaixo), a parte 3c2b (ver abaixo; falta só a compra governamental, 3c2c),
     3c3 (finNFe 5 e 6, tpNFCredito/tpNFDebito, DFeReferenciado, gPagAntecipado) e 3c4 (IS, gTribSN, vNFTot, ISUFEmit,
     gIdentificacaoAdicional, gContranotaPR, vItem, DANFE com IBS/CBS e o resto); cálculo de qualquer um dos valores
 
@@ -3199,8 +3199,25 @@ Reforma tributária na empresa e na operação da NF-e (parte 3c2a):
     obrigatórios. A tentativa de envio guarda os dois campos. Nota sem os campos novos gera o mesmo XML de antes (teste de regressão)
   - Nada é calculado nem sugerido
   - NÃO existe: a tabela oficial do cIndOp (o campo é texto livre, só confere os 6 dígitos; a tabela precisa ser baixada à mão do
-    Portal da NF-e); IBS/CBS no Simples sem a opção (gTribSN, parte 3c4); monofasia; as partes 3c2b (compra governamental, ZFM/ALC,
-    devolução de tributo, redução de base, transição), 3c3 e 3c4
+    Portal da NF-e); IBS/CBS no Simples sem a opção (gTribSN, parte 3c4); monofasia; a compra governamental (3c2c),
+    3c3 e 3c4
+
+Outros grupos da reforma no item da NF-e (parte 3c2b):
+  - Linha da nota (e da devolução): dentro da área "Reforma (IBS/CBS)" de cada item, um bloco recolhido "Outros grupos da reforma
+    (opcional)". Nada aparece preenchido. Campos (tudo digitado, em reais ou percentual, validado pelos tipos do XSD):
+    devolução de tributo (cashback) do IBS estadual, do IBS municipal e da CBS (percentual opcional e valor); redução da base
+    (gRedBC: valor da redução do IBS e da CBS, com percentual opcional); indicador de bem móvel usado (indBemMovelUsado); CBS do
+    art. 408 (indTransicao408); e ZFM/ALC com CBS de alíquota zero (gALCZFMCBS: tipo, alíquota efetiva, valor e nº do processo da
+    Suframa, opcional)
+  - Regras: a redução da base só vale com bem móvel usado 2 ou 3 (texto do XSD); devolução com percentual exige o valor; ZFM/ALC
+    exige tipo, alíquota e valor. O indicador de bem móvel usado vale mesmo quando a empresa não gera IBS/CBS (sai no prod). Os demais
+    grupos só valem em item que gera o IBS/CBS; fora disso dá erro com o número do item
+  - XML: os grupos saem na ordem do XSD dentro do IBS/CBS do item. O vDevTrib do total (IBSCBSTot) é a soma dos itens por escopo
+    (IBS estadual, IBS municipal e CBS) e a conferência item x total confere cada escopo; sem devolução continua 0
+  - Nada é calculado, sugerido nem escolhido pelo sistema: nem os valores do IBS/CBS nem a base mudam por causa desses campos.
+    Sem esses valores o XML é idêntico ao de antes (teste de regressão)
+  - NÃO existe: compra governamental (gCompraGov no ide e gTribCompraGov no item, parte 3c2c); 3c3; 3c4; monofasia; cálculo ou
+    obrigatoriedade desses grupos a partir do CST ou do cClassTrib
 
 Exterior na NF-e (parte 3b) — exportação e destinatário estrangeiro:
   - Cadastro de clientes: "País" (tabela oficial de países) e "Documento no exterior" (idEstrangeiro, de 5 a 20 caracteres), opcionais
