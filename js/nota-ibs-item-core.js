@@ -62,6 +62,7 @@
     const vazio = n => !TODOS.some(g => grupoPreenchido(n, g));
     // algum dos grupos novos do gIBSCBS (exceto o bem usado, que e do prod) preenchido
     const temGrupoIbsCbs = n => GRUPOS_REFORMA.some(g => g !== 'bemUsado' && grupoPreenchido(n, g));
+    const temGrupoReforma = n => temGrupoIbsCbs(n) || GRUPOS.some(g => grupoPreenchido(n, g));   // qualquer grupo, menos bemUsado
 
     // TDec1302RTC por texto, sem ponto flutuante: ate 13 inteiros e 2 casas; '0' e '0,00' valem; vazio nao e 0.
     function centavos(texto) {
@@ -202,7 +203,7 @@
         return r;
     }
 
-    const api = { GRUPOS, GRUPOS_REFORMA, COMPET_MINIMA, normalizar, vazio, grupoPreenchido, temGrupoIbsCbs, centavos, percentual, validar, validarProd, paraCalculo };
+    const api = { GRUPOS, GRUPOS_REFORMA, COMPET_MINIMA, normalizar, vazio, grupoPreenchido, temGrupoIbsCbs, temGrupoReforma, centavos, percentual, validar, validarProd, paraCalculo };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     raiz.NotaIbsItemCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);

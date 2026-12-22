@@ -195,7 +195,7 @@ const NotaPedido = (() => {
         const cru = est.ibsItem[l.chave] || {};
         const n = NotaIbsItemCore.normalizar(cru);
         const grupos = IBS_GRUPOS.filter(x => pede.includes(x.g) || NotaIbsItemCore.grupoPreenchido(n, x.g));
-        const outros = blocoOutros(i, l, cru, n);
+        const outros = l.produto || GRUPOS_OUTROS.some(g => NotaIbsItemCore.grupoPreenchido(n, g)) ? blocoOutros(i, l, cru, n) : '';   // sem produto fiscal o bloco so aparece se ja ha dado digitado
         if (!grupos.length) return '<td class="np-ibs-cel">' + outros + '</td>';
         const corpo = grupos.map(x => {
             const src = cru[x.g] && typeof cru[x.g] === 'object' ? cru[x.g] : {};
@@ -595,7 +595,7 @@ const NotaPedido = (() => {
             atualizar();
         };
         o.addEventListener('toggle', e => { const d = e.target; if (d && d.dataset && d.dataset.chave !== undefined && /^np-exp-/.test(d.id || '')) est.expAberto[d.dataset.chave] = d.open; }, true);
-        o.addEventListener('toggle', e => { const d = e.target; if (d && d.dataset && d.dataset.chave !== undefined && /^np-ibs-\d+-outros$/.test(d.id || '')) est.outrosAberto[d.dataset.chave] = d.open; }, true);
+        o.addEventListener('toggle', e => { const d = e.target; if (d && d.dataset && d.dataset.chave !== undefined && /^np-ibs-\d+-outros$/.test(d.id || '')) { const n = NotaIbsItemCore.normalizar(est.ibsItem[d.dataset.chave] || {}); est.outrosAberto[d.dataset.chave] = d.open && !GRUPOS_OUTROS.some(g => NotaIbsItemCore.grupoPreenchido(n, g)); } }, true);   // so guarda a abertura feita pelo usuario; a abertura por haver dados nao fica gravada
         o.addEventListener('input', aoMudar);
         o.addEventListener('change', aoMudar);
         if (temProd) {

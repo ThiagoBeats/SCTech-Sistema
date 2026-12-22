@@ -190,6 +190,26 @@ test('outros grupos: o bloco reabre com dados', async ({ page }) => {
     await expect(ver(page, 'trans')).not.toBeChecked();
 });
 
+test('outros grupos: linha sem produto fiscal não mostra o bloco', async ({ page }) => {
+    await abrir(page, 29002, C000);   // a persiana não tem produto fiscal cadastrado
+    await expect(page.locator('#np-linhas')).toBeVisible();
+    await expect(page.locator('#np-ibs-0-outros')).toHaveCount(1);
+    await expect(page.locator('#np-ibs-1-outros')).toHaveCount(0);
+});
+
+test('outros grupos: a abertura por haver dados não fica gravada', async ({ page }) => {
+    await abrir(page, 29001, C000);
+    await abrirBloco(page);
+    await ver(page, 'duf-v').fill('12,34');
+    await page.locator('#np-ibs-0-outros > summary').click();   // o usuário recolhe
+    await expect(page.locator('#np-ibs-0-outros')).toHaveJSProperty('open', false);
+    await page.locator('#np-cfop-0').fill('5101'); await page.locator('#np-cfop-0').blur();   // redesenha: reabre por haver dados
+    await expect(page.locator('#np-ibs-0-outros')).toHaveJSProperty('open', true);
+    await ver(page, 'duf-v').fill('');
+    await page.locator('#np-cfop-0').fill('5102'); await page.locator('#np-cfop-0').blur();   // redesenha sem dados
+    await expect(page.locator('#np-ibs-0-outros')).toHaveJSProperty('open', false);
+});
+
 test('envio com todos os grupos', async ({ page }) => {
     const sefaz = await sefazFalsa(page);
     await abrir(page, 29001, C000);
