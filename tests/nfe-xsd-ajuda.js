@@ -5,6 +5,8 @@ const X = require('../js/nfe-xml-core.js');
 require('./tabelas-fiscais-teste.js').registrarTabelasDeTeste();
 const N = require('../js/nota-pedido-core.js');
 const P = require('../js/produtos-fiscais-core.js');
+const NC = require('../js/nfe-calculo-core.js');
+const NI = require('../js/nota-ibs-item-core.js');
 const { validar } = require('../servidor/nfe-xsd');
 
 // ---------- assinatura FICTICIA (so respeita o XSD; mesma ideia de tests/nfe-xsd.test.js) ----------
@@ -55,15 +57,42 @@ const amb = (nome, valor) => ({ amb: nome, largura: 2, altura: 2.5, tecidos: [{ 
 const PEDIDO = { id: 7, valor: 4500, maoObra: 600, desconto_valor: 500, ambientes: [amb('Sala', 1000), amb('Quarto', 3000)], itens: [{ materialId: 'm1', nome: 'Trilho', quantidade: 1, unidade: 'un', subtotal: 400 }] };
 const DH = new Date('2026-12-17T13:00:00Z');   // 2026-12-17T09:58:00-03:00
 
+// Valores dos grupos da reforma por item (extra.ibsItem: { [chaveDaLinha]: {...} }, como NotaPedidoCore.montar({ ibsItem }) da Task 4 da 3c1).
+// Enquanto o montar nao os trata, o calculo do item e refeito aqui com ibsItem e item; depois da Task 4 isto so repete o mesmo resultado.
+function aplicarIbsItem(montagem, emp, destinatario, extra) {
+    const mapa = extra && extra.ibsItem;
+    if (!mapa || typeof mapa !== 'object') return;
+    const nfe = emp.nfe || {}, trib = nfe.trib || {};
+    const aliqIbs = emp.regime === 'normal' ? { p_ibs_uf: trib.p_ibs_uf, p_ibs_mun: trib.p_ibs_mun, p_cbs: trib.p_cbs } : undefined;
+    const data = (extra && extra.data) || '2026-12-17';
+    montagem.linhas.forEach((l, i) => {
+        if (!l.produto) return;
+        const ibsItem = NI.normalizar(mapa[l.chave]);
+        const item = l.nItem || i + 1;
+        l.calculo = NC.calcularItem({ linha: l, produto: l.produto, regime: emp.regime, op: montagem.operacao, ufDest: String(destinatario.uf).toUpperCase(), aliqIbs, data, ibsItem, item });
+        if (!NI.vazio(ibsItem)) l.ibsItem = ibsItem;
+    });
+    montagem.bloqueios = montagem.bloqueios.filter(m => !/Item undefined:/.test(m));
+}
+
 function gerar(emp, extra) {
     const dest = (extra && extra.destinatario) || DEST;
     const montagem = N.montar({ pedido: (extra && extra.pedido) || PEDIDO, empresa: emp, destinatario: dest, data: extra && extra.data,
-        operacao: extra && extra.operacao, cfops: extra && extra.cfops, detExport: extra && extra.detExport });
+        operacao: extra && extra.operacao, cfops: extra && extra.cfops, detExport: extra && extra.detExport, ibsItem: extra && extra.ibsItem });
+    aplicarIbsItem(montagem, emp, dest, extra);
     const r = X.montar(Object.assign({
         montagem, destinatario: dest, pedidoId: 7, empresa: emp, numero: 12, serie: 1, cnf: '40123456', dhEmi: DH, ambiente: 'homologacao',
         pagamento: { tPag: '01' }, frete: { modFrete: '9' }, versao: '1.0.0'
     }, extra));
     return { montagem, r };
+}
+
+// chaves de linha da nota (monta sem ibsItem): para o teste indicar os valores de cada item
+function chavesDeLinha(emp, extra) {
+    const dest = (extra && extra.destinatario) || DEST;
+    const montagem = N.montar({ pedido: (extra && extra.pedido) || PEDIDO, empresa: emp, destinatario: dest, data: extra && extra.data,
+        operacao: extra && extra.operacao, cfops: extra && extra.cfops });
+    return montagem.linhas.map(l => l.chave);
 }
 
 // Nota completa e valida (montada pelo codigo atual) com o <ICMS> do item trocado pelo XML informado.
@@ -76,4 +105,4 @@ function notaComIcms(icmsXml, itemOverrides) {
     return { xml, chave: g.r.chave };
 }
 
-module.exports = { comAssinatura, noXsd, base, estadoCom, TRIB, empresa, DEST, amb, PEDIDO, DH, gerar, notaComIcms };
+module.exports = { comAssinatura, noXsd, base, estadoCom, TRIB, empresa, DEST, amb, PEDIDO, DH, gerar, chavesDeLinha, notaComIcms };

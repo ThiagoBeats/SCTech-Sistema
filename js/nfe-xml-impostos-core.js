@@ -244,6 +244,11 @@
             const parte = x => { if (!x) return undefined; const o = { pCredPres: x.p }; o[x.condSus ? 'vCredPresCondSus' : 'vCredPres'] = x.v; return o; };
             val.gCredPresOper = { vBCCredPres: cp.vBC, cCredPres: cp.cod, xDecPag: cp.xDecPag, gIBSCredPres: parte(cp.ibs), gCBSCredPres: parte(cp.cbs) };
         }
+        // grupos por item (3c1): valores ja validados e em centavos; a ordem do XSD e a da arvore
+        if (c.transf) val.gTransfCred = { competApur: c.transf.competApur, vIBS: c.transf.vIBS, vCBS: c.transf.vCBS };
+        if (c.ajuste) val.gAjusteCompet = { competApur: c.ajuste.competApur, vIBS: c.ajuste.vIBS, vCBS: c.ajuste.vCBS };
+        if (c.estorno) val.gEstornoCred = { vIBSEstCred: c.estorno.vIBS, vCBSEstCred: c.estorno.vCBS, dPerda: c.estorno.dPerda };
+        if (c.zfm) val.gCredPresIBSZFM = { competApur: c.zfm.competApur, tpCredPresIBSZFM: c.zfm.tp, vCredPresIBSZFM: c.zfm.vCredPres };
         try { return { xml: arvoreXml(G().arvore('IBSCBS'), val), erros: [] }; }
         catch (e) { return { xml: '', erros: [erro('ibscbs_incompleto', 'ibscbs', e.message)] }; }
     }
@@ -255,7 +260,8 @@
         const val = { vBCIBSCBS: n('vBCIBSCBS'),
             gIBS: { gIBSUF: { vDif: n('vDifUF'), vDevTrib: 0, vIBSUF: n('vIBSUF') }, gIBSMun: { vDif: n('vDifMun'), vDevTrib: 0, vIBSMun: n('vIBSMun') },
                 vIBS: n('vIBS'), vCredPres: n('vCredPresIBS'), vCredPresCondSus: n('vCredPresCondSusIBS') },
-            gCBS: { vDif: n('vDifCBS'), vDevTrib: 0, vCBS: n('vCBS'), vCredPres: n('vCredPresCBS'), vCredPresCondSus: n('vCredPresCondSusCBS') } };
+            gCBS: { vDif: n('vDifCBS'), vDevTrib: 0, vCBS: n('vCBS'), vCredPres: n('vCredPresCBS'), vCredPresCondSus: n('vCredPresCondSusCBS') },
+            gEstornoCred: T.temEstorno ? { vIBSEstCred: n('vIBSEstCred'), vCBSEstCred: n('vCBSEstCred') } : undefined };
         return { xml: arvoreXml(G().arvore('IBSCBSTot'), val) };
     }
 
