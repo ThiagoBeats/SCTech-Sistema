@@ -401,3 +401,30 @@ test('arvoreXml: so um ramo por escolha, no sem descendente nao sai, obrigatorio
     assert.throws(() => I.arvoreXml(arv, { CST: '000', cClassTrib: '000003', gCredPresOper: { vBCCredPres: 1, cCredPres: '01', gIBSCredPres: { pCredPres: 1 } } }), /gIBSCredPres/);
     assert.strictEqual(I.arvoreXml(G.arvore('IBSCBSTot'), {}), '');
 });
+
+// ---------- NF-e 3b, Task 4: detExport no prod ----------
+test('prodXml: detExport depois de cAtivSN', () => {
+    const l = { quantidade: 1, valor: 110000, desconto: 0, cfop: '7101', descricao: 'Cortina', detExport: [{ nDraw: '2020001', nRE: '12', chNFe: '3'.repeat(44), qExport: '1,5' }, { nDraw: '9', nRE: '', chNFe: '', qExport: '' }] };
+    const x = I.prodXml(l, { id: 'cortina', unidade: 'UN', ncm: '63039200', cativ_sn: '01' }, { qTrib: 1, prod: {} }, 1);
+    assert.ok(x.indexOf('<cAtivSN>') < x.indexOf('<detExport>'));
+    assert.ok(x.endsWith('<cAtivSN>01</cAtivSN><detExport><nDraw>2020001</nDraw><exportInd><nRE>12</nRE><chNFe>' + '3'.repeat(44) + '</chNFe><qExport>1.5000</qExport></exportInd></detExport><detExport><nDraw>9</nDraw></detExport></prod>'), x);
+});
+
+test('prodXml: sem detExport igual a hoje', () => {
+    const l = { quantidade: 1, valor: 110000, desconto: 11000, cfop: '5102', descricao: 'Cortina - Sala - 2,00 × 2,50 m' };
+    const p = { id: 'cortina', unidade: 'UN', ncm: '63039200', cativ_sn: '01' };
+    const antes = I.prodXml(l, p, { qTrib: 1, prod: { gCred: [] } }, 1);
+    assert.ok(!antes.includes('detExport'));
+    assert.strictEqual(I.prodXml(Object.assign({}, l, { detExport: [] }), p, { qTrib: 1, prod: { gCred: [] } }, 1), antes);
+    assert.strictEqual(I.prodXml(Object.assign({}, l, { detExport: undefined }), p, { qTrib: 1, prod: { gCred: [] } }, 1), antes);
+});
+
+test('prodXml: normaliza o detExport cru (nunca emite o texto de entrada)', () => {
+    const l = { quantidade: 1, valor: 110000, desconto: 0, cfop: '7101', descricao: 'Cortina', detExport: [
+        { nDraw: ' 7 ', nRE: '12-3', chNFe: 'a'.repeat(44), qExport: '1,5' },
+        { nDraw: '', nRE: '', chNFe: '', qExport: '' }, 'lixo', null,
+        { nDraw: '', nRE: '9', chNFe: 'b'.repeat(44), qExport: '0' }] };
+    const x = I.prodXml(l, { id: 'cortina', unidade: 'UN', ncm: '63039200', cativ_sn: '01' }, { qTrib: 1, prod: {} }, 1);
+    assert.ok(x.endsWith('<detExport><nDraw>7</nDraw><exportInd><nRE>123</nRE><chNFe>' + 'A'.repeat(44) + '</chNFe><qExport>1.5000</qExport></exportInd></detExport><detExport></detExport></prod>'), x);
+    assert.strictEqual((x.match(/<detExport>/g) || []).length, 2);
+});

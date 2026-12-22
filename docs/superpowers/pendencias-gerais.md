@@ -59,7 +59,7 @@ Dúvidas que ficaram da montagem do XML da NF-e (homologação). Nada abaixo foi
 
 ## NF-e: DANFE (menores)
 - Volumes do transportador: o DANFE lê só o primeiro grupo <vol>; nota com vários volumes mostraria só o primeiro (o SCTech hoje não emite <vol>, só importa para XML de fora).
-- Destinatário estrangeiro (idEstrangeiro) sai sem documento; duplicatas (<cobr>) não são impressas; XML com prefixo de namespace (ns:) não abre o DANFE.
+- Duplicatas (<cobr>) não são impressas; XML com prefixo de namespace (ns:) não abre o DANFE.
 - Descrição só com letras largas (W/M) pode passar da folha; texto de dados adicionais gigante pode passar da folha extra.
 - Conferir a impressão do DANFE no Firefox/Edge (calibrado no Chromium; usa :has()).
 
@@ -81,7 +81,7 @@ Dúvidas que ficaram da montagem do XML da NF-e (homologação). Nada abaixo foi
 - Dica de regime ("o regime pede CSOSN/CST") não aparece na tela depois de trocar o regime: a página carrega só a tabela ICMS do regime atual. Correção: tabelasDoRegime carregar cst_icms e csosn (as duas são pequenas).
 - Cartão NF-e na tela inicial fica neutro até abrir Configurar NF-e (para não baixar o ncm.js de 4,4 MB em toda abertura); a contagem "N produtos sem conferência" só aparece depois. Confirmar com o dono se está bom.
 - Produtos fiscais: novo() não fica bloqueado enquanto as tabelas carregam; nota-pedido-core filtra pendências por texto (regex).
-- CFOP: só 5xxx/6xxx são oferecidos; exportação (7xxx) e entrada ficam para a parte 3 (operação da nota).
+- CFOP: só 5xxx/6xxx são oferecidos; entrada de importação (3xxx) fica fora da 3b (nota sem pedido, fora por enquanto) e segue pendente (ver "NF-e completa, parte 3b").
 - PIS/COFINS sem descrição oficial no XSD para alguns códigos (49-98 têm texto do grupo); tentar a Tabela 4.3.3 do SPED.
 - Geradores: gerar-cfop descarta códigos x00 sem avisar; faltam testes de "não escreve" em CFOP/tPag/RTC e um fixture xlsx; textoPuro corta texto depois de "<" solto; descricaoDe depende da ordem do XSD; escreverMetas recarrega o ncm.js a cada tabela gravada.
 - RTC: revisto na parte 2b. A planilha do cClassTrib não tem colunas de alíquota (pRedIBS/pRedCBS já são importados) e as colunas de texto/alíquota do cCredPres não são necessárias. Fica como pendência só a "nota referenciada" (dicas do cClassTrib).
@@ -169,6 +169,28 @@ Dúvidas que ficaram da montagem do XML da NF-e (homologação). Nada abaixo foi
 - O redesenho da tabela da nota volta a rolagem horizontal ao início.
 - O select de finalidade fica vazio se uma tabela fiscal (fin_nfe) não carregar; a mensagem seria só "finalidade inválida".
 - O indicador da IE continua 2 depois que "isento" é apagado (decisão 7; conferir com o contador).
+
+## NF-e completa, parte 3b (exterior) — menores deixados para depois
+- Importação fora desta parte: DI/adi, `II`, `nFCI` e CFOP 3xxx de entrada com `tpNF` 0 e `finNFe` 1. Só a devolução de exportação (3xxx, `tpNF` 0, `finNFe` 4) foi feita.
+- PERGUNTA AO DONO: o SCTech precisa emitir nota de importação? Isso depende da nota avulsa (sem pedido, fora por enquanto) e das fórmulas do contador para o imposto de importação. O dono respondeu na 3a: "não precisa de nota sem pedido por enquanto". Ao fazer o merge do #73 ele disse "pode seguir" sem responder a pergunta da 3b; ficou de fora.
+- `ISUF` e `IM` do destinatário (prometidos pela 3a) continuam sem sair.
+- `fone` do destinatário no exterior não é gerado.
+- CST de PIS/COFINS/IPI próprio para exportação: hoje há um só por produto, igual em qualquer operação; só o ICMS tem bloco por operação (`icms_exterior`).
+- `indFinal` 0 em exportação a não contribuinte (`indIEDest` 9) segue bloqueado pela regra da 3a.
+- `exporta` é opcional; não é obrigatório para CFOP 7xxx, nem a tela avisa quando falta.
+- IBS/CBS no exterior (grupos de operação, imunidade, `cClassTrib` de exportação): parte 3c; hoje `idDest` 3 usa o `ibscbs` do produto.
+- `nRE` e `chNFe` são normalizados em silêncio (só dígitos no `nRE`; espaços e minúsculas no `chNFe`), sem aviso ao usuário.
+- O histórico do cadastro do cliente ignora mudanças só em país e documento no exterior (`ClienteSync.camposAlterados`); falta incluir os dois campos e um rótulo.
+- A lista de países do cadastro mostra também os países com vigência encerrada (a nota os bloqueia com mensagem própria); opcionalmente filtrar só os vigentes.
+- `nRE` vazio é aceito pelo XSD (`[0-9]{0,12}`), mas o sistema exige de 1 a 12 dígitos quando há `exportInd`.
+
+### Conferir com o contador (parte 3b)
+- Decisão 2: UF "EX", `cMun` 9999999 e `indIEDest` 9 para destinatário no exterior.
+- Decisão 4: tributação da exportação (bloco `icms_exterior`; IPI, PIS e COFINS iguais aos da venda interna) e IBS/CBS com o `ibscbs` do produto.
+- Decisão 5: `exporta` (`UFSaidaPais`, `xLocExporta`, `xLocDespacho`) opcional; é obrigatório para CFOP 7xxx?
+- Decisão 6: `detExport` opcional, em qualquer item, até 500 por item; `exportInd` com `nRE`, `chNFe` e `qExport` obrigatórios.
+- Decisão 8: DANFE imprime `idEstrangeiro` no campo "CNPJ / CPF", o país no endereço e o `exporta` em "Informações complementares".
+- Decisão 11: `indFinal` em exportação a não contribuinte aceita 0?
 
 ### Conferir com o contador (parte 3a)
 - Decisão 2: finalidades 2, 3 e 4 começam com natureza, indPres e CFOP vazios e obrigatórios.

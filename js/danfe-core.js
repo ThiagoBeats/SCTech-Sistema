@@ -76,7 +76,13 @@
             return '';
         }).filter(Boolean);
     }
-    const adicionalDe = d => [d.infCpl].concat(d.refs || []).filter(Boolean).join(' | ');
+    const adicionalDe = d => [d.infCpl].concat(d.refs || [], d.exporta || []).filter(Boolean).join(' | ');
+    // exporta -> texto so de impressao (o infCpl do XML nao muda)
+    function exportaDe(x) {
+        if (!x) return '';
+        const uf = valor(x, 'UFSaidaPais'), loc = valor(x, 'xLocExporta'), desp = valor(x, 'xLocDespacho');
+        return 'Exportação: UF de saída do País ' + uf + '; local de exportação: ' + loc + (desp ? '; local de despacho: ' + desp : '') + '.';
+    }
 
     function endereco(x) {
         return {
@@ -121,10 +127,15 @@
         return {
             chave, tpAmb: valor(prot, 'tpAmb') || valor(ide, 'tpAmb'), tpNF: valor(ide, 'tpNF'), numero: valor(ide, 'nNF'), serie: valor(ide, 'serie'),
             dhEmi: valor(ide, 'dhEmi') || valor(ide, 'dEmi'), dhSaiEnt: valor(ide, 'dhSaiEnt'), natOp: valor(ide, 'natOp'),
-            finNFe: valor(ide, 'finNFe'), refs: refsDe(ide),
+            finNFe: valor(ide, 'finNFe'), refs: refsDe(ide), exporta: exportaDe(bloco(infNFe, 'exporta')),
             protocolo: { nProt: valor(prot, 'nProt'), dhRecbto: valor(prot, 'dhRecbto') },
             emit: Object.assign({ CNPJ: valor(emitX, 'CNPJ'), xNome: valor(emitX, 'xNome'), xFant: valor(emitX, 'xFant'), IE: valor(emitX, 'IE'), CRT: valor(emitX, 'CRT') }, endereco(bloco(emitX, 'enderEmit'))),
-            dest: Object.assign({ doc: valor(destX, 'CNPJ') || valor(destX, 'CPF'), xNome: valor(destX, 'xNome'), IE: valor(destX, 'IE') }, endereco(bloco(destX, 'enderDest'))),
+            dest: (() => {
+                const docBr = valor(destX, 'CNPJ') || valor(destX, 'CPF'), idEst = valor(destX, 'idEstrangeiro');
+                const e = endereco(bloco(destX, 'enderDest'));
+                return Object.assign({ doc: docBr || idEst, docEstrangeiro: !docBr && !!idEst, idEstrangeiro: idEst, xNome: valor(destX, 'xNome'), IE: valor(destX, 'IE') }, e,
+                    { xPais: valor(bloco(destX, 'enderDest'), 'xPais') });
+            })(),
             itens,
             total: {
                 vBC: T('vBC'), vICMS: T('vICMS'), vICMSDeson: T('vICMSDeson'), vBCST: T('vBCST'), vST: T('vST'), vFCP: T('vFCP'), vFCPST: T('vFCPST'), vICMSUFDest: T('vICMSUFDest'), vFCPUFDest: T('vFCPUFDest'), vProd: T('vProd'), vFrete: T('vFrete'),
@@ -261,7 +272,7 @@
         return d;
     }
     const logoSeguro = src => (/^data:image\/(png|jpe?g|gif|webp);base64,[A-Za-z0-9+/=]+$/.test(src || '') || src === 'images/logo.png') ? src : '';
-    const endTxt = e => [[e.xLgr, e.nro].filter(Boolean).join(', '), e.xCpl].filter(Boolean).join(' - ');
+    const endTxt = e => [[[e.xLgr, e.nro].filter(Boolean).join(', '), e.xCpl].filter(Boolean).join(' - '), e.xPais].filter(Boolean).join(' \u2014 ');
 
     // ---------- HTML ----------
     const BORDA = '1px solid #000';
@@ -311,7 +322,7 @@
     function blocoDestTotal(d) {
         const x = d.dest, t = d.total, tr = d.transp;
         const dest = secao('Destinatário / Remetente') + tabela([
-            campo('Nome / Razão social', x.xNome, '55%') + campo('CNPJ / CPF', docMasc(x.doc), '25%') + campo('Data de emissão', dia(d.dhEmi), ''),
+            campo('Nome / Razão social', x.xNome, '55%') + campo('CNPJ / CPF', x.docEstrangeiro ? x.doc : docMasc(x.doc), '25%') + campo('Data de emissão', dia(d.dhEmi), ''),
             campo('Endereço', [endTxt(x)].filter(Boolean).join(''), '45%') + campo('Bairro / Distrito', x.xBairro, '25%') + campo('CEP', cepMasc(x.CEP), '12%') + campo('Data de saída/entrada', dia(d.dhSaiEnt), ''),
             campo('Município', x.xMun, '45%') + campo('UF', x.UF, '6%') + campo('Fone / Fax', foneMasc(x.fone), '24%') + campo('Inscrição estadual', x.IE, '')
         ]);

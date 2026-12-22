@@ -655,3 +655,108 @@ test('devolucao: duas linhas de mesmo preco e desconto diferente nao se fundem; 
     assert.deepStrictEqual(r.linhas.map(l => l.nItem), [1, 2]);
     assert.deepStrictEqual(r.linhas.map(l => l.desconto), [1, 0]);
 });
+
+// ---------- NF-e 3b, Task 3: destinatario no exterior, detExport e devolucao de exportacao ----------
+const PAISES_T = require('../js/tabelas-fiscais/paises.js');
+const CFOP_T = require('../js/tabelas-fiscais/cfop.js');
+const paisVigT = PAISES_T.itens.find(i => !i.fim && i.codigo !== '1058');
+const cfopVig = d => CFOP_T.itens.find(i => !i.fim && String(i.codigo)[0] === d).codigo;
+const empEx = empresaCom('simples', base({ icms_exterior: { cod: '102' } }), base({ id: 'av:1', tipo: 'avulso', nome: 'Trilho', descricao: 'Trilho de aluminio', material_id: 'm1', icms_exterior: { cod: '102' } }));
+const DEST_EX = { nome: 'Acme Ltd', doc: '', ie: '', cep: '', rua: 'Main St', numero: '5', complemento: '', bairro: 'Downtown', cidade: 'Lisboa', uf: 'EX', ibge: '' };
+const opExt = extra => OP_VENDA(Object.assign({ exterior: { cPais: paisVigT.codigo, idEstrangeiro: 'AB12345' } }, extra));
+const mEx = (extra) => N.montar(Object.assign({ pedido: pedAv, empresa: empEx, destinatario: DEST_EX, operacao: opExt(), cfops: { [chaveAv]: cfopVig('7') } }, extra));
+const MSG_BLOCO = 'ICMS: esta é uma operação com o exterior e o produto não tem o bloco "ICMS para o exterior"; configure em Produtos fiscais.';
+
+test('montar: destinatário no exterior não pede CPF, CEP nem IBGE', () => {
+    const r = mEx();
+    assert.deepStrictEqual(r.bloqueios, []);
+    assert.deepStrictEqual(r.erros, []);
+    assert.strictEqual(r.operacao.idDest, '3');
+    assert.strictEqual(r.operacao.indIEDest, '9');
+    assert.strictEqual(r.linhas[0].calculo.origemBloco, 'exterior');
+});
+
+test('montar: exterior sem país e país Brasil', () => {
+    const r = mEx({ operacao: opExt({ exterior: { cPais: '', idEstrangeiro: '' } }) });
+    assert.deepStrictEqual(r.erros, ['Destinatário no exterior: escolha o país.']);
+    assert.deepStrictEqual(r.bloqueios, []);
+    const b = mEx({ operacao: opExt({ exterior: { cPais: '1058', idEstrangeiro: '' } }) });
+    assert.deepStrictEqual(b.erros, ['Destinatário no exterior: o país não pode ser o Brasil; para destinatário no Brasil desligue "Destinatário no exterior".']);
+});
+
+test('montar: exterior continua exigindo nome, rua, número, bairro e cidade', () => {
+    const r = mEx({ destinatario: Object.assign({}, DEST_EX, { rua: '', numero: '', bairro: '', cidade: '' }) });
+    assert.deepStrictEqual(r.bloqueios, ['Destinatário: informe a rua.', 'Destinatário: informe o número.', 'Destinatário: informe o bairro.', 'Destinatário: informe a cidade.']);
+    assert.deepStrictEqual(mEx({ destinatario: Object.assign({}, DEST_EX, { nome: '' }) }).bloqueios, ['Destinatário: informe o nome.']);
+});
+
+test('montar: UF EX sem bloco do exterior bloqueia uma vez por produto', () => {
+    const pedDois = Object.assign({}, pedAv, { itens: [{ materialId: 'm1', quantidade: 5, subtotal: 200 }, { materialId: 'm1', quantidade: 5, subtotal: 300 }] });
+    const r = N.montar({ pedido: pedDois, empresa: empAv, destinatario: DEST_EX, operacao: opExt() });
+    const msg = 'Produto fiscal "Trilho de aluminio": ' + MSG_BLOCO;
+    assert.strictEqual(r.bloqueios.filter(m => m === msg).length, 1, JSON.stringify(r.bloqueios));
+});
+
+test('montar: persiana com usa_produto usa o bloco do alvo', () => {
+    const emp = empresaCom('simples', base({ icms_exterior: { cod: '102' } }), base({ id: 'pers:ROLO', tipo: 'persiana', chave: 'ROLO', nome: 'Persiana Rolô', descricao: 'Persiana Rolô', usa_produto: 'cortina' }));
+    const ped = { valor: 1000, maoObra: 0, desconto_valor: 0, ambientes: [amb('Sala', 1000, { produto_tipo: 'persiana', persiana: { modelo: 'Rolô', quantidade: 2, largura: 1.5, altura: 2 } })] };
+    const r = N.montar({ pedido: ped, empresa: emp, destinatario: DEST_EX, operacao: opExt() });
+    assert.ok(!r.bloqueios.some(m => m.includes('ICMS para o exterior')), JSON.stringify(r.bloqueios));
+    assert.strictEqual(r.linhas[0].calculo.origemBloco, 'exterior');
+});
+
+test('montar: CFOP com exterior', () => {
+    assert.deepStrictEqual(mEx().erros, []);
+    const c5 = cfopVig('5');
+    assert.deepStrictEqual(mEx({ cfops: { [chaveAv]: c5 } }).erros, ['Item 1: operação com o exterior (saída) pede CFOP começando com 7; o CFOP ' + c5 + ' não é de exportação.']);
+});
+
+test('montar: detExport por chave vai para a linha e valida com o nItem', () => {
+    const r = mEx({ detExport: { [chaveAv]: [{ nDraw: ' 123 ', nRE: '', chNFe: '', qExport: '' }, { nDraw: '', nRE: '', chNFe: '', qExport: '' }] } });
+    assert.deepStrictEqual(r.linhas[0].detExport, [{ nDraw: '123', nRE: '', chNFe: '', qExport: '' }]);
+    assert.deepStrictEqual(r.erros, []);
+    const ruim = mEx({ detExport: { [chaveAv]: [{ nDraw: '', nRE: '12', chNFe: '', qExport: '' }] } });
+    assert.deepStrictEqual(ruim.erros, ['Item 1, exportação 1: informe o registro de exportação (nRE), a chave de acesso e a quantidade exportada juntos, ou deixe os três em branco.']);
+    assert.ok(!('detExport' in mEx({ detExport: { [chaveAv]: [] } }).linhas[0]));
+});
+
+test('montar: exporta com destinatário no Brasil', () => {
+    const r = N.montar({ pedido: pedAv, empresa: empAv, destinatario: DEST, operacao: OP_VENDA({ exporta: { UFSaidaPais: 'SP', xLocExporta: 'Santos', xLocDespacho: '' } }) });
+    assert.deepStrictEqual(r.erros, ['Exportação: o local de exportação só se informa em nota de saída para o exterior.']);
+    assert.deepStrictEqual(mEx({ operacao: opExt({ exporta: { UFSaidaPais: 'SP', xLocExporta: 'Santos', xLocDespacho: '' } }) }).erros, []);
+});
+
+test('montar: país e documento do exterior com destinatário no Brasil', () => {
+    const r = N.montar({ pedido: pedAv, empresa: empAv, destinatario: DEST, operacao: opExt() });
+    assert.ok(r.erros.includes('Destinatário: país e documento no exterior só valem com o destinatário no exterior.'));
+});
+
+test('montar: sem exterior a linha não ganha detExport', () => {
+    const r = N.montar({ pedido: pedAv, empresa: empAv, destinatario: DEST, operacao: OP_VENDA() });
+    assert.ok(!('detExport' in r.linhas[0]));
+});
+
+const xmlExp = () => xmlOriginal({ idDest: '3' }).replace(/<dest>[\s\S]*<\/dest>/, '<dest><idEstrangeiro>AB12345</idEstrangeiro><xNome>Acme</xNome><enderDest><xLgr>Main</xLgr><nro>5</nro><xBairro>Dt</xBairro><cMun>9999999</cMun><xMun>Lisboa</xMun><UF>EX</UF><cPais>' + paisVigT.codigo + '</cPais><xPais>' + paisVigT.descricao + '</xPais></enderDest><indIEDest>9</indIEDest></dest>');
+test('destinoDe: nota de exportação', () => {
+    const d = N.devolucao({ pedido: pedAv, empresa: empAv, original: { xml_nfe: xmlExp(), tentativa: { id: CH_ORIG } }, tentativas: [], selecao: {}, finNFe: '4' });
+    assert.strictEqual(d.destinatario.doc, '');
+    assert.strictEqual(d.destinatario.idEstrangeiro, 'AB12345');
+    assert.strictEqual(d.destinatario.cPais, paisVigT.codigo);
+    assert.strictEqual(d.destinatario.xPais, paisVigT.descricao);
+    assert.strictEqual(d.destinatario.uf, 'EX');
+    assert.strictEqual(d.destinatario.ibge, '9999999');
+});
+test('destinoDe: nota brasileira tem campos de exterior vazios; idEstrangeiro vazio ainda é exterior', () => {
+    const d = N.devolucao(devArg({})).destinatario;
+    assert.deepStrictEqual([d.idEstrangeiro, d.cPais, d.xPais, d.doc, d.uf], ['', '', '', '52998224725', 'SP']);
+    const e = N.devolucao({ pedido: pedAv, empresa: empAv, original: { xml_nfe: xmlExp().replace('<idEstrangeiro>AB12345</idEstrangeiro>', '<idEstrangeiro></idEstrangeiro>'), tentativa: { id: CH_ORIG } }, tentativas: [], selecao: {}, finNFe: '4' }).destinatario;
+    assert.deepStrictEqual([e.idEstrangeiro, e.doc, e.uf, e.cPais], ['', '', 'EX', paisVigT.codigo]);
+});
+
+test('montar: com o exterior o CFOP nao e sugerido (fica vazio) e o digitado e mantido', () => {
+    const sem = mEx({ cfops: {} });
+    assert.strictEqual(sem.linhas[0].cfop, '');
+    assert.strictEqual(mEx().linhas[0].cfop, cfopVig('7'));
+    // no Brasil a sugestao continua
+    assert.strictEqual(N.montar({ pedido: pedAv, empresa: empAv, destinatario: DEST, operacao: OP_VENDA() }).linhas[0].cfop, '5102');
+});

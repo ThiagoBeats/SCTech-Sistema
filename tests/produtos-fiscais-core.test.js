@@ -832,3 +832,56 @@ test('tabelasDoRegime inclui ccredpres (a nota e a empresa carregam só estas)',
     const no = P.tabelasDoRegime('normal');
     P.tabelasDoItem(it, 'normal').filter(n => n !== 'uf').forEach(n => assert.ok(no.includes(n), n));
 });
+
+// ---------------------------------------------------------------- NF-e 3b: bloco de ICMS para o exterior
+test('icms_exterior: item novo tem bloco vazio e não usado', () => {
+    const n = P.normalizarItem({ id: 'a' });
+    assert.deepStrictEqual(n.icms_exterior, P.blocoVazio());
+    assert.deepStrictEqual(P.blocosDoItem(n).map(b => b.campo), ['icms']);
+});
+
+test('icms_exterior: DIFAL é limpo na normalização', () => {
+    const n = P.normalizarItem({ id: 'a', icms_exterior: { cod: '41', p_icms_inter: '12', p_icms_uf_dest: '18', p_fcp_uf_dest: '2', difal_base: 'unica', cbenef: 'SEM CBENEF' } });
+    assert.strictEqual(n.icms_exterior.cod, '41');
+    assert.strictEqual(n.icms_exterior.cbenef, 'SEM CBENEF');
+    ['p_icms_uf_dest', 'p_fcp_uf_dest', 'p_icms_inter', 'difal_base'].forEach(k => assert.strictEqual(n.icms_exterior[k], '', k));
+});
+
+test('blocosDoItem: exterior só quando preenchido', () => {
+    const i = novo20();
+    assert.strictEqual(P.blocosDoItem(i).length, 1);
+    i.icms_exterior.cod = '41';
+    const bl = P.blocosDoItem(i);
+    assert.strictEqual(bl.length, 2);
+    assert.deepStrictEqual([bl[1].secao, bl[1].campo, bl[1].interno], ['ICMS para o exterior', 'icms_exterior', false]);
+});
+
+test('assinatura: sem icms_exterior é igual a antes', () => {
+    assert.strictEqual(P.assinatura(f20()), SIG_CST20);
+    const i = novo20();
+    i.icms_inter.cod = '00';
+    i.icms_exterior.cod = '41';
+    assert.strictEqual(P.assinatura(i), SIG_CST20 + '|icms_inter.cod=00|icms_exterior.cod=41');
+    const j = novo20(); j.icms_uf.SP = Object.assign(P.blocoVazio(), { cod: '00' }); j.icms_exterior.cod = '41';
+    assert.strictEqual(P.assinatura(j), SIG_CST20 + '|icms_uf.SP.cod=00|icms_exterior.cod=41'.replace('|icms_uf.SP.cod=00|icms_exterior.cod=41', '|icms_exterior.cod=41|icms_uf.SP.cod=00'));
+    const conf = P.normalizarItem(Object.assign(f20(), { conferido: { por: 'x', em: '2026-01-01', assinatura: SIG_CST20 } }));
+    assert.strictEqual(conf.conferido.assinatura, P.assinatura(conf));
+});
+
+test('situacao: bloco do exterior inválido bloqueia', () => {
+    const i = comIcms({ cod: '00', mod_bc: '3', p_icms: '18' });
+    assert.deepStrictEqual(msgs(i), []);
+    i.icms_exterior = Object.assign(P.blocoVazio(), { cod: '99' });
+    const d = detalhe(i).filter(x => /^icms_exterior/.test(x.campo));
+    assert.deepStrictEqual(d.map(x => [x.codigo, x.campo]), [['codigo_inexistente', 'icms_exterior.cod']]);
+    assert.ok(/exterior/.test(d[0].mensagem), d[0].mensagem);
+    assert.strictEqual(P.situacao(i, estadoCom(i), 'normal'), 'pendente');
+});
+
+test('tabelasDoItem: bloco do exterior com CST pede a tabela do regime', () => {
+    const i = completo({ ibscbs_cst: '', cclasstrib: '' }); i.icms = P.blocoVazio();
+    assert.ok(!P.tabelasDoItem(i, 'normal').includes('cst_icms'));
+    i.icms_exterior = Object.assign(P.blocoVazio(), { cod: '41' });
+    assert.ok(P.tabelasDoItem(i, 'normal').includes('cst_icms'));
+    assert.ok(P.tabelasDoItem(i, 'simples').includes('csosn'));
+});

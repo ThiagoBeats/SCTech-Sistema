@@ -509,15 +509,20 @@
         // campos novos (NF-e 3a): indFinal e indIEDest escolhidos na nota; sem eles vale o de hoje
         const indFinal = ['0', '1'].includes(t(x.indFinal)) ? t(x.indFinal) : '1';
         if (['1', '2', '9'].includes(t(x.indIEDest)) && indIEDest !== null) indIEDest = t(x.indIEDest);
-        return { idDest: t(x.ufEmit) === t(x.ufDest) ? '1' : '2', indFinal, indIEDest, tpNF: t(x.tpNF) === '0' ? '0' : '1' };
+        const exterior = t(x.ufDest) === 'EX';   // destinatario no exterior: idDest 3 e IE sempre "9"; quem acusa IE preenchida e o NotaOperacaoCore.validar
+        if (exterior) indIEDest = '9';
+        return { idDest: exterior ? '3' : (t(x.ufEmit) === t(x.ufDest) ? '1' : '2'), indFinal, indIEDest, tpNF: t(x.tpNF) === '0' ? '0' : '1' };
     }
     // DIFAL so em saida (tpNF 1; ausente conta como saida) interestadual a consumidor final nao contribuinte
     const exigeDifal = op => !!op && op.idDest === '2' && op.indFinal === '1' && op.indIEDest === '9' && op.tpNF !== '0';
 
+    const MSG_SEM_BLOCO_EXTERIOR = 'ICMS: esta é uma operação com o exterior e o produto não tem o bloco "ICMS para o exterior"; configure em Produtos fiscais.';
     // bloco de ICMS da operacao: interna usa `icms`; interestadual prefere a UF, depois `icms_inter`, depois `icms`
     function escolherBloco(produto, op, ufDest) {
         const p = produto || {};
         const tem = b => !!b && t(b.cod) !== '';
+        // exterior: so o bloco proprio; sem ele nao cai no ICMS interno (o contador configura)
+        if (op && op.idDest === '3') return tem(p.icms_exterior) ? { bloco: p.icms_exterior, origem: 'exterior' } : { bloco: null, origem: 'exterior_ausente' };
         if (op && op.idDest === '2') {
             const porUf = p.icms_uf && p.icms_uf[ufDest];
             if (tem(porUf)) return { bloco: porUf, origem: 'uf' };
@@ -677,6 +682,7 @@
         // bloco de ICMS
         const esc = escolherBloco(produto, opInfo, E.ufDest);
         r.bloco = esc.bloco; r.origemBloco = esc.origem;
+        if (esc.origem === 'exterior_ausente') { erros.push({ codigo: 'bloco_exterior', campo: 'icms_exterior', mensagem: MSG_SEM_BLOCO_EXTERIOR }); return r; }
         const bl = esc.bloco;
         let icmsOk = false;
         const tab = { mei: 'csosn', simples: 'csosn', simples_excesso: 'cst', normal: 'cst' }[t(E.regime)];
@@ -786,5 +792,5 @@
         return out;
     }
 
-    return { valorOperacao, calcularIcms, calcularIpi, calcularPisCofins, calcularDifal, calcularIbsCbs, operacao, exigeDifal, escolherBloco, qTrib, calcularItem, totais };
+    return { valorOperacao, calcularIcms, calcularIpi, calcularPisCofins, calcularDifal, calcularIbsCbs, operacao, exigeDifal, escolherBloco, MSG_SEM_BLOCO_EXTERIOR, qTrib, calcularItem, totais };
 });

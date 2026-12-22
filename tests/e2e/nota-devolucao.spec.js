@@ -27,9 +27,9 @@ const FISCAL = () => ({ ambiente: 'testes', cep: '80020310', municipio_ibge: '41
     dps: { serie: '1', proximo_numero: 42 }, por_municipio: [] });
 const CERT = { titular: 'EMPRESA TESTE LTDA', cnpj: '12345678000195', valido_ate: '2027-06-30', sha256: SHA };
 
-function trilho() {
-    let it = PF.normalizarItem({ id: 'av:1', tipo: 'avulso', nome: 'Trilho', descricao: 'Trilho de aluminio', unidade: 'UN', ncm: '63039200', origem: '0', material_id: 'm1',
-        cfop_interno: '5102', cfop_externo: '6102', icms_cod: '102', pis_cst: '49', cofins_cst: '49', ibscbs_cst: '000', cclasstrib: '000001', cativ_sn: '01' });
+function trilho(ext) {
+    let it = PF.normalizarItem(Object.assign({ id: 'av:1', tipo: 'avulso', nome: 'Trilho', descricao: 'Trilho de aluminio', unidade: 'UN', ncm: '63039200', origem: '0', material_id: 'm1',
+        cfop_interno: '5102', cfop_externo: '6102', icms_cod: '102', pis_cst: '49', cofins_cst: '49', ibscbs_cst: '000', cclasstrib: '000001', cativ_sn: '01' }, ext ? { icms_exterior: { cod: '102' } } : {}));
     it = PF.conferir(completarItem(it, { difal: true }), 'Contador', new Date(2026, 11, 17), { itens: [it] }, 'simples');
     return { itens: [it] };
 }
@@ -408,4 +408,64 @@ test('salvar pedido em pedido.html (sem fin-notas.js) com NF-e autorizada não d
     await expect(page.locator('#sc-modal-msg')).toContainText('ficou diferente das notas emitidas (R$ 100,00)');   // só a venda entra na soma
     await page.locator('#sc-modal-cancel').click();
     expect(erros).toEqual([]);
+});
+
+// ---------- parte 3b: devolucao de nota de exportacao ----------
+const PAISES_E = require(path.join(process.env.TESTDIR || __dirname, '../../js/tabelas-fiscais/paises.js'));
+const CFOP_E = require(path.join(process.env.TESTDIR || __dirname, '../../js/tabelas-fiscais/cfop.js'));
+const PAIS_E = PAISES_E.itens.find(i => !i.fim && i.codigo !== '1058');
+const cfopE = d => CFOP_E.itens.find(i => !i.fim && String(i.codigo)[0] === d).codigo;
+
+test('devolução: de nota de exportação', async ({ page }) => {
+    const sefaz = await sefazFalsa(page);
+    const emp = EMPRESA();
+    emp.produtos_fiscais = trilho(true);
+    PID = 27102;
+    await abrirPedidos(page, {
+        sc_ped: [{ id: 27102, clienteId: 3, clienteNome: 'Foreign Buyer', status: 'Medição', valor: 500, maoObra: 0, desconto_valor: 0, amb: '', ambientes: [], itens: [{ materialId: 'm1', quantidade: 10, subtotal: 500 }] }],
+        sc_cli: [{ id: 3, nome: 'Foreign Buyer', cpf: '', rua: 'Main Street', numero: '10', bairro: 'Downtown', cidade: 'Lisboa', uf: '', cep: '', pais: PAIS_E.codigo, id_estrangeiro: 'AB12345' }],
+        sc_empresa: emp
+    });
+    await janelaNotas(page);
+    await page.locator('#nh-emitir-nota').click();
+    await expect(page.locator('#np-d-exterior')).toBeChecked();
+    await page.locator('#np-tpag').selectOption('17');
+    await page.locator('#np-cfop-0').fill(cfopE('7'));
+    await page.locator('#np-op-exp-uf').selectOption('SP');
+    await page.locator('#np-op-exp-loc').fill('Santos');
+    await expect(page.locator('#np-enviar-nfe')).toBeEnabled();
+    await page.locator('#np-enviar-nfe').click();
+    await expect(page.locator('#np-resultado-ok')).toBeVisible();
+    await page.evaluate(() => _nfFechar('nota-pedido'));
+    await abrirDevolucao(page);
+    // o destinatário inteiro é somente leitura, em modo exterior, com país e documento da original
+    await expect(page.locator('#np-d-exterior')).toBeChecked();
+    await expect(page.locator('#np-d-exterior')).toBeDisabled();
+    await expect(page.locator('#np-d-pais')).toHaveValue(PAIS_E.codigo);
+    await expect(page.locator('#np-d-pais')).toBeDisabled();
+    await expect(page.locator('#np-d-idestrangeiro')).toHaveValue('AB12345');
+    for (const k of ['idestrangeiro', 'nome', 'rua', 'numero', 'complemento', 'bairro', 'cidade', 'uf', 'ibge']) await expect(page.locator('#np-d-' + k)).toHaveAttribute('readonly', '');
+    await expect(page.locator('#np-d-uf')).toHaveValue('EX');
+    await expect(page.locator('#np-d-ibge')).toHaveValue('9999999');
+    await expect(page.locator('#np-op-iedest option')).toHaveCount(1);
+    await expect(page.locator('#np-op-exporta')).toBeHidden();
+    await expect(page.locator('#np-cfop-0')).toHaveValue('');
+    await page.locator('#np-op-natop').fill('Devolução de exportação');
+    await page.locator('#np-op-indpres').selectOption('0');
+    await page.locator('#np-tpag').selectOption('17');
+    await page.locator('#np-dev-qtd-0').fill('2');
+    await page.locator('#np-cfop-0').fill(cfopE('7'));
+    await expect(page.locator('#np-erros')).toContainText('Item 1: devolução de operação com o exterior pede CFOP começando com 3; o CFOP ' + cfopE('7') + ' não é de importação.');
+    await page.locator('#np-cfop-0').fill(cfopE('3'));
+    await expect(page.locator('#np-erros')).toHaveCount(0);
+    await expect(page.locator('#np-enviar-nfe')).toBeEnabled();
+    await page.locator('#np-enviar-nfe').click();
+    await expect.poll(() => sefaz.xmls.length).toBe(2);
+    const xml = sefaz.xmls[1];
+    expect(xml).toContain('<finNFe>4</finNFe>');
+    expect(xml).toContain('<tpNF>0</tpNF>');
+    expect(xml).toContain('<idDest>3</idDest>');
+    expect(xml).toContain('<UF>EX</UF>');
+    expect(xml).toContain('<idEstrangeiro>AB12345</idEstrangeiro>');
+    await noXsd(xml, chaveDe(xml));
 });

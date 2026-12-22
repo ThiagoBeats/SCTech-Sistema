@@ -14,6 +14,7 @@
     const soDig = v => t(v).replace(/\D/g, '');
     const FINALIDADES_GERADAS = ['1', '2', '3', '4'];
     const PRES_COM_INTERMED = ['2', '3', '4', '9'];
+    const UF_EXTERIOR = 'EX', MUN_EXTERIOR = '9999999', PAIS_BRASIL = '1058', MAX_DET_EXPORT = 500;
 
     // Tabelas oficiais (js/tabelas-fiscais): no Node por require, no navegador pela pagina; ctx.tabelas pode substituir.
     function codigos(nome, ctx) {
@@ -24,7 +25,7 @@
         return ((tab && tab.itens) || []).map(i => i.codigo);
     }
 
-    const vazia = () => ({ finNFe: '1', tpNF: '1', natOp: '', indFinal: '1', indPres: '', indIEDest: '', dhSaiEnt: '', indIntermed: '', intermed: { cnpj: '', id: '' }, nfref: [], origem: null });
+    const vazia = () => ({ finNFe: '1', tpNF: '1', natOp: '', indFinal: '1', indPres: '', indIEDest: '', dhSaiEnt: '', indIntermed: '', intermed: { cnpj: '', id: '' }, nfref: [], origem: null, exterior: { cPais: '', idEstrangeiro: '' }, exporta: { UFSaidaPais: '', xLocExporta: '', xLocDespacho: '' } });
 
     function padrao(empresa) {
         const nfe = FE.normalizarNfe(empresa && empresa.nfe);
@@ -43,7 +44,8 @@
             indFinal: t(o.ide && o.ide.indFinal),
             indIEDest: t(o.dest && o.dest.indIEDest),
             nfref: [{ tipo: 'refNFe', chave }],
-            origem: { chave, tentativa_id: t(o.tentativa_id) }
+            origem: { chave, tentativa_id: t(o.tentativa_id) },
+            exterior: { cPais: t(o.dest && o.dest.cPais), idEstrangeiro: t(o.dest && o.dest.idEstrangeiro) }
         });
     }
 
@@ -57,11 +59,15 @@
             return n;
         });
         const og = x.origem && typeof x.origem === 'object' ? { chave: t(x.origem.chave), tentativa_id: t(x.origem.tentativa_id) } : null;
+        const ex = x.exterior && typeof x.exterior === 'object' && !Array.isArray(x.exterior) ? x.exterior : {};
+        const xp = x.exporta && typeof x.exporta === 'object' && !Array.isArray(x.exporta) ? x.exporta : {};
         return {
             finNFe: t(x.finNFe), tpNF: t(x.tpNF), natOp: t(x.natOp), indFinal: t(x.indFinal), indPres: t(x.indPres),
             indIEDest: t(x.indIEDest), dhSaiEnt: t(x.dhSaiEnt), indIntermed: t(x.indIntermed),
             intermed: { cnpj: soDig(im.cnpj), id: t(im.id) },
-            nfref, origem: og
+            nfref, origem: og,
+            exterior: { cPais: t(ex.cPais), idEstrangeiro: t(ex.idEstrangeiro) },
+            exporta: { UFSaidaPais: t(xp.UFSaidaPais), xLocExporta: t(xp.xLocExporta), xLocDespacho: t(xp.xLocDespacho) }
         };
     }
 
@@ -95,6 +101,7 @@
         const op = normalizar(opEntrada);
         const c = ctx || {};
         const ie = c.ie;
+        const exterior = c.exterior === true;
         const erros = [];
         const add = m => erros.push(m);
 
@@ -117,7 +124,10 @@
 
         // indicador da IE
         const k = tipoIE(ie);
-        if (k === 'outro') add('Destinat\u00e1rio: inscri\u00e7\u00e3o estadual inv\u00e1lida.');
+        if (exterior) {
+            if (op.indIEDest !== '9') add('Destinat\u00e1rio no exterior: o indicador da IE \u00e9 "9 \u2014 N\u00e3o contribuinte".');
+            if (k !== 'vazia') add('Destinat\u00e1rio no exterior: n\u00e3o tem inscri\u00e7\u00e3o estadual; deixe a IE em branco.');
+        } else if (k === 'outro') add('Destinat\u00e1rio: inscri\u00e7\u00e3o estadual inv\u00e1lida.');
         else if (!codigos('ind_iedest', c).includes(op.indIEDest)) add('Destinat\u00e1rio: escolha o indicador da inscri\u00e7\u00e3o estadual.');
         else if (!indIEDestPermitidos(ie).includes(op.indIEDest)) {
             if (k === 'digitos') add('Destinat\u00e1rio: com inscri\u00e7\u00e3o estadual informada, o indicador da IE \u00e9 "1 \u2014 Contribuinte".');
@@ -267,12 +277,107 @@
             return pre + 'o CFOP ' + c + ' deixou de valer em ' + dataBR(itens.map(i => i.fim).sort().pop()) + '.';
         }
         const d = c[0];
-        if (d === '3' || d === '7') return pre + 'CFOP ' + c + ' (opera\u00e7\u00e3o com o exterior) ainda n\u00e3o \u00e9 gerado pelo sistema.';
-        if (t(x.tpNF) === '1' && !['5', '6'].includes(d)) return pre + 'nota de sa\u00edda pede CFOP come\u00e7ando com 5 ou 6.';
-        if (t(x.tpNF) === '0' && !['1', '2'].includes(d)) return pre + 'nota de entrada pede CFOP come\u00e7ando com 1 ou 2.';
+        const idDest = t(x.idDest), tpNF = t(x.tpNF);
+        if ((idDest === '1' || idDest === '2') && (d === '3' || d === '7')) return pre + 'o CFOP ' + c + ' \u00e9 de opera\u00e7\u00e3o com o exterior, mas o destinat\u00e1rio est\u00e1 no Brasil.';
+        if (idDest === '3') {
+            if (tpNF === '0') { if (d !== '3') return pre + 'devolu\u00e7\u00e3o de opera\u00e7\u00e3o com o exterior pede CFOP come\u00e7ando com 3; o CFOP ' + c + ' n\u00e3o \u00e9 de importa\u00e7\u00e3o.'; }
+            else if (tpNF === '1' && d !== '7') return pre + 'opera\u00e7\u00e3o com o exterior (sa\u00edda) pede CFOP come\u00e7ando com 7; o CFOP ' + c + ' n\u00e3o \u00e9 de exporta\u00e7\u00e3o.';
+        }
+        const comExt = idDest !== '1' && idDest !== '2';   // sem UF valida (idDest vazio) ou exterior: so o primeiro digito pelo tpNF
+        if (tpNF === '1' && !(comExt ? ['5', '6', '7'] : ['5', '6']).includes(d)) return pre + 'nota de sa\u00edda pede CFOP come\u00e7ando com ' + (comExt ? '5, 6 ou 7' : '5 ou 6') + '.';
+        if (tpNF === '0' && !(comExt ? ['1', '2', '3'] : ['1', '2']).includes(d)) return pre + 'nota de entrada pede CFOP come\u00e7ando com ' + (comExt ? '1, 2 ou 3' : '1 ou 2') + '.';
         if (t(x.idDest) === '1' && !['1', '5'].includes(d)) return pre + 'opera\u00e7\u00e3o dentro do estado pede CFOP interno (1xxx ou 5xxx); o CFOP ' + c + ' \u00e9 interestadual.';
         if (t(x.idDest) === '2' && !['2', '6'].includes(d)) return pre + 'opera\u00e7\u00e3o interestadual pede CFOP interestadual (2xxx ou 6xxx); o CFOP ' + c + ' \u00e9 interno.';
         return '';
+    }
+
+    // ---------- exterior, exporta e detExport (NF-e parte 3b) ----------
+    // vigencia na data: '' se vale; senao a mensagem-final
+    function vigenciaDe(itens, data) {
+        if (itens.some(i => !(i.inicio && data < i.inicio) && !(i.fim && data > i.fim))) return null;
+        const futuros = itens.filter(i => i.inicio && data < i.inicio).sort((a, b) => (a.inicio < b.inicio ? -1 : 1));
+        if (futuros.length) return { futuro: true, data: futuros[0].inicio, descricao: futuros[0].descricao };
+        const ultimo = itens.slice().sort((a, b) => ((a.fim || '') < (b.fim || '') ? -1 : 1)).pop();
+        return { futuro: false, data: ultimo.fim, descricao: ultimo.descricao };
+    }
+
+    // c = { ufDest, data (AAAA-MM-DD), tabelas? }
+    function validarExterior(opEntrada, ctx) {
+        const op = normalizar(opEntrada), c = ctx || {};
+        const P = 'Destinat\u00e1rio no exterior: ';
+        const ex = op.exterior;
+        if (t(c.ufDest) !== UF_EXTERIOR) {
+            return ex.cPais !== '' || ex.idEstrangeiro !== '' ? ['Destinat\u00e1rio: pa\u00eds e documento no exterior s\u00f3 valem com o destinat\u00e1rio no exterior.'] : [];
+        }
+        const erros = [];
+        const data = t(c.data) || new Date().toISOString().slice(0, 10);
+        if (ex.cPais === '') erros.push(P + 'escolha o pa\u00eds.');
+        else {
+            const itens = itensDe('paises', c).filter(i => i.codigo === ex.cPais);
+            if (!itens.length) erros.push(P + 'o pa\u00eds ' + ex.cPais + ' n\u00e3o existe na tabela oficial.');
+            else {
+                const v = vigenciaDe(itens, data);
+                if (v) erros.push(P + 'o pa\u00eds ' + ex.cPais + ' \u2014 ' + v.descricao + (v.futuro ? ' s\u00f3 vale a partir de ' : ' deixou de valer em ') + dataBR(v.data) + '.');
+                else if (ex.cPais === PAIS_BRASIL) erros.push(P + 'o pa\u00eds n\u00e3o pode ser o Brasil; para destinat\u00e1rio no Brasil desligue "Destinat\u00e1rio no exterior".');
+            }
+        }
+        if (ex.idEstrangeiro !== '' && !/^[!-\u00ff]{5,20}$/.test(ex.idEstrangeiro)) erros.push(P + 'o documento no exterior (idEstrangeiro) deve ter de 5 a 20 caracteres, sem espa\u00e7os.');
+        return erros;
+    }
+
+    // c = { idDest, ufs? }; o tpNF vem do op
+    function validarExporta(opEntrada, ctx) {
+        const op = normalizar(opEntrada), c = ctx || {}, x = op.exporta;
+        if (x.UFSaidaPais === '' && x.xLocExporta === '' && x.xLocDespacho === '') return [];
+        if (t(c.idDest) !== '3' || op.tpNF !== '1') return ['Exporta\u00e7\u00e3o: o local de exporta\u00e7\u00e3o s\u00f3 se informa em nota de sa\u00edda para o exterior.'];
+        const erros = [];
+        if (x.UFSaidaPais === '') erros.push('Exporta\u00e7\u00e3o: informe a UF de sa\u00edda do Pa\u00eds.');
+        else if (!ufsDe(c).some(u => u.codigo === x.UFSaidaPais)) erros.push('Exporta\u00e7\u00e3o: a UF de sa\u00edda do Pa\u00eds deve ser uma das 27 UFs (n\u00e3o vale EX).');
+        if (x.xLocExporta === '' || x.xLocExporta.length > 60) erros.push('Exporta\u00e7\u00e3o: informe o local de exporta\u00e7\u00e3o (1 a 60 caracteres).');
+        if (x.xLocDespacho.length > 60) erros.push('Exporta\u00e7\u00e3o: o local de despacho pode ter at\u00e9 60 caracteres.');
+        return erros;
+    }
+
+    function normalizarDetExport(lista) {
+        return (Array.isArray(lista) ? lista : []).filter(r => r && typeof r === 'object' && !Array.isArray(r)).map(r => ({
+            nDraw: t(r.nDraw), nRE: soDig(r.nRE), chNFe: t(r.chNFe).toUpperCase().replace(/[^0-9A-Z]/g, ''), qExport: t(r.qExport)
+        })).filter(r => r.nDraw !== '' || r.nRE !== '' || r.chNFe !== '' || r.qExport !== '');   // registro todo vazio nao gera <detExport>
+    }
+
+    // texto -> 'N.NNNN' (sem ponto flutuante); '' se invalido ou zero
+    function qExportXml(texto) {
+        const m = /^(\d{1,11})(?:[.,](\d{1,4}))?$/.exec(t(texto));
+        if (!m) return '';
+        const dec = (m[2] || '').padEnd(4, '0');
+        if (/^0*$/.test(m[1] + dec)) return '';
+        return (m[1].replace(/^0+/, '') || '0') + '.' + dec;
+    }
+
+    // c = { item (nItem), ufs? }
+    function validarDetExport(lista, ctx) {
+        const c = ctx || {};
+        const regs = normalizarDetExport(lista);
+        const n = c.item || 1;
+        if (regs.length > MAX_DET_EXPORT) return ['Item ' + n + ': no m\u00e1ximo ' + MAX_DET_EXPORT + ' registros de exporta\u00e7\u00e3o.'];
+        const erros = [];
+        regs.forEach((r, i) => {
+            const pre = 'Item ' + n + ', exporta\u00e7\u00e3o ' + (i + 1) + ': ';
+            if (r.nDraw.length > 20) erros.push(pre + 'o ato concess\u00f3rio de drawback (nDraw) pode ter de 1 a 20 caracteres.');
+            const vazios = [r.nRE, r.chNFe, r.qExport].filter(v => v === '').length;
+            if (vazios === 3) return;
+            if (vazios > 0) { erros.push(pre + 'informe o registro de exporta\u00e7\u00e3o (nRE), a chave de acesso e a quantidade exportada juntos, ou deixe os tr\u00eas em branco.'); return; }
+            if (!/^\d{1,12}$/.test(r.nRE)) erros.push(pre + 'o registro de exporta\u00e7\u00e3o (nRE) deve ter de 1 a 12 d\u00edgitos.');
+            const v = chaveValida(r.chNFe, { modelos: ['55'], ufs: c.ufs });
+            if (!v.ok) {
+                if (v.motivo === 'tamanho') erros.push(pre + 'a chave de acesso deve ter 44 caracteres.');
+                else if (v.motivo === 'uf') erros.push(pre + 'a UF da chave n\u00e3o existe.');
+                else if (v.motivo === 'mes') erros.push(pre + 'o m\u00eas da chave \u00e9 inv\u00e1lido.');
+                else if (v.motivo === 'dv') erros.push(pre + 'o d\u00edgito verificador da chave est\u00e1 errado.');
+                else erros.push(pre + 'o modelo da chave \u00e9 ' + r.chNFe.slice(20, 22) + '; aqui vale 55.');
+            }
+            if (qExportXml(r.qExport) === '') erros.push(pre + 'a quantidade exportada (qExport) deve ser maior que zero, com at\u00e9 11 inteiros e 4 casas decimais.');
+        });
+        return erros;
     }
 
     // Operacao de calculo (idDest, indFinal, indIEDest, tpNF) a partir do op da nota: UNICA derivacao, usada pelo NotaPedidoCore (calculo dos itens)
@@ -288,7 +393,7 @@
     // soma de "Total das autorizadas": devolucao (tpNF 0) sai; venda, complementar e ajuste (tpNF 1) entram
     const contaNoTotal = n => !n || String(n.tp_nf) !== '0';
 
-    const api = { contaNoTotal, ehVenda, paraCalculo, chaveValida, validarNfref, validarCfop, padrao, padraoDeOrigem, normalizar, indIEDestPermitidos, indIEDestPadrao, validar, FINALIDADES_GERADAS, PRES_COM_INTERMED };
+    const api = { UF_EXTERIOR, MUN_EXTERIOR, PAIS_BRASIL, MAX_DET_EXPORT, validarExterior, validarExporta, normalizarDetExport, qExportXml, validarDetExport, contaNoTotal, ehVenda, paraCalculo, chaveValida, validarNfref, validarCfop, padrao, padraoDeOrigem, normalizar, indIEDestPermitidos, indIEDestPadrao, validar, FINALIDADES_GERADAS, PRES_COM_INTERMED };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     raiz.NotaOperacaoCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);

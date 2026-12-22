@@ -241,12 +241,14 @@
 
         const ufEmp = t(dados.uf).toUpperCase();
         const ufDest = t(dest.uf).toUpperCase();
+        const exterior = ufDest === NO().UF_EXTERIOR;   // destinatario no exterior (UF "EX"): sem CPF/CNPJ, CEP, UF de 27 nem IBGE
+        const ufValida = exterior || COD_UF.includes(ufDest);
         // arg.operacao (op normalizado da nota): a mesma derivacao do NfeXmlCore (NotaOperacaoCore.paraCalculo); sem ele, a venda de sempre
         const operacao = arg.operacao && typeof arg.operacao === 'object' ? NO().paraCalculo(arg.operacao, { ufEmit: ufEmp, ufDest, ie: dest.ie })
             : NC().operacao({ ufEmit: ufEmp, ufDest, ie: dest.ie });
         const temRegime = !!PF.tabelaIcms(regime);
         // UF do emitente ou do destinatario ausente: ja ha a mensagem da UF; nao calcula DIFAL (nem pede o DIFAL de uma UF vazia)
-        const opCalc = COD_UF.includes(ufEmp) && COD_UF.includes(ufDest) ? operacao : Object.assign({}, operacao, { idDest: '1' });
+        const opCalc = COD_UF.includes(ufEmp) && ufValida ? operacao : Object.assign({}, operacao, { idDest: '1' });
         // IBS/CBS (so Regime Normal): aliquotas da empresa e data da nota. Aliquota invalida da empresa ja e avisada pela validacao da NF-e (xml-core).
         const nfeEmp = FE.normalizarNfe(emp.nfe);
         const aliqIbs = t(regime) === 'normal' && !FE.validarNfe(nfeEmp, regime).some(m => /alíquota/.test(m))
@@ -254,6 +256,7 @@
         const dataNota = /^\d{4}-\d{2}-\d{2}$/.test(t(arg.data)) ? t(arg.data) : hojeLocal();
         const opNota = arg.operacao && typeof arg.operacao === 'object' ? NO().normalizar(arg.operacao) : null;
         const cfops = arg.cfops && typeof arg.cfops === 'object' ? arg.cfops : {};
+        const detExp = arg.detExport && typeof arg.detExport === 'object' ? arg.detExport : {};
         const tabCfop = opNota ? tabelaCfop() : null;
         const vistos = new Set();
         const linhas = grupos.map(l => {
@@ -293,34 +296,43 @@
             // CFOP escolhido (cfops[chave]) vale mais que o do produto; so a venda (finalidade 1) sugere o do produto, devolucao/complementar/ajuste nao sugerem nada
             const sugere = !opNota || opNota.finNFe === '1';
             const cfop = Object.prototype.hasOwnProperty.call(cfops, l.chave) ? t(cfops[l.chave])
-                : (!sugere || !produto || !ufDest ? '' : (ufDest === ufEmp ? t(produto.cfop_interno) : t(produto.cfop_externo)));
+                : (!sugere || !produto || !ufDest || ufDest === 'EX' ? '' : (ufDest === ufEmp ? t(produto.cfop_interno) : t(produto.cfop_externo)));
+            const det = NO().normalizarDetExport(detExp[l.chave]);
             return Object.assign({}, l, {
                 produto, cfop, calculo, bloco: calculo ? calculo.bloco : null, origemBloco: calculo ? calculo.origemBloco : null,
                 tributos: calculo ? resumoDe(calculo) : tributos(l, null, regime)
-            });
+            }, det.length ? { detExport: det } : {});
         });
 
         // destinatário
         const doc = soDig(dest.doc);
         if (!t(dest.nome)) add('Destinatário: informe o nome.');
-        if (!doc) add('Destinatário: informe o CPF ou CNPJ.');
-        else if (!(doc.length === 11 ? cpfValido(doc) : doc.length === 14 ? cnpjValido(doc) : false)) add('Destinatário: CPF/CNPJ inválido.');
-        if (soDig(dest.cep).length !== 8) add('Destinatário: CEP deve ter 8 dígitos.');
+        if (!exterior) {
+            if (!doc) add('Destinatário: informe o CPF ou CNPJ.');
+            else if (!(doc.length === 11 ? cpfValido(doc) : doc.length === 14 ? cnpjValido(doc) : false)) add('Destinatário: CPF/CNPJ inválido.');
+            if (soDig(dest.cep).length !== 8) add('Destinatário: CEP deve ter 8 dígitos.');
+        }
         if (!t(dest.rua)) add('Destinatário: informe a rua.');
         if (!t(dest.numero)) add('Destinatário: informe o número.');
         if (!t(dest.bairro)) add('Destinatário: informe o bairro.');
         if (!t(dest.cidade)) add('Destinatário: informe a cidade.');
-        if (!COD_UF.includes(ufDest)) add('Destinatário: informe a UF.');
-        if (!/^\d{7}$/.test(soDig(dest.ibge))) add('Destinatário: informe o código IBGE do município (7 dígitos).');
+        if (!exterior) {
+            if (!COD_UF.includes(ufDest)) add('Destinatário: informe a UF.');
+            if (!/^\d{7}$/.test(soDig(dest.ibge))) add('Destinatário: informe o código IBGE do município (7 dígitos).');
+        }
 
         if (operacao.indIEDest === null) add('Destinatário: inscrição estadual inválida.');
         // erros do nucleo da operacao (indIEDest, finalidade, referencias, CFOP por item): so com operacao; a tela mostra junto com os bloqueios
+        const adE = m => { if (!erros.includes(m)) erros.push(m); };
+        const idDestValido = COD_UF.includes(ufEmp) && ufValida ? opCalc.idDest : '';
         if (opNota) {
-            const adE = m => { if (!erros.includes(m)) erros.push(m); };
-            NO().validar(opNota, { ie: dest.ie }).forEach(adE);
+            NO().validar(opNota, { ie: dest.ie, exterior }).forEach(adE);
             NO().validarNfref(opNota.nfref, {}).forEach(adE);
-            linhas.forEach((l, i) => { const e = NO().validarCfop({ item: l.nItem || i + 1, cfop: l.cfop, tabela: tabCfop, data: dataNota, tpNF: opNota.tpNF, idDest: COD_UF.includes(ufEmp) && COD_UF.includes(ufDest) ? opCalc.idDest : '' }); if (e) adE(e); });
-        }
+            NO().validarExterior(opNota, { ufDest, data: dataNota }).forEach(adE);
+            NO().validarExporta(opNota, { idDest: idDestValido }).forEach(adE);
+            linhas.forEach((l, i) => { const e = NO().validarCfop({ item: l.nItem || i + 1, cfop: l.cfop, tabela: tabCfop, data: dataNota, tpNF: opNota.tpNF, idDest: idDestValido }); if (e) adE(e); });
+        } else if (exterior) NO().validarExterior(NO().normalizar({}), { ufDest, data: dataNota }).forEach(adE);   // sem operacao, UF EX vale a operacao vazia: pede o pais
+        linhas.forEach((l, i) => { if (l.detExport) NO().validarDetExport(l.detExport, { item: l.nItem || i + 1 }).forEach(adE); });
         const totais = totaisDe(linhas);
         return { divisao, linhas, totais, operacao: opCalc, bloqueios: bloq, erros };   // opCalc: a operacao realmente usada no calculo
     }
@@ -352,9 +364,13 @@
     function destinoDe(xml) {
         const d = blocoXml(xml, 'dest'), e = blocoXml(d, 'enderDest');
         const indIEDest = tagXml(d, 'indIEDest');
-        return { nome: tagXml(d, 'xNome'), doc: tagXml(d, 'CNPJ') || tagXml(d, 'CPF'), ie: tagXml(d, 'IE') || (indIEDest === '2' ? 'ISENTO' : ''), indIEDest,
+        const doc = tagXml(d, 'CNPJ') || tagXml(d, 'CPF');
+        // estrangeiro: sem CNPJ/CPF e com idEstrangeiro (mesmo vazio) ou UF EX; cPais/xPais de nota brasileira (1058) nao sao lidos
+        const estr = !doc && (/<idEstrangeiro(?:[\s>/])/.test(d) || tagXml(e, 'UF') === NO().UF_EXTERIOR);
+        return { nome: tagXml(d, 'xNome'), doc, idEstrangeiro: estr ? tagXml(d, 'idEstrangeiro') : '', cPais: estr ? tagXml(e, 'cPais') : '', xPais: estr ? tagXml(e, 'xPais') : '', ie: tagXml(d, 'IE') || (indIEDest === '2' ? 'ISENTO' : ''), indIEDest,
             email: tagXml(d, 'email'), cep: tagXml(e, 'CEP'), rua: tagXml(e, 'xLgr'), numero: tagXml(e, 'nro'), complemento: tagXml(e, 'xCpl'),
-            bairro: tagXml(e, 'xBairro'), cidade: tagXml(e, 'xMun'), uf: tagXml(e, 'UF'), ibge: tagXml(e, 'cMun') };
+            bairro: tagXml(e, 'xBairro'), cidade: tagXml(e, 'xMun'),
+            uf: estr ? NO().UF_EXTERIOR : tagXml(e, 'UF'), ibge: estr ? NO().MUN_EXTERIOR : tagXml(e, 'cMun') };
     }
 
     // arg: { pedido, empresa? (produtos fiscais, para a chave das linhas), original: { xml_nfe, tentativa }, tentativas (do pedido), selecao: { [chave]: { quantidade, valor?, v_ipi_devol?, p_devol? } }, finNFe: '2'|'3'|'4' }

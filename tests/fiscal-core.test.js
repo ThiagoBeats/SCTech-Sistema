@@ -225,3 +225,14 @@ test('dadosNotaDoPedido: ambiente de persiana vira linha propria (modelo, ambien
     assert.deepStrictEqual(d.itens.map(i => i.descricao), ['Cortina — Sala (Linho)', 'Persiana Rolô — Quarto — 1,20 m × 1,50 m — 2 un']);
     assert.strictEqual(d.itens.reduce((s, i) => s + i.valor_total, 0), 600);
 });
+
+test('tomador: cliente com país e documento no exterior', () => {
+    const d = F.dadosNotaDoPedido({ pedido, cliente: Object.assign({}, cliente, { pais: '0132', id_estrangeiro: 'AB12345' }), empresa, tipo: 'nfe' });
+    assert.strictEqual(d.tomador.pais, '0132');
+    assert.strictEqual(d.tomador.id_estrangeiro, 'AB12345');
+});
+
+test('tomador: cliente sem os campos novos fica igual', () => {
+    const d = F.dadosNotaDoPedido({ pedido, cliente: Object.assign({}, cliente, { pais: '', id_estrangeiro: ' ' }), empresa, tipo: 'nfe' });
+    assert.deepStrictEqual(d.tomador, { nome: 'Maria da Silva', doc: '12345678909', endereco: 'Rua A, 10 - Centro', rua: 'Rua A', numero: '10', complemento: '', bairro: 'Centro', cidade: 'Campinas', uf: 'SP', cep: '13000000', email: 'm@x.com' });
+});

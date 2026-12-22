@@ -212,9 +212,14 @@
         const op = m.operacao && m.operacao.idDest ? m.operacao : (esperada || NC().operacao({ ufEmit: ufEmp, ufDest, ie: dest.ie }));
         const MSG_DIFAL = n => 'Item ' + n + ': o cálculo do item não confere com a operação da nota (DIFAL). Monte a nota de novo.';
         const opDiverge = !!esperada && ['idDest', 'indFinal', 'indIEDest', 'tpNF'].some(k => (k === 'idDest' && !(ufEmp && ufDest) ? false : op[k] !== esperada[k]));   // sem UF ha a mensagem da UF; idDest nao se compara
+        // destinatario no exterior (UF EX): sem operacao, vale a operacao vazia (pede o pais), nunca um XML de estrangeiro sem pais
+        const exterior = ufDest === NO().UF_EXTERIOR;
+        const opEx = opNota || (exterior ? NO().normalizar({}) : null);
+        if (opEx) NO().validarExterior(opEx, { ufDest, data: dataEmi }).forEach(add);
         if (opNota) {
-            NO().validar(opNota, { ie: dest.ie, dhEmi }).forEach(add);
+            NO().validar(opNota, { ie: dest.ie, dhEmi, exterior }).forEach(add);
             NO().validarNfref(opNota.nfref, {}).forEach(add);
+            NO().validarExporta(opNota, { idDest: ufEmp && ufDest ? op.idDest : '' }).forEach(add);
             if (opNota.tpNF === '0' && op.idDest === '2' && op.indFinal === '1' && op.indIEDest === '9') add('Devolução interestadual a consumidor final: o DIFAL da devolução ainda não é gerado pelo sistema; fale com o contador.');
         }
         const finNota = opNota ? opNota.finNFe : '1';
@@ -229,6 +234,7 @@
             if (!(q > 0) || !(l.valor > 0)) { add('Item ' + nIt + ': quantidade e valor devem ser maiores que zero.'); return; }
             if (opNota) { const e = NO().validarCfop({ item: nIt, cfop: l.cfop, tabela: tabela('cfop'), data: dataEmi, tpNF: opNota.tpNF, idDest: ufEmp && ufDest ? op.idDest : '' }); if (e) add(e); }   // sem UF so ha a mensagem da UF: nada de "interestadual"
             else if (!/^[56]\d{3}$/.test(t(l.cfop))) add('Item ' + nIt + ': CFOP não definido.');
+            if (l.detExport) NO().validarDetExport(l.detExport, { item: nIt }).forEach(add);
             // impostoDevol: so em nota de devolucao (finNFe 4); o IPI devolvido e o digitado, nunca calculado aqui
             let devolXml = '', vIPIDevol = 0;
             if (l.devolucao && typeof l.devolucao === 'object') {
@@ -282,9 +288,11 @@
         const ch = chave({ cUF, aamm: dhEmi.slice(2, 4) + dhEmi.slice(5, 7), cnpj, mod: '55', serie: serieN, nNF: numeroNf, tpEmis, cNF: cnf });
         const cDV = ch.slice(43);
 
-        const endereco = (tg, d, ibgeX, ufX, cep) => tag(tg, el('xLgr', txt(d.rua || d.logradouro).slice(0, 60).trim()), el('nro', txt(d.numero).slice(0, 60).trim()),
+        // pais (so o destinatario no exterior): sem CEP, com cPais e xPais (descricao da tabela paises) depois da UF
+        const endereco = (tg, d, ibgeX, ufX, cep, pais) => tag(tg, el('xLgr', txt(d.rua || d.logradouro).slice(0, 60).trim()), el('nro', txt(d.numero).slice(0, 60).trim()),
             txt(d.complemento) ? el('xCpl', txt(d.complemento).slice(0, 60).trim()) : '', el('xBairro', txt(d.bairro).slice(0, 60).trim()), el('cMun', ibgeX),
-            el('xMun', txt(d.cidade || d.municipio).slice(0, 60).trim()), el('UF', ufX), el('CEP', soDig(cep)));
+            el('xMun', txt(d.cidade || d.municipio).slice(0, 60).trim()), el('UF', ufX), pais ? '' : el('CEP', soDig(cep)),
+            pais ? el('cPais', pais.cPais) + el('xPais', txt(pais.xPais).slice(0, 60).trim()) : '');
 
         const natOp = opNota ? opNota.natOp : nfe.natureza_operacao;
         const ide = tag('ide', el('cUF', cUF), el('cNF', cnf), el('natOp', txt(natOp)), el('mod', '55'), el('serie', String(serieN)),
@@ -300,9 +308,10 @@
             endereco('enderEmit', dados, ibge, ufEmp, dados.cep), el('IE', FE.normalizarDados(dados).inscricao_estadual), el('CRT', String(crt)));
 
         const indIE = op.indIEDest;
-        const destXml = tag('dest', doc.length === 14 ? el('CNPJ', doc) : el('CPF', doc),
+        const paisEx = exterior ? (() => { const c = opEx.exterior.cPais, it = tabela('paises').itens.find(i => i.codigo === c); return { cPais: c, xPais: it ? it.descricao : '' }; })() : null;
+        const destXml = tag('dest', exterior ? el('idEstrangeiro', opEx.exterior.idEstrangeiro) : doc.length === 14 ? el('CNPJ', doc) : el('CPF', doc),
             el('xNome', homolog ? HOMOLOG_XNOME : txt(dest.nome).slice(0, 60).trim()),
-            endereco('enderDest', dest, dibge, ufDest, dest.cep), el('indIEDest', indIE), indIE === '1' ? el('IE', ie) : '',
+            endereco('enderDest', dest, exterior ? NO().MUN_EXTERIOR : dibge, ufDest, dest.cep, paisEx), el('indIEDest', indIE), indIE === '1' ? el('IE', ie) : '',
             t(dest.email) ? el('email', t(dest.email).slice(0, 60)) : '');
 
         const z = '0.00';
@@ -316,8 +325,12 @@
         const pid = t(arg.pedidoId != null ? arg.pedidoId : m.pedidoId);
         const infAdic = pid ? tag('infAdic', el('infCpl', txt('Pedido #' + pid))) : '';
 
+        // exporta (so com algum campo; ja validado): depois de infAdic
+        const xp = opNota ? opNota.exporta : null;
+        const exportaXml = xp && (xp.UFSaidaPais || xp.xLocExporta || xp.xLocDespacho)
+            ? tag('exporta', el('UFSaidaPais', xp.UFSaidaPais), el('xLocExporta', txt(xp.xLocExporta)), xp.xLocDespacho ? el('xLocDespacho', txt(xp.xLocDespacho)) : '') : '';
         const xml = '<NFe xmlns="' + NS + '"><infNFe Id="NFe' + ch + '" versao="4.00">' + ide + emit + destXml + itens.join('') + total
-            + tag('transp', el('modFrete', modFrete)) + pagXml + infIntermed + infAdic + '</infNFe></NFe>';
+            + tag('transp', el('modFrete', modFrete)) + pagXml + infIntermed + infAdic + exportaXml + '</infNFe></NFe>';
         return { ok: true, xml, chave: ch };
     }
 

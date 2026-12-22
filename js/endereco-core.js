@@ -49,7 +49,24 @@
         return _resultado(j.street, j.neighborhood, j.city, j.state);
     }
 
-    const api = { soDigitosCep, mascaraCep, cepCompleto, textoEndereco, textoComCidade, partesDeRegistroAntigo,
+    // Cliente no exterior (NF-e 3b): { pais (codigo Bacen da tabela paises), id_estrangeiro } -> [mensagem]. ctx.tabelas.paises pode substituir a tabela.
+    function tabelaPaises(ctx) {
+        if (ctx && ctx.tabelas && ctx.tabelas.paises) return ctx.tabelas.paises;
+        if (typeof require === 'function') { try { return require('./tabelas-fiscais/paises.js'); } catch (e) { /* cai no global */ } }
+        return (raiz && raiz.TabelasFiscais && raiz.TabelasFiscais.paises) || { itens: [] };
+    }
+    function validarExterior(c, ctx) {
+        c = c || {};
+        const pais = t(c.pais), id = t(c.id_estrangeiro), erros = [];
+        if (pais !== '') {
+            if (pais === '1058') erros.push('Cliente: o país não pode ser o Brasil; deixe em branco para cliente no Brasil.');
+            else if (!(tabelaPaises(ctx).itens || []).some(i => i.codigo === pais)) erros.push('Cliente: o país ' + pais + ' não existe na tabela oficial.');
+        } else if (id !== '') erros.push('Cliente: informe o país para usar o documento no exterior.');
+        if (id !== '' && !/^[!-\u00ff]{5,20}$/.test(id)) erros.push('Cliente: o documento no exterior deve ter de 5 a 20 caracteres, sem espaços.');
+        return erros;
+    }
+
+    const api = { validarExterior, soDigitosCep, mascaraCep, cepCompleto, textoEndereco, textoComCidade, partesDeRegistroAntigo,
         interpretarViaCep, interpretarBrasilApi, UFS };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     if (raiz) raiz.EnderecoCore = api;

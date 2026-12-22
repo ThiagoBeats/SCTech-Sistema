@@ -166,6 +166,9 @@
         if (x.icms && typeof x.icms === 'object') out.icms = normalizarBloco(x.icms);
         else out.icms = Object.assign(blocoVazio(), { cod: t(x.icms_cod), p_icms: t(x.icms_aliq), p_red_bc: t(x.icms_red_bc), p_cred_sn: t(x.cred_sn) });
         out.icms_inter = normalizarBloco(x.icms_inter);
+        // ICMS para o exterior (NF-e 3b): nao tem DIFAL; os campos dele sao sempre limpos
+        out.icms_exterior = normalizarBloco(x.icms_exterior);
+        ['p_icms_uf_dest', 'p_fcp_uf_dest', 'p_icms_inter', 'difal_base'].forEach(k => { out.icms_exterior[k] = ''; });
         out.icms_uf = {};
         const ufs = x.icms_uf && typeof x.icms_uf === 'object' ? x.icms_uf : {};
         Object.keys(ufs).sort().forEach(uf => { if (/^[A-Z]{2}$/.test(uf) && ufs[uf] && typeof ufs[uf] === 'object') out.icms_uf[uf] = normalizarBloco(ufs[uf]); });
@@ -225,6 +228,7 @@
         const out = [{ secao: 'ICMS', campo: 'icms', b: i.icms, interno: true }];
         if (blocoUsado(i.icms_inter)) out.push({ secao: 'ICMS interestadual', campo: 'icms_inter', b: i.icms_inter, interno: false });
         Object.keys(i.icms_uf || {}).sort().forEach(uf => { if (blocoUsado(i.icms_uf[uf])) out.push({ secao: 'ICMS para ' + uf, campo: 'icms_uf.' + uf, b: i.icms_uf[uf], interno: false }); });
+        if (blocoUsado(i.icms_exterior)) out.push({ secao: 'ICMS para o exterior', campo: 'icms_exterior', b: i.icms_exterior, interno: false });
         return out;
     }
 
@@ -669,6 +673,7 @@
         };
         bloco('icms', i.icms, true);
         bloco('icms_inter', i.icms_inter, false);
+        if (blocoUsado(i.icms_exterior)) bloco('icms_exterior', i.icms_exterior, false);   // so entra preenchido: produto conferido sem o bloco nao perde a conferencia
         Object.keys(i.icms_uf).sort().forEach(uf => bloco('icms_uf.' + uf, i.icms_uf[uf], false));
         IPI_NOVOS.forEach(k => add('ipi.' + k, i.ipi[k]));
         [['pis', i.pis], ['cofins', i.cofins]].forEach(([n, b]) => {
@@ -773,7 +778,7 @@
     }
 
     const CODIGOS_TABELA = ['codigo_inexistente', 'codigo_fora_de_vigencia', 'cst_cclasstrib_incompativel', 'cclasstrib_fora_da_nfe'];
-    const api = { gruposIbs, msgNaoGerado, CODIGOS_TABELA, ipiTipo, pendenciasDetalhe, exigeCativSn, faltaCativSn, MSG_FALTA_CATIV, CATIV_SN, tabelasDoRegime, tabelasFaltando, tabelasDoItem, chaveModelo, nomeModelo, modelosDasPersianas, normalizarItem, normalizarEstado,
+    const api = { gruposIbs, msgNaoGerado, CODIGOS_TABELA, ipiTipo, pendenciasDetalhe, exigeCativSn, faltaCativSn, MSG_FALTA_CATIV, CATIV_SN, tabelasDoRegime, tabelasFaltando, tabelasDoItem, blocosDoItem, chaveModelo, nomeModelo, modelosDasPersianas, normalizarItem, normalizarEstado,
         sincronizar, tabelaIcms, blocoVazio, pendencias, assinatura, situacao, conferir, salvarItem, novoAvulso, excluir, ordenar,
         produtoDoAmbiente, produtoDoMaterial, resumo };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;

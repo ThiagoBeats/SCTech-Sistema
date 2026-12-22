@@ -891,7 +891,7 @@ test('CFOP 1xxx/2xxx passam e 7xxx dá a mensagem do núcleo', async () => {
     assert.ok(inter.erros.some(m => /operação dentro do estado pede CFOP interno/.test(m)), JSON.stringify(inter.erros));
     const exterior = comOp(opDevol(), () => ({ cfop: '7102' }));
     assert.strictEqual(exterior.ok, false);
-    assert.ok(exterior.erros.includes('Item 1: CFOP 7102 (operação com o exterior) ainda não é gerado pelo sistema.'), JSON.stringify(exterior.erros));
+    assert.ok(exterior.erros.includes('Item 1: o CFOP 7102 é de operação com o exterior, mas o destinatário está no Brasil.'), JSON.stringify(exterior.erros));
     const venda = comOp(opVenda(), () => ({ cfop: '1202' }));
     assert.strictEqual(venda.ok, false);
     assert.ok(venda.erros.some(m => /nota de saída pede CFOP começando com 5 ou 6/.test(m)));
@@ -1009,4 +1009,184 @@ test('UF do emitente vazia: o XML nao manda trocar o CFOP por causa de idDest fo
     montagem.linhas = montagem.linhas.map(l => Object.assign({}, l, { cfop: '6102' }));
     const r = X.montar({ montagem, destinatario: Object.assign({}, DEST, { uf: 'SC' }), pedidoId: 7, empresa: emp, numero: 12, serie: 1, cnf: '40123456', dhEmi: DH, ambiente: 'homologacao', pagamento: { tPag: '01' }, frete: { modFrete: '9' }, versao: '1.0.0', operacao });
     assert.ok(!r.erros.some(e => /interestadual|dentro do estado/.test(e)), JSON.stringify(r.erros));
+});
+
+// ---------- NF-e 3b, Task 4: exterior (idEstrangeiro, cPais, exporta, detExport) ----------
+// XML de hoje (HEAD antes da Task 4), parametros fixos: numero 12, serie 1, cnf 40123456, dhEmi 2026-12-17T13:00Z, homologacao, versao 1.0.0
+const XML_ANTES = {
+    interna: "<NFe xmlns=\"http://www.portalfiscal.inf.br/nfe\"><infNFe Id=\"NFe35261211222333000181550010000000121401234560\" versao=\"4.00\"><ide><cUF>35</cUF><cNF>40123456</cNF><natOp>Venda de mercadoria</natOp><mod>55</mod><serie>1</serie><nNF>12</nNF><dhEmi>2026-12-17T09:58:00-03:00</dhEmi><tpNF>1</tpNF><idDest>1</idDest><cMunFG>3550308</cMunFG><tpImp>1</tpImp><tpEmis>1</tpEmis><cDV>0</cDV><tpAmb>2</tpAmb><finNFe>1</finNFe><indFinal>1</indFinal><indPres>1</indPres><procEmi>0</procEmi><verProc>SCTech 1.0.0</verProc></ide><emit><CNPJ>11222333000181</CNPJ><xNome>Cortinas LTDA</xNome><xFant>Cortinas</xFant><enderEmit><xLgr>Rua A</xLgr><nro>10</nro><xBairro>Centro</xBairro><cMun>3550308</cMun><xMun>Sao Paulo</xMun><UF>SP</UF><CEP>01001000</CEP></enderEmit><IE>123456789012</IE><CRT>1</CRT></emit><dest><CPF>52998224725</CPF><xNome>NF-E EMITIDA EM AMBIENTE DE HOMOLOGACAO - SEM VALOR FISCAL</xNome><enderDest><xLgr>Rua B</xLgr><nro>5</nro><xBairro>Centro</xBairro><cMun>3550308</cMun><xMun>Sao Paulo</xMun><UF>SP</UF><CEP>01001000</CEP></enderDest><indIEDest>9</indIEDest></dest><det nItem=\"1\"><prod><cProd>cortina</cProd><cEAN>SEM GTIN</cEAN><xProd>Cortina - Sala - 2,00 × 2,50 m</xProd><NCM>63039200</NCM><CFOP>5102</CFOP><uCom>UN</uCom><qCom>1.0000</qCom><vUnCom>1100.0000000000</vUnCom><vProd>1100.00</vProd><cEANTrib>SEM GTIN</cEANTrib><uTrib>UN</uTrib><qTrib>1.0000</qTrib><vUnTrib>1100.0000000000</vUnTrib><vDesc>110.00</vDesc><indTot>1</indTot><cAtivSN>01</cAtivSN></prod><imposto><ICMS><ICMSSN102><orig>0</orig><CSOSN>102</CSOSN></ICMSSN102></ICMS><PIS><PISOutr><CST>49</CST><vBC>990.00</vBC><pPIS>0.0000</pPIS><vPIS>0.00</vPIS></PISOutr></PIS><COFINS><COFINSOutr><CST>49</CST><vBC>990.00</vBC><pCOFINS>0.0000</pCOFINS><vCOFINS>0.00</vCOFINS></COFINSOutr></COFINS></imposto></det><det nItem=\"2\"><prod><cProd>cortina</cProd><cEAN>SEM GTIN</cEAN><xProd>Cortina - Quarto - 2,00 × 2,50 m</xProd><NCM>63039200</NCM><CFOP>5102</CFOP><uCom>UN</uCom><qCom>1.0000</qCom><vUnCom>3300.0000000000</vUnCom><vProd>3300.00</vProd><cEANTrib>SEM GTIN</cEANTrib><uTrib>UN</uTrib><qTrib>1.0000</qTrib><vUnTrib>3300.0000000000</vUnTrib><vDesc>330.00</vDesc><indTot>1</indTot><cAtivSN>01</cAtivSN></prod><imposto><ICMS><ICMSSN102><orig>0</orig><CSOSN>102</CSOSN></ICMSSN102></ICMS><PIS><PISOutr><CST>49</CST><vBC>2970.00</vBC><pPIS>0.0000</pPIS><vPIS>0.00</vPIS></PISOutr></PIS><COFINS><COFINSOutr><CST>49</CST><vBC>2970.00</vBC><pCOFINS>0.0000</pCOFINS><vCOFINS>0.00</vCOFINS></COFINSOutr></COFINS></imposto></det><total><ICMSTot><vBC>0.00</vBC><vICMS>0.00</vICMS><vICMSDeson>0.00</vICMSDeson><vFCP>0.00</vFCP><vBCST>0.00</vBCST><vST>0.00</vST><vFCPST>0.00</vFCPST><vFCPSTRet>0.00</vFCPSTRet><vProd>4400.00</vProd><vFrete>0.00</vFrete><vSeg>0.00</vSeg><vDesc>440.00</vDesc><vII>0.00</vII><vIPI>0.00</vIPI><vIPIDevol>0.00</vIPIDevol><vPIS>0.00</vPIS><vCOFINS>0.00</vCOFINS><vOutro>0.00</vOutro><vNF>3960.00</vNF></ICMSTot></total><transp><modFrete>9</modFrete></transp><pag><detPag><tPag>01</tPag><vPag>3960.00</vPag></detPag></pag><infAdic><infCpl>Pedido #7</infCpl></infAdic></infNFe></NFe>",
+    difal: "<NFe xmlns=\"http://www.portalfiscal.inf.br/nfe\"><infNFe Id=\"NFe35261211222333000181550010000000121401234560\" versao=\"4.00\"><ide><cUF>35</cUF><cNF>40123456</cNF><natOp>Venda de mercadoria</natOp><mod>55</mod><serie>1</serie><nNF>12</nNF><dhEmi>2026-12-17T09:58:00-03:00</dhEmi><tpNF>1</tpNF><idDest>2</idDest><cMunFG>3550308</cMunFG><tpImp>1</tpImp><tpEmis>1</tpEmis><cDV>0</cDV><tpAmb>2</tpAmb><finNFe>1</finNFe><indFinal>1</indFinal><indPres>1</indPres><procEmi>0</procEmi><verProc>SCTech 1.0.0</verProc></ide><emit><CNPJ>11222333000181</CNPJ><xNome>Cortinas LTDA</xNome><xFant>Cortinas</xFant><enderEmit><xLgr>Rua A</xLgr><nro>10</nro><xBairro>Centro</xBairro><cMun>3550308</cMun><xMun>Sao Paulo</xMun><UF>SP</UF><CEP>01001000</CEP></enderEmit><IE>123456789012</IE><CRT>1</CRT></emit><dest><CPF>52998224725</CPF><xNome>NF-E EMITIDA EM AMBIENTE DE HOMOLOGACAO - SEM VALOR FISCAL</xNome><enderDest><xLgr>Rua B</xLgr><nro>5</nro><xBairro>Centro</xBairro><cMun>3304557</cMun><xMun>Sao Paulo</xMun><UF>RJ</UF><CEP>01001000</CEP></enderDest><indIEDest>9</indIEDest></dest><det nItem=\"1\"><prod><cProd>cortina</cProd><cEAN>SEM GTIN</cEAN><xProd>Cortina - Sala - 2,00 × 2,50 m</xProd><NCM>63039200</NCM><CFOP>6102</CFOP><uCom>UN</uCom><qCom>1.0000</qCom><vUnCom>1100.0000000000</vUnCom><vProd>1100.00</vProd><cEANTrib>SEM GTIN</cEANTrib><uTrib>UN</uTrib><qTrib>1.0000</qTrib><vUnTrib>1100.0000000000</vUnTrib><vDesc>110.00</vDesc><indTot>1</indTot><cAtivSN>01</cAtivSN></prod><imposto><ICMS><ICMSSN102><orig>0</orig><CSOSN>102</CSOSN></ICMSSN102></ICMS><PIS><PISOutr><CST>49</CST><vBC>990.00</vBC><pPIS>0.0000</pPIS><vPIS>0.00</vPIS></PISOutr></PIS><COFINS><COFINSOutr><CST>49</CST><vBC>990.00</vBC><pCOFINS>0.0000</pCOFINS><vCOFINS>0.00</vCOFINS></COFINSOutr></COFINS><ICMSUFDest><vBCUFDest>990.00</vBCUFDest><pICMSUFDest>20.0000</pICMSUFDest><pICMSInter>12.00</pICMSInter><pICMSInterPart>100.0000</pICMSInterPart><vICMSUFDest>79.20</vICMSUFDest><vICMSUFRemet>0.00</vICMSUFRemet></ICMSUFDest></imposto></det><det nItem=\"2\"><prod><cProd>cortina</cProd><cEAN>SEM GTIN</cEAN><xProd>Cortina - Quarto - 2,00 × 2,50 m</xProd><NCM>63039200</NCM><CFOP>6102</CFOP><uCom>UN</uCom><qCom>1.0000</qCom><vUnCom>3300.0000000000</vUnCom><vProd>3300.00</vProd><cEANTrib>SEM GTIN</cEANTrib><uTrib>UN</uTrib><qTrib>1.0000</qTrib><vUnTrib>3300.0000000000</vUnTrib><vDesc>330.00</vDesc><indTot>1</indTot><cAtivSN>01</cAtivSN></prod><imposto><ICMS><ICMSSN102><orig>0</orig><CSOSN>102</CSOSN></ICMSSN102></ICMS><PIS><PISOutr><CST>49</CST><vBC>2970.00</vBC><pPIS>0.0000</pPIS><vPIS>0.00</vPIS></PISOutr></PIS><COFINS><COFINSOutr><CST>49</CST><vBC>2970.00</vBC><pCOFINS>0.0000</pCOFINS><vCOFINS>0.00</vCOFINS></COFINSOutr></COFINS><ICMSUFDest><vBCUFDest>2970.00</vBCUFDest><pICMSUFDest>20.0000</pICMSUFDest><pICMSInter>12.00</pICMSInter><pICMSInterPart>100.0000</pICMSInterPart><vICMSUFDest>237.60</vICMSUFDest><vICMSUFRemet>0.00</vICMSUFRemet></ICMSUFDest></imposto></det><total><ICMSTot><vBC>0.00</vBC><vICMS>0.00</vICMS><vICMSDeson>0.00</vICMSDeson><vFCPUFDest>0.00</vFCPUFDest><vICMSUFDest>316.80</vICMSUFDest><vICMSUFRemet>0.00</vICMSUFRemet><vFCP>0.00</vFCP><vBCST>0.00</vBCST><vST>0.00</vST><vFCPST>0.00</vFCPST><vFCPSTRet>0.00</vFCPSTRet><vProd>4400.00</vProd><vFrete>0.00</vFrete><vSeg>0.00</vSeg><vDesc>440.00</vDesc><vII>0.00</vII><vIPI>0.00</vIPI><vIPIDevol>0.00</vIPIDevol><vPIS>0.00</vPIS><vCOFINS>0.00</vCOFINS><vOutro>0.00</vOutro><vNF>3960.00</vNF></ICMSTot></total><transp><modFrete>9</modFrete></transp><pag><detPag><tPag>01</tPag><vPag>3960.00</vPag></detPag></pag><infAdic><infCpl>Pedido #7</infCpl></infAdic></infNFe></NFe>",
+    conting: "<NFe xmlns=\"http://www.portalfiscal.inf.br/nfe\"><infNFe Id=\"NFe35261211222333000181550010000000126401234561\" versao=\"4.00\"><ide><cUF>35</cUF><cNF>40123456</cNF><natOp>Venda de mercadoria</natOp><mod>55</mod><serie>1</serie><nNF>12</nNF><dhEmi>2026-12-17T09:58:00-03:00</dhEmi><tpNF>1</tpNF><idDest>1</idDest><cMunFG>3550308</cMunFG><tpImp>1</tpImp><tpEmis>6</tpEmis><cDV>1</cDV><tpAmb>2</tpAmb><finNFe>1</finNFe><indFinal>1</indFinal><indPres>1</indPres><procEmi>0</procEmi><verProc>SCTech 1.0.0</verProc><dhCont>2026-12-17T09:58:00-03:00</dhCont><xJust>SEFAZ do estado fora do ar desde as 09h</xJust></ide><emit><CNPJ>11222333000181</CNPJ><xNome>Cortinas LTDA</xNome><xFant>Cortinas</xFant><enderEmit><xLgr>Rua A</xLgr><nro>10</nro><xBairro>Centro</xBairro><cMun>3550308</cMun><xMun>Sao Paulo</xMun><UF>SP</UF><CEP>01001000</CEP></enderEmit><IE>123456789012</IE><CRT>1</CRT></emit><dest><CPF>52998224725</CPF><xNome>NF-E EMITIDA EM AMBIENTE DE HOMOLOGACAO - SEM VALOR FISCAL</xNome><enderDest><xLgr>Rua B</xLgr><nro>5</nro><xBairro>Centro</xBairro><cMun>3550308</cMun><xMun>Sao Paulo</xMun><UF>SP</UF><CEP>01001000</CEP></enderDest><indIEDest>9</indIEDest></dest><det nItem=\"1\"><prod><cProd>cortina</cProd><cEAN>SEM GTIN</cEAN><xProd>Cortina - Sala - 2,00 × 2,50 m</xProd><NCM>63039200</NCM><CFOP>5102</CFOP><uCom>UN</uCom><qCom>1.0000</qCom><vUnCom>1100.0000000000</vUnCom><vProd>1100.00</vProd><cEANTrib>SEM GTIN</cEANTrib><uTrib>UN</uTrib><qTrib>1.0000</qTrib><vUnTrib>1100.0000000000</vUnTrib><vDesc>110.00</vDesc><indTot>1</indTot><cAtivSN>01</cAtivSN></prod><imposto><ICMS><ICMSSN102><orig>0</orig><CSOSN>102</CSOSN></ICMSSN102></ICMS><PIS><PISOutr><CST>49</CST><vBC>990.00</vBC><pPIS>0.0000</pPIS><vPIS>0.00</vPIS></PISOutr></PIS><COFINS><COFINSOutr><CST>49</CST><vBC>990.00</vBC><pCOFINS>0.0000</pCOFINS><vCOFINS>0.00</vCOFINS></COFINSOutr></COFINS></imposto></det><det nItem=\"2\"><prod><cProd>cortina</cProd><cEAN>SEM GTIN</cEAN><xProd>Cortina - Quarto - 2,00 × 2,50 m</xProd><NCM>63039200</NCM><CFOP>5102</CFOP><uCom>UN</uCom><qCom>1.0000</qCom><vUnCom>3300.0000000000</vUnCom><vProd>3300.00</vProd><cEANTrib>SEM GTIN</cEANTrib><uTrib>UN</uTrib><qTrib>1.0000</qTrib><vUnTrib>3300.0000000000</vUnTrib><vDesc>330.00</vDesc><indTot>1</indTot><cAtivSN>01</cAtivSN></prod><imposto><ICMS><ICMSSN102><orig>0</orig><CSOSN>102</CSOSN></ICMSSN102></ICMS><PIS><PISOutr><CST>49</CST><vBC>2970.00</vBC><pPIS>0.0000</pPIS><vPIS>0.00</vPIS></PISOutr></PIS><COFINS><COFINSOutr><CST>49</CST><vBC>2970.00</vBC><pCOFINS>0.0000</pCOFINS><vCOFINS>0.00</vCOFINS></COFINSOutr></COFINS></imposto></det><total><ICMSTot><vBC>0.00</vBC><vICMS>0.00</vICMS><vICMSDeson>0.00</vICMSDeson><vFCP>0.00</vFCP><vBCST>0.00</vBCST><vST>0.00</vST><vFCPST>0.00</vFCPST><vFCPSTRet>0.00</vFCPSTRet><vProd>4400.00</vProd><vFrete>0.00</vFrete><vSeg>0.00</vSeg><vDesc>440.00</vDesc><vII>0.00</vII><vIPI>0.00</vIPI><vIPIDevol>0.00</vIPIDevol><vPIS>0.00</vPIS><vCOFINS>0.00</vCOFINS><vOutro>0.00</vOutro><vNF>3960.00</vNF></ICMSTot></total><transp><modFrete>9</modFrete></transp><pag><detPag><tPag>01</tPag><vPag>3960.00</vPag></detPag></pag><infAdic><infCpl>Pedido #7</infCpl></infAdic></infNFe></NFe>",
+};
+
+// ---- exterior: fixtures (pais e CFOP da tabela real; nenhum codigo escrito a mao alem do 1058 do Brasil) ----
+const PAISES_X = require('../js/tabelas-fiscais/paises.js');
+const CFOP_X = require('../js/tabelas-fiscais/cfop.js');
+const paisX = PAISES_X.itens.find(i => !i.fim && i.codigo !== '1058');
+const cfopX = d => CFOP_X.itens.find(i => !i.fim && String(i.codigo)[0] === d).codigo;
+const PED_X = { id: 7, valor: 1000, maoObra: 0, desconto_valor: 0, ambientes: [amb('Sala', 1000)] };
+const CHAVE_X = '0:cortina';
+const DEST_X = { nome: 'Foreign Buyer Ltd', doc: '', ie: '', cep: '', rua: 'Main St', numero: '5', complemento: '', bairro: 'Downtown', cidade: 'Lisboa', uf: 'EX', ibge: '' };
+const EXPORTA_X = { UFSaidaPais: 'SP', xLocExporta: 'Santos', xLocDespacho: 'Porto de Santos' };
+const empX = () => empresa('simples', base({ icms_exterior: { cod: '102' } }));
+const opX = extra => opVenda(Object.assign({ exterior: { cPais: paisX.codigo, idEstrangeiro: 'AB12345' } }, extra));
+function gerarX(extra) {
+    const e = Object.assign({ pedido: PED_X, destinatario: DEST_X, operacao: opX(), cfops: { [CHAVE_X]: cfopX('7') } }, extra);
+    const g = gerar(empX(), e);
+    if (!g.r.ok && !(extra && extra.esperaErro)) throw new Error('nota de exportacao invalida: ' + JSON.stringify(g.r.erros) + JSON.stringify(g.montagem.bloqueios));
+    return g;
+}
+const REG = (n, extra) => Object.assign({ nDraw: '', nRE: '', chNFe: '', qExport: '' }, extra, { nDraw: 'D' + n });
+
+test('exterior: dest de estrangeiro com idEstrangeiro', async () => {
+    const { r } = gerarX();
+    assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
+    const d = r.xml.slice(r.xml.indexOf('<dest>'), r.xml.indexOf('</dest>') + 7);
+    const desc = paisX.descricao.replace(/&/g, '&amp;');
+    assert.strictEqual(d, '<dest><idEstrangeiro>AB12345</idEstrangeiro><xNome>' + X.HOMOLOG_XNOME + '</xNome><enderDest><xLgr>Main St</xLgr><nro>5</nro><xBairro>Downtown</xBairro><cMun>9999999</cMun><xMun>Lisboa</xMun><UF>EX</UF><cPais>'
+        + paisX.codigo + '</cPais><xPais>' + desc + '</xPais></enderDest><indIEDest>9</indIEDest></dest>');
+    assert.ok(!d.includes('<CEP>') && !d.includes('<IE>') && !d.includes('<CNPJ>') && !d.includes('<CPF>'));
+    assert.ok(d.indexOf('<idEstrangeiro>') < d.indexOf('<xNome>') && d.indexOf('<UF>') < d.indexOf('<cPais>') && d.indexOf('<cPais>') < d.indexOf('<xPais>'));
+    assert.match(ideDe(r.xml), /<idDest>3<\/idDest><cMunFG>3550308<\/cMunFG>/);
+    await noXsd(r.xml, r.chave);
+});
+
+test('exterior: idEstrangeiro vazio sai como elemento vazio e passa no XSD', async () => {
+    const { r } = gerarX({ operacao: opX({ exterior: { cPais: paisX.codigo, idEstrangeiro: '' } }) });
+    assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
+    assert.ok(r.xml.includes('<dest><idEstrangeiro></idEstrangeiro><xNome>'));
+    await noXsd(r.xml, r.chave);
+});
+
+test('exterior: sem exporta não gera o grupo', async () => {
+    const { r } = gerarX();
+    assert.ok(!r.xml.includes('<exporta>'));
+    await noXsd(r.xml, r.chave);
+});
+
+test('exterior: exporta só com os obrigatórios (sem xLocDespacho)', async () => {
+    const { r } = gerarX({ operacao: opX({ exporta: { UFSaidaPais: 'SP', xLocExporta: 'Santos', xLocDespacho: '' } }) });
+    assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
+    assert.ok(r.xml.endsWith('</infAdic><exporta><UFSaidaPais>SP</UFSaidaPais><xLocExporta>Santos</xLocExporta></exporta></infNFe></NFe>'));
+    assert.ok(!r.xml.includes('xLocDespacho'));
+    await noXsd(r.xml, r.chave);
+});
+
+test('exterior: exporta depois de infAdic e antes de </infNFe>', async () => {
+    const { r } = gerarX({ operacao: opX({ exporta: EXPORTA_X }) });
+    assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
+    assert.ok(r.xml.endsWith('</infAdic><exporta><UFSaidaPais>SP</UFSaidaPais><xLocExporta>Santos</xLocExporta><xLocDespacho>Porto de Santos</xLocDespacho></exporta></infNFe></NFe>'), r.xml.slice(-300));
+    await noXsd(r.xml, r.chave);
+});
+
+test('exterior: idDest 3 sem DIFAL e vNF = vProd', async () => {
+    const { r, montagem } = gerarX();
+    assert.ok(!r.xml.includes('<ICMSUFDest>'));
+    assert.strictEqual(montagem.operacao.idDest, '3');
+    assert.strictEqual(val(r.xml, 'vNF'), val(r.xml, 'vProd'));
+    await noXsd(r.xml, r.chave);
+});
+
+test('exterior: ICMS vem do bloco do exterior', async () => {
+    const it = base({ icms_cod: '102', icms_exterior: { cod: '400' } });
+    const g = gerar(empresa('simples', it), { pedido: PED_X, destinatario: DEST_X, operacao: opX(), cfops: { [CHAVE_X]: cfopX('7') } });
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros) + JSON.stringify(g.montagem.bloqueios));
+    const icms = /<ICMS>.*?<\/ICMS>/.exec(g.r.xml)[0];
+    assert.ok(icms.includes('<CSOSN>400</CSOSN>') && !icms.includes('<CSOSN>102</CSOSN>'), icms);
+    await noXsd(g.r.xml, g.r.chave);
+});
+
+test('detExport: só nDraw', async () => {
+    const { r } = gerarX({ detExport: { [CHAVE_X]: [{ nDraw: '2020001', nRE: '', chNFe: '', qExport: '' }] } });
+    assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
+    assert.ok(r.xml.includes('<indTot>1</indTot><cAtivSN>01</cAtivSN><detExport><nDraw>2020001</nDraw></detExport></prod>'), r.xml.slice(r.xml.indexOf('<indTot>'), r.xml.indexOf('<indTot>') + 200));
+    await noXsd(r.xml, r.chave);
+});
+
+test('detExport: só exportInd (qExport 1.5000)', async () => {
+    const { r } = gerarX({ detExport: { [CHAVE_X]: [{ nDraw: '', nRE: '123456789012', chNFe: CH, qExport: '1,5' }] } });
+    assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
+    assert.ok(r.xml.includes('<detExport><exportInd><nRE>123456789012</nRE><chNFe>' + CH + '</chNFe><qExport>1.5000</qExport></exportInd></detExport></prod>'));
+    await noXsd(r.xml, r.chave);
+});
+
+test('detExport: nDraw e exportInd', async () => {
+    const { r } = gerarX({ detExport: { [CHAVE_X]: [{ nDraw: '2020001', nRE: '12', chNFe: CH, qExport: '2' }] } });
+    assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
+    assert.ok(r.xml.includes('<detExport><nDraw>2020001</nDraw><exportInd><nRE>12</nRE><chNFe>' + CH + '</chNFe><qExport>2.0000</qExport></exportInd></detExport></prod>'));
+    await noXsd(r.xml, r.chave);
+});
+
+test('detExport: 500 registros valida no XSD (depois de cAtivSN, antes de </prod>)', async () => {
+    const lista = Array.from({ length: 500 }, (_, i) => REG(i + 1));
+    const { r } = gerarX({ detExport: { [CHAVE_X]: lista } });
+    assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
+    assert.strictEqual((r.xml.match(/<detExport>/g) || []).length, 500);
+    assert.ok(r.xml.indexOf('<cAtivSN>') < r.xml.indexOf('<detExport>'));
+    assert.ok(r.xml.indexOf('</detExport></prod>') > 0);
+    await noXsd(r.xml, r.chave);
+});
+
+test('detExport: 501 dá o erro do núcleo', () => {
+    const lista = Array.from({ length: 501 }, (_, i) => REG(i + 1));
+    const g = gerarX({ esperaErro: true, detExport: { [CHAVE_X]: lista } });
+    assert.strictEqual(g.r.ok, false);
+    assert.ok(g.r.erros.includes('Item 1: no máximo 500 registros de exportação.'), JSON.stringify(g.r.erros));
+});
+
+test('exterior: UF EX sem país devolve o erro e não gera XML', () => {
+    const g = gerarX({ esperaErro: true, operacao: opX({ exterior: { cPais: '', idEstrangeiro: '' } }) });
+    assert.strictEqual(g.r.ok, false);
+    assert.ok(g.r.erros.includes('Destinatário no exterior: escolha o país.'), JSON.stringify(g.r.erros));
+    assert.ok(!('xml' in g.r));
+});
+
+test('exterior: UF EX sem operação valida o exterior como operação vazia', () => {
+    const emp = empX();
+    const montagem = N.montar({ pedido: PED_X, empresa: emp, destinatario: DEST_X, cfops: { [CHAVE_X]: cfopX('7') } });
+    assert.ok(montagem.erros.includes('Destinatário no exterior: escolha o país.'), JSON.stringify(montagem.erros));
+    const r = X.montar({ montagem, destinatario: DEST_X, pedidoId: 7, empresa: emp, numero: 12, serie: 1, cnf: '40123456', dhEmi: DH, pagamento: { tPag: '01' }, versao: '1.0.0' });
+    assert.strictEqual(r.ok, false);
+    assert.ok(r.erros.includes('Destinatário no exterior: escolha o país.'), JSON.stringify(r.erros));
+    assert.ok(!('xml' in r));
+});
+
+test('exterior: exporta com destinatário no Brasil devolve o erro', () => {
+    const r = comOp(opVenda({ exporta: EXPORTA_X }));
+    assert.strictEqual(r.ok, false);
+    assert.ok(r.erros.includes('Exportação: o local de exportação só se informa em nota de saída para o exterior.'), JSON.stringify(r.erros));
+});
+
+test('devolução de exportação: tpNF 0, finNFe 4, CFOP 3xxx, dest do exterior, NFref', async () => {
+    const g = gerarX({ operacao: opDevol({ exterior: { cPais: paisX.codigo, idEstrangeiro: 'AB12345' } }), cfops: { [CHAVE_X]: cfopX('3') } });
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros));
+    assert.match(ideDe(g.r.xml), /<tpNF>0<\/tpNF><idDest>3<\/idDest>/);
+    assert.match(ideDe(g.r.xml), /<finNFe>4<\/finNFe>/);
+    assert.ok(g.r.xml.includes('<CFOP>' + cfopX('3') + '</CFOP>'));
+    assert.ok(g.r.xml.includes('<dest><idEstrangeiro>AB12345</idEstrangeiro>'));
+    assert.ok(g.r.xml.includes('<NFref><refNFe>' + CH + '</refNFe></NFref>'));
+    assert.ok(!g.r.xml.includes('<exporta>'));
+    await noXsd(g.r.xml, g.r.chave);
+});
+
+test('regressão: sem exterior o XML é igual ao de antes (venda interna)', () => {
+    assert.strictEqual(gerar(empresa('simples', base())).r.xml, XML_ANTES.interna);
+});
+
+test('regressão: sem exterior o XML é igual ao de antes (interestadual SP→RJ com DIFAL)', () => {
+    const it = base();
+    it.icms_uf = { RJ: Object.assign({}, it.icms, { p_icms_uf_dest: '20', p_icms_inter: '12', difal_base: 'unica' }) };
+    assert.strictEqual(gerar(empresa('simples', it), { destinatario: Object.assign({}, DEST, { uf: 'RJ', ibge: '3304557' }) }).r.xml, XML_ANTES.difal);
+});
+
+test('regressão: sem exterior o XML é igual ao de antes (contingência tpEmis 6)', () => {
+    const { r } = gerar(empresa('simples', base()), { contingencia: { tpEmis: 6, dhCont: DH, xJust: 'SEFAZ do estado fora do ar desde as 09h' } });
+    assert.strictEqual(r.xml, XML_ANTES.conting);
+});
+
+test('exterior: UF diferente de EX com pais e idEstrangeiro devolve o erro e nao gera XML', () => {
+    const r = comOp(opVenda({ exterior: { cPais: paisX.codigo, idEstrangeiro: 'AB12345' } }));
+    assert.strictEqual(r.ok, false);
+    assert.ok(r.erros.includes('Destinatário: país e documento no exterior só valem com o destinatário no exterior.'), JSON.stringify(r.erros));
+    assert.ok(!('xml' in r));
 });

@@ -8,6 +8,7 @@
 
     const noNode = typeof module === 'object' && module.exports && typeof require === 'function';
     const G = () => (noNode ? require('./nfe-grupos-core.js') : raiz.NfeGruposCore);
+    const NOP = () => (noNode ? require('./nota-operacao-core.js') : raiz.NotaOperacaoCore);
 
     const tem = v => v !== undefined && v !== null && v !== '';
     const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -164,6 +165,9 @@
         const gcred = (Array.isArray(pr.gCred) ? pr.gCred : []).map(x => '<gCred>' + el('cCredPresumido', x.cCredPresumido)
             + el('pCredPresumido', Number(x.pCredPresumido).toFixed(4)) + el('vCredPresumido', dec2(x.vCredPresumido)) + '</gCred>').join('');
         const din = (n, v) => (Number(v) > 0 ? el(n, dec2(v)) : '');
+        // detExport (exportacao): nDraw? e exportInd tudo ou nada; so com registros (a lista ja vem normalizada e validada)
+        const detExp = NOP().normalizarDetExport(l.detExport).map(r => '<detExport>' + (t(r.nDraw) ? el('nDraw', t(r.nDraw)) : '')
+            + (t(r.nRE) && t(r.chNFe) && NOP().qExportXml(r.qExport) ? '<exportInd>' + el('nRE', t(r.nRE)) + el('chNFe', t(r.chNFe)) + el('qExport', NOP().qExportXml(r.qExport)) + '</exportInd>' : '') + '</detExport>').join('');
         return '<prod>' + el('cProd', p.id) + el('cEAN', gtin || 'SEM GTIN') + (t(p.cbarra) ? el('cBarra', t(p.cbarra)) : '')
             + el('xProd', txt(l.descricao).slice(0, 120).trim()) + el('NCM', p.ncm) + nve.map(x => el('NVE', x)).join('')
             + (cest ? el('CEST', cest) + (t(p.ind_escala) ? el('indEscala', t(p.ind_escala)) : '') + (t(p.cnpj_fab) ? el('CNPJFab', t(p.cnpj_fab)) : '') : '')
@@ -171,7 +175,7 @@
             + el('CFOP', l.cfop) + el('uCom', un) + el('qCom', q.toFixed(4)) + el('vUnCom', vUnCom) + el('vProd', dec2(l.valor))
             + el('cEANTrib', eanTrib) + el('uTrib', unT) + el('qTrib', qt.toFixed(4)) + el('vUnTrib', vUnTrib)
             + din('vFrete', l.frete) + din('vSeg', l.seguro) + din('vDesc', l.desconto) + din('vOutro', l.outros)
-            + el('indTot', '1') + (crt !== 3 && t(p.cativ_sn) ? el('cAtivSN', p.cativ_sn) : '') + '</prod>';
+            + el('indTot', '1') + (crt !== 3 && t(p.cativ_sn) ? el('cAtivSN', p.cativ_sn) : '') + detExp + '</prod>';
     }
 
     // ---------- total/ICMSTot ----------

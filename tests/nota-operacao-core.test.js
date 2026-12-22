@@ -209,8 +209,8 @@ test('cfop: casos', () => {
     assert.strictEqual(v('5000'), 'Item 1: o CFOP 5000 n\u00e3o existe na tabela oficial.');
     assert.strictEqual(v(c1), 'Item 1: nota de sa\u00edda pede CFOP come\u00e7ando com 5 ou 6.');
     assert.strictEqual(v(c5, { tpNF: '0' }), 'Item 1: nota de entrada pede CFOP come\u00e7ando com 1 ou 2.');
-    assert.strictEqual(v(c7), 'Item 1: CFOP ' + c7 + ' (opera\u00e7\u00e3o com o exterior) ainda n\u00e3o \u00e9 gerado pelo sistema.');
-    assert.strictEqual(v(c3, { tpNF: '0' }), 'Item 1: CFOP ' + c3 + ' (opera\u00e7\u00e3o com o exterior) ainda n\u00e3o \u00e9 gerado pelo sistema.');
+    assert.strictEqual(v(c7, { idDest: '' }), '');
+    assert.strictEqual(v(c3, { tpNF: '0', idDest: '' }), '');
     assert.strictEqual(v(c6, { idDest: '1' }), 'Item 1: opera\u00e7\u00e3o dentro do estado pede CFOP interno (1xxx ou 5xxx); o CFOP ' + c6 + ' \u00e9 interestadual.');
     assert.strictEqual(v(c5, { idDest: '2' }), 'Item 1: opera\u00e7\u00e3o interestadual pede CFOP interestadual (2xxx ou 6xxx); o CFOP ' + c5 + ' \u00e9 interno.');
     assert.strictEqual(v(c2, { tpNF: '0', idDest: '1' }), 'Item 1: opera\u00e7\u00e3o dentro do estado pede CFOP interno (1xxx ou 5xxx); o CFOP ' + c2 + ' \u00e9 interestadual.');
@@ -263,4 +263,153 @@ test('app.js: _notaEhVendaApp (sem fin-notas.js na pagina) segue a mesma regra d
         const f = new Function('NotaOperacaoCore', 'n', 'return ' + m[1].replace(/typeof NotaOperacaoCore !== 'undefined'/, 'true && typeof NotaOperacaoCore !== "undefined" && NotaOperacaoCore'));
         casos.forEach(c => assert.strictEqual(!!f(core, c), O.ehVenda(c), JSON.stringify(c)));
     });
+});
+
+// ---------- NF-e 3b, Task 1: exterior, exporta, detExport e CFOP com idDest 3 ----------
+const PAISES = require('../js/tabelas-fiscais/paises.js');
+const paisVig = PAISES.itens.find(i => !i.fim && i.codigo !== '1058');
+const paisVenc = PAISES.itens.find(i => i.fim);
+const brData = iso => iso.slice(8, 10) + '/' + iso.slice(5, 7) + '/' + iso.slice(0, 4);
+const opEx = (cPais, idEstrangeiro) => ({ exterior: { cPais, idEstrangeiro } });
+const vEx = (op, extra) => N.validarExterior(op, Object.assign({ ufDest: 'EX', data: '2026-12-21' }, extra));
+
+test('normalizar: exterior e exporta sempre objetos', () => {
+    const v = N.normalizar({});
+    assert.deepStrictEqual(v.exterior, { cPais: '', idEstrangeiro: '' });
+    assert.deepStrictEqual(v.exporta, { UFSaidaPais: '', xLocExporta: '', xLocDespacho: '' });
+    const l = N.normalizar({ exterior: 5, exporta: [] });
+    assert.deepStrictEqual(l.exterior, { cPais: '', idEstrangeiro: '' });
+    assert.deepStrictEqual(l.exporta, { UFSaidaPais: '', xLocExporta: '', xLocDespacho: '' });
+    const a = N.normalizar({ exterior: { cPais: ' 0132 ', idEstrangeiro: ' AB12345 ' }, exporta: { UFSaidaPais: ' SP ', xLocExporta: ' Santos ', xLocDespacho: ' x ' } });
+    assert.deepStrictEqual(a.exterior, { cPais: '0132', idEstrangeiro: 'AB12345' });
+    assert.deepStrictEqual(a.exporta, { UFSaidaPais: 'SP', xLocExporta: 'Santos', xLocDespacho: 'x' });
+    assert.strictEqual(N.UF_EXTERIOR, 'EX');
+    assert.strictEqual(N.MUN_EXTERIOR, '9999999');
+    assert.strictEqual(N.PAIS_BRASIL, '1058');
+    assert.strictEqual(N.MAX_DET_EXPORT, 500);
+});
+
+test('padraoDeOrigem: copia pais e idEstrangeiro', () => {
+    const op = N.padraoDeOrigem({}, '4', { chave: CHAVE, tentativa_id: 't1', dest: { cPais: paisVig.codigo, idEstrangeiro: 'AB12345' } });
+    assert.deepStrictEqual(op.exterior, { cPais: paisVig.codigo, idEstrangeiro: 'AB12345' });
+    assert.deepStrictEqual(N.padraoDeOrigem({}, '4', { chave: CHAVE }).exterior, { cPais: '', idEstrangeiro: '' });
+});
+
+test('exterior: casos', () => {
+    const P = 'Destinat\u00e1rio no exterior: ';
+    assert.deepStrictEqual(vEx(opEx('', '')), [P + 'escolha o pa\u00eds.']);
+    assert.ok(!PAISES.itens.some(i => i.codigo === '9999'));
+    assert.deepStrictEqual(vEx(opEx('9999', '')), [P + 'o pa\u00eds 9999 n\u00e3o existe na tabela oficial.']);
+    assert.deepStrictEqual(vEx(opEx(paisVenc.codigo, '')), [P + 'o pa\u00eds ' + paisVenc.codigo + ' \u2014 ' + paisVenc.descricao + ' deixou de valer em ' + brData(paisVenc.fim) + '.']);
+    const fut = { paises: { itens: [{ codigo: '0132', descricao: 'AFEGANISTAO', inicio: '2027-01-01' }] } };
+    assert.deepStrictEqual(vEx(opEx('0132', ''), { tabelas: fut }), [P + 'o pa\u00eds 0132 \u2014 AFEGANISTAO s\u00f3 vale a partir de 01/01/2027.']);
+    assert.deepStrictEqual(vEx(opEx('1058', '')), [P + 'o pa\u00eds n\u00e3o pode ser o Brasil; para destinat\u00e1rio no Brasil desligue "Destinat\u00e1rio no exterior".']);
+    const msgId = P + 'o documento no exterior (idEstrangeiro) deve ter de 5 a 20 caracteres, sem espa\u00e7os.';
+    ['AB 123', '1234', 'A'.repeat(21)].forEach(id => assert.deepStrictEqual(vEx(opEx(paisVig.codigo, id)), [msgId], id));
+    assert.deepStrictEqual(vEx(opEx(paisVig.codigo, 'AB12345')), []);
+    assert.deepStrictEqual(vEx(opEx(paisVig.codigo, 'A'.repeat(20))), []);
+    assert.deepStrictEqual(vEx(opEx(paisVig.codigo, '')), []);
+});
+
+test('exterior: UF do Brasil com dados do exterior', () => {
+    const m = 'Destinat\u00e1rio: pa\u00eds e documento no exterior s\u00f3 valem com o destinat\u00e1rio no exterior.';
+    assert.deepStrictEqual(N.validarExterior(opEx(paisVig.codigo, ''), { ufDest: 'SP', data: '2026-12-21' }), [m]);
+    assert.deepStrictEqual(N.validarExterior(opEx('', 'AB12345'), { ufDest: 'SP', data: '2026-12-21' }), [m]);
+    assert.deepStrictEqual(N.validarExterior(opEx('', ''), { ufDest: 'SP', data: '2026-12-21' }), []);
+});
+
+test('validar: exterior forca indIEDest 9', () => {
+    const P = 'Destinat\u00e1rio no exterior: ';
+    tem(N.validar(venda({ indIEDest: '2' }), ctx({ ie: '', exterior: true })), P + 'o indicador da IE \u00e9 "9 \u2014 N\u00e3o contribuinte".');
+    const ok = N.validar(venda({ indIEDest: '9' }), ctx({ ie: '', exterior: true }));
+    assert.ok(!ok.some(m => m.startsWith('Destinat\u00e1rio')), JSON.stringify(ok));
+    tem(N.validar(venda({ indIEDest: '9' }), ctx({ ie: '123', exterior: true })), P + 'n\u00e3o tem inscri\u00e7\u00e3o estadual; deixe a IE em branco.');
+    // sem exterior segue a regra da 3a
+    tem(N.validar(venda({ indIEDest: '1' }), ctx({ ie: '' })), 'Destinat\u00e1rio: contribuinte do ICMS precisa da inscri\u00e7\u00e3o estadual.');
+});
+
+test('exporta: casos', () => {
+    const E = (exporta, idDest, tpNF) => N.validarExporta(Object.assign(venda({ tpNF: tpNF || '1' }), { exporta }), { idDest });
+    const vazio = { UFSaidaPais: '', xLocExporta: '', xLocDespacho: '' };
+    assert.deepStrictEqual(E(vazio, '3'), []);
+    assert.deepStrictEqual(E(Object.assign({}, vazio, { xLocDespacho: 'Porto' }), '3'),
+        ['Exporta\u00e7\u00e3o: informe a UF de sa\u00edda do Pa\u00eds.', 'Exporta\u00e7\u00e3o: informe o local de exporta\u00e7\u00e3o (1 a 60 caracteres).']);
+    assert.deepStrictEqual(E({ UFSaidaPais: 'EX', xLocExporta: 'Santos', xLocDespacho: '' }, '3'),
+        ['Exporta\u00e7\u00e3o: a UF de sa\u00edda do Pa\u00eds deve ser uma das 27 UFs (n\u00e3o vale EX).']);
+    assert.deepStrictEqual(E({ UFSaidaPais: 'SP', xLocExporta: 'Santos', xLocDespacho: 'a'.repeat(61) }, '3'),
+        ['Exporta\u00e7\u00e3o: o local de despacho pode ter at\u00e9 60 caracteres.']);
+    const so = 'Exporta\u00e7\u00e3o: o local de exporta\u00e7\u00e3o s\u00f3 se informa em nota de sa\u00edda para o exterior.';
+    const ok = { UFSaidaPais: 'SP', xLocExporta: 'Santos', xLocDespacho: '' };
+    assert.deepStrictEqual(E(ok, '1'), [so]);
+    assert.deepStrictEqual(E(ok, '3', '0'), [so]);
+    assert.deepStrictEqual(E(ok, '3', '1'), []);
+    assert.deepStrictEqual(E(vazio, '1'), []);
+});
+
+test('detExport: casos', () => {
+    const D = lista => N.validarDetExport(lista, { item: 2 });
+    const P = 'Item 2, exporta\u00e7\u00e3o 1: ';
+    const cheio = { nDraw: '', nRE: '123456789012', chNFe: CHAVE, qExport: '1,5' };
+    assert.deepStrictEqual(D([]), []);
+    assert.deepStrictEqual(D([{ nDraw: 'a'.repeat(20) }]), []);
+    assert.deepStrictEqual(D([{ nDraw: 'a'.repeat(21) }]), [P + 'o ato concess\u00f3rio de drawback (nDraw) pode ter de 1 a 20 caracteres.']);
+    assert.deepStrictEqual(D([cheio]), []);
+    assert.strictEqual(N.qExportXml('1,5'), '1.5000');
+    assert.deepStrictEqual(D([{ nRE: '123456789012' }]), [P + 'informe o registro de exporta\u00e7\u00e3o (nRE), a chave de acesso e a quantidade exportada juntos, ou deixe os tr\u00eas em branco.']);
+    assert.deepStrictEqual(D([Object.assign({}, cheio, { nRE: '1234567890123' })]), [P + 'o registro de exporta\u00e7\u00e3o (nRE) deve ter de 1 a 12 d\u00edgitos.']);
+    assert.deepStrictEqual(D([Object.assign({}, cheio, { chNFe: CHAVE.slice(0, 43) + '1' })]), [P + 'o d\u00edgito verificador da chave est\u00e1 errado.']);
+    const ch65 = comDv(CHAVE.slice(0, 20) + '65' + CHAVE.slice(22, 43));
+    assert.deepStrictEqual(D([Object.assign({}, cheio, { chNFe: ch65 })]), [P + 'o modelo da chave \u00e9 65; aqui vale 55.']);
+    const mq = P + 'a quantidade exportada (qExport) deve ser maior que zero, com at\u00e9 11 inteiros e 4 casas decimais.';
+    ['0', '1,23456', '123456789012'].forEach(q => assert.deepStrictEqual(D([Object.assign({}, cheio, { qExport: q })]), [mq], q));
+    const v500 = Array.from({ length: 500 }, () => Object.assign({}, cheio));
+    assert.deepStrictEqual(D(v500), []);
+    assert.deepStrictEqual(D(v500.concat([cheio])), ['Item 2: no m\u00e1ximo 500 registros de exporta\u00e7\u00e3o.']);
+});
+
+test('detExport: normalizar e qExportXml', () => {
+    assert.deepStrictEqual(N.normalizarDetExport([{ nDraw: ' 12 ', nRE: '12-34', chNFe: ' ' + CHAVE.toLowerCase() + ' ', qExport: ' 1,5 ' }, null]),
+        [{ nDraw: '12', nRE: '1234', chNFe: CHAVE, qExport: '1,5' }]);
+    assert.deepStrictEqual(N.normalizarDetExport(5), []);
+    assert.strictEqual(N.qExportXml('2'), '2.0000');
+    assert.strictEqual(N.qExportXml('0,0001'), '0.0001');
+    assert.strictEqual(N.qExportXml('12.345'), '12.3450');
+    ['0', '0,0000', '', 'a', '1,23456', '123456789012', '-1'].forEach(q => assert.strictEqual(N.qExportXml(q), '', q));
+});
+
+test('cfop: idDest 3', () => {
+    const c5 = cfopDe('5'), c6 = cfopDe('6'), c3 = cfopDe('3'), c7 = cfopDe('7');
+    const v = (cfop, extra) => N.validarCfop(Object.assign({ cfop, item: 1, tpNF: '1', idDest: '3', data: '2026-12-21', tabela: CFOP }, extra));
+    assert.strictEqual(v(c7), '');
+    assert.strictEqual(v(c5), 'Item 1: opera\u00e7\u00e3o com o exterior (sa\u00edda) pede CFOP come\u00e7ando com 7; o CFOP ' + c5 + ' n\u00e3o \u00e9 de exporta\u00e7\u00e3o.');
+    assert.strictEqual(v(c3, { tpNF: '0' }), '');
+    assert.strictEqual(v(c7, { tpNF: '0' }), 'Item 1: devolu\u00e7\u00e3o de opera\u00e7\u00e3o com o exterior pede CFOP come\u00e7ando com 3; o CFOP ' + c7 + ' n\u00e3o \u00e9 de importa\u00e7\u00e3o.');
+    ['1', '2'].forEach(d => {
+        assert.strictEqual(v(c7, { idDest: d }), 'Item 1: o CFOP ' + c7 + ' \u00e9 de opera\u00e7\u00e3o com o exterior, mas o destinat\u00e1rio est\u00e1 no Brasil.');
+        assert.strictEqual(v(c3, { idDest: d, tpNF: '0' }), 'Item 1: o CFOP ' + c3 + ' \u00e9 de opera\u00e7\u00e3o com o exterior, mas o destinat\u00e1rio est\u00e1 no Brasil.');
+    });
+    assert.strictEqual(v(c7, { idDest: '' }), '');
+    assert.strictEqual(v(c3, { idDest: '', tpNF: '0' }), '');
+    assert.strictEqual(v(c6, { idDest: '' }), '');
+});
+
+test('fix 1: qExportXml tira zeros a esquerda', () => {
+    assert.strictEqual(N.qExportXml('007'), '7.0000');
+    assert.strictEqual(N.qExportXml('0,5'), '0.5000');
+    assert.strictEqual(N.qExportXml('00,5'), '0.5000');
+    assert.strictEqual(N.qExportXml('010,25'), '10.2500');
+    assert.strictEqual(N.qExportXml('0'), '');
+});
+
+test('fix 2: cfop idDest 3 com tpNF fora de 0 e 1 nao da mensagem de exterior', () => {
+    const c5 = cfopDe('5');
+    const v = tp => N.validarCfop({ cfop: c5, item: 1, tpNF: tp, idDest: '3', data: '2026-12-21', tabela: CFOP });
+    assert.strictEqual(v(''), '');
+    assert.strictEqual(v('2'), '');
+});
+
+test('fix 3: registro de exportacao todo vazio e ignorado', () => {
+    assert.deepStrictEqual(N.validarDetExport([{ nDraw: '', nRE: '', chNFe: '', qExport: '' }, {}], { item: 2 }), []);
+    assert.deepStrictEqual(N.normalizarDetExport([{ nDraw: ' ', nRE: '', chNFe: '', qExport: '' }, {}, { nDraw: '1' }]),
+        [{ nDraw: '1', nRE: '', chNFe: '', qExport: '' }]);
 });
