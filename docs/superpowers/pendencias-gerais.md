@@ -320,3 +320,4 @@ Dúvidas que ficaram da montagem do XML da NF-e (homologação). Nada abaixo foi
 
 ### Perguntas ao dono (parte 3c4)
 - Pergunta 4: algum cliente tem inscrição na Suframa, faz obra com CNO/CIB, ou compra de produtor rural?
+  - **Resposta do dono (22/12/2026):** nenhum cliente tem inscrição na Suframa, faz obra com CNO/CIB, compra de produtor rural nem vende combustível. Os campos ficam (leiaute completo), sem trabalho a mais. A **monofasia** (CST 620, grupo de combustível) sai do roteiro até algum cliente precisar. No DANFE, as linhas de IBS/CBS zeradas **continuam aparecendo** (o dono não quer escondê-las).
