@@ -25,12 +25,14 @@
         const nfes = refs.filter(r => tipo(r) === 'refNFe');
         // NF referenciada para 254/255 (Anexo I): NF-e (refNFe) e NF modelo 1/1A (refNF)
         const nfRef = refs.filter(r => tipo(r) === 'refNFe' || tipo(r) === 'refNF');
+        // NAO CONFIRMADO: o Anexo I fala de NF modelo 1/1A; refNF modelo 02 nao esta confirmado. Ela ainda dispensa a 254/864, mas nao entra na contagem da 255 (nunca bloqueia por ela).
+        const nfRef255 = nfRef.filter(r => !(tipo(r) === 'refNF' && t(r.mod) === '02'));
         const temSig = refs.some(r => tipo(r) === 'refNFeSig');
         const erros = [];
         // 254/255 (Anexo I): complementar sem NF referenciada = 254; com mais de uma = 255.
         // NAO CONFIRMADO: refNFeSig nao consta no Anexo I; so dispensa a 254 e nao entra na contagem da 255 (nunca bloqueia por ele).
         if (fin === '2' && !nfRef.length && !temSig) erros.push(M254);
-        if (fin === '2' && nfRef.length > 1) erros.push(M255);
+        if (fin === '2' && nfRef255.length > 1) erros.push(M255);
         // 321: devolucao sem documento referenciado so com CFOP da lista; leitura permissiva: algum item na lista dispensa.
         // NAO CONFIRMADO: refCTe nao consta na lista oficial de documentos da 321, mas dispensa a regra (nunca bloqueia indevidamente).
         if (fin === '4' && !refs.length && !cfops.some(c => CFOP_DEV_SEM_REF.includes(c))) erros.push(M321);

@@ -382,7 +382,7 @@
         const dibge = soDig(dest.ibge);
 
         // regras cruzadas da nota inteira (255, 321, 864, 794; a 316 so depois da chave)
-        const refsNv = opNota ? opNota.nfref.map(r => ({ tipo: r.tipo, chave: r.chave })) : [];
+        const refsNv = opNota ? opNota.nfref.map(r => ({ tipo: r.tipo, chave: r.chave, mod: r.mod })) : [];
         const argNv = { finNFe: finNota, indPres: opNota ? opNota.indPres : trib.ind_pres, refs: refsNv, cfops: linhas.map(l => l.cfop) };
         NV().validarCruzadas(argNv).forEach(add);
         if (erros.length) return { ok: false, erros };

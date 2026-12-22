@@ -128,6 +128,7 @@ test('trib: normaliza sem valores sugeridos e validarNfe(n, regime) exige indPre
     assert.ok(F.validarNfe(F.normalizarNfe({}), 'simples').some(m => /indPres/.test(m)));
     assert.ok(F.validarNfe(F.normalizarNfe({ trib: { ind_pres: '7' } }), 'simples').some(m => /indPres/.test(m)));
     assert.deepStrictEqual(F.validarNfe(F.normalizarNfe({ trib: { ind_pres: '1' } }), 'simples'), []);
+    assert.ok(F.validarNfe(F.normalizarNfe({ trib: { ind_pres: '4' } }), 'simples').some(m => /794/.test(m) && /só da NFC-e/.test(m)));
     assert.deepStrictEqual(F.validarNfe(F.normalizarNfe({ trib: { ind_pres: '1' } }), 'mei'), []);
     // Regime Normal: as tres aliquotas
     const n = F.normalizarNfe({ trib: { ind_pres: '1' } });

@@ -26,6 +26,12 @@ test('254/255: complementar sem referência e com mais de uma', () => {
     assert.deepStrictEqual(v({ finNFe: '1', refs: [nfe(), nfe(CH)] }), []);
 });
 
+test('255: refNF modelo 02 dispensa a 254 mas não conta na 255 (NÃO CONFIRMADO)', () => {
+    assert.deepStrictEqual(v({ finNFe: '2', refs: [nfe(), { tipo: 'refNF', mod: '02' }] }), []);
+    assert.deepStrictEqual(v({ finNFe: '2', refs: [nfe(), { tipo: 'refNF', mod: '01' }] }), [M255]);
+    assert.deepStrictEqual(v({ finNFe: '2', refs: [{ tipo: 'refNF', mod: '02' }] }), []);
+});
+
 test('321: devolução sem referência só com CFOP da lista', () => {
     assert.deepStrictEqual(v({ finNFe: '4', cfops: ['5102'] }), [M321]);
     for (const c of ['1201', '1.202', '1410', '1411', '5.921', '6921']) assert.deepStrictEqual(v({ finNFe: '4', cfops: [c] }), [], c);

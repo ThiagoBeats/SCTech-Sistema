@@ -390,7 +390,7 @@ Dúvidas que ficaram da montagem do XML da NF-e (homologação). Nada abaixo foi
 - [ ] Nota com item de importação (hoje não emite `vItem`/`vNFTot`).
 - [ ] Finalidades 5 e 6.
 - [ ] Rejeição 869 com `vNFTot`.
-- [ ] NÃO CONFIRMADO: 321 com algum ou todos os itens na lista de CFOP; 794 redundante com a tabela `ind_pres`; 269 e 678; 805; limites por UF (417, 418, 628, 935); 1137, 1004, 865 e 866 com `vNFTot` (vigência 2027); CFOP × finalidade; CEST × NCM; cBenef por UF; cClassTrib × regime; `refNFeSig` (só libera 254 e 864); `refCTe` liberando a 321.
+- [ ] NÃO CONFIRMADO: 321 com algum ou todos os itens na lista de CFOP; `refNF` modelo 02 (dispensa 254/864, não conta na 255); (794: a tabela `ind_pres` oferece o 4 porque a NFC-e usa; a NF-e bloqueia pela 794 e pelo aviso na configuração); 269 e 678; 805; limites por UF (417, 418, 628, 935); 1137, 1004, 865 e 866 com `vNFTot` (vigência 2027); CFOP × finalidade; CEST × NCM; cBenef por UF; cClassTrib × regime; `refNFeSig` (só libera 254 e 864); `refCTe` liberando a 321.
 - As sete Resoluções do plano (docs/superpowers/plans/2026-12-22-nfe-p5-validacao-cruzada.md) valem como decisões da parte 5; a regra de nota complementar seguiu o Anexo I oficial (254/255) em vez do texto do plano.
 
 ### Menores deixados para depois (parte 5)

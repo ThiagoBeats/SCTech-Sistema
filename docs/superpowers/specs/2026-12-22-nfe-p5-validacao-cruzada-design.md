@@ -90,7 +90,7 @@ Totais (conferidos contra o XML lido; em caso de falha a mensagem acrescenta: "E
 
 Cruzadas (bloqueiam):
 - 254 (complementar sem NF referenciada): `Nota complementar (finalidade 2): informe a NF-e referenciada (rejeição 254).`
-- 255 (complementar com mais de uma): `Nota complementar (finalidade 2): informe exatamente uma NF-e referenciada (rejeição 255).` Conta `refNFe` e `refNF` (Anexo I: NF-e e NF modelo 1/1A); uma só `refNF` é válida; `refNFe` + `refNF` bloqueia. `refNFeSig` só dispensa a 254 e não entra na contagem da 255 (não consta no Anexo I; NÃO CONFIRMADO, nunca bloqueia).
+- 255 (complementar com mais de uma): `Nota complementar (finalidade 2): informe exatamente uma NF-e referenciada (rejeição 255).` Conta `refNFe` e `refNF` (Anexo I: NF-e e NF modelo 1/1A); uma só `refNF` é válida; `refNFe` + `refNF` bloqueia. NÃO CONFIRMADO: `refNF` com modelo 02 (o Anexo I fala de NF modelo 1/1A) dispensa a 254 e a 864, mas não entra na contagem da 255. `refNFeSig` só dispensa a 254 e não entra na contagem da 255 (não consta no Anexo I; NÃO CONFIRMADO, nunca bloqueia).
 - 864: conta `refNFe` e `refNF`; `refNFeSig` só dispensa a regra (NÃO CONFIRMADO). 316: só `refNFe`. 321: `refCTe` dispensa a regra, embora fora da lista oficial (NÃO CONFIRMADO).
 - 321: `Devolução (finalidade 4): informe a NF-e referenciada; sem ela só são aceitos os CFOP 1.201, 1.202, 1.410, 1.411, 5.921 e 6.921 (rejeição 321).`
 - 864: `Presencial fora do estabelecimento (indicador de presença 5): informe a NF-e ou a NF referenciada (rejeição 864).`
@@ -106,7 +106,7 @@ Cruzadas (bloqueiam):
 - Troco (869/YA09-10) com `vNFTot`: a redação subtrai `vNFTot` **e** `vNF`. Mantém-se a 869 sobre o `vNF`.
 - 321: se a exceção de CFOP vale com **algum** ou com **todos** os itens na lista. Adota-se a leitura permissiva: **algum** item na lista dispensa a
   referência (nunca bloqueia indevidamente).
-- 794: a condição vem do Anexo I (4781); como o sistema já pode não oferecer o valor 4 na tabela `ind_pres`, a regra é uma garantia redundante.
+- 794: a condição vem do Anexo I (4781); a tabela `ind_pres` oferece o 4 porque a NFC-e o usa; a NF-e o bloqueia pela 794 e pelo aviso na Configuração Fiscal (a empresa com `ind_pres` 4 recebe a pendência).
 - 269/678 (CNPJ e UF da NF complementar iguais aos da referenciada), 805 e os limites por UF 417/418/628/935 (valor definido pela UF).
 - CFOP × finalidade, CEST × NCM, cBenef por UF, cClassTrib × regime: não há fonte oficial legível nos documentos baixados.
 - 1137/1004/865/866 com `vNFTot`: vigência futura (29/03/2027 homologação, 26/04/2027 produção).

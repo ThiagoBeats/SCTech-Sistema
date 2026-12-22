@@ -217,6 +217,7 @@
         if (regime !== undefined) {
             const tr = n.trib && typeof n.trib === 'object' ? n.trib : {};
             if (!IND_PRES.some(o => o.v === t(tr.ind_pres))) p.push('Configuração tributária: escolha a presença do comprador (indPres).');
+            else if (t(tr.ind_pres) === '4') p.push('Configuração tributária: a presença 4 (entrega em domicílio) é só da NFC-e; a NF-e com ela é rejeitada (rejeição 794). Escolha outra presença.');
             const tp = t(tr.tp_regime_ibscbs), rg = t(regime);
             const validos = gruposXsd().enums.tpRegimeIBSCBS || [];
             if (tp !== '' && !validos.includes(tp)) p.push('Configuração tributária: o tipo de regime do IBS/CBS (tpRegimeIBSCBS) deve ser ' + validos.slice(0, -1).join(', ') + ' ou ' + validos[validos.length - 1] + ', ou ficar em branco.');
