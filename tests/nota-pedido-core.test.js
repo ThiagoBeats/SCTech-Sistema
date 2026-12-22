@@ -790,7 +790,9 @@ test('montar: ibsItem por chave vai para a linha', () => {
     const r = m3c1(emp, { ibsItem: { [chaves[0]]: aj, [chaves[1]]: aj } });
     assert.deepStrictEqual(r.bloqueios, []);
     assert.deepStrictEqual(r.linhas[0].ibsItem, { estorno: { vIBS: '', vCBS: '', dPerda: '' }, transf: { competApur: '', vIBS: '', vCBS: '' },
-        ajuste: { competApur: '2026-12', vIBS: '1,50', vCBS: '2' }, zfm: { competApur: '', vCredPres: '' } });
+        ajuste: { competApur: '2026-12', vIBS: '1,50', vCBS: '2' }, zfm: { competApur: '', vCredPres: '' },
+        devUF: { pDevTrib: '', vDevTrib: '' }, devMun: { pDevTrib: '', vDevTrib: '' }, devCBS: { pDevTrib: '', vDevTrib: '' }, redBC: { vRedBCIBS: '', vRedBCCBS: '' },
+        zfmCBS: { tpALCZFMCBS: '', nProcSuframa: '', pAliqEfetRegCBS: '', vTribRegCBS: '' }, bemUsado: { indBemMovelUsado: '' }, transicao: { indTransicao408: '' } });
     assert.deepStrictEqual([r.linhas[0].calculo.ibscbs.ajuste.vIBS, r.linhas[0].calculo.ibscbs.ajuste.vCBS], [150, 200]);
 });
 

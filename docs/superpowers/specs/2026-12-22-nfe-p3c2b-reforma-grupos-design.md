@@ -77,6 +77,17 @@ de cada opção do `indBemMovelUsado` é o da documentação do XSD (o gerador p
 5. **`indTransicao408`**: só `1`.
 6. Formatos: dinheiro como a 3c1; percentual como acima; enum fora da lista é erro com a lista oficial.
 
+Mensagens (texto fixo; todas com o prefixo `Item <n>: `):
+
+- Item sem `gIBSCBS` com grupo preenchido: `este item não gera o grupo gIBSCBS do IBS/CBS; apague <nome do grupo>.` com `a devolução de tributo do IBS estadual (gDevTrib)`, `... do IBS municipal (gDevTrib)`, `... da CBS (gDevTrib)`, `a redução da base (gRedBC)`, `o art. 408 (indTransicao408)` ou `a ZFM/ALC da CBS (gALCZFMCBS)`.
+- `a redução da base (gRedBC) só vale com o indicador de bem móvel usado 2 ou 3.`
+- `<devolução de tributo do IBS estadual | do IBS municipal | da CBS> (gDevTrib): informe o valor devolvido (vDevTrib).`
+- `a ZFM/ALC da CBS (gALCZFMCBS): informe <o tipo (tpALCZFMCBS) | a alíquota efetiva sem a redução (pAliqEfetRegCBS) | o valor sem a redução (vTribRegCBS)>.`
+- `a ZFM/ALC da CBS (gALCZFMCBS): o tipo (tpALCZFMCBS) deve ser 1 ou 2.` e `... o número do processo na Suframa (nProcSuframa) deve ter de 8 a 12 caracteres, sem espaço no começo nem no fim.`
+- `o art. 408 (indTransicao408) só aceita o valor 1.`
+- `o indicador de bem móvel usado (indBemMovelUsado) deve ser 1, 2 ou 3.` (as listas vêm do enum do XSD).
+- Formatos: `<nome do grupo>: <rótulo> deve ser um valor em reais, sem sinal, com até 13 inteiros e 2 casas decimais.` e `<nome do grupo>: <rótulo> deve ser um percentual de 0 a 999,9999, com até 3 inteiros e 4 decimais (vírgula ou ponto).` Rótulos: `o percentual devolvido (pDevTrib)`, `o valor devolvido (vDevTrib)`, `o valor da redução da base do IBS (vRedBCIBS)`, `o valor da redução da base da CBS (vRedBCCBS)`, `a alíquota efetiva sem a redução (pAliqEfetRegCBS)`, `o valor sem a redução (vTribRegCBS)`.
+
 ## Emissão
 
 - `NfeXmlImpostosCore.ibsCbsXml`: o helper `trib` (UF/Mun/CBS) ganha `gDevTrib`; o `gCBS` ganha `indTransicao408` e `gALCZFMCBS`; o `gIBSCBS` ganha `gRedBC`. A ordem vem da árvore
