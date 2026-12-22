@@ -186,3 +186,34 @@ test('DANFE mostra IBS, CBS e IS quando o XML os traz', async ({ page }) => {
     await expect(papel).toContainText('Valor da CBS');
     await expect(papel).toContainText('7,50');
 });
+
+test('DANFE mostra Fatura/Duplicatas só quando o XML tem cobr', async ({ page }) => {
+    const reais = c => Math.floor(c / 100) + ',' + String(c % 100).padStart(2, '0');
+    const vNF = Math.round(Number(/<vNF>([\d.]+)<\/vNF>/.exec(COM_XML.xml)[1]) * 100), a = Math.floor(vNF / 2);
+    const montagem = N.montar({ pedido: PED, empresa: EMP, destinatario: DEST });
+    const r = X.montar({ montagem, destinatario: DEST, pedidoId: PED.id, empresa: EMP, numero: 12, serie: 1, cnf: '40123456', dhEmi: new Date('2026-12-17T13:00:00Z'),
+        ambiente: 'homologacao', pagamento: { tPag: '01' }, frete: { modFrete: '9' }, versao: '1.0.0',
+        cobranca: { fat: { nFat: '123', vOrig: reais(vNF), vLiq: reais(vNF) }, dup: [{ nDup: '001', dVenc: '2027-01-20', vDup: reais(a) }, { nDup: '002', dVenc: '2027-02-20', vDup: reais(vNF - a) }] } });
+    if (!r.ok) throw new Error(JSON.stringify(r.erros));
+    const prot = '<protNFe versao="4.00"><infProt><tpAmb>2</tpAmb><verAplic>X</verAplic><chNFe>' + r.chave + '</chNFe><dhRecbto>2026-12-17T10:00:05-03:00</dhRecbto>'
+        + '<nProt>135260000000001</nProt><digVal>abc=</digVal><cStat>100</cStat><xMotivo>Autorizado o uso da NF-e</xMotivo></infProt></protNFe>';
+    const comCobr = '<?xml version="1.0" encoding="UTF-8"?><nfeProc versao="4.00" xmlns="http://www.portalfiscal.inf.br/nfe">' + r.xml + prot + '</nfeProc>';
+    expect(comCobr).toContain('<cobr>');
+    expect(COM_XML.xml).not.toContain('<cobr>');
+
+    await abrir(page, '/pedidos.html', [nota(1, 12, r.chave, comCobr)]);
+    await janelaNotas(page);
+    await page.locator('#nfse-hist .nfe-danfe').click();
+    const papel = page.locator('#doc-modal-paper');
+    await expect(papel).toBeVisible();
+    await expect(papel).toContainText('Fatura / Duplicatas');
+    await expect(papel).toContainText('001');
+    await expect(papel).toContainText('20/01/2027');
+
+    await abrir(page, '/pedidos.html', [nota(1, 12, COM_XML.chave, COM_XML.xml)]);
+    await janelaNotas(page);
+    await page.locator('#nfse-hist .nfe-danfe').click();
+    await expect(papel).toBeVisible();
+    await expect(papel).toContainText('Dados adicionais');
+    await expect(papel).not.toContainText('Fatura / Duplicatas');
+});

@@ -609,3 +609,108 @@ test('DANFE: a 1ª folha reserva a linha nova', () => {
     assert.ok(quarenta.length > 1);
     assert.ok(quarenta[0].reduce((s, i) => s + D.linhasDoItem(i), 0) <= D.ITENS_PRIMEIRA - D.RESERVA_EXTRA_TOTAIS, 'a 1ª folha respeita a reserva');
 });
+
+// ---------- DANFE: bloco Fatura / Duplicatas (4a) ----------
+// nfeProc montado pelos nucleos com cobranca; cobrFn recebe o vNF (reais, "x.xx") da propria nota
+function procCobr(cobrFn, regime = 'simples') {
+    const vNF = Number(/<vNF>([\d.]+)<\/vNF>/.exec(proc(regime, base()).xml)[1]);
+    const emp = empresa(regime, base());
+    const montagem = N.montar({ pedido: PEDIDO, empresa: emp, destinatario: DEST });
+    const r = X.montar({ montagem, destinatario: DEST, pedidoId: 7, empresa: emp, numero: 12, serie: 1, cnf: '40123456', dhEmi: DH, ambiente: 'homologacao',
+        pagamento: { tPag: '01' }, frete: { modFrete: '9' }, versao: '1.0.0', cobranca: cobrFn(vNF) });
+    assert.ok(r.ok, JSON.stringify(r.erros));
+    const prot = '<protNFe versao="4.00"><infProt><tpAmb>2</tpAmb><verAplic>X</verAplic><chNFe>' + r.chave + '</chNFe><dhRecbto>2026-12-17T10:00:05-03:00</dhRecbto>'
+        + '<nProt>135260000000001</nProt><digVal>abc=</digVal><cStat>100</cStat><xMotivo>Autorizado o uso da NF-e</xMotivo></infProt></protNFe>';
+    return '<?xml version="1.0" encoding="UTF-8"?><nfeProc versao="4.00" xmlns="http://www.portalfiscal.inf.br/nfe">' + r.xml + prot + '</nfeProc>';
+}
+const reaisC = c => Math.floor(c / 100) + ',' + String(c % 100).padStart(2, '0');
+const dupsDe = (vNF, n) => {
+    const tot = Math.round(vNF * 100), b = Math.floor(tot / n);
+    return Array.from({ length: n }, (_, k) => {
+        const d = new Date(Date.UTC(2027, 0, 1 + k));
+        return { nDup: String(k + 1).padStart(3, '0'), dVenc: d.toISOString().slice(0, 10), vDup: reaisC(k === n - 1 ? tot - b * (n - 1) : b) };
+    });
+};
+const semFat = xml => xml.replace(/<fat>[\s\S]*?<\/fat>/, '');
+const COBR_2 = v => ({ fat: { nFat: 'F-77', vOrig: reaisC(Math.round(v * 100)), vLiq: reaisC(Math.round(v * 100)) }, dup: dupsDe(v, 2) });
+
+test('DANFE: sem cobr o HTML é igual ao de antes', () => {
+    const c = require('crypto');
+    const { xml } = proc('simples', base());
+    assert.ok(!/<cobr>/.test(xml));
+    assert.strictEqual(c.createHash('sha256').update(D.danfeHtml(xml)).digest('hex'), '79b0b3f861134c939df3c63481c1c9d5cbef7ecc0652d5615f41bf1ee72b94dc');
+});
+
+test('lerNfeProc: cobranca', () => {
+    const xml = procCobr(COBR_2);
+    const c = D.lerNfeProc(xml).cobranca;
+    assert.strictEqual(c.fat.nFat, 'F-77');
+    assert.strictEqual(typeof c.fat.vOrig, 'string');
+    assert.strictEqual(c.fat.vOrig, c.fat.vLiq);
+    assert.strictEqual(c.fat.vDesc, '');
+    assert.strictEqual(c.dup.length, 2);
+    assert.deepStrictEqual(Object.keys(c.dup[0]), ['nDup', 'dVenc', 'vDup']);
+    assert.strictEqual(c.dup[0].nDup, '001');
+    assert.strictEqual(c.dup[0].dVenc, '2027-01-01');
+    assert.ok(/^\d+\.\d{2}$/.test(c.dup[1].vDup));
+    // com desconto
+    const comDesc = D.lerNfeProc(procCobr(v => ({ fat: { nFat: '9', vOrig: reaisC(Math.round(v * 100) + 100), vDesc: '1,00', vLiq: reaisC(Math.round(v * 100)) } }))).cobranca;
+    assert.strictEqual(comDesc.fat.vDesc, '1.00');
+    assert.deepStrictEqual(comDesc.dup, []);
+    // so dup, sem fat
+    const soDup = D.lerNfeProc(semFat(procCobr(COBR_2))).cobranca;   // o nucleo exige a fatura com duplicatas; o XML de terceiros pode vir sem ela
+    assert.strictEqual(soDup.fat, null);
+    assert.strictEqual(soDup.dup.length, 2);
+    // sem cobr
+    assert.strictEqual(D.lerNfeProc(proc('simples', base()).xml).cobranca, null);
+});
+
+test('DANFE: bloco Fatura/Duplicatas', () => {
+    const xml = procCobr(COBR_2);
+    const d = D.lerNfeProc(xml);
+    const h = D.danfeHtml(xml);
+    assert.strictEqual(h.split('Fatura / Duplicatas').length - 1, 1);
+    d.cobranca.dup.forEach(u => {
+        assert.ok(h.includes('>' + u.nDup + '<') || h.includes(u.nDup), u.nDup);
+        assert.ok(h.includes(u.dVenc.slice(8) + '/' + u.dVenc.slice(5, 7) + '/' + u.dVenc.slice(0, 4)));
+    });
+    assert.ok(h.includes('01/01/2027') && h.includes('02/01/2027'));
+    const dinh = s => Number(s).toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+    d.cobranca.dup.forEach(u => assert.ok(h.includes(dinh(u.vDup))));
+    assert.ok(h.includes('F-77') && h.includes('Valor original') && h.includes('Valor líquido'));
+    const cont = (t, x) => t.split(x).length - 1;
+    const semCobr = D.danfeHtml(proc('simples', base()).xml);
+    assert.strictEqual(cont(h, 'Desconto'), cont(semCobr, 'Desconto'));   // o rotulo da fatura so existe com vDesc
+    assert.ok(h.indexOf('Dados dos produtos') < h.indexOf('Fatura / Duplicatas'));
+    assert.ok(h.indexOf('Fatura / Duplicatas') < h.indexOf('Dados adicionais'));
+    // so dup: sem linha da fatura
+    const h2 = D.danfeHtml(semFat(procCobr(COBR_2)));
+    assert.ok(h2.includes('Fatura / Duplicatas'));
+    assert.ok(!h2.includes('Valor original') && !h2.includes('Valor líquido'));
+    // desconto zerado vira 0,00
+    const h3 = D.danfeHtml(procCobr(v => ({ fat: { nFat: '9', vOrig: reaisC(Math.round(v * 100)), vDesc: '0,00', vLiq: reaisC(Math.round(v * 100)) } })));
+    assert.strictEqual(h3.split('Desconto').length - 1, cont(semCobr, 'Desconto') + 1);
+    assert.ok(h3.includes('0,00'));
+    // sem cobr: nada
+    assert.ok(!D.danfeHtml(proc('simples', base()).xml).includes('Fatura / Duplicatas'));
+});
+
+test('DANFE: 120 duplicatas cabem', () => {
+    const xml0 = procCobr(v => ({ fat: { nFat: '1', vOrig: reaisC(Math.round(v * 100)), vLiq: reaisC(Math.round(v * 100)) }, dup: dupsDe(v, 120) }));
+    const det = /<det nItem="1">[\s\S]*?<\/det>/.exec(xml0)[0];
+    const mk = n => Array.from({ length: n }, (_, i) => det.replace(/<cProd>[^<]*<\/cProd>/, '<cProd>L' + String(i + 1).padStart(3, '0') + '</cProd>')).join('');
+    const xml = xml0.replace(/<det nItem=[\s\S]*<\/det>/, mk(40));
+    const d = D.lerNfeProc(xml);
+    assert.strictEqual(d.cobranca.dup.length, 120);
+    const folhas = D.folhasDoDanfe(d);
+    folhas.forEach((f, k) => assert.ok(f.reduce((s, i) => s + D.linhasDoItem(i), 0) <= (k === 0 ? D.ITENS_PRIMEIRA : D.ITENS_DEMAIS)));
+    assert.strictEqual(folhas.reduce((s, f) => s + f.length, 0), 40);
+    const h = D.danfeHtml(xml);
+    for (let i = 1; i <= 40; i++) assert.strictEqual(h.split('>L' + String(i).padStart(3, '0') + '<').length - 1, 1);
+    assert.strictEqual(h.split('Fatura / Duplicatas').length - 1, 1);
+    for (let k = 1; k <= 120; k++) assert.ok(h.includes(String(k).padStart(3, '0')));
+    const ultima = h.slice(h.lastIndexOf('<section class="danfe-folha"'));
+    assert.ok(ultima.includes('Fatura / Duplicatas') && ultima.includes('Dados adicionais'));
+    // a reserva da ultima folha cresce com as duplicatas: 40 itens de 1 linha na 1a folha ja enchem o orcamento -> folha extra so com o bloco e os adicionais
+    assert.ok(folhas.length >= 2);
+});
