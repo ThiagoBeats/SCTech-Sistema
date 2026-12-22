@@ -60,16 +60,16 @@ O Financeiro já guarda as parcelas do pedido (`contas_receber`: valor, vencimen
 Pagamento:
 - Forma da tabela, vigente na data de emissão. 99 exige descrição (2 a 60); outra forma com descrição é erro (441/442).
 - Grupo do cartão só nas formas 03, 04, 10, 11, 12, 13, 15, 17, 18 (963). Tipo de integração 1 exige CNPJ da credenciadora e autorização (392).
-  CNPJs com dígito válido (961, 796). Bandeira da tabela (443). Autorização de 1 a 128 caracteres; terminal até 40.
+  CNPJs com dígito válido (credenciadora 437, quem pagou 961, recebedor 796). Bandeira da tabela (443). Autorização de 1 a 128 caracteres; terminal até 40.
 - CNPJ e UF de quem pagou: os dois ou nenhum; data do pagamento não depois da emissão (657).
-- Formas 90 e 91: valor 0,00 (904). Finalidade 3 ou 4: forma 90 (871) — regra que o sistema já segue hoje, agora conferida por linha.
+- Formas 90 e 91: valor 0,00 (904). Finalidade 3 ou 4: forma 90 (871) — hoje o sistema **não** confere; passa a conferir por linha.
 - Com mais de uma linha, todo valor é obrigatório. Linha única com valor vazio = total da nota (como hoje).
 - Soma dos valores menor que o total da nota: erro (865), exceto finalidade 3/4 e formas 90/91. Soma maior sem troco: erro (866). Troco diferente de
   soma − total: erro (869). Troco acima de R$ 300.000,00: erro (965).
 
 Cobrança:
 - Se houver fatura: número, valor original e valor líquido obrigatórios (905); desconto não maior que o original (901); líquido = original − desconto (902).
-- Duplicatas: números `001`, `002`... em sequência (852); vencimento em ordem crescente (900), não antes da emissão (850), até 10 anos (797); uma única
+- Duplicatas: números `001`, `002`... em sequência (852); vencimento em ordem crescente (850), não antes da emissão (900), até 10 anos (797); uma única
   duplicata com vencimento no dia da emissão é erro (853); soma das duplicatas = valor líquido da fatura (851); valor maior que zero (XSD).
 
 ## Emissão (ordem do XSD)
