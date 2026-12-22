@@ -3032,12 +3032,12 @@ Configuração Fiscal (aba "🧾 Configuração Fiscal" de Configurar Empresa, a
     na tabela <TABELA> vigente em dd/mm/aaaa."; código vencido dá "<CAMPO> <código> deixou de valer em dd/mm/aaaa."; tabela que não
     carregou dá "Não foi possível carregar a tabela <TABELA>. Recarregue a página." O produto conferido nunca troca de código
     sozinho: só volta a ficar pendente quando o código deixa de existir ou de valer.
-  - Finalidade e meio de pagamento: a lista mostra todos os códigos oficiais (finalidade 1 a 6; tPag inclui 20 a 24 e 91), mas por
-    enquanto só a finalidade 1 e os meios já suportados são gerados. Escolher outro bloqueia cedo (na configuração, no cartão e na
-    emissão) com "Finalidade <cod> — <descrição> ainda não é gerada pelo sistema. Por enquanto use 1 — ..." e
-    "Forma de pagamento <cod> — <descrição> ainda não é gerada pelo sistema."
+  - Finalidade e meio de pagamento: a lista mostra todos os códigos oficiais (finalidade 1 a 6; tPag inclui 20 a 24 e 91). As
+    finalidades 1 a 6 são geradas (ver as partes 3a e 3c3). Todas as formas de pagamento da tabela oficial, inclusive 20 a 24 e 91,
+    são geradas desde a parte 4a (ver "Pagamento completo e cobrança (parte 4a)"); a mensagem "Forma de pagamento <cod> — ainda não
+    é gerada pelo sistema" não existe mais
   - Configurar NF-e › Tabelas fiscais: "Ver tabelas fiscais" abre a lista (vem de js/tabelas-fiscais/_metas.js, pequeno; não carrega a NCM) com as
-    21 tabelas: nome, fonte (link que abre em nova aba), ato ou versão, "Vigente em", "Gerada em" e total de códigos. Quando a NCM
+    tabelas (32 desde a parte 4a): nome, fonte (link que abre em nova aba), ato ou versão, "Vigente em", "Gerada em" e total de códigos. Quando a NCM
     ou o cClassTrib foi gerada há mais de 90 dias aparece, em vermelho, sem abrir a lista (na tela inicial da Configuração Fiscal e
     em Configurar NF-e): "Esta versão do sistema tem tabelas de
     dd/mm/aaaa. Atualize o sistema."
@@ -3259,6 +3259,32 @@ Imposto Seletivo, composição do Simples e campos novos (parte 3c4):
   - NÃO existe: vItem e vNFTot (parte 5, que traz a regra da NT); monofasia; compra governamental (3c2c); cálculo de qualquer valor;
     IBS/CBS no Simples sem a opção pelo regime regular; contranota em nota de venda; tabela de CST/cClassTrib do IS; reabrir/corrigir
     uma nota não restaura os valores do IS por item
+
+Pagamento completo e cobrança (parte 4a):
+  - Pagamento: a nota pode ter várias formas de pagamento (até 100). Cada linha tem: à vista ou a prazo, forma (tabela oficial
+    vigente, inclusive 20 a 24 e 91), valor e, como opcionais, a data do pagamento e o CNPJ e a UF de quem pagou
+  - Cartão: o grupo do cartão só aparece nas formas 03, 04, 10, 11, 12, 13, 15, 17 e 18. Tem tipo de integração, CNPJ da
+    credenciadora, bandeira (tabela oficial), número de autorização, CNPJ do recebedor e terminal. O sistema nunca pré-escolhe o tipo
+    de integração; os clientes do dono usam maquininha separada (POS), em geral tipo 2, e o usuário marca na linha. Sem TEF
+  - Troco: digitado pelo usuário (nada é calculado)
+  - Formas 90 (sem pagamento) e 91 (pagamento posterior) saem com valor 0,00. Linha única com valor vazio vale o total da nota,
+    como antes
+  - Regras da SEFAZ conferidas antes de enviar, cada mensagem com o código da rejeição: 441/442 (formas e valores), 963, 392,
+    437/961/796 (cartão), 443, 657, 904, 871, 865, 866, 869 e 965. Atenção, a 871 é nova e muda o comportamento: devolução (finalidade
+    4) e nota de ajuste (3) exigem "Sem pagamento" (90); quem usava outra forma nesses casos passa a ser bloqueado. A 865 (a soma
+    das formas menor que o total) bloqueia, embora a SEFAZ ainda a trate como implementação futura no modelo 55
+  - Cobrança: fatura (número digitado pelo usuário, valor original, desconto e valor líquido) e até 120 duplicatas (número,
+    vencimento e valor). Regras conferidas: 905, 901, 902, 852, 850, 900, 797, 853 e 851. A duplicata exige a fatura. O prazo de
+    vencimento (797) é contado da data da emissão
+  - Botão "Trazer as parcelas do Financeiro": preenche as duplicatas só quando o usuário clica, só com as parcelas em aberto (a
+    entrada já paga não é duplicata), e tudo continua editável. O número da fatura é digitado
+  - DANFE: bloco "Fatura/Duplicatas" na última folha, antes de "Dados adicionais". A paginação foi medida no Chromium
+  - Tabelas fiscais novas: bandeiras do cartão (planilha oficial de 16/03/2021) e tipo de integração. O cartão "Ver tabelas fiscais"
+    passa a listar 32 tabelas
+  - Tentativa de envio: guarda pagamento e cobranca. Nota sem nada disso gera XML e DANFE idênticos aos de antes (teste de regressão)
+  - NÃO existe: transporte, frete, seguro e outras despesas (parte 4b); ligação automática do meio do Financeiro a uma forma de
+    pagamento; TEF; reabrir/corrigir uma nota não restaura o pagamento e a cobrança digitados, como os outros mapas; o bloco do DANFE
+    fica na última folha e não antes dos totais, como no leiaute oficial
 
 Exterior na NF-e (parte 3b) — exportação e destinatário estrangeiro:
   - Cadastro de clientes: "País" (tabela oficial de países) e "Documento no exterior" (idEstrangeiro, de 5 a 20 caracteres), opcionais
