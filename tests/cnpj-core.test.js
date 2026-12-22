@@ -1,0 +1,74 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const C = require('../js/cnpj-core.js');
+const X = require('../js/nfe-xml-core.js');
+
+test('dv: vetores oficiais', () => {
+    assert.equal(C.dv('12ABC34501DE'), '35');
+    assert.equal(C.dv('1345C3A50001'), '06');
+    assert.equal(C.dv('R55231B30007'), '57');
+    assert.equal(C.dv('000000000001'), '91');
+    assert.equal(C.dv('12ABC3450'), null);
+    assert.equal(C.dv('12abc34501de'), null);
+});
+
+test('valido: oficiais validos', () => {
+    ['12ABC34501DE35', '12.ABC.345/01DE-35', '12abc34501de35', '1345C3A5000106', 'R55231B3000757', 'ABCDEFGHIJKL80', '00000000000191',
+        '90.021.382/0001-22', '90.024.778/0001-23', '90.025.108/0001-21', '90.025.255/0001-00', '90.024.420/0001-09',
+        '90.024.781/0001-47', '04.740.714/0001-97', '44.108.058/0001-29', '90.024.780/0001-00', '90.024.779/0001-78']
+        .forEach(v => assert.equal(C.valido(v), true, v));
+});
+
+test('valido: invalidos', () => {
+    ['R55231B3000700', '90.024.420/0001A2', '90.025.108/0001-01', '12ABC34501DE36', '00000000000000', '11111111111111', 'AAAAAAAAAAAAAA',
+        '12ABC34501DE3', '12ABC34501DE350', '12ABC34501DE3Ç', '12ABC34501DE35_', '', null, undefined, 123]
+        .forEach(v => assert.equal(C.valido(v), false, String(v)));
+    assert.equal(C.valido('12ABC34501DE35\u00A0'), true);
+});
+
+test('dv: igual ao algoritmo de hoje para numeros', () => {
+    const antigo = b => {
+        const calc = (s, pesos) => { const r = [...s].reduce((a, c, i) => a + Number(c) * pesos[i], 0) % 11; return r < 2 ? 0 : 11 - r; };
+        const d1 = calc(b, [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]);
+        const d2 = calc(b + d1, [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]);
+        return '' + d1 + d2;
+    };
+    let s = 12345;
+    const rnd = () => { s = (s * 1103515245 + 12345) % 2147483648; return s; };
+    for (let i = 0; i < 2000; i++) {
+        let b = '';
+        for (let k = 0; k < 12; k++) b += rnd() % 10;
+        assert.equal(C.dv(b), antigo(b), b);
+    }
+});
+
+test('mascara/mascaraParcial/mascaraDoc/tipoDoc', () => {
+    assert.equal(C.mascara('12abc34501de35'), '12.ABC.345/01DE-35');
+    assert.equal(C.mascaraParcial('1'), '1');
+    assert.equal(C.mascaraParcial('12'), '12');
+    assert.equal(C.mascaraParcial('12A'), '12.A');
+    assert.equal(C.mascaraParcial('12ABC345'), '12.ABC.345');
+    assert.equal(C.mascaraParcial('12ABC34501DE3X5'), '12.ABC.345/01DE-35');
+    assert.equal(C.tipoDoc('12345678901'), 'cpf');
+    assert.equal(C.tipoDoc('1234567890A'), 'cnpj');
+    assert.equal(C.tipoDoc('12ABC34501DE35'), 'cnpj');
+    assert.equal(C.tipoDoc('123456789012'), '');
+    assert.equal(C.mascaraDoc('12345678901'), '123.456.789-01');
+    assert.equal(C.mascaraDoc('1234567890A'), '12.345.678/90A');
+});
+
+test('igual/mesmaRaiz/confere/normalizarChave/RE_CHAVE', () => {
+    assert.equal(C.confere('12.ABC.345/01DE-35', '12abc34501de35'), true);
+    assert.equal(C.confere('', 'x'), null);
+    assert.equal(C.confere('12345678000195', '12ABC34501DE35'), false);
+    assert.equal(C.igual('', ''), false);
+    assert.equal(C.mesmaRaiz('12.ABC.345/0001-00', '12ABC34501DE35'), true);
+    assert.equal(C.mesmaRaiz('1234567', '1234567'), false);
+    const ch = X.chave({ cUF: 35, aamm: '2612', cnpj: '12ABC34501DE35', mod: 55, serie: 1, nNF: 1, tpEmis: 1, cNF: '12345678' });
+    assert.match(ch, /[A-Z]/);
+    assert.equal(C.normalizarChave('NFe' + ch), ch);
+    assert.ok(C.RE_CHAVE.test(ch));
+    assert.ok(!C.RE_CHAVE.test(ch.toLowerCase()));
+    assert.ok(!C.RE_CHAVE.test(ch.slice(1)));
+});
