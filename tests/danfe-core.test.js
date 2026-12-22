@@ -499,7 +499,8 @@ test('exterior: idEstrangeiro, exporta e pais com < & saem escapados no DANFE', 
 test('DANFE: nota sem enderDest', () => {
     const emp = empresa('simples', base());
     const dest = { nome: 'Maria da Silva', doc: '529.982.247-25', ie: '', uf: 'SP' };
-    const operacao = { finNFe: '1', tpNF: '1', natOp: 'Venda a consumidor', indFinal: '1', indPres: '5', indIEDest: '9', reforma: { cMunFGIBS: '3550308' } };
+    const operacao = { finNFe: '1', tpNF: '1', natOp: 'Venda a consumidor', indFinal: '1', indPres: '5', indIEDest: '9', reforma: { cMunFGIBS: '3550308' },
+        nfref: [{ tipo: 'refNFe', chave: X.chave({ cUF: '35', aamm: '2612', cnpj: '11222333000181', mod: '55', serie: 1, nNF: 123, tpEmis: 1, cNF: '12345678' }) }] };
     const montagem = N.montar({ pedido: PEDIDO, empresa: emp, destinatario: dest, operacao });
     const r = X.montar({ montagem, destinatario: dest, pedidoId: 7, empresa: emp, numero: 12, serie: 1, cnf: '40123456', dhEmi: DH, ambiente: 'homologacao',
         pagamento: { tPag: '01' }, frete: { modFrete: '9' }, versao: '1.0.0', operacao });

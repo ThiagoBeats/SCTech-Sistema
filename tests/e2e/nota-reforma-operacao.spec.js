@@ -3,6 +3,7 @@
 const { test, expect } = require('@playwright/test');
 const path = require('path');
 const { entrar } = require('./ajuda.js');
+const NX = require(path.join(process.env.TESTDIR || __dirname, '../../js/nfe-xml-core.js'));
 const PF = require(path.join(process.env.TESTDIR || __dirname, '../../js/produtos-fiscais-core.js'));
 const { noXsd } = require(path.join(process.env.TESTDIR || __dirname, '../nfe-xsd-ajuda.js'));
 const { completarItem } = require(path.join(process.env.TESTDIR || __dirname, '../tabelas-fiscais-teste.js'));
@@ -96,6 +97,12 @@ async function abrir(page, id, empresa) {
     await page.locator('#np-op-indpres').selectOption('1');
     await page.locator('#np-tpag').selectOption('17');
 }
+// indPres 5 exige nota referenciada (rejeicao 864): adiciona uma refNFe pela tela
+const chaveRef = () => { const c43 = '41' + '2612' + '12345678000195' + '55' + '001' + '000000077' + '1' + '12345678'; return c43 + NX.dv(c43); };
+async function referenciar(page) {
+    await page.locator('#np-op-nfref-add').click();
+    await page.locator('#np-op-nfref-0-chave').fill(chaveRef());
+}
 const erros = page => page.locator('#np-erros');
 const lerPed = (page, id) => page.evaluate(i => JSON.parse(localStorage.getItem('sc_ped')).find(p => p.id === i), id);
 const abrirReforma = page => page.locator('#np-op-reforma > summary').click();
@@ -174,6 +181,7 @@ test('envio com cMunFGIBS: XML sem enderDest', async ({ page }) => {
     await abrir(page, 30001);
     await abrirReforma(page);
     await page.locator('#np-op-indpres').selectOption('5');
+    await referenciar(page);
     await page.locator('#np-op-cmunfgibs').fill('3550308');
     await page.locator('#np-op-cind').fill('123456');
     for (const k of ['cep', 'rua', 'numero', 'bairro']) await page.locator('#np-d-' + k).fill('');

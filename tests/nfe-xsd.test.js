@@ -59,6 +59,22 @@ test('NF-e minima valida passa no XSD oficial, em menos de 5 s', async () => {
     assert.ok(ms < 5000, 'demorou ' + ms + ' ms');
 });
 
+test('NF-e completa com gIBSCBS em 2026: vItem depois do imposto e vNFTot por ultimo no total, com assinatura ficticia', async () => {
+    const ibs = '<IBSCBS><CST>000</CST><cClassTrib>000001</cClassTrib><gIBSCBS><vBC>100.00</vBC><gIBSUF><pIBSUF>0.1000</pIBSUF><vIBSUF>0.10</vIBSUF></gIBSUF>'
+        + '<gIBSMun><pIBSMun>0.0000</pIBSMun><vIBSMun>0.00</vIBSMun></gIBSMun><vIBS>0.10</vIBS><gCBS><pCBS>0.9000</pCBS><vCBS>0.90</vCBS></gCBS></gIBSCBS></IBSCBS>';
+    const tot = '<IBSCBSTot><vBCIBSCBS>100.00</vBCIBSCBS><gIBS><gIBSUF><vDif>0.00</vDif><vDevTrib>0.00</vDevTrib><vIBSUF>0.10</vIBSUF></gIBSUF>'
+        + '<gIBSMun><vDif>0.00</vDif><vDevTrib>0.00</vDevTrib><vIBSMun>0.00</vIBSMun></gIBSMun><vIBS>0.10</vIBS><vCredPres>0.00</vCredPres><vCredPresCondSus>0.00</vCredPresCondSus></gIBS>'
+        + '<gCBS><vDif>0.00</vDif><vDevTrib>0.00</vDevTrib><vCBS>0.90</vCBS><vCredPres>0.00</vCredPres><vCredPresCondSus>0.00</vCredPresCondSus></gCBS></IBSCBSTot>';
+    const xml = nfe().replace('</imposto></det>', ibs + '</imposto><vItem>100.00</vItem></det>').replace('</ICMSTot></total>', '</ICMSTot>' + tot + '<vNFTot>100.00</vNFTot></total>');
+    assert.ok(xml.includes('</imposto><vItem>100.00</vItem></det>') && xml.includes('</IBSCBSTot><vNFTot>100.00</vNFTot></total>'));
+    const r = await validar(xml, 'nfe');
+    assert.deepStrictEqual(r.erros, []);
+    assert.strictEqual(r.ok, true);
+    // vNFTot antes do IBSCBSTot (fora da ordem do XSD) e recusado
+    const torto = nfe().replace('</ICMSTot></total>', '</ICMSTot><vNFTot>100.00</vNFTot>' + tot + '</total>').replace('</imposto></det>', ibs + '</imposto><vItem>100.00</vItem></det>');
+    assert.strictEqual((await validar(torto, 'nfe')).ok, false);
+});
+
 test('NF-e com caractere especial e acento no nome do cliente continua valida', async () => {
     const r = await validar(nfe({ xNomeCliente: 'Jo&#227;o &amp; Cia &lt;Cortinas&gt;' }), 'nfe');
     assert.deepStrictEqual(r.erros, []);

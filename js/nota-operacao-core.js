@@ -174,7 +174,7 @@
         }
 
         // referencias (so a contagem; cada referencia se valida em validarNfref)
-        if (['2', '3', '4', '5', '6'].includes(op.finNFe) && op.nfref.length === 0) add('Opera\u00e7\u00e3o: a finalidade ' + op.finNFe + ' exige pelo menos uma nota referenciada.');
+        if (['3', '5', '6'].includes(op.finNFe) && op.nfref.length === 0) add('Opera\u00e7\u00e3o: a finalidade ' + op.finNFe + ' exige pelo menos uma nota referenciada.');
 
         // tipo da nota de credito (finalidade 5) e de debito (6): nunca presumido; vem da tabela oficial
         [['5', 'tpNFCredito', 'tp_nf_credito', 'cr\u00e9dito'], ['6', 'tpNFDebito', 'tp_nf_debito', 'd\u00e9bito']].forEach(([fin, campo, tab, nome]) => {

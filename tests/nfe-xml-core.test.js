@@ -899,10 +899,16 @@ test('CFOP 1xxx/2xxx passam e 7xxx dá a mensagem do núcleo', async () => {
     assert.ok(venda.erros.some(m => /nota de saída pede CFOP começando com 5 ou 6/.test(m)));
 });
 
+const M321 = 'Devolução (finalidade 4): informe a NF-e referenciada; sem ela só são aceitos os CFOP 1.201, 1.202, 1.410, 1.411, 5.921 e 6.921 (rejeição 321).';
+const M254 = 'Nota complementar (finalidade 2): informe a NF-e referenciada (rejeição 254).';
+const M255 = 'Nota complementar (finalidade 2): informe exatamente uma NF-e referenciada (rejeição 255).';
+const M864 = 'Presencial fora do estabelecimento (indicador de presença 5): informe a NF-e ou a NF referenciada (rejeição 864).';
+const M794 = 'Nota modelo 55 não aceita o indicador de presença 4 (NFC-e com entrega em domicílio) (rejeição 794).';
+const M316 = 'Documento referenciado: a chave informada é a chave desta própria nota (rejeição 316).';
 test('operação inválida devolve os erros do núcleo', () => {
-    const r = comOp(opDevol({ nfref: [] }), () => ({ cfop: '1202' }));
+    const r = comOp(opDevol({ nfref: [] }), () => ({ cfop: '1102' }));
     assert.strictEqual(r.ok, false);
-    assert.ok(r.erros.includes('Operação: a finalidade 4 exige pelo menos uma nota referenciada.'), JSON.stringify(r.erros));
+    assert.ok(r.erros.includes(M321), JSON.stringify(r.erros));
     const r2 = comOp(opVenda({ natOp: '', nfref: [{ tipo: 'refNFe', chave: '123' }] }));
     assert.ok(r2.erros.includes('Operação: informe a natureza da operação.'));
     assert.ok(r2.erros.includes('Nota referenciada 1: a chave de acesso deve ter 44 caracteres.'), JSON.stringify(r2.erros));
@@ -1470,7 +1476,7 @@ test('Simples com a opção: item sem CST bloqueia', () => {
 });
 
 // ---------- 3c2a: cMunFGIBS, cIndOp e destinatario sem endereco ----------
-const RF = (reforma, extra) => opVenda(Object.assign({ indPres: '5', reforma }, extra));
+const RF = (reforma, extra) => opVenda(Object.assign({ indPres: '5', reforma, nfref: [{ tipo: 'refNFe', chave: CH }] }, extra));
 const SEM_END = { nome: 'Maria da Silva', doc: '529.982.247-25', ie: '', uf: 'SP' };
 function comReforma(op, dest, extra) {
     const emp = empresa('simples', base());
@@ -1519,7 +1525,7 @@ test('cMunFGIBS interestadual não gera XML', () => {
 });
 
 test('nota sem os campos novos tem enderDest e ide de hoje', () => {
-    const r = comOp(opVenda({ indPres: '5' }));
+    const r = comOp(opVenda({ indPres: '5', nfref: [{ tipo: 'refNFe', chave: CH }] }));
     assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
     assert.match(r.xml, /<enderDest>/);
     assert.ok(!/<cMunFGIBS>|<cIndOp>/.test(r.xml));
@@ -2517,4 +2523,440 @@ test('transp: o XML da nota é o do núcleo (paraXml) com o mesmo normalizar', (
     const el = (n, v) => '<' + n + '>' + v + '</' + n + '>';
     const tag = (n, ...f) => '<' + n + '>' + f.join('') + '</' + n + '>';
     assert.ok(r.xml.includes(NT4.paraXml(FRETE_COMPLETO, (n, v) => el(n, v.replace(/&/g, '&amp;')), tag)));
+});
+
+// ---------- NF-e 5: nota sem gIBSCBS, XML identico (sha256 fixado com o codigo de ANTES da parte 5) ----------
+const sha5 = x => crypto.createHash('sha256').update(x).digest('hex');
+const SEM_VITEM = xml => !/<vItem>|<vNFTot>/.test(xml);
+const semGIbs5 = dhEmi => gerar(empresa('normal', normal3c1({ ibscbs_cst: '410', cclasstrib: '410003' })), { dhEmi }).r;   // o dhEmi sai 2 minutos antes do Date
+
+test('pino 5: nota sem gIBSCBS, XML idêntico (2026-12-31)', () => {
+    const r = semGIbs5(new Date('2027-01-01T03:01:00Z'));
+    assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
+    assert.ok(r.xml.includes('<dhEmi>2026-12-31T23:59:00-03:00</dhEmi>') && !/<gIBSCBS>/.test(r.xml));
+    assert.strictEqual(sha5(r.xml), '72ca6189293fe86a928030727082ccd22e199fda481badb8d7db44d3a0662376');
+    assert.ok(SEM_VITEM(r.xml));
+});
+
+test('pino 5: nota sem gIBSCBS, XML idêntico (2027-01-01)', () => {
+    const r = semGIbs5(new Date('2027-01-01T03:02:00Z'));
+    assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
+    assert.ok(r.xml.includes('<dhEmi>2027-01-01T00:00:00-03:00</dhEmi>') && !/<gIBSCBS>/.test(r.xml));
+    assert.strictEqual(sha5(r.xml), '80242f1dc2784710b296b753fe4e5b485b0465d54d9223615385897f129e5067');
+    assert.ok(SEM_VITEM(r.xml));
+});
+
+test('pino 5: nota sem gIBSCBS, XML idêntico (frete, desconto, IPI e ST)', () => {
+    const emp = empresa('normal', normal3c1({ ibscbs_cst: '410', cclasstrib: '410003' }));
+    const montagem = N.montar({ pedido: PED3, empresa: emp, destinatario: DEST, despesas: { vFrete: 100001, vSeg: 33333, vOutro: 1 } });
+    const l = montagem.linhas[0];
+    const op = NCc.operacao({ ufEmit: 'SP', ufDest: 'SP', ie: DEST.ie });
+    const prodST = Object.assign({}, l.produto, { icms: { cod: '10', mod_bc: '3', p_icms: '18', mod_bc_st: '4', p_mva_st: '40', p_icms_st: '18', p_fcp_st: '2' },
+        ipi: { usa: true, cst: '50', enq: '999', tipo: 'aliq', aliq: '10' } });
+    const calc = NCc.calcularItem({ linha: l, produto: prodST, regime: 'normal', op, ufDest: 'SP', aliqIbs: TRIB });
+    assert.deepStrictEqual(calc.erros, []);
+    montagem.linhas[0] = Object.assign({}, l, { calculo: calc });
+    const r = X.montar({ montagem, destinatario: DEST, pedidoId: 7, empresa: emp, numero: 12, serie: 1, cnf: '40123456', dhEmi: DH, ambiente: 'homologacao',
+        pagamento: { tPag: '01' }, frete: { modFrete: '9' }, versao: '1.0.0' });
+    assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
+    assert.ok(r.xml.includes('<dhEmi>2026-12-17T09:58:00-03:00</dhEmi>') && !/<gIBSCBS>/.test(r.xml));
+    assert.ok(/<vFrete>/.test(r.xml) && /<vDesc>/.test(r.xml) && /<vIPI>/.test(r.xml) && /<vICMSST>/.test(r.xml));
+    assert.strictEqual(sha5(r.xml), '9c6d95e63ac9d406efea2d5dd571316fc2562788cb6fd4d382dbf2fb07d01864');
+    assert.ok(SEM_VITEM(r.xml));
+});
+
+// ---------- NF-e parte 5: regras cruzadas na montagem ----------
+const CFOP_COMP = () => ({ cfop: '5102' });
+const opComp = extra => Object.assign({ finNFe: '2', tpNF: '1', natOp: 'Complemento', indFinal: '1', indPres: '0', indIEDest: '9', nfref: [{ tipo: 'refNFe', chave: CH }] }, extra);
+const FRASE_GENERICA = f => 'Operação: a finalidade ' + f + ' exige pelo menos uma nota referenciada.';
+
+test('montar: 254 e 255 na nota complementar', () => {
+    const duas = comOp(opComp({ nfref: [{ tipo: 'refNFe', chave: CH }, { tipo: 'refNFe', chave: chv('55', 124) }] }), CFOP_COMP);
+    assert.strictEqual(duas.ok, false);
+    assert.ok(duas.erros.includes(M255), JSON.stringify(duas.erros));
+    const zero = comOp(opComp({ nfref: [] }), CFOP_COMP);
+    assert.strictEqual(zero.ok, false);
+    assert.ok(zero.erros.includes(M254), JSON.stringify(zero.erros));
+    assert.ok(!zero.erros.includes(M255) && !zero.erros.includes(FRASE_GENERICA('2')), JSON.stringify(zero.erros));
+    const uma = comOp(opComp(), CFOP_COMP);
+    assert.ok(!uma.erros || (!uma.erros.includes(M254) && !uma.erros.includes(M255)), JSON.stringify(uma.erros));
+});
+
+test('montar: 321 na devolução sem referência', () => {
+    const lista = comOp(opDevol({ nfref: [] }), () => ({ cfop: '1202' }));
+    assert.ok(!lista.erros || (!lista.erros.includes(M321) && !lista.erros.includes(FRASE_GENERICA('4'))), JSON.stringify(lista.erros));
+    const fora = comOp(opDevol({ nfref: [] }), () => ({ cfop: '1102' }));
+    assert.strictEqual(fora.ok, false);
+    assert.ok(fora.erros.includes(M321), JSON.stringify(fora.erros));
+});
+
+test('montar: 864 e 794 no indicador de presença', () => {
+    const sem = comOp(opVenda({ indPres: '5' }));
+    assert.strictEqual(sem.ok, false);
+    assert.ok(sem.erros.includes(M864), JSON.stringify(sem.erros));
+    const com = comOp(opVenda({ indPres: '5', nfref: [{ tipo: 'refNFe', chave: CH }] }));
+    assert.ok(!com.erros || !com.erros.includes(M864), JSON.stringify(com.erros));
+    const q = comOp(opVenda({ indPres: '4' }));
+    assert.strictEqual(q.ok, false);
+    assert.ok(q.erros.includes(M794), JSON.stringify(q.erros));
+});
+
+test('montar: 316 só quando a refNFe é a chave da própria nota', () => {
+    const base0 = comOp(opComp(), CFOP_COMP);
+    assert.strictEqual(base0.ok, true, JSON.stringify(base0.erros));
+    const propria = comOp(opComp({ nfref: [{ tipo: 'refNFe', chave: base0.chave }] }), CFOP_COMP);
+    assert.strictEqual(propria.ok, false);
+    assert.ok(propria.erros.includes(M316), JSON.stringify(propria.erros));
+    const cte = comOp(opComp({ nfref: [{ tipo: 'refNFe', chave: CH }, { tipo: 'refCTe', chave: base0.chave }] }), CFOP_COMP);
+    assert.ok(!cte.erros || !cte.erros.includes(M316), JSON.stringify(cte.erros));
+});
+
+test('montar: venda sem operacao valida o indPres da empresa (864)', () => {
+    const emp = empresa('simples', base());
+    emp.nfe.trib = Object.assign({}, emp.nfe.trib, { ind_pres: '5' });
+    const montagem = N.montar({ pedido: PEDIDO, empresa: emp, destinatario: DEST });
+    const r = X.montar({ montagem, destinatario: DEST, pedidoId: 7, empresa: emp, numero: 12, serie: 1, cnf: '40123456', dhEmi: DH, ambiente: 'homologacao', pagamento: { tPag: '01' }, frete: { modFrete: '9' }, versao: '1.0.0' });
+    assert.strictEqual(r.ok, false);
+    assert.ok(r.erros.includes(M864), JSON.stringify(r.erros));
+});
+
+// ---------- NF-e parte 5, Task 5: vItem em cada det e vNFTot no total ----------
+const cent5 = s => Math.round(Number(s) * 100);
+const f2 = c => (c / 100).toFixed(2);
+const detsDe = xml => xml.match(/<det nItem=.*?<\/det>/g) || [];
+const totalDe = xml => (/<total>.*?<\/total>/.exec(xml) || [''])[0];
+// nomes dos filhos diretos do elemento raiz do trecho
+function filhos5(trecho) {
+    const out = []; let prof = 0, m; const re = /<(\/?)([A-Za-z0-9]+)([^>]*?)(\/?)>/g;
+    while ((m = re.exec(trecho))) { if (m[1]) { prof--; continue; } if (prof === 1) out.push(m[2]); if (!m[4]) prof++; }
+    return out;
+}
+// nota do Regime Normal com IBS/CBS (000/000001: leva gIBSCBS); prodExtra(l, i) troca blocos do produto e o calculo e refeito
+function nota5(opcoes) {
+    const o = Object.assign({ pedido: PEDIDO, dhEmi: DH }, opcoes);
+    const emp = empresa('normal', normal3c1(o.itemExtra));
+    if (o.informar !== false) emp.nfe.trib = Object.assign({}, emp.nfe.trib, { informar_vitem: '1' });   // vItem e opcional: so o contador liga
+    const montagem = N.montar({ pedido: o.pedido, empresa: emp, destinatario: DEST, despesas: o.despesas, operacao: o.operacao });
+    const op = montagem.operacao || NCc.operacao({ ufEmit: 'SP', ufDest: 'SP', ie: DEST.ie });
+    montagem.linhas = montagem.linhas.map((l, i) => {
+        const aj = o.aj ? o.aj(l, i) : {};
+        const n = Object.assign({}, l, aj);
+        const prod = Object.assign({}, n.produto, o.prodExtra ? o.prodExtra(n, i) : {});
+        const calc = NCc.calcularItem({ linha: n, produto: prod, regime: 'normal', op, ufDest: 'SP', aliqIbs: TRIB });
+        assert.deepStrictEqual(calc.erros, []);
+        return Object.assign({}, n, { calculo: calc });
+    });
+    const r = X.montar({ montagem, destinatario: DEST, pedidoId: 7, empresa: emp, numero: 12, serie: 1, cnf: '40123456', dhEmi: o.dhEmi, ambiente: 'homologacao',
+        pagamento: { tPag: o.operacao && ['3', '4'].includes(o.operacao.finNFe) ? '90' : '01' }, frete: { modFrete: '9' }, versao: '1.0.0', operacao: o.operacao });
+    return { montagem, r };
+}
+// vItem de cada linha pelo nucleo, em centavos
+const vItensNucleo = g => g.montagem.linhas.map(l => Math.round(NCc.vItem(l)));
+// confere: um vItem por det, soma = vNFTot = vNF, tudo em centavos
+function confereSoma5(r, esperados) {
+    const dets = detsDe(r.xml), vi = dets.map(d => cent5(val(d, 'vItem')));
+    assert.ok(dets.length > 0 && dets.every(d => todos(d, 'vItem').length === 1));
+    if (esperados) assert.deepStrictEqual(vi, esperados);
+    const soma = vi.reduce((a, b) => a + b, 0);
+    assert.strictEqual(cent5(val(totalDe(r.xml), 'vNFTot')), soma);
+    assert.strictEqual(cent5(val(totalDe(r.xml), 'vNF')), soma);
+    return soma;
+}
+
+test('vItem: nota com gIBSCBS em 2026-12-31T23:59:00-03:00 emite', async () => {
+    const g = nota5({ dhEmi: new Date('2027-01-01T00:01:00-03:00') });
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros));
+    assert.ok(g.r.xml.includes('<dhEmi>2026-12-31T23:59:00-03:00</dhEmi>') && /<gIBSCBS>/.test(g.r.xml));
+    const esperados = vItensNucleo(g);
+    assert.strictEqual(todos(g.r.xml, 'vItem').length, detsDe(g.r.xml).length);
+    assert.deepStrictEqual(todos(g.r.xml, 'vItem'), esperados.map(f2));
+    confereSoma5(g.r, esperados);
+    assert.ok(totalDe(g.r.xml).endsWith('</IBSCBSTot><vNFTot>' + f2(esperados.reduce((a, b) => a + b, 0)) + '</vNFTot></total>'));
+    await noXsd(g.r.xml, g.r.chave);
+});
+
+test('vItem: 2027-01-01T00:00:00-03:00 não emite nenhum', async () => {
+    const g = nota5({ dhEmi: new Date('2027-01-01T00:02:00-03:00') });
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros));
+    assert.ok(g.r.xml.includes('<dhEmi>2027-01-01T00:00:00-03:00</dhEmi>') && /<gIBSCBS>/.test(g.r.xml));
+    assert.ok(SEM_VITEM(g.r.xml));
+    await noXsd(g.r.xml, g.r.chave);
+    // a mesma nota um minuto antes emite
+    const antes = nota5({ dhEmi: new Date('2027-01-01T00:01:00-03:00') });
+    assert.ok(!SEM_VITEM(antes.r.xml));
+});
+
+test('vItem: posição no XSD', async () => {
+    // nota de crédito (finalidade 5) com refItens, infAdProd e pagAntecipado no item
+    const g = nota5({ operacao: opCred({ refItens: '1' }), itemExtra: { inf_ad_prod: 'Observacao do item' },
+        aj: (l, i) => Object.assign(aj3(i), i === 0 ? { pagAntecipado: [PA1] } : {}) });
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros));
+    const dets = detsDe(g.r.xml);
+    assert.deepStrictEqual(filhos5(dets[0]), ['prod', 'imposto', 'infAdProd', 'vItem', 'DFeReferenciado', 'gPagAntecipado']);
+    assert.deepStrictEqual(filhos5(dets[1]), ['prod', 'imposto', 'infAdProd', 'vItem', 'DFeReferenciado']);
+    assert.deepStrictEqual(filhos5(totalDe(g.r.xml)).slice(-2), ['IBSCBSTot', 'vNFTot']);
+    await noXsd(g.r.xml, g.r.chave);
+    // sem refItens e sem infAdProd: logo depois do imposto
+    const s = nota5({});
+    assert.deepStrictEqual(filhos5(detsDe(s.r.xml)[0]), ['prod', 'imposto', 'vItem']);
+    await noXsd(s.r.xml, s.r.chave);
+    // com impostoDevol: depois dele; vNFTot depois do ISTot e do IBSCBSTot
+    const dv = nota5({ operacao: opDevol(), aj: () => ({ cfop: '1202', devolucao: { pDevol: '40.00', vIPIDevol: 1000 } }), pedido: PED1 });
+    assert.strictEqual(dv.r.ok, true, JSON.stringify(dv.r.erros));
+    assert.deepStrictEqual(filhos5(detsDe(dv.r.xml)[0]), ['prod', 'imposto', 'impostoDevol', 'vItem']);
+    confereSoma5(dv.r);
+    await noXsd(dv.r.xml, dv.r.chave);
+});
+
+test('vItem: nota com Imposto Seletivo leva o vNFTot depois do ISTot e do IBSCBSTot', async () => {
+    const g = nota5({ itemExtra: { cst_is: '000', cclasstrib_is: '000001' }, aj: () => ({ isItem: { vBCIS: '100,00', pIS: '1', vIS: '1,00' } }) });
+    if (!g.r.ok) { assert.ok(false, JSON.stringify(g.r.erros)); }
+    assert.deepStrictEqual(filhos5(totalDe(g.r.xml)), ['ICMSTot', 'ISTot', 'IBSCBSTot', 'vNFTot']);
+    await noXsd(g.r.xml, g.r.chave);
+});
+
+test('vItem: importação (CFOP 3) com os outros itens nacionais: nenhum vItem e nenhum vNFTot', async () => {
+    const emp = empresa('normal', normal3c1({ icms_exterior: { cod: '41' } }));
+    emp.nfe.trib = Object.assign({}, emp.nfe.trib, { informar_vitem: '1' });
+    const chaves = chavesDeLinha5(emp);
+    const g = gerar(emp, { pedido: PED_X2, destinatario: DEST_X, operacao: opDevol({ exterior: { cPais: paisX.codigo, idEstrangeiro: 'AB12345' } }), cfops: { [chaves[0]]: '3102', [chaves[1]]: cfopX('3') } });
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros) + JSON.stringify(g.montagem.bloqueios));
+    assert.ok(/<gIBSCBS>/.test(g.r.xml) && g.r.xml.includes('<CFOP>3102</CFOP>'));
+    assert.ok(SEM_VITEM(g.r.xml));
+    await noXsd(g.r.xml, g.r.chave);
+});
+const PED_X2 = Object.assign({}, PED_X, { valor: 2000, ambientes: [amb('Sala', 1000), amb('Quarto', 1000)] });
+function chavesDeLinha5(emp) {
+    return N.montar({ pedido: PED_X2, empresa: emp, destinatario: DEST_X, operacao: opDevol({ exterior: { cPais: paisX.codigo, idEstrangeiro: 'AB12345' } }) }).linhas.map(l => l.chave);
+}
+
+test('vItem: sem gIBSCBS em 2026 nada é emitido', async () => {
+    const r = semGIbs5(new Date('2026-12-17T13:00:00Z'));
+    assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
+    assert.ok(r.xml.includes('<dhEmi>2026-12-17T09:58:00-03:00</dhEmi>') && !/<gIBSCBS>/.test(r.xml));
+    assert.ok(SEM_VITEM(r.xml));
+    await noXsd(r.xml, r.chave);
+});
+
+test('vItem: frete, desconto, IPI e ST ao mesmo tempo', async () => {
+    const g = nota5({ pedido: PED3, despesas: { vFrete: 100001, vSeg: 33333, vOutro: 1 },
+        prodExtra: () => ({ icms: { cod: '10', mod_bc: '3', p_icms: '18', mod_bc_st: '4', p_mva_st: '40', p_icms_st: '18', p_fcp_st: '2' }, ipi: { usa: true, cst: '50', enq: '999', tipo: 'aliq', aliq: '10' } }) });
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros));
+    assert.ok(/<gIBSCBS>/.test(g.r.xml));
+    const dets = detsDe(g.r.xml);
+    const aMao = dets.map(d => ['vProd', 'vFrete', 'vSeg', 'vOutro', 'vIPI', 'vICMSST', 'vFCPST'].reduce((s, t) => s + cent5(val(d, t) || '0'), 0) - cent5(val(d, 'vDesc') || '0'));
+    assert.ok(dets.every(d => /<vFrete>/.test(d) && /<vDesc>/.test(d) && /<vIPI>/.test(d) && /<vICMSST>/.test(d)));
+    assert.deepStrictEqual(vItensNucleo(g), aMao);
+    const soma = confereSoma5(g.r, aMao);
+    assert.strictEqual(soma, cent5(val(totalDe(g.r.xml), 'vNF')));
+    await noXsd(g.r.xml, g.r.chave);
+});
+
+test('vItem: 50 itens com resto de centavos', async () => {
+    const amb50 = Array.from({ length: 50 }, (_, i) => amb('A' + i, 100.03 + i * 0.07));
+    const somaAmb = Math.round(amb50.reduce((a, x) => a + x.tecidos[0].total_material, 0) * 100) / 100;
+    const ped = { id: 7, valor: Math.round((somaAmb - 123.45) * 100) / 100, maoObra: 0, desconto_valor: 123.45, ambientes: amb50 };
+    const g = nota5({ pedido: ped, despesas: { vFrete: 10001, vSeg: 3333, vOutro: 7 } });
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros));
+    assert.strictEqual(detsDe(g.r.xml).length, 50);
+    const soma = confereSoma5(g.r, vItensNucleo(g));
+    assert.ok(soma > 0 && todos(totalDe(g.r.xml), 'vNFTot').length === 1);
+    await noXsd(g.r.xml, g.r.chave);
+});
+
+test('vItem: PISST/COFINSST com indSoma 0 e 1 acompanham o vNF', async () => {
+    const somas = [];
+    for (const ind of ['0', '1']) {
+        const g = nota5({ prodExtra: () => ({ pis: { cst: '04', st: { usa: true, tipo: 'aliq', aliq: '1.65', ind_soma: ind } }, cofins: { cst: '04', st: { usa: true, tipo: 'aliq', aliq: '7.6', ind_soma: ind } } }) });
+        assert.strictEqual(g.r.ok, true, ind + JSON.stringify(g.r.erros));
+        assert.ok(g.r.xml.includes('<indSomaPISST>' + ind + '</indSomaPISST>') && /<gIBSCBS>/.test(g.r.xml));
+        somas.push(confereSoma5(g.r, vItensNucleo(g)));
+        await noXsd(g.r.xml, g.r.chave);
+    }
+    assert.ok(somas[1] > somas[0]);
+});
+
+test('vItem: indDeduzDeson 0 e 1 acompanham o vNF', async () => {
+    const somas = [];
+    for (const ind of ['0', '1']) {
+        const g = nota5({ prodExtra: () => ({ icms: { cod: '40', p_des: '12', mot_des: '7', base_des: 'operacao', formula_des: 'fora', ind_deduz_des: ind } }) });
+        assert.strictEqual(g.r.ok, true, ind + JSON.stringify(g.r.erros));
+        assert.ok(/<vICMSDeson>/.test(g.r.xml) && /<gIBSCBS>/.test(g.r.xml));
+        somas.push(confereSoma5(g.r, vItensNucleo(g)));
+        await noXsd(g.r.xml, g.r.chave);
+    }
+    assert.ok(somas[1] < somas[0]);
+});
+
+test('vItem: finalidade 5 (só IBS/CBS) em 2026 emite vProd - desconto + frete + seguro + outros', async () => {
+    const g = nota5({ operacao: opCred(), aj: (l, i) => aj3(i), despesas: { vFrete: 1000, vSeg: 200, vOutro: 30 } });
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros));
+    assert.ok(g.r.xml.includes('<finNFe>5</finNFe>') && /<gIBSCBS>/.test(g.r.xml));
+    const aMao = detsDe(g.r.xml).map(d => ['vProd', 'vFrete', 'vSeg', 'vOutro'].reduce((s, t) => s + cent5(val(d, t) || '0'), 0) - cent5(val(d, 'vDesc') || '0'));
+    confereSoma5(g.r, aMao);
+    await noXsd(g.r.xml, g.r.chave);
+});
+
+test('vItem: item com desconto igual ao vProd sai 0.00 e passa no XSD', async () => {
+    const g = nota5({ pedido: PED1, aj: l => ({ desconto: l.valor }) });
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros));
+    assert.strictEqual(val(g.r.xml, 'vItem'), '0.00');
+    assert.strictEqual(val(totalDe(g.r.xml), 'vNFTot'), '0.00');
+    await noXsd(g.r.xml, g.r.chave);
+});
+
+test('vItem: item com monofásico retido (vICMSMonoReten) em nota com gIBSCBS: sem vItem e sem vNFTot', async () => {
+    const g = nota5({ pedido: PED3, prodExtra: (l, i) => i === 1 ? { icms: { cod: '15', ad_rem: '1,2', ad_rem_reten: '0,5', p_red_ad_rem: '10', mot_red_ad_rem: '1' } } : {} });
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros));
+    assert.ok(/<gIBSCBS>/.test(g.r.xml) && cent5(val(g.r.xml, 'vICMSMonoReten')) > 0);
+    assert.ok(NCc.vItemDispensado(g.montagem.linhas));
+    assert.ok(SEM_VITEM(g.r.xml));
+    await noXsd(g.r.xml, g.r.chave);
+});
+
+test('vItem: a mesma nota com gIBSCBS em 2026 sem a opção do contador não emite vItem nem vNFTot', async () => {
+    const g = nota5({ informar: false });
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros));
+    assert.ok(/<gIBSCBS>/.test(g.r.xml));
+    assert.ok(SEM_VITEM(g.r.xml));
+    await noXsd(g.r.xml, g.r.chave);
+    const ligada = nota5({});
+    assert.ok(!SEM_VITEM(ligada.r.xml));
+    const desligada = nota5({ informar: true });
+    assert.ok(!SEM_VITEM(desligada.r.xml));
+});
+
+// ---------- p5 Task 6: conferirNota (564, 537, 601, 610) ----------
+const cn6 = {
+    det: o => '<det nItem="1"><prod><vProd>' + (o.vProd || '100.00') + '</vProd>' + (o.vFrete ? '<vFrete>' + o.vFrete + '</vFrete>' : '') + (o.vDesc ? '<vDesc>' + o.vDesc + '</vDesc>' : '') + '</prod><imposto>'
+        + '<ICMS><ICMS20>' + (o.ind !== undefined ? '<vICMSDeson>10.00</vICMSDeson><indDeduzDeson>' + o.ind + '</indDeduzDeson>' : '') + (o.vICMSST ? '<vICMSST>' + o.vICMSST + '</vICMSST>' : '') + '</ICMS20></ICMS>'
+        + (o.vIPI ? '<IPI><IPITrib><vIPI>' + o.vIPI + '</vIPI></IPITrib></IPI>' : '')
+        + (o.vII ? '<II><vBC>1.00</vBC><vII>' + o.vII + '</vII></II>' : '')
+        + '<PIS><PISAliq><vPIS>7.00</vPIS></PISAliq></PIS>'
+        + (o.pisSt ? '<PISST><vPIS>3.00</vPIS><indSomaPISST>' + o.pisSt + '</indSomaPISST></PISST>' : '')
+        + '<COFINS><COFINSAliq><vCOFINS>9.00</vCOFINS></COFINSAliq></COFINS>'
+        + (o.cofSt ? '<COFINSST><vCOFINS>2.00</vCOFINS><indSomaCOFINSST>' + o.cofSt + '</indSomaCOFINSST></COFINSST>' : '')
+        + '</imposto>' + (o.devol ? '<impostoDevol><pDevol>100.00</pDevol><IPI><vIPIDevol>' + o.devol + '</vIPIDevol></IPI></impostoDevol>' : '') + '<vItem>123.45</vItem></det>',
+    tot: o => '<ICMSTot><vProd>' + (o.vProd || '100.00') + '</vProd><vDesc>' + (o.vDesc || '0.00') + '</vDesc><vII>' + (o.vII || '0.00') + '</vII><vNF>' + o.vNF + '</vNF>'
+        + (o.vST ? '<vST>' + o.vST + '</vST>' : '') + (o.vFCPST ? '<vFCPST>' + o.vFCPST + '</vFCPST>' : '') + (o.vFrete ? '<vFrete>' + o.vFrete + '</vFrete>' : '')
+        + (o.vSeg ? '<vSeg>' + o.vSeg + '</vSeg>' : '') + (o.vOutro ? '<vOutro>' + o.vOutro + '</vOutro>' : '') + (o.vIPI ? '<vIPI>' + o.vIPI + '</vIPI>' : '')
+        + (o.vIPIDevol ? '<vIPIDevol>' + o.vIPIDevol + '</vIPIDevol>' : '') + '</ICMSTot>',
+};
+const cn6Run = (d, t) => X.conferirNota([cn6.det(d)], cn6.tot(t));
+
+test('conferirNota: nota íntegra devolve nenhuma mensagem', () => {
+    assert.deepStrictEqual(cn6Run({}, { vNF: '100.00' }), []);
+    assert.deepStrictEqual(cn6Run({ vFrete: '3.00', vDesc: '5.00', vICMSST: '10.00', vIPI: '4.00', vII: '2.00' },
+        { vFrete: '3.00', vDesc: '5.00', vST: '10.00', vFCPST: '0.50', vSeg: '2.00', vOutro: '1.00', vIPI: '4.00', vII: '2.00', vNF: '117.50' }), []);
+    assert.deepStrictEqual(cn6Run({ ind: '0' }, { vNF: '100.00' }), []);
+    assert.deepStrictEqual(cn6Run({ ind: '1' }, { vNF: '90.00' }), []);
+    assert.deepStrictEqual(cn6Run({ pisSt: '0', cofSt: '0' }, { vNF: '100.00' }), []);
+    assert.deepStrictEqual(cn6Run({ pisSt: '1', cofSt: '1' }, { vNF: '105.00' }), []);
+    assert.deepStrictEqual(cn6Run({ devol: '4.00' }, { vIPIDevol: '4.00', vNF: '104.00' }), []);
+});
+
+test('conferirNota: 564, 537, 601 e 610 com a mensagem exata', () => {
+    assert.deepStrictEqual(cn6Run({}, { vProd: '100.01', vNF: '100.01' }),
+        ['Total da nota: o total dos produtos (vProd, R$ 100,01) difere da soma dos itens (R$ 100,00) (rejeição 564). Erro interno do sistema; avise o suporte.']);
+    assert.deepStrictEqual(cn6Run({ vDesc: '5.00' }, { vDesc: '5.50', vNF: '94.50' }),
+        ['Total da nota: o total de descontos (vDesc, R$ 5,50) difere da soma dos itens (R$ 5,00) (rejeição 537). Erro interno do sistema; avise o suporte.']);
+    assert.deepStrictEqual(cn6Run({}, { vII: '1.00', vNF: '101.00' }),
+        ['Total da nota: o total do imposto de importação (vII, R$ 1,00) difere da soma dos itens (R$ 0,00) (rejeição 601). Erro interno do sistema; avise o suporte.']);
+    assert.deepStrictEqual(cn6Run({}, { vNF: '100.01' }),
+        ['Total da nota: o valor da nota (vNF, R$ 100,01) difere da fórmula oficial (R$ 100,00) (rejeição 610). Erro interno do sistema; avise o suporte.']);
+});
+
+test('conferirNota: a 610 depende das condições (indDeduzDeson, indSomaPISST, indSomaCOFINSST) lidas do det', () => {
+    const m610 = (x, y) => ['Total da nota: o valor da nota (vNF, R$ ' + x + ') difere da fórmula oficial (R$ ' + y + ') (rejeição 610). Erro interno do sistema; avise o suporte.'];
+    assert.deepStrictEqual(cn6Run({ ind: '0' }, { vNF: '90,00'.replace(',', '.') }), m610('90,00', '100,00'));
+    assert.deepStrictEqual(cn6Run({ ind: '1' }, { vNF: '100.00' }), m610('100,00', '90,00'));
+    assert.deepStrictEqual(cn6Run({ pisSt: '0' }, { vNF: '103.00' }), m610('103,00', '100,00'));
+    assert.deepStrictEqual(cn6Run({ pisSt: '1' }, { vNF: '100.00' }), m610('100,00', '103,00'));
+    assert.deepStrictEqual(cn6Run({ cofSt: '0' }, { vNF: '102.00' }), m610('102,00', '100,00'));
+    // PIS/COFINS normais (vPIS 7, vCOFINS 9) e o vItem do det nunca entram
+    assert.deepStrictEqual(cn6Run({}, { vNF: '116.00' }), m610('116,00', '100,00'));
+});
+
+test('conferirNota: monofásico retido (vICMSMonoReten) pula só a 610 (pendência do contador), notas do montar saem sem mensagem', () => {
+    const g = nota5({ pedido: PED3, prodExtra: (l, i) => i === 1 ? { icms: { cod: '15', ad_rem: '1,2', ad_rem_reten: '0,5', p_red_ad_rem: '10', mot_red_ad_rem: '1' } } : {} });
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros));
+    assert.ok(cent5(val(g.r.xml, 'vICMSMonoReten')) > 0);
+    const dets = detsDe(g.r.xml), tot = g.r.xml.slice(g.r.xml.indexOf('<ICMSTot>'), g.r.xml.indexOf('</ICMSTot>') + 10);
+    assert.deepStrictEqual(X.conferirNota(dets, tot), []);
+    // 610 pulada, mas 564 segue valendo
+    assert.deepStrictEqual(X.conferirNota(dets, tot.replace(/<vNF>[^<]*/, '<vNF>1.00')), []);
+    assert.strictEqual(X.conferirNota(dets, tot.replace(/<vProd>[^<]*/, '<vProd>1.00')).length, 1);
+    // nota íntegra de venda simples: a 610 vale
+    const s = gerar(empresa('simples', base())).r.xml;
+    const sd = detsDe(s), st = s.slice(s.indexOf('<ICMSTot>'), s.indexOf('</ICMSTot>') + 10);
+    assert.deepStrictEqual(X.conferirNota(sd, st), []);
+    assert.strictEqual(X.conferirNota(sd, st.replace(/<vNF>[^<]*/, '<vNF>1.00')).length, 1);
+});
+
+// ---------- p5 Task 7: conferirVItem (1105 e 1094) ----------
+const sufixo7 = '). Erro interno do sistema; avise o suporte.';
+const m1105 = (n, x, y) => 'Item ' + n + ': o valor total do item (vItem, R$ ' + x + ') difere da soma dos valores que o compõem (R$ ' + y + ') (rejeição 1105' + sufixo7;
+const m1094 = (x, y) => 'Total da nota: vNFTot (R$ ' + x + ') difere da soma dos vItem (R$ ' + y + ') (rejeição 1094' + sufixo7;
+const conf7 = xml => X.conferirVItem(detsDe(xml), totalDe(xml));
+const mexe7 = (xml, n, novo) => { let k = 0; return xml.replace(/<vItem>[0-9.]+<\/vItem>/g, m => (++k === n ? '<vItem>' + novo + '</vItem>' : m)); };
+
+test('conferirVItem: nota íntegra devolve nenhuma mensagem', () => {
+    const notas = [
+        nota5({ pedido: PED3 }),
+        nota5({ pedido: PED3, despesas: { vFrete: 100001, vSeg: 33333, vOutro: 1 },
+            prodExtra: () => ({ icms: { cod: '10', mod_bc: '3', p_icms: '18', mod_bc_st: '4', p_mva_st: '40', p_icms_st: '18', p_fcp_st: '2' }, ipi: { usa: true, cst: '50', enq: '999', tipo: 'aliq', aliq: '10' } }) }),
+        nota5({ operacao: opCred(), aj: (l, i) => aj3(i), despesas: { vFrete: 1000, vSeg: 200, vOutro: 30 } }),
+        nota5({ pedido: PED1, aj: l => ({ desconto: l.valor }) }),
+        nota5({ operacao: opDevol(), aj: () => ({ cfop: '1202', devolucao: { pDevol: '40.00', vIPIDevol: 1000 } }), pedido: PED1 })
+    ];
+    ['0', '1'].forEach(ind => {
+        notas.push(nota5({ prodExtra: () => ({ pis: { cst: '04', st: { usa: true, tipo: 'aliq', aliq: '1.65', ind_soma: ind } }, cofins: { cst: '04', st: { usa: true, tipo: 'aliq', aliq: '7.6', ind_soma: ind } } }) }));
+        notas.push(nota5({ prodExtra: () => ({ icms: { cod: '40', p_des: '12', mot_des: '7', base_des: 'operacao', formula_des: 'fora', ind_deduz_des: ind } }) }));
+    });
+    const amb50 = Array.from({ length: 50 }, (_, i) => amb('A' + i, 100.03 + i * 0.07));
+    const somaAmb = Math.round(amb50.reduce((a, x) => a + x.tecidos[0].total_material, 0) * 100) / 100;
+    notas.push(nota5({ pedido: { id: 7, valor: Math.round((somaAmb - 123.45) * 100) / 100, maoObra: 0, desconto_valor: 123.45, ambientes: amb50 }, despesas: { vFrete: 10001, vSeg: 3333, vOutro: 7 } }));
+    notas.forEach((g, i) => {
+        assert.strictEqual(g.r.ok, true, i + JSON.stringify(g.r.erros));
+        assert.ok(!SEM_VITEM(g.r.xml), 'nota ' + i + ' sem vItem');
+        assert.deepStrictEqual(conf7(g.r.xml), [], 'nota ' + i);
+    });
+});
+
+test('conferirVItem: 1105 com a mensagem exata, só nos itens adulterados e em ordem', () => {
+    const g = nota5({ pedido: PED3 });
+    const vi = todos(g.r.xml, 'vItem');
+    assert.ok(vi.length >= 3);
+    const mudado = f2(cent5(vi[1]) + 1);
+    const um = mexe7(g.r.xml, 2, mudado);
+    // o vNFTot nao foi mexido: a soma dos vItem passa a diferir dele (1094) alem da 1105 do item 2
+    const soma = vi.reduce((a, x) => a + cent5(x), 0);
+    assert.deepStrictEqual(conf7(um), [m1105(2, mudado.replace('.', ','), vi[1].replace('.', ',')), m1094(f2(soma).replace('.', ','), f2(soma + 1).replace('.', ','))]);
+    const dois = mexe7(mexe7(g.r.xml, 3, f2(cent5(vi[2]) + 5)), 1, f2(cent5(vi[0]) + 2));
+    const msgs = conf7(dois).filter(m => /1105/.test(m));
+    assert.deepStrictEqual(msgs, [m1105(1, f2(cent5(vi[0]) + 2).replace('.', ','), vi[0].replace('.', ',')), m1105(3, f2(cent5(vi[2]) + 5).replace('.', ','), vi[2].replace('.', ','))]);
+});
+
+test('conferirVItem: 1094 com o vNFTot do total +0,01', () => {
+    const g = nota5({ pedido: PED3 });
+    const t = val(totalDe(g.r.xml), 'vNFTot');
+    const xml = g.r.xml.replace('<vNFTot>' + t + '</vNFTot>', '<vNFTot>' + f2(cent5(t) + 1) + '</vNFTot>');
+    assert.deepStrictEqual(conf7(xml), [m1094(f2(cent5(t) + 1).replace('.', ','), t.replace('.', ','))]);
+});
+
+test('conferirVItem: sem vItem nem vNFTot devolve nenhuma mensagem', () => {
+    assert.deepStrictEqual(conf7(nota5({ informar: false }).r.xml), []);
+    assert.deepStrictEqual(conf7(semGIbs5(new Date('2026-12-17T13:00:00Z')).xml), []);
+    const g27 = nota5({ dhEmi: new Date('2027-01-01T00:02:00-03:00') });
+    assert.strictEqual(g27.r.ok, true, JSON.stringify(g27.r.erros));
+    assert.ok(/<gIBSCBS>/.test(g27.r.xml) && SEM_VITEM(g27.r.xml));
+    assert.deepStrictEqual(conf7(g27.r.xml), []);
+    const emp = empresa('normal', normal3c1({ icms_exterior: { cod: '41' } }));
+    emp.nfe.trib = Object.assign({}, emp.nfe.trib, { informar_vitem: '1' });
+    const chaves = chavesDeLinha5(emp);
+    const imp = gerar(emp, { pedido: PED_X2, destinatario: DEST_X, operacao: opDevol({ exterior: { cPais: paisX.codigo, idEstrangeiro: 'AB12345' } }), cfops: { [chaves[0]]: '3102', [chaves[1]]: cfopX('3') } });
+    assert.strictEqual(imp.r.ok, true, JSON.stringify(imp.r.erros));
+    assert.ok(SEM_VITEM(imp.r.xml));
+    assert.deepStrictEqual(conf7(imp.r.xml), []);
+    assert.deepStrictEqual(X.conferirVItem([], ''), []);
 });

@@ -48,7 +48,7 @@ test('as 20 paginas dos nucleos carregam js/cnpj-core.js exatamente uma vez com 
         const html = fs.readFileSync(path.join(RAIZ, nome + '.html'), 'utf8');
         const tags = html.match(/<script src="js\/cnpj-core\.js[^"]*"><\/script>/g) || [];
         assert.strictEqual(tags.length, 1, nome + '.html: tag de cnpj-core.js ' + tags.length + ' vez(es)');
-        assert.strictEqual(tags[0], '<script src="js/cnpj-core.js?v=20261263a"></script>', nome + '.html');
+        assert.strictEqual(tags[0], '<script src="js/cnpj-core.js?v=20261264a"></script>', nome + '.html');
     }
 });
 
@@ -72,6 +72,9 @@ test('toda pagina que carrega nfe-xml-core.js carrega nota-transporte-core.js an
         const iCnpj = scripts.indexOf('cnpj-core.js');
         if (iTr < 0) falhas.push(pg + ': carrega nfe-xml-core.js sem js/nota-transporte-core.js');
         else if (iTr > iXml) falhas.push(pg + ': nota-transporte-core.js vem depois de nfe-xml-core.js');
+        const iVal = scripts.indexOf('nfe-validacao-core.js');
+        if (iVal < 0) falhas.push(pg + ': carrega nfe-xml-core.js sem js/nfe-validacao-core.js');
+        else if (iVal > iXml) falhas.push(pg + ': nfe-validacao-core.js vem depois de nfe-xml-core.js');
         if (iTr >= 0 && (iCnpj < 0 || iCnpj > iTr)) falhas.push(pg + ': cnpj-core.js deve vir antes de nota-transporte-core.js');
     }
     assert.ok(vistas >= 5, 'achou as paginas da NF-e?');

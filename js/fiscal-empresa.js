@@ -135,7 +135,7 @@
         setv('nfe-modelo', n.modelo); setv('nfe-serie', n.serie); setv('nfe-proximo', n.proximo_numero);
         setv('nfe-ambiente', n.ambiente); setv('nfe-finalidade', n.finalidade); avisoFinalidade(); setv('nfe-natureza', n.natureza_operacao);
         const em = el('nfe-emite'); if (em) em.checked = n.emite === true;
-        setv('nfe-ind-pres', n.trib.ind_pres); opcaoTpRegime(n.trib.tp_regime_ibscbs); setv('nfe-tp-regime-ibscbs', n.trib.tp_regime_ibscbs); setv('nfe-p-cbs', n.trib.p_cbs); setv('nfe-p-ibs-uf', n.trib.p_ibs_uf); setv('nfe-p-ibs-mun', n.trib.p_ibs_mun); setv('nfe-isuf-emit', n.trib.isuf_emit); setv('nfe-id-adicional', n.trib.id_adicional);
+        setv('nfe-ind-pres', n.trib.ind_pres); opcaoTpRegime(n.trib.tp_regime_ibscbs); setv('nfe-tp-regime-ibscbs', n.trib.tp_regime_ibscbs); setv('nfe-p-cbs', n.trib.p_cbs); setv('nfe-p-ibs-uf', n.trib.p_ibs_uf); setv('nfe-p-ibs-mun', n.trib.p_ibs_mun); setv('nfe-isuf-emit', n.trib.isuf_emit); setv('nfe-id-adicional', n.trib.id_adicional); { const iv = el('nfe-informar-vitem'); if (iv) iv.checked = n.trib.informar_vitem === '1'; }
         atualizarBlocoTrib();
         const m = el('fis-nfe-msg'); if (m) m.innerHTML = '';
         renderInutilizacoes();
@@ -172,7 +172,7 @@
     function salvarNfe() {
         const n = FC.normalizarNfe({ serie: val('nfe-serie'), proximo_numero: val('nfe-proximo'), ambiente: val('nfe-ambiente'),
             finalidade: val('nfe-finalidade'), natureza_operacao: val('nfe-natureza'), emite: !!(el('nfe-emite') && el('nfe-emite').checked),
-            trib: { ind_pres: val('nfe-ind-pres'), tp_regime_ibscbs: val('nfe-tp-regime-ibscbs'), p_cbs: val('nfe-p-cbs'), p_ibs_uf: val('nfe-p-ibs-uf'), p_ibs_mun: val('nfe-p-ibs-mun'), isuf_emit: val('nfe-isuf-emit'), id_adicional: val('nfe-id-adicional') },
+            trib: { ind_pres: val('nfe-ind-pres'), tp_regime_ibscbs: val('nfe-tp-regime-ibscbs'), p_cbs: val('nfe-p-cbs'), p_ibs_uf: val('nfe-p-ibs-uf'), p_ibs_mun: val('nfe-p-ibs-mun'), isuf_emit: val('nfe-isuf-emit'), id_adicional: val('nfe-id-adicional'), informar_vitem: el('nfe-informar-vitem') && el('nfe-informar-vitem').checked ? '1' : '' },
             inutilizacoes: (lerEmpresa().nfe || {}).inutilizacoes,
             contingencia: (lerEmpresa().nfe || {}).contingencia });   // faixas inutilizadas e modo contingencia (SVC) nao saem do formulario: preservados
         const m = el('fis-nfe-msg');

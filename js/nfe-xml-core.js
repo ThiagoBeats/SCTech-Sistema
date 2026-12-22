@@ -19,6 +19,7 @@
     const NIS = () => (typeof require === 'function' ? require('./nota-is-item-core.js') : raiz.NotaIsItemCore);
     const PG = () => (typeof require === 'function' ? require('./nota-pagamento-core.js') : raiz.NotaPagamentoCore);
     const CB = () => (typeof require === 'function' ? require('./nota-cobranca-core.js') : raiz.NotaCobrancaCore);
+    const NV = () => (typeof require === 'function' ? require('./nfe-validacao-core.js') : raiz.NfeValidacaoCore);
     const NT = () => (typeof require === 'function' ? require('./nota-transporte-core.js') : raiz.NotaTransporteCore);
     const esc = s => II().esc(s);
     const txt = s => II().txt(s);
@@ -107,8 +108,69 @@
     // gTransfCred e gAjusteCompet tem <vIBS> e <vCBS> proprios, que o XSD nao leva a nenhum total: saem do <IBSCBS> antes da soma
     const SEM_TRANSF_AJUSTE = x => x.replace(/<gTransfCred>.*?<\/gTransfCred>/g, '').replace(/<gAjusteCompet>.*?<\/gAjusteCompet>/g, '');
     const DET_IBS = { vBCIBSCBS: 'vBC' };
+    // Rejeicoes 564 (vProd), 537 (vDesc), 601 (vII) e 610 (vNF) contra o XML ja gerado: le de cada det os valores que o leiaute manda somar
+    // e compara com o ICMSTot. Devolve as mensagens (vazio = confere). Os termos que o ICMSTot traz saem dele; os condicionais, dos det.
+    // Leitores de centavos do XML ja gerado: cs le o primeiro <tg>0.00</tg> do trecho (0 se nao houver); grupo devolve o primeiro <g>...</g>.
+    const cs = (xml, tg) => { const m = new RegExp('<' + tg + '>([0-9]+\\.[0-9]{2})</' + tg + '>').exec(xml); return m ? Math.round(Number(m[1]) * 100) : 0; };
+    const grupo = (d, g) => { const m = new RegExp('<' + g + '>.*?</' + g + '>').exec(d); return m ? m[0] : ''; };
+    const fmtR = c => 'R$ ' + (c / 100).toFixed(2).replace('.', ',');
+    // Parcelas do leiaute lidas do proprio det (centavos), em comum com a 1105: os termos condicionais (vICMSDeson com indDeduzDeson=1,
+    // PISST/COFINSST com indSoma=1) ja vem filtrados; "deson", "pisSt" e "cofSt" sao os valores que entram na soma.
+    function parcelasDet(d) {
+        const prod = grupo(d, 'prod'), icms = grupo(d, 'ICMS'), pst = grupo(d, 'PISST'), cst = grupo(d, 'COFINSST');
+        return {
+            vProd: cs(prod, 'vProd'), vDesc: cs(prod, 'vDesc'), vFrete: cs(prod, 'vFrete'), vSeg: cs(prod, 'vSeg'), vOutro: cs(prod, 'vOutro'),
+            vII: cs(grupo(d, 'II'), 'vII'), vICMSST: cs(icms, 'vICMSST'), vFCPST: cs(icms, 'vFCPST'), vICMSMonoReten: cs(icms, 'vICMSMonoReten'),
+            vIPI: cs(grupo(d, 'IPI'), 'vIPI'), vIPIDevol: cs(grupo(d, 'impostoDevol'), 'vIPIDevol'),
+            deson: icms.includes('<indDeduzDeson>1</indDeduzDeson>') ? cs(icms, 'vICMSDeson') : 0,
+            pisSt: pst.includes('<indSomaPISST>1</indSomaPISST>') ? cs(pst, 'vPIS') : 0,
+            cofSt: cst.includes('<indSomaCOFINSST>1</indSomaCOFINSST>') ? cs(cst, 'vCOFINS') : 0
+        };
+    }
+    function conferirNota(dets, icmsTotXml) {
+        const fmt = fmtR;
+        let sProd = 0, sDesc = 0, sII = 0, sDeson = 0, sPisSt = 0, sCofSt = 0, temMonoReten = false;
+        dets.forEach(d => {
+            const p = parcelasDet(d);
+            sProd += p.vProd; sDesc += p.vDesc; sII += p.vII; sDeson += p.deson; sPisSt += p.pisSt; sCofSt += p.cofSt;
+            if (p.vICMSMonoReten > 0) temMonoReten = true;
+        });
+        const fim = ' (rejeição ';
+        const sufixo = '). Erro interno do sistema; avise o suporte.';
+        const out = [];
+        const tot = tg => cs(icmsTotXml, tg);
+        if (tot('vProd') !== sProd) out.push('Total da nota: o total dos produtos (vProd, ' + fmt(tot('vProd')) + ') difere da soma dos itens (' + fmt(sProd) + ')' + fim + '564' + sufixo);
+        if (tot('vDesc') !== sDesc) out.push('Total da nota: o total de descontos (vDesc, ' + fmt(tot('vDesc')) + ') difere da soma dos itens (' + fmt(sDesc) + ')' + fim + '537' + sufixo);
+        if (tot('vII') !== sII) out.push('Total da nota: o total do imposto de importação (vII, ' + fmt(tot('vII')) + ') difere da soma dos itens (' + fmt(sII) + ')' + fim + '601' + sufixo);
+        // NAO CONFIRMADO: a formula oficial da 610 soma vICMSMonoReten, mas o totais.vNF deste sistema deixa esse termo de fora de proposito
+        // (pendencia com o contador, ver pendencias do modulo fiscal); ate a resposta, a 610 nao e conferida quando algum item traz vICMSMonoReten.
+        if (!temMonoReten) {
+            const esperado = tot('vProd') - tot('vDesc') - sDeson + tot('vST') + tot('vFCPST') + tot('vICMSMonoReten') + tot('vFrete') + tot('vSeg') + tot('vOutro') + tot('vII')
+                + tot('vIPI') + tot('vIPIDevol') + sPisSt + sCofSt;
+            if (tot('vNF') !== esperado) out.push('Total da nota: o valor da nota (vNF, ' + fmt(tot('vNF')) + ') difere da fórmula oficial (' + fmt(esperado) + ')' + fim + '610' + sufixo);
+        }
+        return out;
+    }
+    // 1105 (vItem de cada det = soma das parcelas do proprio det) e 1094 (vNFTot = soma exata dos vItem). Sem vItem e sem vNFTot: nada a conferir.
+    function conferirVItem(dets, totalXml) {
+        const out = [], sufixo = '). Erro interno do sistema; avise o suporte.';
+        let somaVItem = 0;
+        (dets || []).forEach((d, i) => {
+            const m = /<vItem>([0-9]+\.[0-9]{2})<\/vItem>/.exec(d);
+            if (!m) return;
+            const vi = Math.round(Number(m[1]) * 100); somaVItem += vi;
+            const p = parcelasDet(d);
+            const esperado = p.vProd - p.vDesc - p.deson + p.vICMSST + p.vFCPST + p.vICMSMonoReten + p.vFrete + p.vSeg + p.vOutro + p.vII + p.vIPI + p.vIPIDevol + p.pisSt + p.cofSt;
+            if (vi !== esperado) { const n = /<det nItem="(\d+)"/.exec(d); out.push('Item ' + (n ? n[1] : i + 1) + ': o valor total do item (vItem, ' + fmtR(vi) + ') difere da soma dos valores que o compõem (' + fmtR(esperado) + ') (rejeição 1105' + sufixo); }
+        });
+        if (/<vNFTot>/.test(totalXml || '')) {
+            const t = cs(totalXml, 'vNFTot');
+            if (t !== somaVItem) out.push('Total da nota: vNFTot (' + fmtR(t) + ') difere da soma dos vItem (' + fmtR(somaVItem) + ') (rejeição 1094' + sufixo);
+        }
+        return out;
+    }
     function conferirTotais(dets, icmsTotXml, ibsTotXml, isTotXml) {
-        const cents = (xml, tg) => { const m = new RegExp('<' + tg + '>([0-9]+\\.[0-9]{2})</' + tg + '>').exec(xml); return m ? Math.round(Number(m[1]) * 100) : 0; };
+        const cents = cs;
         for (const [tagTot, grupo, tagDet] of CONFERE) {
             let soma = 0;
             dets.forEach(d => {
@@ -250,8 +312,10 @@
         }
         const finNota = opNota ? opNota.finNFe : '1';
         const aliqEmpresaInvalida = FE.validarNfe(nfe, regime).some(m => /alíquota/.test(m));
+        const detXml = (d, n, vItemXml) => '<det nItem="' + n + '">' + d.prod + d.imposto + d.devolXml + d.infAd + vItemXml + d.dfeRef + d.pagItem + '</det>';
         const itens = [];
         const linhasTot = [];
+        const partesDet = [];   // as partes de cada det: a juncao e depois do laco, quando se sabe se a nota leva vItem
         let temIs = false, somaIs = 0;   // Imposto Seletivo (3c4): ha IS em algum item e a soma dos vIS em centavos
         linhas.forEach((l, i) => {
             const p = l.produto, nIt = l.nItem || i + 1;   // numero do item da ORIGINAL na devolucao parcial
@@ -302,12 +366,13 @@
                 parte(I.pisCofinsXml('COFINS', calc.cofins)), calc.cofinsst ? parte(I.stXml('COFINSST', calc.cofinsst.valores)) : '',
                 calc.ufdest ? parte(I.ufDestXml(calc.ufdest.valores)) : '', isXml, ibs);
             const infAd = t(p.inf_ad_prod) ? el('infAdProd', txt(p.inf_ad_prod).slice(0, 500).trim()) : '';
-            linhasTot.push({ valor: l.valor, desconto: l.desconto, frete: l.frete, seguro: l.seguro, outros: l.outros, calculo: calc, vIPIDevol });
+            linhasTot.push({ cfop: l.cfop, valor: l.valor, desconto: l.desconto, frete: l.frete, seguro: l.seguro, outros: l.outros, calculo: calc, vIPIDevol });
             // 3c3: itens da nota original (so com refItens) e pagamento antecipado do item; a ordem e a do XSD (depois do infAdProd)
             const dfeRef = opNota && opNota.refItens === '1'
                 ? tag('DFeReferenciado', el('chaveAcesso', opNota.origem ? opNota.origem.chave : ''), el('nItem', String(nIt)), l.refItem && l.refItem.indRefPerda ? el('indRefPerda', l.refItem.indRefPerda) : '') : '';
             const pagItem = opNota && l.pagAntecipado && l.pagAntecipado.length ? tag('gPagAntecipado', ...l.pagAntecipado.map(k => tag('gRefNFe', el('refNFe', k)))) : '';
-            itens.push('<det nItem="' + (itens.length + 1) + '">' + prod + imposto + devolXml + infAd + dfeRef + pagItem + '</det>');
+            partesDet.push({ prod, imposto, devolXml, infAd, dfeRef, pagItem });
+            itens.push(detXml(partesDet[partesDet.length - 1], itens.length + 1, ''));
         });
 
         // destinatario
@@ -316,6 +381,10 @@
         if (op.indIEDest === null || ie && ie !== 'ISENTO' && !/^\d{2,14}$/.test(ie)) add('Destinatário: inscrição estadual inválida.');
         const dibge = soDig(dest.ibge);
 
+        // regras cruzadas da nota inteira (255, 321, 864, 794; a 316 so depois da chave)
+        const refsNv = opNota ? opNota.nfref.map(r => ({ tipo: r.tipo, chave: r.chave, mod: r.mod })) : [];
+        const argNv = { finNFe: finNota, indPres: opNota ? opNota.indPres : trib.ind_pres, refs: refsNv, cfops: linhas.map(l => l.cfop) };
+        NV().validarCruzadas(argNv).forEach(add);
         if (erros.length) return { ok: false, erros };
 
         // totais: somados dos MESMOS calculos que geraram os det (o det e o total nunca divergem)
@@ -332,10 +401,22 @@
         const ibsTot = geraIbs ? II().ibsCbsTotXml(tt.ibscbs) : null;
         const isTot = temIs ? II().isTotXml(somaIs) : '';
         { const falha = conferirTotais(itens, icmsTot.xml, ibsTot ? ibsTot.xml : undefined, temIs ? isTot : undefined); if (falha) add('Erro interno: total da nota não confere com os itens (' + falha + ').'); }
+        conferirNota(itens, icmsTot.xml).forEach(add);
+        // vItem (NT 2026.008) e vNFTot: opcional ate 2027, so se o contador ligar (trib.informar_vitem) e com gIBSCBS, ate 2026 e sem item dispensado (importacao CFOP 3 ou monofasico retido); senao o XML e o de hoje
+        let vNFTotXml = '';
+        if (nfe.trib.informar_vitem === '1' && itens.some(d => d.includes('<gIBSCBS>')) && NC().vigenciaVItem(dhEmi) && !NC().vItemDispensado(linhasTot)) {
+            const cents = linhasTot.map(l => Math.round(NC().vItem(l)));
+            const soma = cents.reduce((a, b) => a + b, 0);
+            if (soma !== vNF) add('Erro interno: a soma dos vItem (R$ ' + dec2(soma).replace('.', ',') + ') não confere com o valor total da nota (R$ ' + dec2(vNF).replace('.', ',') + ').');
+            else { cents.forEach((c, i) => { itens[i] = detXml(partesDet[i], i + 1, el('vItem', dec2(c))); }); vNFTotXml = el('vNFTot', dec2(soma)); }
+        }
+        conferirVItem(itens, vNFTotXml).forEach(add);
         if (erros.length) return { ok: false, erros };
         const cUF = ibge.slice(0, 2);
         const ch = chave({ cUF, aamm: dhEmi.slice(2, 4) + dhEmi.slice(5, 7), cnpj, mod: '55', serie: serieN, nNF: numeroNf, tpEmis, cNF: cnf });
         const cDV = ch.slice(43);
+        NV().validarCruzadas(Object.assign({}, argNv, { chave: ch })).filter(m => /rejeição 316/.test(m)).forEach(add);
+        if (erros.length) return { ok: false, erros };
 
         // pais (so o destinatario no exterior): sem CEP, com cPais e xPais (descricao da tabela paises) depois da UF
         const endereco = (tg, d, ibgeX, ufX, cep, pais) => tag(tg, el('xLgr', txt(d.rua || d.logradouro).slice(0, 60).trim()), el('nro', txt(d.numero).slice(0, 60).trim()),
@@ -369,7 +450,7 @@
             t(dest.email) ? el('email', t(dest.email).slice(0, 60)) : '',
             opNota && opNota.dest.cCIBObra !== '' ? el('cCIBObra', opNota.dest.cCIBObra) : '', opNota ? idAdicionalXml(opNota.dest.idAdicional) : '');
 
-        const total = tag('total', icmsTot.xml, isTot, ibsTot ? ibsTot.xml : '');
+        const total = tag('total', icmsTot.xml, isTot, ibsTot ? ibsTot.xml : '', vNFTotXml);
 
         // detPag na ordem do XSD: indPag?, tPag, xPag?, vPag, dPag?, (CNPJPag, UFPag)?, card?; vTroco? depois do ultimo detPag
         const cardXml = c => tag('card', el('tpIntegra', c.tpIntegra), c.CNPJ ? el('CNPJ', c.CNPJ) : '', c.tBand ? el('tBand', c.tBand) : '', c.cAut ? el('cAut', txt(c.cAut)) : '',
@@ -399,7 +480,7 @@
         return avisos.length ? { ok: true, xml, chave: ch, avisos } : { ok: true, xml, chave: ch };
     }
 
-    const api = { dv, chave, novoCnf, dataHora, montar, conferirTotais, tipoSvc, TPEMIS_SVC, TPAG, MOD_FRETE, IND_PRES, HOMOLOG_XNOME, esc, txt };
+    const api = { dv, chave, novoCnf, dataHora, montar, conferirTotais, conferirNota, conferirVItem, tipoSvc, TPEMIS_SVC, TPAG, MOD_FRETE, IND_PRES, HOMOLOG_XNOME, esc, txt };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     raiz.NfeXmlCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);
