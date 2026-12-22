@@ -578,3 +578,40 @@ test('iniciar: reenvio completo sem eles apaga os antigos; sem operacao mantem; 
     E.iniciar(ped, dados(34, { operacao: { finNFe: '5', tpNF: '1' } }));
     assert.ok(!('ref_item' in t) && !('pag_antecipado_item' in t));
 });
+
+// ---------- NF-e 3c4: is_item (Imposto Seletivo por item) ----------
+const NIS = require('../js/nota-is-item-core.js');
+
+test('iniciar: guarda is_item normalizado, só as chaves não vazias', () => {
+    const t = E.iniciar({}, dados(40, { isItem: { cheia: { vBCIS: ' 100 ', pIS: '7,5', vIS: '7,50' }, vazia: { vBCIS: ' ' }, nula: null } }));
+    assert.deepStrictEqual(Object.keys(t.is_item), ['cheia']);
+    assert.deepStrictEqual(t.is_item.cheia, NIS.normalizar({ vBCIS: '100', pIS: '7,5', vIS: '7,50' }));
+});
+
+test('iniciar: sem isItem a tentativa fica igual', () => {
+    assert.ok(!('is_item' in E.iniciar({}, dados(41, {}))));
+    assert.ok(!('is_item' in E.iniciar({}, dados(42, { isItem: {} }))));
+    assert.ok(!('is_item' in E.iniciar({}, dados(43, { isItem: { a: { vIS: '' } } }))));
+});
+
+test('iniciar: reenvio completo sem isItem apaga o antigo', () => {
+    const ped = {};
+    const t = E.iniciar(ped, dados(44, { operacao: { finNFe: '1', tpNF: '1' }, isItem: { a: { vBCIS: '1', pIS: '1', vIS: '1' } } }));
+    assert.ok('is_item' in t);
+    t.status = 'rejeitada';
+    E.iniciar(ped, dados(44, {}));   // sem operacao: mantem
+    assert.ok('is_item' in t);
+    t.status = 'rejeitada';
+    E.iniciar(ped, dados(44, { operacao: { finNFe: '1', tpNF: '1' }, isItem: { a: { vBCIS: '2', pIS: '1', vIS: '1' } } }));
+    assert.strictEqual(t.is_item.a.vBCIS, '2');
+    t.status = 'rejeitada';
+    E.iniciar(ped, dados(44, { operacao: { finNFe: '1', tpNF: '1' } }));
+    assert.ok(!('is_item' in t));
+});
+
+test('iniciar: tentativa antiga sem is_item segue normal', () => {
+    const ped = { nfe_tentativas: [{ id: String(45).padStart(44, '0'), numero: 45, serie: '1', cnf: '12345678', ambiente: 'homologacao', status: 'rejeitada', envios: 1, erros_xsd: [], historico: [] }] };
+    const t = E.iniciar(ped, dados(45, {}));
+    assert.strictEqual(t.status, 'enviando');
+    assert.ok(!('is_item' in t));
+});

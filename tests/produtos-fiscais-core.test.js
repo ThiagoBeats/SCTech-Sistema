@@ -939,3 +939,34 @@ test('tabelasDoItem: bloco do exterior com CST pede a tabela do regime', () => {
     assert.ok(P.tabelasDoItem(i, 'normal').includes('cst_icms'));
     assert.ok(P.tabelasDoItem(i, 'simples').includes('csosn'));
 });
+
+// ---------- Imposto Seletivo (NF-e 3c4): cst_is e cclasstrib_is ----------
+test('IS: normalização e pendências', () => {
+    const doIs = x => P.pendenciasDetalhe(completo(x), estadoCom(), 'simples').filter(p => p.campo === 'cst_is' || p.campo === 'cclasstrib_is');
+    const n0 = P.normalizarItem({});
+    assert.strictEqual(n0.cst_is, '');
+    assert.strictEqual(n0.cclasstrib_is, '');
+    const n1 = P.normalizarItem({ cst_is: ' 123 ', cclasstrib_is: ' 654321 ' });
+    assert.strictEqual(n1.cst_is, '123');
+    assert.strictEqual(n1.cclasstrib_is, '654321');
+    assert.deepStrictEqual(doIs({}), []);
+    assert.deepStrictEqual(doIs({ cst_is: '123' }), [{ codigo: 'conjunto_incompleto', campo: 'cclasstrib_is', mensagem: 'Imposto Seletivo: informe o CST e o cClassTrib do IS juntos' }]);
+    assert.deepStrictEqual(doIs({ cclasstrib_is: '654321' }), [{ codigo: 'conjunto_incompleto', campo: 'cst_is', mensagem: 'Imposto Seletivo: informe o CST e o cClassTrib do IS juntos' }]);
+    assert.deepStrictEqual(doIs({ cst_is: '12', cclasstrib_is: '65432' }), [
+        { codigo: 'formato', campo: 'cst_is', mensagem: 'Imposto Seletivo: o CST do IS deve ter 3 dígitos.' },
+        { codigo: 'formato', campo: 'cclasstrib_is', mensagem: 'Imposto Seletivo: o cClassTrib do IS deve ter 6 dígitos.' }]);
+    assert.deepStrictEqual(doIs({ cst_is: '123', cclasstrib_is: '654321' }), []);
+});
+
+test('IS: assinatura só muda com IS', () => {
+    const SEM_IS = 'descricao=Cortina sob medida|unidade=UN|unidade_trib=|ncm=63039200|cest=|origem=0|cfop_interno=5102|cfop_externo=6102|icms_cod=102|icms_aliq=|icms_red_bc=|cred_sn=|ipi.usa=false|ipi.cst=|ipi.enq=|ipi.aliq=|pis_cst=49|pis_aliq=1,65|cofins_cst=49|cofins_aliq=7,6|ibscbs_cst=000|cclasstrib=000001|cativ_sn=01|usa_produto=|pis.tipo=aliq|cofins.tipo=aliq';
+    const sem = completo();
+    assert.strictEqual(P.assinatura(sem), SEM_IS);
+    const com = completo({ cst_is: '123', cclasstrib_is: '654321' });
+    assert.notStrictEqual(P.assinatura(com), SEM_IS);
+    assert.ok(P.assinatura(com).includes('cst_is=123') && P.assinatura(com).includes('cclasstrib_is=654321'));
+    // produto conferido sem IS continua conferido
+    const e = estadoCom(sem);
+    const conf = P.conferir(sem, 'ana', new Date('2026-12-17T10:00:00Z'), e, 'simples');
+    assert.strictEqual(P.situacao(conf, estadoCom(conf), 'simples'), 'conferido');
+});

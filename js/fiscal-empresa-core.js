@@ -185,9 +185,24 @@
             emite: x.emite === true,
             // configuracao tributaria (NF-e): sem valor sugerido; o contador informa
             trib: {
-                ind_pres: t(tr.ind_pres), p_cbs: t(tr.p_cbs), p_ibs_uf: t(tr.p_ibs_uf), p_ibs_mun: t(tr.p_ibs_mun), tp_regime_ibscbs: t(tr.tp_regime_ibscbs)
+                ind_pres: t(tr.ind_pres), p_cbs: t(tr.p_cbs), p_ibs_uf: t(tr.p_ibs_uf), p_ibs_mun: t(tr.p_ibs_mun), tp_regime_ibscbs: t(tr.tp_regime_ibscbs),
+                isuf_emit: soDig(tr.isuf_emit), id_adicional: soDig(tr.id_adicional)
             }
         }, inut.length ? { inutilizacoes: inut } : {}, cont ? { contingencia: cont } : {});
+    }
+    function cpfValido(c) {
+        c = String(c == null ? '' : c);
+        if (!/^\d{11}$/.test(c) || /^(\d)\1{10}$/.test(c)) return false;
+        const dv = n => { const s = c.slice(0, n).split('').reduce((a, d, i) => a + Number(d) * (n + 1 - i), 0) * 10 % 11; return s === 10 ? 0 : s; };
+        return Number(c[9]) === dv(9) && Number(c[10]) === dv(10);
+    }
+    // identificacao adicional (CPF de 11 ou CNPJ de 14 digitos, com DV valido); vazio nunca da erro
+    function erroIdAdicional(dig, prefixo) {
+        const d = soDig(dig), p = prefixo || '';
+        if (d === '') return '';
+        if (d.length === 11) return cpfValido(d) ? '' : p + 'o CPF n\u00e3o \u00e9 v\u00e1lido.';
+        if (d.length === 14) return cnpjValido(d) ? '' : p + 'o CNPJ n\u00e3o \u00e9 v\u00e1lido.';
+        return p + 'informe um CPF (11 d\u00edgitos) ou um CNPJ (14 d\u00edgitos).';
     }
     // regime (opcional): com ele, exige a configuracao tributaria (indPres sempre; aliquotas do IBS/CBS quando FiscalEmpresaCore.geraIbsCbs: Regime Normal, ou Simples/excesso de sublimite com tpRegimeIBSCBS 1, nunca MEI).
     function validarNfe(n, regime) {
@@ -196,6 +211,13 @@
         if (!Number.isInteger(n.serie) || n.serie < 0 || n.serie > 999) p.push('Série deve ser um número inteiro de 0 a 999.');
         if (!Number.isInteger(n.proximo_numero) || n.proximo_numero < 1 || n.proximo_numero > 999999999) p.push('Próximo número deve ser um inteiro de 1 a 999999999.');
         if (t(n.natureza_operacao).length > 60) p.push('Natureza da operação deve ter no máximo 60 caracteres.');
+        { // 3c4: Suframa e identificacao adicional do emitente (sempre; vazio nunca da erro)
+            const tr0 = n.trib && typeof n.trib === 'object' ? n.trib : {};
+            const su = soDig(tr0.isuf_emit);
+            if (su !== '' && su.length !== 8 && su.length !== 9) p.push('Configura\u00e7\u00e3o tribut\u00e1ria: a inscri\u00e7\u00e3o do emitente na Suframa (ISUFEmit) deve ter 8 ou 9 d\u00edgitos.');
+            const ea = erroIdAdicional(tr0.id_adicional, 'Configura\u00e7\u00e3o tribut\u00e1ria: identifica\u00e7\u00e3o adicional do emitente: ');
+            if (ea) p.push(ea);
+        }
         if (regime !== undefined) {
             const tr = n.trib && typeof n.trib === 'object' ? n.trib : {};
             if (!IND_PRES.some(o => o.v === t(tr.ind_pres))) p.push('Configuração tributária: escolha a presença do comprador (indPres).');
@@ -229,7 +251,7 @@
         return 'Configura\u00e7\u00e3o da NF-e: a finalidade padr\u00e3o da empresa s\u00f3 pode ser 1 \u2013 NF-e normal. Complementar, ajuste e devolu\u00e7\u00e3o s\u00e3o escolhidas em cada nota.';
     }
 
-    const api = { pendenciaFinalidade, pendenciaFinalidadeEmpresa, cnpjValido, REGIMES, FINALIDADES, IND_PRES, TP_REGIME_IBSCBS, CRT_DO_TP_REGIME, geraIbsCbs, opSimplesDoRegime, regimeDoOpSimples, crtDoRegime, dadosFiscais, normalizarDados, validarDados, aplicarNaEmpresa, normalizarNfe, validarNfe, entrarContingencia, sairContingencia };
+    const api = { pendenciaFinalidade, pendenciaFinalidadeEmpresa, cnpjValido, cpfValido, erroIdAdicional, REGIMES, FINALIDADES, IND_PRES, TP_REGIME_IBSCBS, CRT_DO_TP_REGIME, geraIbsCbs, opSimplesDoRegime, regimeDoOpSimples, crtDoRegime, dadosFiscais, normalizarDados, validarDados, aplicarNaEmpresa, normalizarNfe, validarNfe, entrarContingencia, sairContingencia };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     raiz.FiscalEmpresaCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);

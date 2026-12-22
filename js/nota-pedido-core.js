@@ -12,6 +12,7 @@
     const NC = () => (typeof require === 'function' ? require('./nfe-calculo-core.js') : raiz.NfeCalculoCore);
     const NI = () => (typeof require === 'function' ? require('./nota-ibs-item-core.js') : raiz.NotaIbsItemCore);
     const NR = () => (typeof require === 'function' ? require('./nota-item-ref-core.js') : raiz.NotaItemRefCore);
+    const NIS = () => (typeof require === 'function' ? require('./nota-is-item-core.js') : raiz.NotaIsItemCore);
 
     const t = v => String(v == null ? '' : v).trim();
     const soDig = v => String(v == null ? '' : v).replace(/\D/g, '');
@@ -262,6 +263,7 @@
         const detExp = arg.detExport && typeof arg.detExport === 'object' ? arg.detExport : {};
         const ibsItens = arg.ibsItem && typeof arg.ibsItem === 'object' && !Array.isArray(arg.ibsItem) ? arg.ibsItem : {};   // valores dos grupos da reforma por chave de linha (3c1)
         const refItens = arg.refItem && typeof arg.refItem === 'object' && !Array.isArray(arg.refItem) ? arg.refItem : {};   // indRefPerda por chave de linha (3c3)
+        const isItens = arg.isItem && typeof arg.isItem === 'object' && !Array.isArray(arg.isItem) ? arg.isItem : {};   // Imposto Seletivo por chave de linha (3c4)
         const pagItens = arg.pagAntecipadoItem && typeof arg.pagAntecipadoItem === 'object' && !Array.isArray(arg.pagAntecipadoItem) ? arg.pagAntecipadoItem : {};   // chaves de pagamento antecipado por chave de linha (3c3)
         const tabCfop = opNota ? tabelaCfop() : null;
         const vistos = new Set();
@@ -308,10 +310,11 @@
             const det = NO().normalizarDetExport(detExp[l.chave]);
             const refItem = NR().normalizarRef(Object.prototype.hasOwnProperty.call(refItens, l.chave) ? refItens[l.chave] : undefined);
             const pag = NR().normalizarPag(Object.prototype.hasOwnProperty.call(pagItens, l.chave) ? pagItens[l.chave] : undefined);
+            const isN = NIS().normalizar(Object.prototype.hasOwnProperty.call(isItens, l.chave) ? isItens[l.chave] : undefined);
             return Object.assign({}, l, {
                 produto, cfop, calculo, bloco: calculo ? calculo.bloco : null, origemBloco: calculo ? calculo.origemBloco : null,
                 tributos: calculo ? resumoDe(calculo) : tributos(l, null, regime)
-            }, det.length ? { detExport: det } : {}, NI().vazio(ibsItem) ? {} : { ibsItem }, NR().refVazio(refItem) ? {} : { refItem }, pag.length ? { pagAntecipado: pag } : {});
+            }, det.length ? { detExport: det } : {}, NI().vazio(ibsItem) ? {} : { ibsItem }, NR().refVazio(refItem) ? {} : { refItem }, pag.length ? { pagAntecipado: pag } : {}, NIS().vazio(isN) ? {} : { isItem: isN });
         });
 
         // destinatário
@@ -348,6 +351,7 @@
         } else if (exterior) NO().validarExterior(NO().normalizar({}), { ufDest, data: dataNota }).forEach(adE);   // sem operacao, UF EX vale a operacao vazia: pede o pais
         linhas.forEach((l, i) => { if (l.detExport) NO().validarDetExport(l.detExport, { item: l.nItem || i + 1 }).forEach(adE); });
         if (opNota) linhas.forEach((l, i) => NR().validar({ ref: l.refItem, pag: l.pagAntecipado }, { item: l.nItem || i + 1, refItens: opNota.refItens === '1' }).forEach(adE));
+        linhas.forEach((l, i) => { if (l.isItem && l.produto) NIS().validar(l.isItem, { item: l.nItem || i + 1, temIs: NIS().produtoTemIs(l.produto) }).forEach(adE); });
         const totais = totaisDe(linhas);
         return { divisao, linhas, totais, operacao: opCalc, bloqueios: bloq, erros };   // opCalc: a operacao realmente usada no calculo
     }

@@ -254,6 +254,7 @@
         if (c.ajuste) val.gAjusteCompet = { competApur: c.ajuste.competApur, vIBS: c.ajuste.vIBS, vCBS: c.ajuste.vCBS };
         if (c.estorno) val.gEstornoCred = { vIBSEstCred: c.estorno.vIBS, vCBSEstCred: c.estorno.vCBS, dPerda: c.estorno.dPerda };
         if (c.zfm) val.gCredPresIBSZFM = { competApur: c.zfm.competApur, tpCredPresIBSZFM: c.zfm.tp, vCredPresIBSZFM: c.zfm.vCredPres };
+        if (c.tribSN) val.gTribSN = { gIBSSN: c.tribSN.ibs ? { pIBSSN: c.tribSN.ibs.p, vIBSSN: c.tribSN.ibs.v } : undefined, gCBSSN: { pCBSSN: c.tribSN.cbs.p, vCBSSN: c.tribSN.cbs.v } };
         try { return { xml: arvoreXml(G().arvore('IBSCBS'), val), erros: [] }; }
         catch (e) { return { xml: '', erros: [erro('ibscbs_incompleto', 'ibscbs', e.message)] }; }
     }
@@ -266,9 +267,22 @@
             gIBS: { gIBSUF: { vDif: n('vDifUF'), vDevTrib: n('vDevTribUF'), vIBSUF: n('vIBSUF') }, gIBSMun: { vDif: n('vDifMun'), vDevTrib: n('vDevTribMun'), vIBSMun: n('vIBSMun') },
                 vIBS: n('vIBS'), vCredPres: n('vCredPresIBS'), vCredPresCondSus: n('vCredPresCondSusIBS') },
             gCBS: { vDif: n('vDifCBS'), vDevTrib: n('vDevTribCBS'), vCBS: n('vCBS'), vCredPres: n('vCredPresCBS'), vCredPresCondSus: n('vCredPresCondSusCBS') },
-            gEstornoCred: T.temEstorno ? { vIBSEstCred: n('vIBSEstCred'), vCBSEstCred: n('vCBSEstCred') } : undefined };
+            gEstornoCred: T.temEstorno ? { vIBSEstCred: n('vIBSEstCred'), vCBSEstCred: n('vCBSEstCred') } : undefined,
+            gTribSN: T.temTribSN ? { vIBSSN: n('vIBSSN'), vCBSSN: n('vCBSSN') } : undefined };
         return { xml: arvoreXml(G().arvore('IBSCBSTot'), val) };
     }
 
-    return { grupoXml, icmsXml, ipiXml, impostoDevolXml, pisCofinsXml, stXml, ufDestXml, prodXml, icmsTotXml, arvoreXml, ibsCbsXml, ibsCbsTotXml, txt, esc: escTxt };
+    // Imposto Seletivo do item (3c4): v = NotaIsItemCore.paraXml (centavos e textos ja validados) ou null (so os codigos); ordem do XSD (TISDet)
+    function isXml(cst, cClass, v) {
+        const f = (n, x) => '<' + n + '>' + x + '</' + n + '>';
+        let m = f('CSTIS', escTxt(cst)) + f('cClassTribIS', escTxt(cClass));
+        if (v) {
+            m += f('vBCIS', dec2(v.vBC)) + f('pIS', v.p) + (v.adRem !== undefined ? f('adRemIS', v.adRem) : '')
+                + (v.uTrib !== undefined && v.qTrib !== undefined ? f('uTrib', escTxt(v.uTrib)) + f('qTrib', v.qTrib) : '') + f('vIS', dec2(v.v));
+        }
+        return '<IS>' + m + '</IS>';
+    }
+    function isTotXml(centavos) { return '<ISTot><vIS>' + dec2(centavos) + '</vIS></ISTot>'; }
+
+    return { grupoXml, icmsXml, ipiXml, impostoDevolXml, pisCofinsXml, stXml, ufDestXml, prodXml, icmsTotXml, arvoreXml, ibsCbsXml, ibsCbsTotXml, isXml, isTotXml, txt, esc: escTxt };
 });

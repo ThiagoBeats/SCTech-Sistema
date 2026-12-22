@@ -891,3 +891,40 @@ test('totais: vDevTrib por escopo', () => {
     assert.strictEqual(t.ibscbs.vDevTribMun, 0);
     assert.strictEqual(t.ibscbs.vDevTribCBS, 50);
 });
+// ---------- 3c4: composição do Simples (gTribSN) ----------
+test('calcularIbsCbs: tribSN', () => {
+    const SN = { tribSN: { pIBSSN: '7,5', vIBSSN: '12,34', pCBSSN: '0,1234', vCBSSN: '5' } };
+    for (const b of [B000, { cst: '410', cclasstrib: '410003' }]) {
+        const sem = ibsItemOk(b, undefined);
+        const r = ibsItemOk(b, SN);
+        assert.deepStrictEqual(r.tribSN, { ibs: { p: 7.5, v: 1234 }, cbs: { p: 0.1234, v: 500 } }, b.cst);
+        assert.strictEqual(r.somas.vIBSSN, 1234);
+        assert.strictEqual(r.somas.vCBSSN, 500);
+        assert.deepStrictEqual(r.grupo, sem.grupo, b.cst);
+        ['vBCIBSCBS', 'vIBS', 'vCBS', 'vIBSUF', 'vIBSMun'].forEach(k => assert.strictEqual(r.somas[k], sem.somas[k], b.cst + k));
+        assert.strictEqual(sem.tribSN, undefined);
+        assert.strictEqual(sem.somas.vIBSSN, 0);
+    }
+    const so = ibsItemOk(B000, { tribSN: { pCBSSN: '1', vCBSSN: '0' } });
+    assert.deepStrictEqual(so.tribSN, { cbs: { p: 1, v: 0 } });
+    assert.strictEqual(so.somas.vIBSSN, 0);
+});
+
+test('calcularIbsCbs: tribSN incompleto vira erro', () => {
+    const r = ibsItemCalc(B000, { tribSN: { pIBSSN: '1' } }, { item: 4 });
+    assert.ok(r.erros.length >= 2 && r.erros.every(e => e.codigo === 'ibs_item' && /^Item 4: a composição do Simples Nacional \(gTribSN\)/.test(e.mensagem)), JSON.stringify(r.erros));
+    assert.strictEqual(r.tribSN, undefined);
+});
+
+test('totais: gTribSN por tag', () => {
+    const mk = somas => ({ valor: 100000, calculo: { somas: {}, ibscbs: { somas, tribSN: somas.vCBSSN !== undefined ? {} : undefined } } });
+    const t = C.totais([mk({ vIBSSN: 100, vCBSSN: 50 }), mk({ vCBSSN: 30 })]);
+    assert.strictEqual(t.ibscbs.vIBSSN, 100);
+    assert.strictEqual(t.ibscbs.vCBSSN, 80);
+    assert.strictEqual(t.ibscbs.temTribSN, true);
+    const s = C.totais([mk({ vIBS: 10 })]);
+    assert.strictEqual(s.ibscbs.temTribSN, false);
+    assert.strictEqual(s.ibscbs.vIBSSN, 0);
+    assert.strictEqual(C.totais([]).ibscbs.temTribSN, false);
+});
+

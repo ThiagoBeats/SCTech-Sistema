@@ -1792,3 +1792,253 @@ test('3c3 erros: tipo, indRefPerda, chaves e origem; nenhum XML', () => {
     assert.ok(e.erros.some(m => /NF-e original/.test(m)), JSON.stringify(e.erros));
     assert.ok(!e.xml);
 });
+
+// ---------- 3c4: Imposto Seletivo (IS no item, ISTot no total) ----------
+const IS_COD = { cst_is: '123', cclasstrib_is: '654321' };   // so formato, nao e recomendacao fiscal
+const empIs = (extra) => emp3c1('000', '000001', Object.assign({}, IS_COD, extra));
+const gIs = (v, emp) => { const e = emp || empIs(); return gerar(e, { isItem: paraTodas(e, v) }); };
+const IS_V = { vBCIS: '100', pIS: '7,5', vIS: '7,50' };
+const IS_TAGS = /<IS>|<ISTot>/;
+const unico = (xml, tg) => xml.match(new RegExp('<' + tg + '>.*?</' + tg + '>', 'g')) || [];
+
+test('IS: item com valores entre o ICMSUFDest e o IBSCBS', async () => {
+    const it = prod3c1('000', '000001', IS_COD);
+    it.icms_uf = { RJ: Object.assign({}, it.icms, { p_icms_uf_dest: '20', p_icms_inter: '12', difal_base: 'unica' }) };
+    const e = empresa('normal', it);
+    const RJ = Object.assign({}, DEST, { uf: 'RJ', ibge: '3304557' });
+    const g = gerar(e, { destinatario: RJ, isItem: paraTodas(e, IS_V) });
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros) + JSON.stringify(g.montagem.bloqueios));
+    const x = g.r.xml;
+    assert.ok(x.includes('</ICMSUFDest><IS><CSTIS>123</CSTIS><cClassTribIS>654321</cClassTribIS><vBCIS>100.00</vBCIS><pIS>7.5000</pIS><vIS>7.50</vIS></IS><IBSCBS>'), x);
+    await noXsd(x, g.r.chave);
+    const i = gIs(IS_V);
+    assert.strictEqual(i.r.ok, true, JSON.stringify(i.r.erros));
+    assert.ok(i.r.xml.includes('</COFINS><IS>') && i.r.xml.includes('</IS><IBSCBS>'), i.r.xml);
+    await noXsd(i.r.xml, i.r.chave);
+});
+
+test('IS: unidade, quantidade e alíquota por valor saem na ordem do XSD', async () => {
+    const g = gIs({ vBCIS: '100', pIS: '7,5', adRemIS: '2,25', uTrib: 'kg', qTrib: '2,5', vIS: '3' });
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros));
+    assert.ok(g.r.xml.includes('<vBCIS>100.00</vBCIS><pIS>7.5000</pIS><adRemIS>2.2500</adRemIS><uTrib>kg</uTrib><qTrib>2.5000</qTrib><vIS>3.00</vIS></IS>'), g.r.xml);
+    await noXsd(g.r.xml, g.r.chave);
+});
+
+test('IS: unidade com espaço no meio e símbolo do Latin-1 passa no XSD', async () => {
+    const g = gIs({ vBCIS: '100', pIS: '7,5', uTrib: 'm² a', qTrib: '2', vIS: '3' });
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros));
+    assert.ok(g.r.xml.includes('<uTrib>m² a</uTrib><qTrib>2.0000</qTrib>'), g.r.xml);
+    await noXsd(g.r.xml, g.r.chave);
+});
+
+test('IS: só os códigos quando nada foi digitado', async () => {
+    const g = gerar(empIs());
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros));
+    assert.ok(g.r.xml.includes('<IS><CSTIS>123</CSTIS><cClassTribIS>654321</cClassTribIS></IS>'), g.r.xml);
+    assert.ok(g.r.xml.includes('<ISTot><vIS>0.00</vIS></ISTot>'));
+    assert.strictEqual(unico(g.r.xml, 'IS').length, g.montagem.linhas.length);
+    await noXsd(g.r.xml, g.r.chave);
+});
+
+test('ISTot: soma dos itens entre ICMSTot e IBSCBSTot', async () => {
+    const e = empIs();
+    const ks = chavesDeLinha(e);
+    assert.ok(ks.length >= 2);
+    const sem = gerar(e).r;
+    const g = gerar(e, { isItem: { [ks[0]]: { vBCIS: '100', pIS: '1', vIS: '12,34' }, [ks[1]]: { vBCIS: '50', pIS: '2', vIS: '5' } } });
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros) + JSON.stringify(g.montagem.bloqueios));
+    assert.ok(g.r.xml.includes('</ICMSTot><ISTot><vIS>17.34</vIS></ISTot><IBSCBSTot>'), g.r.xml);
+    assert.strictEqual(val(g.r.xml, 'vNF'), val(sem.xml, 'vNF'));
+    await noXsd(g.r.xml, g.r.chave);
+});
+
+test('IS: Simples sem a opção também emite', async () => {
+    const e = empresa('simples', base(Object.assign({ cativ_sn: '01' }, IS_COD)));
+    const g = gerar(e, { isItem: paraTodas(e, IS_V) });
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros) + JSON.stringify(g.montagem.bloqueios));
+    assert.ok(!g.r.xml.includes('<IBSCBS>') && !g.r.xml.includes('<IBSCBSTot>'));
+    assert.ok(g.r.xml.includes('<IS>') && g.r.xml.includes('<ISTot>'));
+    await noXsd(g.r.xml, g.r.chave);
+});
+
+test('IS: produto sem IS com valores digitados', () => {
+    const e = emp000();
+    const g = gerar(e, { isItem: paraTodas(e, { vIS: '1' }) });
+    assert.strictEqual(g.r.ok, false);
+    const msg = 'Item 1: este produto não tem Imposto Seletivo (CST e cClassTrib do IS no produto fiscal); apague os valores do Imposto Seletivo do item.';
+    assert.ok(g.montagem.erros.includes(msg) || g.r.erros.includes(msg), JSON.stringify(g.montagem.erros) + JSON.stringify(g.r.erros));
+    assert.ok(!g.r.xml);
+});
+
+test('IS: valores incompletos viram erro e nenhum XML', () => {
+    const e = empIs();
+    const g = gerar(e, { isItem: paraTodas(e, { vBCIS: '100' }) });
+    assert.strictEqual(g.r.ok, false);
+    assert.ok(g.montagem.erros.concat(g.r.erros).includes('Item 1: Imposto Seletivo: informe a alíquota em percentual (pIS).'), JSON.stringify(g.montagem.erros) + JSON.stringify(g.r.erros));
+    assert.ok(!g.r.xml);
+});
+
+test('conferirTotais: ISTot adulterado devolve vIS', () => {
+    const det = '<det nItem="1"><imposto><IS><CSTIS>123</CSTIS><cClassTribIS>654321</cClassTribIS><vBCIS>1.00</vBCIS><pIS>1.0000</pIS><vIS>12.34</vIS></IS></imposto></det>'
+        + '<det nItem="2"><imposto><IS><CSTIS>123</CSTIS><cClassTribIS>654321</cClassTribIS></IS></imposto></det>';
+    assert.strictEqual(X.conferirTotais([det], '', undefined, '<ISTot><vIS>12.34</vIS></ISTot>'), '');
+    assert.strictEqual(X.conferirTotais([det], '', undefined, '<ISTot><vIS>12.35</vIS></ISTot>'), 'vIS');
+    assert.strictEqual(X.conferirTotais([det], '', undefined, '<ISTot><vIS>0.00</vIS></ISTot>'), 'vIS');
+});
+
+test('sem IS nenhuma tag nova', () => {
+    const e = emp000();
+    assert.ok(!IS_TAGS.test(gerar(e).r.xml));
+    const rs = [comOp(opVenda()), comOp(opDevol(), () => ({ cfop: '1202' })), comOp(opVenda({ finNFe: '2', nfref: [{ tipo: 'refNFe', chave: CH }] })),
+        comOp(opVenda({ finNFe: '3', nfref: [{ tipo: 'refNFe', chave: CH }] })), comOp(opCred(), (l, i) => aj3(i)), comOp(opDeb(), (l, i) => aj3(i))];
+    rs.forEach(r => { if (r.ok) assert.ok(!IS_TAGS.test(r.xml)); });
+    assert.ok(rs[0].ok);
+    // produto com IS cadastrado sem valores: so os codigos; sem o IS no produto, nada
+    assert.ok(IS_TAGS.test(gerar(empIs()).r.xml));
+});
+// ---------- 3c4: composição do Simples (gTribSN) ----------
+const SN_V = { tribSN: { pIBSSN: '7,5', vIBSSN: '12,34', pCBSSN: '0,1234', vCBSSN: '5' } };
+const SN_TAGS = /gTribSN|vIBSSN|vCBSSN/;
+
+test('gTribSN: item com IBS e CBS', async () => {
+    const x = await okNovo(SN_V);
+    assert.ok(x.includes('</gCBS></gIBSCBS><gTribSN><gIBSSN><pIBSSN>7.5000</pIBSSN><vIBSSN>12.34</vIBSSN></gIBSSN><gCBSSN><pCBSSN>0.1234</pCBSSN><vCBSSN>5.00</vCBSSN></gCBSSN></gTribSN></IBSCBS>'), x);
+});
+
+test('gTribSN: só a CBS', async () => {
+    const x = await okNovo({ tribSN: { pCBSSN: '1', vCBSSN: '0' } });
+    assert.ok(x.includes('<gTribSN><gCBSSN><pCBSSN>1.0000</pCBSSN><vCBSSN>0.00</vCBSSN></gCBSSN></gTribSN>'), x);
+    assert.ok(!x.includes('gIBSSN'));
+});
+
+test('gTribSN: item 410 sem gIBSCBS', async () => {
+    const e = emp3c1('410', '410003');
+    const x = await okNovo({ tribSN: { pCBSSN: '1', vCBSSN: '2' } }, e);
+    assert.ok(!x.includes('<gIBSCBS>'));
+    assert.ok(/<cClassTrib>410003<\/cClassTrib>(<indDoacao>1<\/indDoacao>)?<gTribSN><gCBSSN>/.test(x), x);
+});
+
+test('gTribSN: antes do gEstornoCred', async () => {
+    const e = emp3c1('410', '410030');
+    const x = await okNovo({ estorno: { vIBS: '1', vCBS: '2' }, tribSN: { pCBSSN: '1', vCBSSN: '2' } }, e);
+    assert.ok(x.includes('</gTribSN><gEstornoCred>'), x);
+});
+
+test('IBSCBSTot: gTribSN soma dos itens', async () => {
+    const e = emp000();
+    const [k1, k2] = chavesDeLinha(e);
+    const g = gerar(e, { ibsItem: { [k1]: { tribSN: { pIBSSN: '1', vIBSSN: '1,10', pCBSSN: '2', vCBSSN: '2,20' } }, [k2]: { tribSN: { pCBSSN: '3', vCBSSN: '4' } } } });
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros) + JSON.stringify(g.montagem.bloqueios));
+    const p = partesDoXml(g.r.xml);
+    assert.ok(p.ibs.endsWith('</gCBS><gTribSN><vIBSSN>1.10</vIBSSN><vCBSSN>6.20</vCBSSN></gTribSN></IBSCBSTot>'), p.ibs);
+    assert.strictEqual(X.conferirTotais(p.dets, p.icms, p.ibs), '');
+    await noXsd(g.r.xml, g.r.chave);
+});
+
+test('conferirTotais: vCBSSN adulterado devolve vCBSSN', async () => {
+    const e = emp000();
+    const g = gerar(e, { ibsItem: paraTodas(e, SN_V) });
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros));
+    const p = partesDoXml(g.r.xml);
+    assert.strictEqual(X.conferirTotais(p.dets, p.icms, p.ibs), '');
+    assert.strictEqual(X.conferirTotais(p.dets, p.icms, p.ibs.replace(/<vCBSSN>[^<]*<\/vCBSSN>/, '<vCBSSN>99.00</vCBSSN>')), 'vCBSSN');
+    assert.strictEqual(X.conferirTotais(p.dets, p.icms, p.ibs.replace(/<vIBSSN>[^<]*<\/vIBSSN>/, '<vIBSSN>99.00</vIBSSN>')), 'vIBSSN');
+});
+
+test('Simples sem a opção com gTribSN', () => {
+    const e = empresa('simples', base({ cativ_sn: '01' }));
+    const g = gNovo(SN_V, e);
+    assert.strictEqual(g.r.ok, false);
+    assert.ok(g.montagem.bloqueios.includes(MSG_SEM_GERA_X(1)) || g.r.erros.includes(MSG_SEM_GERA_X(1)), JSON.stringify(g.montagem.bloqueios) + JSON.stringify(g.r.erros));
+    assert.ok(!g.r.xml);
+});
+
+test('sem gTribSN nenhuma tag nova', () => {
+    const g = gerar(emp000());
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros));
+    assert.ok(!SN_TAGS.test(g.r.xml));
+    const p = partesDoXml(g.r.xml);
+    assert.ok(p.ibs.endsWith('</gCBS></IBSCBSTot>'), p.ibs);
+});
+
+// ---------- 3c4 Task 4: ISUFEmit, identificação adicional, cCIBObra e contranota ----------
+const CPF4 = '52998224725', CNPJ4 = '11222333000181';
+const emitDe4 = x => x.slice(x.indexOf('<emit>'), x.indexOf('</emit>') + 7);
+const destDe4 = x => x.slice(x.indexOf('<dest>'), x.indexOf('</dest>') + 7);
+const empTrib4 = (regime, trib) => { const e = empresa(regime, regime === 'normal' ? normal3c1() : base()); return Object.assign({}, e, { nfe: Object.assign({}, e.nfe, { trib: Object.assign({}, e.nfe.trib, trib) }) }); };
+const g4 = (emp, op, extra) => gerar(emp, Object.assign({ operacao: op }, op.tpNF === '0' ? { cfops: Object.fromEntries(chavesDeLinha(emp, { operacao: op }).map(k => [k, '1202'])) } : {}, extra));
+
+test('emit: ISUFEmit logo depois do tpRegimeIBSCBS', async () => {
+    const a = g4(empTrib4('normal', { tp_regime_ibscbs: '2', isuf_emit: '12.345.678-9' }), opVenda());
+    assert.strictEqual(a.r.ok, true, JSON.stringify(a.r.erros));
+    assert.ok(a.r.xml.includes('<tpRegimeIBSCBS>2</tpRegimeIBSCBS><ISUFEmit>123456789</ISUFEmit></emit>'), emitDe4(a.r.xml));
+    await noXsd(a.r.xml, a.r.chave);
+    const b = g4(empTrib4('simples', { isuf_emit: '12345678' }), opVenda());
+    assert.strictEqual(b.r.ok, true, JSON.stringify(b.r.erros));
+    assert.ok(b.r.xml.includes('<CRT>1</CRT><ISUFEmit>12345678</ISUFEmit></emit>'), emitDe4(b.r.xml));
+    await noXsd(b.r.xml, b.r.chave);
+});
+
+test('emit: gIdentificacaoAdicional CPF e CNPJ', async () => {
+    for (const [v, tag] of [[CPF4, 'CPFAdicional'], [CNPJ4, 'CNPJAdicional']]) {
+        const g = g4(empTrib4('simples', { id_adicional: v }), opVenda());
+        assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros));
+        assert.ok(g.r.xml.includes('<CRT>1</CRT><gIdentificacaoAdicional><' + tag + '>' + v + '</' + tag + '></gIdentificacaoAdicional></emit>'), emitDe4(g.r.xml));
+        await noXsd(g.r.xml, g.r.chave);
+    }
+});
+
+test('emit: gContranotaPR por último', async () => {
+    const op = opDevol({ cIndOpCN: '3' });
+    const a = g4(empTrib4('simples', {}), op);
+    assert.strictEqual(a.r.ok, true, JSON.stringify(a.r.erros) + JSON.stringify(a.montagem.bloqueios));
+    assert.ok(a.r.xml.includes('<CRT>1</CRT><gContranotaPR><cIndOpCN>3</cIndOpCN></gContranotaPR></emit>'), emitDe4(a.r.xml));
+    await noXsd(a.r.xml, a.r.chave);
+    const b = g4(empTrib4('simples', { tp_regime_ibscbs: '1', isuf_emit: '123456789', id_adicional: CNPJ4 }), op);
+    assert.strictEqual(b.r.ok, true, JSON.stringify(b.r.erros) + JSON.stringify(b.montagem.bloqueios));
+    assert.ok(b.r.xml.includes('<tpRegimeIBSCBS>1</tpRegimeIBSCBS><ISUFEmit>123456789</ISUFEmit><gIdentificacaoAdicional><CNPJAdicional>' + CNPJ4 + '</CNPJAdicional></gIdentificacaoAdicional><gContranotaPR><cIndOpCN>3</cIndOpCN></gContranotaPR></emit>'), emitDe4(b.r.xml));
+    await noXsd(b.r.xml, b.r.chave);
+});
+
+test('dest: cCIBObra depois do email e antes da identificação adicional', async () => {
+    const d = Object.assign({}, DEST, { email: 'a@b.com' });
+    const g = g4(empTrib4('simples', {}), opVenda({ dest: { cCIBObra: 'ABC123456789', idAdicional: CPF4 } }), { destinatario: d });
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros));
+    assert.ok(destDe4(g.r.xml).includes('<email>a@b.com</email><cCIBObra>ABC123456789</cCIBObra><gIdentificacaoAdicional><CPFAdicional>' + CPF4 + '</CPFAdicional></gIdentificacaoAdicional></dest>'), destDe4(g.r.xml));
+    await noXsd(g.r.xml, g.r.chave);
+});
+
+test('dest: sem email o cCIBObra sai depois do indIEDest', async () => {
+    const g = g4(empTrib4('simples', {}), opVenda({ dest: { cCIBObra: 'ABC123456789', idAdicional: CNPJ4 } }));
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros));
+    assert.ok(/<indIEDest>9<\/indIEDest><cCIBObra>ABC123456789<\/cCIBObra><gIdentificacaoAdicional><CNPJAdicional>/.test(destDe4(g.r.xml)), destDe4(g.r.xml));
+    await noXsd(g.r.xml, g.r.chave);
+});
+
+test('3c4 tudo junto: ISUFEmit, identificação, cCIBObra, contranota', async () => {
+    const g = g4(empTrib4('simples', { isuf_emit: '12345678', id_adicional: CPF4 }), opDevol({ cIndOpCN: '5', dest: { cCIBObra: '123456789012', idAdicional: CNPJ4 } }));
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros) + JSON.stringify(g.montagem.bloqueios));
+    ['<ISUFEmit>12345678</ISUFEmit>', '<CPFAdicional>' + CPF4 + '</CPFAdicional>', '<cIndOpCN>5</cIndOpCN>', '<cCIBObra>123456789012</cCIBObra>', '<CNPJAdicional>' + CNPJ4 + '</CNPJAdicional>'].forEach(s => assert.ok(g.r.xml.includes(s), s));
+    const p = partesDoXml(g.r.xml);
+    assert.strictEqual(X.conferirTotais(p.dets, p.icms, p.ibs), '');
+    await noXsd(g.r.xml, g.r.chave);
+});
+
+test('3c4 erros: contranota com tpNF 1, ISUFEmit inválido, cCIBObra de 11 caracteres', () => {
+    const g = g4(empTrib4('simples', { isuf_emit: '1234567' }), opVenda({ cIndOpCN: '3', dest: { cCIBObra: '12345678901', idAdicional: '' } }));
+    assert.strictEqual(g.r.ok, false);
+    assert.ok(!g.r.xml);
+    [ 'Operação: contranota de produtor rural só vale em nota de entrada (tipo 0)',
+      'Destinatário: o código do CIB-Obras ou número do CNO (cCIBObra) deve ter exatamente 12 caracteres.',
+      'Configuração tributária: a inscrição do emitente na Suframa (ISUFEmit) deve ter 8 ou 9 dígitos.' ].forEach(m => assert.ok(g.r.erros.includes(m), m + ' em ' + JSON.stringify(g.r.erros)));
+});
+
+test('3c4 sem os campos novos nenhuma tag nova', () => {
+    const ops = [opVenda(), opDevol(), opVenda({ finNFe: '2', nfref: [{ tipo: 'refNFe', chave: CH }] }), opVenda({ finNFe: '3', nfref: [{ tipo: 'refNFe', chave: CH }] }), opCred(), opDeb()];
+    ops.forEach(op => {
+        const r = comOp(op, (l, i) => (op.finNFe === '4' ? { cfop: '1202' } : {}));
+        if (!r.ok) return;
+        assert.ok(!/ISUFEmit|gIdentificacaoAdicional|gContranotaPR|cCIBObra/.test(r.xml), op.finNFe);
+    });
+    assert.ok(!/ISUFEmit|gIdentificacaoAdicional|gContranotaPR|cCIBObra/.test(g4(empTrib4('normal', {}), opVenda()).r.xml));
+});

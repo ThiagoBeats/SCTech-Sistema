@@ -73,7 +73,8 @@ test('pedido: janela Notas fiscais mostra Ver DANFE na NF-e autorizada e abre o 
     const linha = page.locator('#nfse-hist .nfe-linha[data-status="autorizada"]');
     await expect(linha.locator('.nfe-danfe')).toHaveText('Ver DANFE');
     await linha.locator('.nfe-danfe').click();
-    await conferirDocumento(page);
+    const docSimples = await conferirDocumento(page);
+    for (const rot of ['Valor do IBS', 'Valor da CBS', 'Valor do IS']) await expect(docSimples).not.toContainText(rot);   // Simples sem IBS/CBS nem IS no XML (3c4)
     // o documento abre por cima da janela das notas e o botao Fechar dele e clicavel
     await page.locator('#doc-modal-topbar-actions .doc-modal-btn-close').click();
     await expect(page.locator('#doc-modal-overlay.active')).toHaveCount(0);
@@ -154,4 +155,34 @@ test('danfe: exportação imprime documento, país e exporta', async ({ page }) 
     await expect(papel).toContainText('AB12345');
     await expect(papel).toContainText('— ' + pais.descricao);
     await expect(papel).toContainText('Exportação: UF de saída do País SP; local de exportação: Santos.');
+});
+
+// ---------- parte 3c4: IBS, CBS e IS nos totais ----------
+test('DANFE mostra IBS, CBS e IS quando o XML os traz', async ({ page }) => {
+    const { chavesDeLinha } = require(path.join(RAIZ, 'tests/nfe-xsd-ajuda.js'));
+    const itemN = (() => {
+        const it = P.normalizarItem({ id: 'cortina', tipo: 'cortina', nome: 'Cortina sob medida', descricao: 'Cortina', unidade: 'UN', ncm: '63039200', origem: '0',
+            cfop_interno: '5102', cfop_externo: '6102', icms_cod: '00', icms_aliq: '18', mod_bc: '3', pis_cst: '01', pis_aliq: '0,65', cofins_cst: '01', cofins_aliq: '3',
+            ibscbs_cst: '000', cclasstrib: '000001', cst_is: '123', cclasstrib_is: '654321' });
+        return P.conferir(completarItem(it), 'teste', new Date('2026-12-17T10:00:00Z'), { itens: [it] }, 'normal');
+    })();
+    const empN = Object.assign({}, EMP, { regime: 'normal', produtos_fiscais: { itens: [itemN] } });
+    const isItem = {};
+    chavesDeLinha(empN).forEach(k => { isItem[k] = { vBCIS: '100', pIS: '7,5', vIS: '7,50' }; });
+    const montagem = N.montar({ pedido: PED, empresa: empN, destinatario: DEST, isItem });
+    const r = X.montar({ montagem, destinatario: DEST, pedidoId: PED.id, empresa: empN, numero: 15, serie: 1, cnf: '40123456', dhEmi: new Date('2026-12-17T13:00:00Z'),
+        ambiente: 'homologacao', pagamento: { tPag: '01' }, frete: { modFrete: '9' }, versao: '1.0.0' });
+    if (!r.ok) throw new Error(JSON.stringify(r.erros) + JSON.stringify(montagem.bloqueios));
+    const prot = '<protNFe versao="4.00"><infProt><tpAmb>2</tpAmb><verAplic>X</verAplic><chNFe>' + r.chave + '</chNFe><dhRecbto>2026-12-17T10:00:05-03:00</dhRecbto>'
+        + '<nProt>135260000000001</nProt><digVal>abc=</digVal><cStat>100</cStat><xMotivo>Autorizado o uso da NF-e</xMotivo></infProt></protNFe>';
+    const xml = '<?xml version="1.0" encoding="UTF-8"?><nfeProc versao="4.00" xmlns="http://www.portalfiscal.inf.br/nfe">' + r.xml + prot + '</nfeProc>';
+    await abrir(page, '/pedidos.html', [nota(1, 15, r.chave, xml)]);
+    await janelaNotas(page);
+    await page.locator('#nfse-hist .nfe-danfe').click();
+    const papel = page.locator('#doc-modal-paper');
+    await expect(papel).toBeVisible();
+    await expect(papel).toContainText('Valor do IS');
+    await expect(papel).toContainText('Valor do IBS');
+    await expect(papel).toContainText('Valor da CBS');
+    await expect(papel).toContainText('7,50');
 });

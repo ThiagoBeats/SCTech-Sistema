@@ -105,7 +105,9 @@
         const emitX = bloco(infNFe, 'emit'), destX = bloco(infNFe, 'dest');
         const chave = dig(valor(prot, 'chNFe')) || dig(atributo(limpo, 'infNFe', 'Id'));
         if (chave.length !== 44) return null;   // sem chave valida nao ha codigo de barras: nada de DANFE inventado
-        const tot = bloco(bloco(infNFe, 'total'), 'ICMSTot');
+        const totX = bloco(infNFe, 'total');
+        const tot = bloco(totX, 'ICMSTot');
+        const ibsTotX = bloco(totX, 'IBSCBSTot'), isTotX = bloco(totX, 'ISTot');   // grupos da reforma (so quando existem no XML autorizado)
         const T = k => valor(tot, k);
         const itens = blocos(infNFe, 'det').map(det => {
             const prod = bloco(det, 'prod');
@@ -147,7 +149,8 @@
                 xEnder: valor(transporta, 'xEnder'), xMun: valor(transporta, 'xMun'), UF: valor(transporta, 'UF'), IE: valor(transporta, 'IE'),
                 vol: { qVol: valor(vol, 'qVol'), esp: valor(vol, 'esp'), pesoB: valor(vol, 'pesoB'), pesoL: valor(vol, 'pesoL') }
             },
-            infCpl: valor(bloco(infNFe, 'infAdic'), 'infCpl')
+            infCpl: valor(bloco(infNFe, 'infAdic'), 'infCpl'),
+            reforma: { ibscbs: ibsTotX ? { vIBS: valor(bloco(ibsTotX, 'gIBS'), 'vIBS'), vCBS: valor(bloco(ibsTotX, 'gCBS'), 'vCBS') } : null, is: isTotX ? { vIS: valor(isTotX, 'vIS') } : null }
         };
     }
 
@@ -224,8 +227,13 @@
         return [['Valor do FCP', t.vFCP], ['Valor do FCP ST', t.vFCPST], ['Valor do ICMS desonerado', t.vICMSDeson], ['DIFAL UF destino', t.vICMSUFDest], ['FCP UF destino', t.vFCPUFDest]]
             .filter(x => Number(x[1]) > 0);   // so quando > 0
     }
+    // IBS, CBS e IS do total: so o que o XML trouxe (mesmo 0,00)
+    function reformaDoTotal(d) {
+        const r = (d && d.reforma) || {};
+        return (r.ibscbs ? [['Valor do IBS', r.ibscbs.vIBS], ['Valor da CBS', r.ibscbs.vCBS]] : []).concat(r.is ? [['Valor do IS', r.is.vIS]] : []);
+    }
     function folhasDoDanfe(d) {
-        const primeira = ITENS_PRIMEIRA - (extrasDoTotal(d.total).length ? RESERVA_EXTRA_TOTAIS : 0);
+        const primeira = ITENS_PRIMEIRA - (extrasDoTotal(d.total).length ? RESERVA_EXTRA_TOTAIS : 0) - (reformaDoTotal(d).length ? RESERVA_EXTRA_TOTAIS : 0);
         const paginas = paginar(d.itens, { primeira, demais: ITENS_DEMAIS });
         const ultima = paginas[paginas.length - 1];
         const orc = paginas.length === 1 ? primeira : ITENS_DEMAIS;
@@ -328,10 +336,13 @@
         ]);
         const ex = extrasDoTotal(t);
         const extra = ex.length ? ex.map(x => campo(x[0], dinheiro(x[1]))).join('') + Array(Math.max(0, 5 - ex.length)).fill(campo('', '')).join('') : '';   // completa 5 celulas: a borda direita fecha
+        const rf = reformaDoTotal(d);
+        const reforma = rf.length ? rf.map(x => campo(x[0], dinheiro(x[1]))).join('') + Array(Math.max(0, 5 - rf.length)).fill(campo('', '')).join('') : '';
         const imp = secao('Cálculo do imposto') + tabela([
             campo('Base de cálc. do ICMS', dinheiro(t.vBC)) + campo('Valor do ICMS', dinheiro(t.vICMS)) + campo('Base de cálc. ICMS ST', dinheiro(t.vBCST))
             + campo('Valor do ICMS ST', dinheiro(t.vST)) + campo('Valor total dos produtos', dinheiro(t.vProd)),
             ...(extra ? [extra] : []),
+            ...(reforma ? [reforma] : []),
             campo('Valor do frete', dinheiro(t.vFrete)) + campo('Valor do seguro', dinheiro(t.vSeg)) + campo('Desconto', dinheiro(t.vDesc))
             + campo('Outras despesas', dinheiro(t.vOutro)) + campo('Valor do IPI', dinheiro(t.vIPI)),
             campo('Valor total da nota', dinheiro(t.vNF), '', 'background:#eee') + (t.vTotTrib ? campo('Valor aprox. dos tributos', dinheiro(t.vTotTrib)) : '')

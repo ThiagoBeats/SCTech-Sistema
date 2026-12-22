@@ -93,6 +93,18 @@ test('extrair: tipos de nota de crédito e de débito e indRefPerda do XSD ofici
     assert.strictEqual(d('ind_ref_perda', '3'), 'IBS/CBS e ICMS');
 });
 
+test('extrair: ind_op_cn do XSD oficial', () => {
+    assert.deepStrictEqual(cods('ind_op_cn'), ['1', '2', '3', '4', '5']);
+    assert.ok(tab.ind_op_cn.every(i => i.descricao.trim()), 'descricao vazia');
+    assert.ok(tab.ind_op_cn.every(i => !i.descricao.includes('\n')), 'quebra de linha');
+    const d = c => tab.ind_op_cn.find(i => i.codigo === c).descricao;
+    assert.ok(d('1').startsWith('Contranota de fixação'));
+    assert.ok(d('2').startsWith('Contranota simples'));
+    assert.ok(d('3').startsWith('NF-e de Entrada de complementação'));
+    assert.strictEqual(d('4'), 'NF-e de Entrada, sem emissão de nota pelo produtor rural');
+    assert.ok(d('5').startsWith('NF-e de Entrada, com emissão de nota posterior'));
+});
+
 test('extrair: correcao de erro de digitacao do XSD so atinge ind_iedest 1', () => {
     assert.deepStrictEqual(gerarXsd.CORRECOES, { ind_iedest: { '1': 'Contribuinte ICMS' } });
     assert.strictEqual(tab.ind_iedest.find(i => i.codigo === '1').descricao, 'Contribuinte ICMS');
@@ -115,10 +127,10 @@ test('extrair: XSD sem os elementos esperados falha', () => {
     assert.throws(() => gerarXsd.extrair('<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"></xs:schema>'));
 });
 
-test('gerar: escreve as 19 tabelas num diretorio temporario e todas carregam', () => {
+test('gerar: escreve as 20 tabelas num diretorio temporario e todas carregam', () => {
     const dir = tmp();
     const caminhos = gerarXsd.gerar({ dir });
-    assert.strictEqual(caminhos.length, 19);
+    assert.strictEqual(caminhos.length, 20);
     for (const c of caminhos) {
         const t = require(c);
         assert.strictEqual(t.meta.total, t.itens.length);

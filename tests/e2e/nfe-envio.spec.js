@@ -139,7 +139,7 @@ test('configuracao tributaria: indPres sempre; aliquotas so no Regime Normal; gr
     await expect(page.locator('#fis-nfe-pendencias')).toHaveCount(0);
     const n = (await lerLS(page, 'sc_empresa')).nfe;
     expect(n.emite).toBe(true);
-    expect(n.trib).toEqual({ ind_pres: '2', p_cbs: '0,9', p_ibs_uf: '0,1', p_ibs_mun: '0', tp_regime_ibscbs: '' });
+    expect(n.trib).toEqual({ ind_pres: '2', p_cbs: '0,9', p_ibs_uf: '0,1', p_ibs_mun: '0', tp_regime_ibscbs: '', isuf_emit: '', id_adicional: '' });
     // salvar outra coisa nao zera a configuracao tributaria
     await page.reload();
     await page.locator('#fis-abrir-nfe').click();
@@ -147,7 +147,7 @@ test('configuracao tributaria: indPres sempre; aliquotas so no Regime Normal; gr
     await expect(page.locator('#nfe-p-cbs')).toHaveValue('0,9');
     await page.locator('#nfe-natureza').fill('Venda');
     await page.locator('#nfe-salvar').click();
-    expect((await lerLS(page, 'sc_empresa')).nfe.trib).toEqual({ ind_pres: '2', p_cbs: '0,9', p_ibs_uf: '0,1', p_ibs_mun: '0', tp_regime_ibscbs: '' });
+    expect((await lerLS(page, 'sc_empresa')).nfe.trib).toEqual({ ind_pres: '2', p_cbs: '0,9', p_ibs_uf: '0,1', p_ibs_mun: '0', tp_regime_ibscbs: '', isuf_emit: '', id_adicional: '' });
 });
 
 test('Simples: as aliquotas do IBS/CBS ficam escondidas e so o indPres e exigido (se a empresa emite NF-e)', async ({ page }) => {
