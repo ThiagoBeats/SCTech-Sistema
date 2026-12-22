@@ -422,3 +422,10 @@ Dúvidas que ficaram da montagem do XML da NF-e (homologação). Nada abaixo foi
 - A normalização tira só `.`, `/`, `-` e espaço; qualquer outro caractere fica e invalida o CNPJ (nada é apagado em silêncio). O filtro de digitação é outra função e descarta o que não é letra A–Z ou número.
 - CNPJ com todos os caracteres iguais é inválido: mais rígido que a referência da RFB, que só recusa zeros.
 - Minúscula vira maiúscula só em ASCII (`ß` não vira `SS`).
+
+## Respostas do dono (22/12/2026)
+- Venda para órgão público ou Zona Franca/ALC: **não**. A 3c2c (compra governamental, `gCompraGov`/`gTribCompraGov`) **não será feita**; `gTribCompraGov` segue em `EXCLUIR_RTC`. O `gALCZFMCBS` (3c2b) fica pronto, mas sem uso.
+- Desconto ou abatimento depois da venda: **não**. A nota de crédito 04 (3c3) fica como está; nada novo a fazer.
+- Nota de importação (DI/adi, `II`, `nFCI`, CFOP 3xxx de entrada): **não**. Fica fora; só a devolução de exportação continua.
+- Cliente com CNPJ alfanumérico: **não** por enquanto. O suporte já está pronto; os testes reais da NFS-e e do certificado com letras esperam o primeiro cliente assim.
+- Junto com as respostas de 22/12 (sem Suframa, sem CNO/CIB, sem produtor rural, sem combustível, DANFE mostra IBS/CBS zerados, cartão em maquininha separada): a NF-e modelo 55 fica completa para o uso dos clientes. O que resta são as perguntas ao contador (seções das partes 3c a 5).
