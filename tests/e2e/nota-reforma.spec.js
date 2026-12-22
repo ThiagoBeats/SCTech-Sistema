@@ -229,3 +229,41 @@ test('reforma: dois itens do mesmo produto levam valores diferentes e o total so
     expect(tot).toContain('<gEstornoCred><vIBSEstCred>10.00</vIBSEstCred><vCBSEstCred>5.00</vCBSEstCred></gEstornoCred>');
     await noXsd(xml, chaveDe(xml));
 });
+
+// devolucao parcial: a coluna Reforma (IBS/CBS) da tabela da devolucao, o numero do item original e a poda das linhas desmarcadas
+test('reforma: devolução mostra a coluna, usa o item da original e não guarda linha desmarcada', async ({ page }) => {
+    const sefaz = await sefazFalsa(page);
+    await abrir(page, 29003, C410);
+    await preencher(page, { '0-est-vibs': '0', '0-est-vcbs': '0', '1-est-vibs': '10,00', '1-est-vcbs': '5,00' });
+    await page.locator('#np-enviar-nfe').click();
+    await expect(page.locator('#np-resultado-ok')).toBeVisible();
+    await page.evaluate(() => _nfFechar('nota-pedido'));
+    await page.locator('button[aria-label="Ações do pedido #29003"]').click();
+    await page.locator('#menu-acoes-flutuante .menu-acoes-item', { hasText: 'Notas fiscais' }).click();
+    await page.locator('#nfse-hist .nfe-linha', { hasText: 'Venda' }).locator('.nfe-devolucao').click();
+    await expect(page.locator('#np-linhas')).toBeVisible();
+    await expect(page.locator('#np-linhas th', { hasText: 'Reforma (IBS/CBS)' })).toBeVisible();
+    await expect(page.locator('#np-ibs-0')).toHaveCount(0);   // linha ainda não escolhida: célula vazia
+    await page.locator('#np-op-natop').fill('Devolução de venda');
+    await page.locator('#np-op-indpres').selectOption('0');
+    await page.locator('#np-tpag').selectOption('17');
+    await page.locator('#np-dev-qtd-0').fill('1');
+    await page.locator('#np-dev-qtd-1').fill('1');
+    await page.locator('#np-cfop-0').fill('1202');
+    await page.locator('#np-cfop-1').fill('1202');
+    await expect(page.locator('#np-ibs-0')).toBeVisible();
+    await expect(page.locator('#np-ibs-1')).toBeVisible();
+    await expect(erros(page)).toContainText('Item 2: estorno de crédito (gEstornoCred)');
+    await preencher(page, { '0-est-vibs': '1', '0-est-vcbs': '1', '1-est-vibs': '2', '1-est-vcbs': '2' });
+    await expect(page.locator('#np-ibs-1-est-vibs')).toHaveValue('2');
+    await page.locator('#np-dev-sel-1').uncheck();   // desmarca a linha 2: os valores digitados nela saem da nota e da tentativa
+    await expect(page.locator('#np-ibs-1')).toHaveCount(0);
+    await expect(erros(page)).toHaveCount(0);
+    await expect(page.locator('#np-enviar-nfe')).toBeEnabled();
+    await page.locator('#np-enviar-nfe').click();
+    await expect(page.locator('#np-resultado-ok')).toBeVisible();
+    expect(sefaz.xmls.length).toBe(2);
+    const tent = (await lerPed(page, 29003)).nfe_tentativas;
+    expect(Object.keys(tent[1].ibs_item)).toEqual(['0:cortina']);
+    expect(tent[1].ibs_item['0:cortina'].estorno.vIBS).toBe('1');
+});

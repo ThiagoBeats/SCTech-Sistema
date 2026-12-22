@@ -209,15 +209,17 @@ Dúvidas que ficaram da montagem do XML da NF-e (homologação). Nada abaixo foi
 - Decisão 21: DANFE imprime as notas referenciadas em "Informações complementares" (o infCpl do XML não muda).
 
 ## NF-e completa, parte 3c1 (reforma por item) — menores deixados para depois
-- Monofasia (CST 620, gIBSCBSMono, inclusive 620003 e 620007) e biodiesel seguem bloqueados com "ainda não é gerado", porque exigem o grupo `comb`. PERGUNTA AO DONO: o SCTech vende combustível? Sem o `comb` o 620 não sai; se a resposta for não, o bloqueio fica como está.
-- Parte 3c2: `tpRegimeIBSCBS` (grupo emit), `cMunFGIBS`, `cIndOp`, `gCompraGov`/`gTribCompraGov`, `gALCZFMCBS`, `gDevTrib`, `gRedBC` e IBS/CBS no Simples/MEI.
+- Monofasia (CST 620, gIBSCBSMono, inclusive 620003 e 620007, e o `gMono` do total em `IBSCBSTot`) e biodiesel seguem bloqueados com "ainda não é gerado", porque exigem o grupo `comb`. PERGUNTA AO DONO: o SCTech vende combustível? Sem o `comb` o 620 não sai; se a resposta for não, o bloqueio fica como está.
+- Parte 3c2: `tpRegimeIBSCBS` (grupo emit), `cMunFGIBS`, `cIndOp`, `gCompraGov`/`gTribCompraGov`, `gALCZFMCBS`, `gDevTrib`, `gRedBC`, `indBemMovelUsado` (dentro do gRedBC), `indTransicao408` e IBS/CBS no Simples/MEI.
 - Parte 3c3: `finNFe` 5 e 6, `tpNFCredito`/`tpNFDebito`, `DFeReferenciado` e `gPagAntecipado`.
-- Parte 3c4: IS (imposto seletivo), `gTribSN` e o resto do leiaute da reforma.
+- Parte 3c4: IS (imposto seletivo), `gTribSN`, `vNFTot`, `ISUFEmit`, `gIdentificacaoAdicional`, `gContranotaPR`, `vItem`, DANFE com IBS/CBS e o resto do leiaute da reforma.
 - `IBSCBSTot` não tem total de transferência, ajuste e crédito da ZFM: o XSD não tem campo; só o estorno ganhou total (`gEstornoCred`).
 - `vDevTrib` do total segue 0 fixo (equivale à soma real porque `gDevTrib` não é gerado); muda na 3c2.
 - `dPerda` é opcional; a data só não pode ser posterior à da nota.
 - `tpCredPresIBSZFM` 0 ("sem crédito presumido") aceita valor diferente de zero, e o valor do crédito não é conferido contra a classificação.
 - Reimportar a tabela oficial (`npm run tabelas-fiscais`) se a NT passar a ligar um grupo por outra coluna que não as flags de hoje.
+- Valor digitado num item em que nenhum cálculo de IBS/CBS roda (Simples/MEI, empresa sem alíquotas, produto sem CST) é mantido em silêncio: não dá erro, não entra no XML, mas fica em `ibs_item` da tentativa. Só se alcança com estado velho (por exemplo, trocar o regime com a janela aberta). Quando a 3c2 decidir o IBS/CBS no Simples, conferir a sobra em `montar` para qualquer linha com valores e sem grupo pedido.
+- Numeração em devolução parcial: as mensagens de `ibs_item` dizem "Item n" com o número do item da nota original (como manda o spec), enquanto as demais mensagens do XML usam a posição do `det`. Com seleção parcial os dois números podem diferir na mesma lista; se confundir, acrescentar a descrição do item à mensagem.
 
 ### Conferir com o contador (parte 3c1)
 - Decisão 1: escopo da 3c1 (estorno com total, transferência, ajuste e crédito da ZFM); monofasia e biodiesel de fora.

@@ -103,6 +103,21 @@ test('validar: sobra', () => {
     assert.deepStrictEqual(v(cheio, ['estorno', 'zfm'], { estorno: 'cClassTrib 410030', zfm: 'CST 810' }), []);
 });
 
+test('validar: sem data da nota não acusa dPerda posterior; data inválida idem', () => {
+    const n = com('estorno', { vIBS: '1', vCBS: '1', dPerda: '2099-01-01' });
+    assert.deepStrictEqual(C.validar(n, { item: 1, pede: ['estorno'], fonte: { estorno: 'cClassTrib 410030' } }), []);
+    assert.deepStrictEqual(C.validar(n, { item: 1, pede: ['estorno'], fonte: { estorno: 'x' }, data: 'amanhã' }), []);
+    assert.strictEqual(C.validar(n, { item: 1, pede: ['estorno'], fonte: { estorno: 'x' }, data: DATA }).length, 1);
+});
+
+test('validar: fonte, cstClass ou item ausentes nunca imprimem "undefined"', () => {
+    const faltando = C.validar(vazioN(), { pede: ['estorno', 'transf'], fonte: {} }).concat(C.validar(com('zfm', { vCredPres: '1' }), { item: 3, pede: [] }), C.validar(vazioN(), { item: 2, pede: ['zfm'] }));
+    assert.ok(faltando.length >= 5);
+    faltando.forEach(m => { assert.ok(!/undefined|null|\(\)/.test(m), m); });
+    assert.deepStrictEqual(C.validar(com('zfm', { vCredPres: '1' }), { item: 3, pede: [] }), ['Item 3: crédito presumido do IBS na ZFM (gCredPresIBSZFM): este item não pede este grupo; apague os valores.']);
+    assert.ok(C.validar(vazioN(), { item: 2, pede: ['zfm'], fonte: {} }).includes('Item 2: crédito presumido do IBS na ZFM (gCredPresIBSZFM): informe a competência da apuração (competApur).'));
+});
+
 test('paraCalculo', () => {
     const n = C.normalizar({
         estorno: { vIBS: '1234,56', vCBS: '0' },

@@ -3175,9 +3175,10 @@ Reforma tributária por item na NF-e (parte 3c1) — grupos de estorno, transfer
     campo de total para eles nem para o crédito da ZFM)
   - Tentativa de envio: grava ibs_item (os valores digitados por linha, só das linhas com algum campo), como o detExport. Sem esses
     grupos o XML é idêntico ao de antes (teste de regressão)
-  - NÃO existe: monofasia/CST 620 (precisa do grupo comb); as partes 3c2 (tpRegimeIBSCBS, cMunFGIBS, cIndOp, compra governamental,
-    gALCZFMCBS, gDevTrib, gRedBC, IBS/CBS no Simples/MEI), 3c3 (finNFe 5 e 6, tpNFCredito/tpNFDebito, DFeReferenciado,
-    gPagAntecipado) e 3c4 (IS, gTribSN e o resto); cálculo de qualquer um dos valores
+  - NÃO existe: monofasia/CST 620 (precisa do grupo comb) e o gMono do total (IBSCBSTot/gMono); as partes 3c2 (tpRegimeIBSCBS,
+    cMunFGIBS, cIndOp, compra governamental, gALCZFMCBS, gDevTrib, gRedBC, indBemMovelUsado, indTransicao408, IBS/CBS no Simples/MEI),
+    3c3 (finNFe 5 e 6, tpNFCredito/tpNFDebito, DFeReferenciado, gPagAntecipado) e 3c4 (IS, gTribSN, vNFTot, ISUFEmit,
+    gIdentificacaoAdicional, gContranotaPR, vItem, DANFE com IBS/CBS e o resto); cálculo de qualquer um dos valores
 
 Exterior na NF-e (parte 3b) — exportação e destinatário estrangeiro:
   - Cadastro de clientes: "País" (tabela oficial de países) e "Documento no exterior" (idEstrangeiro, de 5 a 20 caracteres), opcionais

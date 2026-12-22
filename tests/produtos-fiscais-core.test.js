@@ -819,7 +819,19 @@ test('ibscbs: cClassTrib que exige grupo que não é gerado é "não gerado" (ta
         else if (x.cst !== '620') assert.strictEqual(G.naoGerado, false, x.codigo);
         if (x.ind_gEstornoCred === '1') { assert.strictEqual(G.estornoCred, true, x.codigo); if (!flag && x.cst !== '620') assert.strictEqual(G.naoGerado, false, x.codigo); }
     });
-    assert.ok(comFlag >= 1);
+    assert.strictEqual(comFlag, 5);   // 620001, 620002, 620004, 620005, 620006 (todos no CST 620)
+    assert.deepStrictEqual(linhas.filter(x => FLAGS.some(k => x[k] === '1')).map(x => x.cst), ['620', '620', '620', '620', '620']);
+    // linhas sinteticas fora do CST 620: so a flag do cClassTrib deve marcar "nao gerado" (o ramo do cClassTrib de gruposIbs)
+    const base = TCm.obter('cclasstrib', '000001');
+    const tabela = require('../js/tabelas-fiscais/cclasstrib.js');
+    const semFlags = {}; FLAGS.forEach(k => { semFlags[k] = '0'; });
+    const sinteticas = FLAGS.map((k, i) => Object.assign({}, base, semFlags, { codigo: '000' + (900 + i), cst: '000', [k]: '1' }))
+        .concat([Object.assign({}, base, semFlags, { codigo: '000999', cst: '000' })]);
+    TCm.registrar('cclasstrib', { meta: tabela.meta, itens: tabela.itens.concat(sinteticas) });
+    try {
+        FLAGS.forEach((k, i) => assert.strictEqual(P.gruposIbs('000', '000' + (900 + i)).naoGerado, true, k));
+        assert.strictEqual(P.gruposIbs('000', '000999').naoGerado, false);
+    } finally { TCm.registrar('cclasstrib', tabela.meta ? { meta: tabela.meta, itens: tabela.itens } : tabela); require('./tabelas-fiscais-teste.js').registrarTabelasDeTeste(); }
     ['800', '810', '811'].forEach(cst => linhas.filter(x => x.cst === cst).forEach(x => assert.strictEqual(P.gruposIbs(cst, x.codigo).naoGerado, false, x.codigo)));
     assert.strictEqual(P.gruposIbs('620', '620001').naoGerado, true);
     // zfm_tp

@@ -149,9 +149,10 @@ const NotaPedido = (() => {
     const totaisHtml = m => `<div class="ne-linha" id="np-totais"><span class="ne-k">Totais da NF-e</span><span class="ne-v">Valor ${brl(m.totais.valor)} · Desconto ${brl(m.totais.desconto)} · ICMS ${brl(m.totais.icms)} · IPI ${brl(m.totais.ipi)} · PIS ${brl(m.totais.pis)} · COFINS ${brl(m.totais.cofins)}${extrasTotais(m.totais)}</span></div>`;
 
     // valores da reforma por item (3c1): texto cru em est.ibsItem[chave]; so as chaves com algum campo vao para a nota, o envio e a tentativa
-    function ibsItemPodado() {
+    // chaves (opcional): so as das linhas da nota atual (linha desmarcada na devolucao nao fica na tentativa)
+    function ibsItemPodado(chaves) {
         const out = {};
-        Object.keys(est.ibsItem).forEach(k => { const n = NotaIbsItemCore.normalizar(est.ibsItem[k]); if (!NotaIbsItemCore.vazio(n)) out[k] = n; });
+        Object.keys(est.ibsItem).forEach(k => { if (Array.isArray(chaves) && !chaves.includes(k)) return; const n = NotaIbsItemCore.normalizar(est.ibsItem[k]); if (!NotaIbsItemCore.vazio(n)) out[k] = n; });
         return out;
     }
     const IBS_GRUPOS = [
@@ -318,8 +319,9 @@ const NotaPedido = (() => {
         if (!bt || bt.disabled) return;
         est.enviando = true;
         bt.disabled = true;
-        const dados = { destinatario: destinatarioDaTela(), pagamento: pagamentoDaTela(), frete: freteDaTela(), operacao: lerOperacao(), cfops: Object.assign({}, est.cfops), detExport: detExportPodado(), ibsItem: ibsItemPodado(),
-            escopo: est.escopo, ref_chave: est.origem ? est.origem.chave : '', devolucao: devolucaoAtual() };
+        const opEnvio = lerOperacao(), devEnvio = devolucaoAtual();
+        const dados = { destinatario: destinatarioDaTela(), pagamento: pagamentoDaTela(), frete: freteDaTela(), operacao: opEnvio, cfops: Object.assign({}, est.cfops), detExport: detExportPodado(), ibsItem: ibsItemPodado(montar(opEnvio, devEnvio).linhas.map(l => l.chave)),
+            escopo: est.escopo, ref_chave: est.origem ? est.origem.chave : '', devolucao: devEnvio };
         const pedidoId = est.pedidoId;
         try { await NfeEnvio.emitir(pedidoId, dados, mostrarResultado); }
         finally { if (est) { est.enviando = false; atualizar(); } }

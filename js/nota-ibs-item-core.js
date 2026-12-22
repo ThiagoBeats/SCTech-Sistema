@@ -63,18 +63,18 @@
         const pede = Array.isArray(c.pede) ? c.pede : [];
         const fonte = c.fonte || {};
         const nn = normalizar(n);
-        const pre = 'Item ' + c.item + ': ';
+        const pre = c.item === undefined || c.item === null || c.item === '' ? '' : 'Item ' + c.item + ': ';
         const msgs = [];
         for (const g of GRUPOS) {
             if (!pede.includes(g)) {
-                if (grupoPreenchido(nn, g)) msgs.push(pre + NOME[g] + ': este item não pede este grupo (' + fonte.cstClass + '); apague os valores.');
+                if (grupoPreenchido(nn, g)) msgs.push(pre + NOME[g] + ': este item não pede este grupo' + (t(fonte.cstClass) ? ' (' + t(fonte.cstClass) + ')' : '') + '; apague os valores.');
                 continue;
             }
             const q = nn[g];
             for (const campo of CAMPOS[g]) {
                 if (campo === 'dPerda') continue;
                 const val = q[campo], rot = ROTULO[g][campo];
-                if (val === '') { msgs.push(pre + NOME[g] + ', exigido pelo ' + fonte[g] + ': informe ' + rot + '.'); continue; }
+                if (val === '') { msgs.push(pre + NOME[g] + (t(fonte[g]) ? ', exigido pelo ' + t(fonte[g]) : '') + ': informe ' + rot + '.'); continue; }
                 if (campo === 'competApur') {
                     if (!competValida(val)) msgs.push(pre + NOME[g] + ': ' + rot + ' deve ser AAAA-MM, de ' + COMPET_MINIMA + ' em diante.');
                 } else if (centavos(val) === null) {
@@ -83,7 +83,7 @@
             }
             if (g === 'estorno' && q.dPerda !== '') {
                 if (!dataValida(q.dPerda)) msgs.push(pre + NOME[g] + ': a data da perda (dPerda) deve ser uma data AAAA-MM-DD válida, de 2000 a 2099.');
-                else if (q.dPerda > t(c.data)) msgs.push(pre + NOME[g] + ': a data da perda (dPerda) não pode ser posterior à data da nota (' + dataBr(c.data) + ').');
+                else if (/^\d{4}-\d{2}-\d{2}/.test(t(c.data)) && q.dPerda > t(c.data)) msgs.push(pre + NOME[g] + ': a data da perda (dPerda) não pode ser posterior à data da nota (' + dataBr(c.data) + ').');
             }
         }
         return msgs;
