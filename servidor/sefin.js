@@ -216,7 +216,7 @@ function validarNfse(xml, idDps, chaveEsperada) {
     const c = chaveDoXml(xml);
     if (!c) return '';
     if (chaveEsperada && c !== chaveEsperada) return '';
-    const m = /<infDPS[^>]*\sId="(DPS\d{42})"/.exec(xml);
+    const m = /<infDPS[^>]*\sId="(DPS\d{8}[0-9A-Z]{14}\d{20})"/.exec(xml);
     if (!m || (idDps && m[1] !== idDps)) return '';
     return c;
 }

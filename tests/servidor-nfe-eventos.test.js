@@ -377,27 +377,39 @@ async function certAlfa(A) {
     assert.strictEqual(r.json.ok, true, r.texto);
     assert.strictEqual(r.json.cnpj, CNPJ_ALFA);
 }
-// SONDA (Task 5): os XSD oficiais VENDORIZADOS de cancelamento, CC-e e inutilizacao ainda sao so numericos (ID[0-9]{n}, TChNFe [0-9]{44},
-// TCnpj [0-9]{14}). Estes testes afirmam o que o validador mede hoje: o servidor passa a conferencia do CNPJ e o XSD recusa antes de enviar.
-// Quando o pacote oficial atualizado for vendorizado, estes testes precisam mudar (ver pendencia).
-test('evento/inutilizacao com CNPJ alfa x certificado alfa: passa a conferencia de CNPJ e do Id; o XSD vendorizado (so numerico) recusa, nada sai', async () => {
+// =====================================================================================================================
+// SONDA DO XSD VENDORIZADO (Task 5) - ATUALIZAR QUANDO O PACOTE OFICIAL NOVO FOR VENDORIZADO
+// Os XSD oficiais de cancelamento, CC-e e inutilizacao em servidor/schemas ainda sao so numericos. Este bloco fixa as reclamacoes EXATAS
+// medidas hoje para CNPJ/chave com letras. Com o pacote atualizado, trocar estes asserts por "autoriza/registra" (e apagar a pendencia).
+// =====================================================================================================================
+const NSX = "Element '{http://www.portalfiscal.inf.br/nfe}";
+const IDEV = (tp, ch) => NSX + "infEvento', attribute 'Id': [facet 'pattern'] The value 'ID" + tp + ch + "01' is not accepted by the pattern 'ID[0-9]{52}'.";
+const CNPJEV = NSX + "CNPJ': [facet 'pattern'] The value '12ABC34501DE35' is not accepted by the pattern '[0-9]{0}|[0-9]{14}'.";
+const CHNFE = (pad) => NSX + "chNFe': [facet 'pattern'] The value '" + chaveAlfa(1) + "' is not accepted by the pattern '" + pad + "'.";
+const PAD_CANC = '(1[1-7]|2[1-9]|3[1,2,3,5]|4[1-3]|5[0-3])(0[6-9]|[1-9][\\d])(0[1-9]|1[0-2])([\\d]{14})([\\d]{5})([\\d]{9})([\\d]{10})';
+const PAD_CCE = '[0-9]{44}';
+const IDINUT = NSX + "infInut', attribute 'Id': [facet 'pattern'] The value 'ID422612ABC34501DE3555001000000005000000007' is not accepted by the pattern 'ID[0-9]{41}'.";
+test('SONDA XSD vendorizado: cancelamento e CC-e com CNPJ/chave alfa passam a conferencia do servidor e o XSD recusa Id, CNPJ e chNFe; inutilizacao so o Id', async () => {
     const A = await subir();
     try {
         await certAlfa(A);
-        const canc = cancelar('SC', 1, { chave: chaveAlfa(1), cnpj: CNPJ_ALFA });
-        const ce = cce('SC', 1, { chave: chaveAlfa(1), cnpj: CNPJ_ALFA });
+        const msgs = r => r.json.erros_xsd.map(e => e.mensagem).filter(m => !/Missing child element\(s\)\. Expected is \( \{http:\/\/www\.w3\.org\/2000\/09\/xmldsig#\}Signature \)/.test(m));
         const inu = inut('SC', { cnpj: CNPJ_ALFA });
         assert.ok(inu.includes('<CNPJ>' + CNPJ_ALFA + '</CNPJ>'));
-        const casos = [['cancelamento', await evento(A, 'SC', canc), /ID\[0-9\]\{52\}/, /\[0-9\]\{0\}\|\[0-9\]\{14\}/, /\[0-9\]\{44\}|\(\[\\d\]\{14\}\)/],
-            ['CC-e', await evento(A, 'SC', ce), /ID\[0-9\]\{52\}/, /\[0-9\]\{0\}\|\[0-9\]\{14\}/, /\[0-9\]\{44\}/],
-            ['inutilizacao', await inutilizar(A, 'SC', inu), /ID\[0-9\]\{41\}/]];
-        for (const [nome, r, ...padroes] of casos) {
+        const casos = [
+            ['cancelamento', await evento(A, 'SC', cancelar('SC', 1, { chave: chaveAlfa(1), cnpj: CNPJ_ALFA })), [IDEV('110111', chaveAlfa(1)), CNPJEV, CHNFE(PAD_CANC)]],
+            ['CC-e', await evento(A, 'SC', cce('SC', 1, { chave: chaveAlfa(1), cnpj: CNPJ_ALFA })), [IDEV('110110', chaveAlfa(1)), CNPJEV, CHNFE(PAD_CCE)]],
+            ['inutilizacao', await inutilizar(A, 'SC', inu), [IDINUT]],
+        ];
+        for (const [nome, r, esperadas] of casos) {
             assert.strictEqual(r.status, 400, nome + ' ' + r.texto);
-            assert.strictEqual(r.json.erro, 'xml_invalido', nome);                       // nao e cnpj_diferente nem "Id invalido" do servidor
-            assert.ok(Array.isArray(r.json.erros_xsd) && r.json.erros_xsd.length > 0, nome);
-            const msgs = r.json.erros_xsd.map(e => e.mensagem).join('\n');
-            padroes.forEach(p => assert.match(msgs, p, nome));
+            assert.strictEqual(r.json.erro, 'xml_invalido', nome);   // nao e cnpj_diferente nem "Id invalido" do servidor
+            const m = msgs(r);
+            assert.strictEqual(m.length, esperadas.length, nome + ': ' + JSON.stringify(m));   // so estas reclamacoes, nenhuma outra
+            esperadas.forEach(e => assert.ok(m.some(x => x.endsWith(e)), nome + ': falta a reclamacao ' + e));
         }
+        // a inutilizacao NAO reclama do CNPJ (o leiaute da inutilizacao usa o TCnpj alfa de tiposBasico_v4.00)
+        assert.ok(!msgs(casos[2][1]).some(x => x.includes(NSX + "CNPJ'")), 'inutilizacao nao reclama do CNPJ');
         assert.strictEqual(A.F.eventos, 0);
         assert.strictEqual(A.F.inutilizacoes, 0);
         assert.deepStrictEqual(A.vistas, []);

@@ -14,7 +14,7 @@ const CnpjCore = require('../js/cnpj-core.js');   // nucleo UMD (puro): confere 
 const VERSAO = require('../package.json').version;
 
 const SHA = /^[0-9a-f]{64}$/;
-const ID_DPS = /^DPS\d{42}$/;
+const ID_DPS = /^DPS\d{8}[0-9A-Z]{14}\d{20}$/;   // mesmo formato do cliente (nfse-envio-core): DPS + cMun(7) + tpInsc(1) + CNPJ(14, pode ter letras) + serie(5) + numero(15)
 const AMBIENTES = ['testes', 'producao'];
 
 const erroUso = (status, erro, mensagem) => ({ status, json: { ok: false, erro, mensagem } });
