@@ -2825,3 +2825,70 @@ test('vItem: a mesma nota com gIBSCBS em 2026 sem a opção do contador não emi
     const desligada = nota5({ informar: true });
     assert.ok(!SEM_VITEM(desligada.r.xml));
 });
+
+// ---------- p5 Task 6: conferirNota (564, 537, 601, 610) ----------
+const cn6 = {
+    det: o => '<det nItem="1"><prod><vProd>' + (o.vProd || '100.00') + '</vProd>' + (o.vFrete ? '<vFrete>' + o.vFrete + '</vFrete>' : '') + (o.vDesc ? '<vDesc>' + o.vDesc + '</vDesc>' : '') + '</prod><imposto>'
+        + '<ICMS><ICMS20>' + (o.ind !== undefined ? '<vICMSDeson>10.00</vICMSDeson><indDeduzDeson>' + o.ind + '</indDeduzDeson>' : '') + (o.vICMSST ? '<vICMSST>' + o.vICMSST + '</vICMSST>' : '') + '</ICMS20></ICMS>'
+        + (o.vIPI ? '<IPI><IPITrib><vIPI>' + o.vIPI + '</vIPI></IPITrib></IPI>' : '')
+        + (o.vII ? '<II><vBC>1.00</vBC><vII>' + o.vII + '</vII></II>' : '')
+        + '<PIS><PISAliq><vPIS>7.00</vPIS></PISAliq></PIS>'
+        + (o.pisSt ? '<PISST><vPIS>3.00</vPIS><indSomaPISST>' + o.pisSt + '</indSomaPISST></PISST>' : '')
+        + '<COFINS><COFINSAliq><vCOFINS>9.00</vCOFINS></COFINSAliq></COFINS>'
+        + (o.cofSt ? '<COFINSST><vCOFINS>2.00</vCOFINS><indSomaCOFINSST>' + o.cofSt + '</indSomaCOFINSST></COFINSST>' : '')
+        + '</imposto>' + (o.devol ? '<impostoDevol><pDevol>100.00</pDevol><IPI><vIPIDevol>' + o.devol + '</vIPIDevol></IPI></impostoDevol>' : '') + '<vItem>123.45</vItem></det>',
+    tot: o => '<ICMSTot><vProd>' + (o.vProd || '100.00') + '</vProd><vDesc>' + (o.vDesc || '0.00') + '</vDesc><vII>' + (o.vII || '0.00') + '</vII><vNF>' + o.vNF + '</vNF>'
+        + (o.vST ? '<vST>' + o.vST + '</vST>' : '') + (o.vFCPST ? '<vFCPST>' + o.vFCPST + '</vFCPST>' : '') + (o.vFrete ? '<vFrete>' + o.vFrete + '</vFrete>' : '')
+        + (o.vSeg ? '<vSeg>' + o.vSeg + '</vSeg>' : '') + (o.vOutro ? '<vOutro>' + o.vOutro + '</vOutro>' : '') + (o.vIPI ? '<vIPI>' + o.vIPI + '</vIPI>' : '')
+        + (o.vIPIDevol ? '<vIPIDevol>' + o.vIPIDevol + '</vIPIDevol>' : '') + '</ICMSTot>',
+};
+const cn6Run = (d, t) => X.conferirNota([cn6.det(d)], cn6.tot(t));
+
+test('conferirNota: nota íntegra devolve nenhuma mensagem', () => {
+    assert.deepStrictEqual(cn6Run({}, { vNF: '100.00' }), []);
+    assert.deepStrictEqual(cn6Run({ vFrete: '3.00', vDesc: '5.00', vICMSST: '10.00', vIPI: '4.00', vII: '2.00' },
+        { vFrete: '3.00', vDesc: '5.00', vST: '10.00', vFCPST: '0.50', vSeg: '2.00', vOutro: '1.00', vIPI: '4.00', vII: '2.00', vNF: '117.50' }), []);
+    assert.deepStrictEqual(cn6Run({ ind: '0' }, { vNF: '100.00' }), []);
+    assert.deepStrictEqual(cn6Run({ ind: '1' }, { vNF: '90.00' }), []);
+    assert.deepStrictEqual(cn6Run({ pisSt: '0', cofSt: '0' }, { vNF: '100.00' }), []);
+    assert.deepStrictEqual(cn6Run({ pisSt: '1', cofSt: '1' }, { vNF: '105.00' }), []);
+    assert.deepStrictEqual(cn6Run({ devol: '4.00' }, { vIPIDevol: '4.00', vNF: '104.00' }), []);
+});
+
+test('conferirNota: 564, 537, 601 e 610 com a mensagem exata', () => {
+    assert.deepStrictEqual(cn6Run({}, { vProd: '100.01', vNF: '100.01' }),
+        ['Total da nota: o total dos produtos (vProd, R$ 100,01) difere da soma dos itens (R$ 100,00) (rejeição 564). Erro interno do sistema; avise o suporte.']);
+    assert.deepStrictEqual(cn6Run({ vDesc: '5.00' }, { vDesc: '5.50', vNF: '94.50' }),
+        ['Total da nota: o total de descontos (vDesc, R$ 5,50) difere da soma dos itens (R$ 5,00) (rejeição 537). Erro interno do sistema; avise o suporte.']);
+    assert.deepStrictEqual(cn6Run({}, { vII: '1.00', vNF: '101.00' }),
+        ['Total da nota: o total do imposto de importação (vII, R$ 1,00) difere da soma dos itens (R$ 0,00) (rejeição 601). Erro interno do sistema; avise o suporte.']);
+    assert.deepStrictEqual(cn6Run({}, { vNF: '100.01' }),
+        ['Total da nota: o valor da nota (vNF, R$ 100,01) difere da fórmula oficial (R$ 100,00) (rejeição 610). Erro interno do sistema; avise o suporte.']);
+});
+
+test('conferirNota: a 610 depende das condições (indDeduzDeson, indSomaPISST, indSomaCOFINSST) lidas do det', () => {
+    const m610 = (x, y) => ['Total da nota: o valor da nota (vNF, R$ ' + x + ') difere da fórmula oficial (R$ ' + y + ') (rejeição 610). Erro interno do sistema; avise o suporte.'];
+    assert.deepStrictEqual(cn6Run({ ind: '0' }, { vNF: '90,00'.replace(',', '.') }), m610('90,00', '100,00'));
+    assert.deepStrictEqual(cn6Run({ ind: '1' }, { vNF: '100.00' }), m610('100,00', '90,00'));
+    assert.deepStrictEqual(cn6Run({ pisSt: '0' }, { vNF: '103.00' }), m610('103,00', '100,00'));
+    assert.deepStrictEqual(cn6Run({ pisSt: '1' }, { vNF: '100.00' }), m610('100,00', '103,00'));
+    assert.deepStrictEqual(cn6Run({ cofSt: '0' }, { vNF: '102.00' }), m610('102,00', '100,00'));
+    // PIS/COFINS normais (vPIS 7, vCOFINS 9) e o vItem do det nunca entram
+    assert.deepStrictEqual(cn6Run({}, { vNF: '116.00' }), m610('116,00', '100,00'));
+});
+
+test('conferirNota: monofásico retido (vICMSMonoReten) pula só a 610 (pendência do contador), notas do montar saem sem mensagem', () => {
+    const g = nota5({ pedido: PED3, prodExtra: (l, i) => i === 1 ? { icms: { cod: '15', ad_rem: '1,2', ad_rem_reten: '0,5', p_red_ad_rem: '10', mot_red_ad_rem: '1' } } : {} });
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros));
+    assert.ok(cent5(val(g.r.xml, 'vICMSMonoReten')) > 0);
+    const dets = detsDe(g.r.xml), tot = g.r.xml.slice(g.r.xml.indexOf('<ICMSTot>'), g.r.xml.indexOf('</ICMSTot>') + 10);
+    assert.deepStrictEqual(X.conferirNota(dets, tot), []);
+    // 610 pulada, mas 564 segue valendo
+    assert.deepStrictEqual(X.conferirNota(dets, tot.replace(/<vNF>[^<]*/, '<vNF>1.00')), []);
+    assert.strictEqual(X.conferirNota(dets, tot.replace(/<vProd>[^<]*/, '<vProd>1.00')).length, 1);
+    // nota íntegra de venda simples: a 610 vale
+    const s = gerar(empresa('simples', base())).r.xml;
+    const sd = detsDe(s), st = s.slice(s.indexOf('<ICMSTot>'), s.indexOf('</ICMSTot>') + 10);
+    assert.deepStrictEqual(X.conferirNota(sd, st), []);
+    assert.strictEqual(X.conferirNota(sd, st.replace(/<vNF>[^<]*/, '<vNF>1.00')).length, 1);
+});

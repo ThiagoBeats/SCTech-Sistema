@@ -108,6 +108,37 @@
     // gTransfCred e gAjusteCompet tem <vIBS> e <vCBS> proprios, que o XSD nao leva a nenhum total: saem do <IBSCBS> antes da soma
     const SEM_TRANSF_AJUSTE = x => x.replace(/<gTransfCred>.*?<\/gTransfCred>/g, '').replace(/<gAjusteCompet>.*?<\/gAjusteCompet>/g, '');
     const DET_IBS = { vBCIBSCBS: 'vBC' };
+    // Rejeicoes 564 (vProd), 537 (vDesc), 601 (vII) e 610 (vNF) contra o XML ja gerado: le de cada det os valores que o leiaute manda somar
+    // e compara com o ICMSTot. Devolve as mensagens (vazio = confere). Os termos que o ICMSTot traz saem dele; os condicionais, dos det.
+    function conferirNota(dets, icmsTotXml) {
+        const cs = (xml, tg) => { const m = new RegExp('<' + tg + '>([0-9]+\\.[0-9]{2})</' + tg + '>').exec(xml); return m ? Math.round(Number(m[1]) * 100) : 0; };
+        const grupo = (d, g) => { const m = new RegExp('<' + g + '>.*?</' + g + '>').exec(d); return m ? m[0] : ''; };
+        const fmt = c => 'R$ ' + (c / 100).toFixed(2).replace('.', ',');
+        let sProd = 0, sDesc = 0, sII = 0, sDeson = 0, sPisSt = 0, sCofSt = 0, temMonoReten = false;
+        dets.forEach(d => {
+            sProd += cs(grupo(d, 'prod'), 'vProd'); sDesc += cs(grupo(d, 'prod'), 'vDesc'); sII += cs(grupo(d, 'II'), 'vII');
+            const icms = grupo(d, 'ICMS');
+            if (icms.includes('<indDeduzDeson>1</indDeduzDeson>')) sDeson += cs(icms, 'vICMSDeson');
+            if (cs(icms, 'vICMSMonoReten') > 0) temMonoReten = true;
+            const pst = grupo(d, 'PISST'); if (pst.includes('<indSomaPISST>1</indSomaPISST>')) sPisSt += cs(pst, 'vPIS');
+            const cst = grupo(d, 'COFINSST'); if (cst.includes('<indSomaCOFINSST>1</indSomaCOFINSST>')) sCofSt += cs(cst, 'vCOFINS');
+        });
+        const fim = ' (rejeição ';
+        const sufixo = '). Erro interno do sistema; avise o suporte.';
+        const out = [];
+        const tot = tg => cs(icmsTotXml, tg);
+        if (tot('vProd') !== sProd) out.push('Total da nota: o total dos produtos (vProd, ' + fmt(tot('vProd')) + ') difere da soma dos itens (' + fmt(sProd) + ')' + fim + '564' + sufixo);
+        if (tot('vDesc') !== sDesc) out.push('Total da nota: o total de descontos (vDesc, ' + fmt(tot('vDesc')) + ') difere da soma dos itens (' + fmt(sDesc) + ')' + fim + '537' + sufixo);
+        if (tot('vII') !== sII) out.push('Total da nota: o total do imposto de importação (vII, ' + fmt(tot('vII')) + ') difere da soma dos itens (' + fmt(sII) + ')' + fim + '601' + sufixo);
+        // NAO CONFIRMADO: a formula oficial da 610 soma vICMSMonoReten, mas o totais.vNF deste sistema deixa esse termo de fora de proposito
+        // (pendencia com o contador, ver pendencias do modulo fiscal); ate a resposta, a 610 nao e conferida quando algum item traz vICMSMonoReten.
+        if (!temMonoReten) {
+            const esperado = tot('vProd') - tot('vDesc') - sDeson + tot('vST') + tot('vFCPST') + tot('vICMSMonoReten') + tot('vFrete') + tot('vSeg') + tot('vOutro') + tot('vII')
+                + tot('vIPI') + tot('vIPIDevol') + sPisSt + sCofSt;
+            if (tot('vNF') !== esperado) out.push('Total da nota: o valor da nota (vNF, ' + fmt(tot('vNF')) + ') difere da fórmula oficial (' + fmt(esperado) + ')' + fim + '610' + sufixo);
+        }
+        return out;
+    }
     function conferirTotais(dets, icmsTotXml, ibsTotXml, isTotXml) {
         const cents = (xml, tg) => { const m = new RegExp('<' + tg + '>([0-9]+\\.[0-9]{2})</' + tg + '>').exec(xml); return m ? Math.round(Number(m[1]) * 100) : 0; };
         for (const [tagTot, grupo, tagDet] of CONFERE) {
@@ -340,6 +371,7 @@
         const ibsTot = geraIbs ? II().ibsCbsTotXml(tt.ibscbs) : null;
         const isTot = temIs ? II().isTotXml(somaIs) : '';
         { const falha = conferirTotais(itens, icmsTot.xml, ibsTot ? ibsTot.xml : undefined, temIs ? isTot : undefined); if (falha) add('Erro interno: total da nota não confere com os itens (' + falha + ').'); }
+        conferirNota(itens, icmsTot.xml).forEach(add);
         // vItem (NT 2026.008) e vNFTot: opcional ate 2027, so se o contador ligar (trib.informar_vitem) e com gIBSCBS, ate 2026 e sem item dispensado (importacao CFOP 3 ou monofasico retido); senao o XML e o de hoje
         let vNFTotXml = '';
         if (nfe.trib.informar_vitem === '1' && itens.some(d => d.includes('<gIBSCBS>')) && NC().vigenciaVItem(dhEmi) && !NC().vItemDispensado(linhasTot)) {
@@ -417,7 +449,7 @@
         return avisos.length ? { ok: true, xml, chave: ch, avisos } : { ok: true, xml, chave: ch };
     }
 
-    const api = { dv, chave, novoCnf, dataHora, montar, conferirTotais, tipoSvc, TPEMIS_SVC, TPAG, MOD_FRETE, IND_PRES, HOMOLOG_XNOME, esc, txt };
+    const api = { dv, chave, novoCnf, dataHora, montar, conferirTotais, conferirNota, tipoSvc, TPEMIS_SVC, TPAG, MOD_FRETE, IND_PRES, HOMOLOG_XNOME, esc, txt };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     raiz.NfeXmlCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);
