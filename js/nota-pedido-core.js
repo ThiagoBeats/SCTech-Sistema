@@ -312,18 +312,21 @@
         // destinatário
         const doc = soDig(dest.doc);
         if (!t(dest.nome)) add('Destinatário: informe o nome.');
+        const semEnd = !!opNota && NO().semEnderecoDest(opNota);   // cMunFGIBS + presenca 5: o enderDest nao sai no XML
         if (!exterior) {
             if (!doc) add('Destinatário: informe o CPF ou CNPJ.');
             else if (!(doc.length === 11 ? cpfValido(doc) : doc.length === 14 ? cnpjValido(doc) : false)) add('Destinatário: CPF/CNPJ inválido.');
-            if (soDig(dest.cep).length !== 8) add('Destinatário: CEP deve ter 8 dígitos.');
+            if (!semEnd && soDig(dest.cep).length !== 8) add('Destinatário: CEP deve ter 8 dígitos.');
         }
-        if (!t(dest.rua)) add('Destinatário: informe a rua.');
-        if (!t(dest.numero)) add('Destinatário: informe o número.');
-        if (!t(dest.bairro)) add('Destinatário: informe o bairro.');
-        if (!t(dest.cidade)) add('Destinatário: informe a cidade.');
+        if (!semEnd) {
+            if (!t(dest.rua)) add('Destinatário: informe a rua.');
+            if (!t(dest.numero)) add('Destinatário: informe o número.');
+            if (!t(dest.bairro)) add('Destinatário: informe o bairro.');
+            if (!t(dest.cidade)) add('Destinatário: informe a cidade.');
+        }
         if (!exterior) {
             if (!COD_UF.includes(ufDest)) add('Destinatário: informe a UF.');
-            if (!/^\d{7}$/.test(soDig(dest.ibge))) add('Destinatário: informe o código IBGE do município (7 dígitos).');
+            if (!semEnd && !/^\d{7}$/.test(soDig(dest.ibge))) add('Destinatário: informe o código IBGE do município (7 dígitos).');
         }
 
         if (operacao.indIEDest === null) add('Destinatário: inscrição estadual inválida.');
@@ -335,6 +338,7 @@
             NO().validarNfref(opNota.nfref, {}).forEach(adE);
             NO().validarExterior(opNota, { ufDest, data: dataNota }).forEach(adE);
             NO().validarExporta(opNota, { idDest: idDestValido }).forEach(adE);
+            NO().validarReforma(opNota, { idDest: idDestValido, exterior, data: dataNota }).forEach(adE);
             linhas.forEach((l, i) => { const e = NO().validarCfop({ item: l.nItem || i + 1, cfop: l.cfop, tabela: tabCfop, data: dataNota, tpNF: opNota.tpNF, idDest: idDestValido }); if (e) adE(e); });
         } else if (exterior) NO().validarExterior(NO().normalizar({}), { ufDest, data: dataNota }).forEach(adE);   // sem operacao, UF EX vale a operacao vazia: pede o pais
         linhas.forEach((l, i) => { if (l.detExport) NO().validarDetExport(l.detExport, { item: l.nItem || i + 1 }).forEach(adE); });

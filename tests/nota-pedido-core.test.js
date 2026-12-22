@@ -877,3 +877,42 @@ test('montar: Simples com a opção e produto sem CST', () => {
     const r = m3c1(empSn('simples', prod3c1('', '', { icms_cod: '102', icms_aliq: '', ibscbs: { cst: '', cclasstrib: '' } }), trib1));
     assert.ok(r.bloqueios.includes('Produto fiscal "Cortina": IBS/CBS: informe o CST e o cClassTrib do IBS/CBS no produto (a empresa optou pelo regime regular do IBS/CBS no Simples Nacional, tpRegimeIBSCBS 1).'), r.bloqueios.join('|'));
 });
+
+// ---------- 3c2a: destinatario sem endereco (cMunFGIBS + presenca 5) ----------
+const SEM_END_N = { nome: 'Maria', doc: '529.982.247-25', ie: '', uf: 'SP' };
+const msgsEnd = r => r.bloqueios.filter(m => /^Destinatário: informe (a rua|o número|o bairro|a cidade|o código IBGE)|CEP deve ter/.test(m));
+test('montar: destinatário sem endereço com cMunFGIBS e presença 5', () => {
+    const op = OP_VENDA({ indPres: '5', reforma: { cMunFGIBS: '3550308' } });
+    const r = N.montar({ pedido: pedAv, empresa: empAv, destinatario: SEM_END_N, operacao: op });
+    assert.deepStrictEqual(msgsEnd(r), [], r.bloqueios.join('|'));
+    const sn = N.montar({ pedido: pedAv, empresa: empAv, destinatario: Object.assign({}, SEM_END_N, { nome: '' }), operacao: op });
+    assert.ok(sn.bloqueios.includes('Destinatário: informe o nome.'));
+    const sd = N.montar({ pedido: pedAv, empresa: empAv, destinatario: Object.assign({}, SEM_END_N, { doc: '' }), operacao: op });
+    assert.ok(sd.bloqueios.includes('Destinatário: informe o CPF ou CNPJ.'));
+    const su = N.montar({ pedido: pedAv, empresa: empAv, destinatario: Object.assign({}, SEM_END_N, { uf: '' }), operacao: op });
+    assert.ok(su.bloqueios.includes('Destinatário: informe a UF.'));
+});
+test('montar: sem cMunFGIBS o endereço continua exigido', () => {
+    const r = N.montar({ pedido: pedAv, empresa: empAv, destinatario: SEM_END_N, operacao: OP_VENDA({ indPres: '5' }) });
+    ['Destinatário: informe a rua.', 'Destinatário: informe o número.', 'Destinatário: informe o bairro.', 'Destinatário: informe a cidade.',
+        'Destinatário: CEP deve ter 8 dígitos.', 'Destinatário: informe o código IBGE do município (7 dígitos).'].forEach(m => assert.ok(r.bloqueios.includes(m), m));
+});
+test('montar: presença 1 com cMunFGIBS exige o endereço e acusa o município', () => {
+    const r = N.montar({ pedido: pedAv, empresa: empAv, destinatario: SEM_END_N, operacao: OP_VENDA({ indPres: '1', reforma: { cMunFGIBS: '3550308' } }) });
+    assert.ok(r.bloqueios.includes('Destinatário: informe a rua.'));
+    assert.ok(r.erros.some(m => /cMunFGIBS\) só se informa com a presença "5/.test(m)), r.erros.join('|'));
+});
+test('montar: validarReforma entra em erros', () => {
+    const r = N.montar({ pedido: pedAv, empresa: empAv, destinatario: DEST, operacao: OP_VENDA({ reforma: { cIndOp: '12' } }) });
+    assert.ok(r.erros.some(m => /cIndOp\) deve ter 6 dígitos/.test(m)), r.erros.join('|'));
+});
+test('devolução de nota sem endereço', () => {
+    const xml = xmlOriginal().replace(/<enderDest>.*?<\/enderDest>/, '');
+    const d = N.devolucao(devArg({ [chaveAv]: { quantidade: 4 } }, { original: { xml_nfe: xml, tentativa: { id: CH_ORIG, numero: 123 } } }));
+    assert.strictEqual(d.ok, true, JSON.stringify(d.erros));
+    assert.strictEqual(d.destinatario.nome, 'Maria & Filhos');
+    assert.strictEqual(d.destinatario.rua, '');
+    assert.strictEqual(d.destinatario.cidade, '');
+    const m = N.montar({ pedido: pedAv, empresa: empAv, destinatario: d.destinatario, operacao: OP_DEV(), cfops: { [chaveAv]: '1202' }, devolucao: d });
+    assert.ok(m.bloqueios.includes('Destinatário: informe a rua.'), m.bloqueios.join('|'));
+});

@@ -223,6 +223,7 @@
             NO().validar(opNota, { ie: dest.ie, dhEmi, exterior }).forEach(add);
             NO().validarNfref(opNota.nfref, {}).forEach(add);
             NO().validarExporta(opNota, { idDest: ufEmp && ufDest ? op.idDest : '' }).forEach(add);
+            NO().validarReforma(opNota, { idDest: ufEmp && ufDest ? op.idDest : '', exterior, data: dataEmi }).forEach(add);
             if (opNota.tpNF === '0' && op.idDest === '2' && op.indFinal === '1' && op.indIEDest === '9') add('Devolução interestadual a consumidor final: o DIFAL da devolução ainda não é gerado pelo sistema; fale com o contador.');
         }
         const finNota = opNota ? opNota.finNFe : '1';
@@ -301,10 +302,10 @@
         const natOp = opNota ? opNota.natOp : nfe.natureza_operacao;
         const ide = tag('ide', el('cUF', cUF), el('cNF', cnf), el('natOp', txt(natOp)), el('mod', '55'), el('serie', String(serieN)),
             el('nNF', String(numeroNf)), el('dhEmi', dhEmi), opNota && opNota.dhSaiEnt ? el('dhSaiEnt', dhSaida(opNota.dhSaiEnt)) : '',
-            el('tpNF', opNota ? opNota.tpNF : '1'), el('idDest', op.idDest), el('cMunFG', ibge),
+            el('tpNF', opNota ? opNota.tpNF : '1'), el('idDest', op.idDest), el('cMunFG', ibge), opNota && opNota.reforma.cMunFGIBS !== '' ? el('cMunFGIBS', opNota.reforma.cMunFGIBS) : '',
             el('tpImp', '1'), el('tpEmis', String(tpEmis)), el('cDV', cDV), el('tpAmb', homolog ? '2' : '1'), el('finNFe', finNota), el('indFinal', opNota ? opNota.indFinal : '1'),
             el('indPres', opNota ? opNota.indPres : trib.ind_pres), opNota && opNota.indIntermed !== '' ? el('indIntermed', opNota.indIntermed) : '',
-            el('procEmi', '0'), el('verProc', ('SCTech ' + t(arg.versao)).trim().slice(0, 20)),
+            opNota && opNota.reforma.cIndOp !== '' ? el('cIndOp', opNota.reforma.cIndOp) : '', el('procEmi', '0'), el('verProc', ('SCTech ' + t(arg.versao)).trim().slice(0, 20)),
             ct0 ? el('dhCont', dhCont) + el('xJust', xJust) : '', opNota ? opNota.nfref.map(nfrefXml).join('') : '');
 
         const emit = tag('emit', el('CNPJ', cnpj), el('xNome', txt(dados.razao_social).slice(0, 60).trim()),
@@ -315,7 +316,7 @@
         const paisEx = exterior ? (() => { const c = opEx.exterior.cPais, it = tabela('paises').itens.find(i => i.codigo === c); return { cPais: c, xPais: it ? it.descricao : '' }; })() : null;
         const destXml = tag('dest', exterior ? el('idEstrangeiro', opEx.exterior.idEstrangeiro) : doc.length === 14 ? el('CNPJ', doc) : el('CPF', doc),
             el('xNome', homolog ? HOMOLOG_XNOME : txt(dest.nome).slice(0, 60).trim()),
-            endereco('enderDest', dest, exterior ? NO().MUN_EXTERIOR : dibge, ufDest, dest.cep, paisEx), el('indIEDest', indIE), indIE === '1' ? el('IE', ie) : '',
+            opNota && NO().semEnderecoDest(opNota) ? '' : endereco('enderDest', dest, exterior ? NO().MUN_EXTERIOR : dibge, ufDest, dest.cep, paisEx), el('indIEDest', indIE), indIE === '1' ? el('IE', ie) : '',
             t(dest.email) ? el('email', t(dest.email).slice(0, 60)) : '');
 
         const z = '0.00';
