@@ -368,7 +368,7 @@ const NotaPedido = (() => {
                 <div class="form-group"><label for="np-op-exp-desp">Local de despacho (opcional)</label><input type="text" id="np-op-exp-desp" maxlength="60" value="${esc(op.exporta.xLocDespacho)}"></div>
             </div>
             <details id="np-op-reforma" style="margin-top:8px"${op.reforma.cMunFGIBS !== '' || op.reforma.cIndOp !== '' ? ' open' : ''}>
-                <summary style="cursor:pointer;font-weight:600">Reforma tributária (IBS/CBS) — opcional</summary>
+                <summary style="cursor:pointer;font-weight:600">Reforma (IBS/CBS)</summary>
                 <div class="nf-grade">
                     <div class="form-group"><label for="np-op-cind">Código indicador do local da operação (cIndOp)</label><input type="text" id="np-op-cind" maxlength="6" inputmode="numeric" value="${esc(op.reforma.cIndOp)}"></div>
                     <div class="form-group" id="np-op-cmunfgibs-grupo" style="display:none"><label for="np-op-cmunfgibs">Município do fato gerador do IBS/CBS (cMunFGIBS)</label><input type="text" id="np-op-cmunfgibs" maxlength="7" inputmode="numeric" value="${esc(op.reforma.cMunFGIBS)}"><span class="info-tag" style="font-size:12px">Com o município informado, o endereço do destinatário não sai no XML.</span></div>

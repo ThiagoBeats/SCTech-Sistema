@@ -428,7 +428,7 @@ test('normalizar: reforma', () => {
     assert.deepStrictEqual(N.normalizar({}).reforma, vz);
     assert.deepStrictEqual(N.normalizar({ reforma: 5 }).reforma, vz);
     assert.deepStrictEqual(N.normalizar({ reforma: [] }).reforma, vz);
-    assert.deepStrictEqual(N.vazia ? N.vazia().reforma : N.padrao({}).reforma, vz);
+    assert.deepStrictEqual(N.padrao({}).reforma, vz);
     assert.deepStrictEqual(N.normalizar({ reforma: { cMunFGIBS: ' 3550308 ', cIndOp: 123456 } }).reforma, { cMunFGIBS: '3550308', cIndOp: '123456' });
     assert.deepStrictEqual(N.normalizar({ reforma: { cIndOp: 'ab 12' } }).reforma, { cMunFGIBS: '', cIndOp: 'ab 12' });
     assert.deepStrictEqual(N.normalizar({ reforma: { cMunFGIBS: {}, cIndOp: [] } }).reforma, vz);

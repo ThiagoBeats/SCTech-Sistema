@@ -258,7 +258,7 @@
             const I = II();
             const parte = r => { (r.erros || []).forEach(e => add('Produto fiscal "' + nome + '": ' + e.mensagem)); return r.xml; };
             const prod = I.prodXml(l, p, calc, crt);
-            // IBS/CBS so no Regime Normal; sem calculo (empresa sem aliquota valida) a falha ja esta nos erros da empresa
+            // IBS/CBS conforme FiscalEmpresaCore.geraIbsCbs (Regime Normal, ou Simples/excesso de sublimite com tpRegimeIBSCBS 1; nunca MEI); sem calculo (empresa sem aliquota valida) a falha ja esta nos erros da empresa
             let ibs = '';
             if (geraIbs) {
                 if (calc.ibscbs) ibs = parte(I.ibsCbsXml(calc.ibscbs));

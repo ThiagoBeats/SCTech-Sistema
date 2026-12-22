@@ -159,7 +159,7 @@
         const g = el('nfe-tp-regime-grupo'); if (g) g.style.display = rg === 'mei' && tp === '' ? 'none' : '';
         const al = el('nfe-trib-aliq'); if (al) al.style.display = FC.geraIbsCbs(rg, { trib: { tp_regime_ibscbs: tp } }) ? '' : 'none';
     }
-    // Configuracao tributaria: com "A empresa emite NF-e" ligada tudo e exigido (indPres; e, no Regime Normal, as aliquotas do IBS/CBS);
+    // Configuracao tributaria: com "A empresa emite NF-e" ligada tudo e exigido (indPres; e, quando FiscalEmpresaCore.geraIbsCbs (Regime Normal, ou Simples/excesso de sublimite com tpRegimeIBSCBS 1, nunca MEI), as aliquotas do IBS/CBS);
     // desligada, so o que foi preenchido e conferido (campo vazio nao reclama).
     function pendenciasTrib(n) {
         const p = FC.validarNfe(n, regimeAtual());

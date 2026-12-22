@@ -871,6 +871,7 @@ test('montar: valor da reforma sem IBS/CBS', () => {
     const r3 = m3c1(semAliq, { ibsItem: { [m3c1(semAliq).linhas[0].chave]: aj } });
     // as mensagens de aliquota da empresa vem do XML (validarNfe com o regime); aqui so nunca a do item
     assert.ok(!r3.bloqueios.some(m => /não gera IBS\/CBS/.test(m)));
+    assert.strictEqual(r3.linhas[0].calculo.ibscbs, null);
 });
 
 test('montar: Simples com a opção e produto sem CST', () => {

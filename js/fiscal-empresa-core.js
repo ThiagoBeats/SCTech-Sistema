@@ -189,7 +189,7 @@
             }
         }, inut.length ? { inutilizacoes: inut } : {}, cont ? { contingencia: cont } : {});
     }
-    // regime (opcional): com ele, exige a configuracao tributaria (indPres sempre; aliquotas do IBS/CBS no Regime Normal).
+    // regime (opcional): com ele, exige a configuracao tributaria (indPres sempre; aliquotas do IBS/CBS quando FiscalEmpresaCore.geraIbsCbs: Regime Normal, ou Simples/excesso de sublimite com tpRegimeIBSCBS 1, nunca MEI).
     function validarNfe(n, regime) {
         n = n && typeof n === 'object' ? n : {};
         const p = [];
