@@ -413,3 +413,62 @@ test('fix 3: registro de exportacao todo vazio e ignorado', () => {
     assert.deepStrictEqual(N.normalizarDetExport([{ nDraw: ' ', nRE: '', chNFe: '', qExport: '' }, {}, { nDraw: '1' }]),
         [{ nDraw: '1', nRE: '', chNFe: '', qExport: '' }]);
 });
+
+// ---------- reforma: cMunFGIBS e cIndOp (NF-e parte 3c2a) ----------
+const R = (reforma, extra) => N.normalizar(Object.assign({ indPres: '5', reforma }, extra));
+const MSG_PRES = 'Opera\u00e7\u00e3o: o munic\u00edpio do fato gerador do IBS/CBS (cMunFGIBS) s\u00f3 se informa com a presen\u00e7a "5 \u2014 Opera\u00e7\u00e3o presencial, fora do estabelecimento"; apague o munic\u00edpio ou mude a presen\u00e7a.';
+const MSG_7 = 'Opera\u00e7\u00e3o: o munic\u00edpio do fato gerador do IBS/CBS (cMunFGIBS) deve ter 7 d\u00edgitos.';
+const MSG_EXT = 'Opera\u00e7\u00e3o: o munic\u00edpio do fato gerador do IBS/CBS (cMunFGIBS) n\u00e3o vale para destinat\u00e1rio no exterior.';
+const MSG_INTER = 'Opera\u00e7\u00e3o: com o munic\u00edpio do fato gerador do IBS/CBS (cMunFGIBS) o endere\u00e7o do destinat\u00e1rio n\u00e3o sai no XML e a UF dele se perde; por isso s\u00f3 vale em opera\u00e7\u00e3o dentro do estado.';
+const MSG_6 = 'Opera\u00e7\u00e3o: o c\u00f3digo indicador do local da opera\u00e7\u00e3o (cIndOp) deve ter 6 d\u00edgitos.';
+
+test('normalizar: reforma', () => {
+    const vz = { cMunFGIBS: '', cIndOp: '' };
+    assert.deepStrictEqual(N.normalizar(undefined).reforma, vz);
+    assert.deepStrictEqual(N.normalizar({}).reforma, vz);
+    assert.deepStrictEqual(N.normalizar({ reforma: 5 }).reforma, vz);
+    assert.deepStrictEqual(N.normalizar({ reforma: [] }).reforma, vz);
+    assert.deepStrictEqual(N.vazia ? N.vazia().reforma : N.padrao({}).reforma, vz);
+    assert.deepStrictEqual(N.normalizar({ reforma: { cMunFGIBS: ' 3550308 ', cIndOp: 123456 } }).reforma, { cMunFGIBS: '3550308', cIndOp: '123456' });
+    assert.deepStrictEqual(N.normalizar({ reforma: { cIndOp: 'ab 12' } }).reforma, { cMunFGIBS: '', cIndOp: 'ab 12' });
+    assert.deepStrictEqual(N.normalizar({ reforma: { cMunFGIBS: {}, cIndOp: [] } }).reforma, vz);
+});
+
+test('validarReforma: cMunFGIBS', () => {
+    const v = (reforma, extra, c) => N.validarReforma(R(reforma, extra), Object.assign({ idDest: '1' }, c));
+    assert.deepStrictEqual(v({}, { indPres: '1' }), []);
+    assert.deepStrictEqual(v({ cMunFGIBS: '3550308' }), []);
+    assert.deepStrictEqual(v({ cMunFGIBS: '3550308' }, { indPres: '1' }), [MSG_PRES]);
+    ['355030', '35503088', '35503a8'].forEach(m => assert.deepStrictEqual(v({ cMunFGIBS: m }), [MSG_7]));
+    assert.deepStrictEqual(v({ cMunFGIBS: '9999999' }), ['Opera\u00e7\u00e3o: o munic\u00edpio 9999999 do fato gerador do IBS/CBS (cMunFGIBS) n\u00e3o existe na tabela oficial do IBGE.']);
+    assert.deepStrictEqual(v({ cMunFGIBS: '3550308' }, {}, { exterior: true }), [MSG_EXT]);
+    assert.deepStrictEqual(v({ cMunFGIBS: '3550308' }, {}, { idDest: '2' }), [MSG_INTER]);
+    assert.deepStrictEqual(v({ cMunFGIBS: '3550308' }, {}, { idDest: '' }), []);
+    assert.deepStrictEqual(v({ cMunFGIBS: '3550308' }, { indPres: '1' }, { idDest: '2' }), [MSG_PRES, MSG_INTER]);
+});
+
+test('validarReforma: cIndOp sem tabela', () => {
+    const v = c => N.validarReforma(R({ cIndOp: c }), { idDest: '1' });
+    ['', '123456', '000000'].forEach(c => assert.deepStrictEqual(v(c), []));
+    ['12345', '1234567', '12a456'].forEach(c => assert.deepStrictEqual(v(c), [MSG_6]));
+});
+
+test('validarReforma: cIndOp com tabela injetada', () => {
+    const tabelas = { cind_op: { itens: [
+        { codigo: '111111', descricao: 'Teste', inicio: '2027-01-01' },
+        { codigo: '222222', descricao: 'Velho', fim: '2026-06-30' },
+        { codigo: '333333', descricao: 'Vale' }] } };
+    const v = c => N.validarReforma(R({ cIndOp: c }), { idDest: '1', data: '2026-12-17', tabelas });
+    assert.deepStrictEqual(v('999999'), ['Opera\u00e7\u00e3o: o cIndOp 999999 n\u00e3o existe na tabela oficial.']);
+    assert.deepStrictEqual(v('111111'), ['Opera\u00e7\u00e3o: o cIndOp 111111 \u2014 Teste s\u00f3 vale a partir de 01/01/2027.']);
+    assert.deepStrictEqual(v('222222'), ['Opera\u00e7\u00e3o: o cIndOp 222222 \u2014 Velho deixou de valer em 30/06/2026.']);
+    assert.deepStrictEqual(v('333333'), []);
+});
+
+test('semEnderecoDest e validar sem mensagens novas', () => {
+    assert.strictEqual(N.semEnderecoDest(R({ cMunFGIBS: '3550308' })), true);
+    assert.strictEqual(N.semEnderecoDest(R({ cMunFGIBS: '3550308' }, { indPres: '1' })), false);
+    assert.strictEqual(N.semEnderecoDest(R({})), false);
+    const op = venda({ reforma: { cMunFGIBS: '123', cIndOp: 'x' } });
+    assert.deepStrictEqual(N.validar(op, ctx()), N.validar(venda(), ctx()));
+});
