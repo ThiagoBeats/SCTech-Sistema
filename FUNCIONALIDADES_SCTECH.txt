@@ -3283,7 +3283,7 @@ Pagamento completo e cobrança (parte 4a):
   - Tabelas fiscais novas: bandeiras do cartão (planilha oficial de 16/03/2021) e tipo de integração. O cartão "Ver tabelas fiscais"
     passa a listar 32 tabelas
   - Tentativa de envio: guarda pagamento e cobranca. Nota sem nada disso gera XML e DANFE idênticos aos de antes (teste de regressão)
-  - NÃO existe: transporte, frete, seguro e outras despesas (parte 4b); ligação automática do meio do Financeiro a uma forma de
+  - NÃO existe: ligação automática do meio do Financeiro a uma forma de
     pagamento; TEF; reabrir/corrigir uma nota não restaura o pagamento e a cobrança digitados, como os outros mapas; o bloco do DANFE
     fica na última folha e não antes dos totais, como no leiaute oficial
 
@@ -3316,6 +3316,25 @@ CNPJ alfanumérico em todo o sistema:
     com CNPJ com letras ainda são barrados pelos XSDs oficiais deste pacote (a validação local devolve "xml_invalido" e nada vai à
     SEFAZ) até baixarmos o pacote atualizado; a autorização da NF-e não é afetada. NFS-e Nacional com letras na DPS e na chave: não
     confirmado. Ver docs/superpowers/pendencias-gerais.md
+
+Transporte e despesas da NF-e (parte 4b):
+  - Janela "Emitir nota fiscal": bloco de transporte com modalidade do frete (0 a 4, 9 sem ocorrência de transporte), transportadora
+    (CPF ou CNPJ, inclusive CNPJ alfanumérico, nome, IE com UF, endereço e município), retenção de ICMS do transporte, veículo com
+    placa, UF e ANTT (RNTC), até 5 reboques, vagão ou balsa (exclusivo com veículo), volumes (quantidade, espécie, marca, numeração,
+    pesos líquido e bruto) e lacres. Máximos: 5 reboques, 5000 volumes e 5000 lacres por volume. Pesos com vírgula ou ponto, 3 casas
+  - Despesas: frete, seguro e outras despesas no cabeçalho, em reais. O sistema rateia o valor entre os itens (maior resto, em
+    centavos), o rateio fica visível em "Ver por item" e cada item pode ser editado à mão. Vão para vFrete/vSeg/vOutro de cada item e
+    para o total da nota. Os campos de despesas ficam escondidos em nota de devolução, complementar e de ajuste
+  - Validação com mensagem citando a rejeição oficial (542/543 documento da transportadora, 559 e 544 IE, 845, 868, 846/848, 535/536,
+    604/610, 288). O XML sai na ordem do XSD (transp completo). Há avisos (não bloqueiam) para despesas com modalidade 9 e reboque sem
+    veículo, e só aparecem quando a prévia não tem erros. A tentativa de envio guarda o frete
+  - DANFE: placa, UF e ANTT do veículo; vários volumes somados (quantidades e pesos); espécie, marca e numeração ficam em branco
+    quando diferem entre os volumes (sem regra oficial achada). DANFE de nota de terceiros também lê o transporte
+  - Nota sem transporte e sem despesas gera XML e DANFE idênticos aos de antes (teste de regressão)
+  - NÃO existe: cadastro de transportadoras; frete no pedido; restaurar transporte e rateio ao reabrir ou corrigir uma nota;
+    devolução de frete, seguro e outras despesas (a devolução não devolve nem avisa); nota complementar com frete; dígito
+    verificador da IE da transportadora por UF (só o formato); mudança nas bases de ICMS, IPI, ST, PIS/COFINS, DIFAL e IBS/CBS por
+    causa do frete (pergunta aberta ao contador). Ver docs/superpowers/pendencias-gerais.md
 
 Exterior na NF-e (parte 3b) — exportação e destinatário estrangeiro:
   - Cadastro de clientes: "País" (tabela oficial de países) e "Documento no exterior" (idEstrangeiro, de 5 a 20 caracteres), opcionais
