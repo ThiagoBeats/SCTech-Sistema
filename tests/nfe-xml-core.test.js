@@ -1889,3 +1889,68 @@ test('sem IS nenhuma tag nova', () => {
     // produto com IS cadastrado sem valores: so os codigos; sem o IS no produto, nada
     assert.ok(IS_TAGS.test(gerar(empIs()).r.xml));
 });
+// ---------- 3c4: composição do Simples (gTribSN) ----------
+const SN_V = { tribSN: { pIBSSN: '7,5', vIBSSN: '12,34', pCBSSN: '0,1234', vCBSSN: '5' } };
+const SN_TAGS = /gTribSN|vIBSSN|vCBSSN/;
+
+test('gTribSN: item com IBS e CBS', async () => {
+    const x = await okNovo(SN_V);
+    assert.ok(x.includes('</gCBS></gIBSCBS><gTribSN><gIBSSN><pIBSSN>7.5000</pIBSSN><vIBSSN>12.34</vIBSSN></gIBSSN><gCBSSN><pCBSSN>0.1234</pCBSSN><vCBSSN>5.00</vCBSSN></gCBSSN></gTribSN></IBSCBS>'), x);
+});
+
+test('gTribSN: só a CBS', async () => {
+    const x = await okNovo({ tribSN: { pCBSSN: '1', vCBSSN: '0' } });
+    assert.ok(x.includes('<gTribSN><gCBSSN><pCBSSN>1.0000</pCBSSN><vCBSSN>0.00</vCBSSN></gCBSSN></gTribSN>'), x);
+    assert.ok(!x.includes('gIBSSN'));
+});
+
+test('gTribSN: item 410 sem gIBSCBS', async () => {
+    const e = emp3c1('410', '410003');
+    const x = await okNovo({ tribSN: { pCBSSN: '1', vCBSSN: '2' } }, e);
+    assert.ok(!x.includes('<gIBSCBS>'));
+    assert.ok(/<cClassTrib>410003<\/cClassTrib>(<indDoacao>1<\/indDoacao>)?<gTribSN><gCBSSN>/.test(x), x);
+});
+
+test('gTribSN: antes do gEstornoCred', async () => {
+    const e = emp3c1('410', '410030');
+    const x = await okNovo({ estorno: { vIBS: '1', vCBS: '2' }, tribSN: { pCBSSN: '1', vCBSSN: '2' } }, e);
+    assert.ok(x.includes('</gTribSN><gEstornoCred>'), x);
+});
+
+test('IBSCBSTot: gTribSN soma dos itens', async () => {
+    const e = emp000();
+    const [k1, k2] = chavesDeLinha(e);
+    const g = gerar(e, { ibsItem: { [k1]: { tribSN: { pIBSSN: '1', vIBSSN: '1,10', pCBSSN: '2', vCBSSN: '2,20' } }, [k2]: { tribSN: { pCBSSN: '3', vCBSSN: '4' } } } });
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros) + JSON.stringify(g.montagem.bloqueios));
+    const p = partesDoXml(g.r.xml);
+    assert.ok(p.ibs.endsWith('</gCBS><gTribSN><vIBSSN>1.10</vIBSSN><vCBSSN>6.20</vCBSSN></gTribSN></IBSCBSTot>'), p.ibs);
+    assert.strictEqual(X.conferirTotais(p.dets, p.icms, p.ibs), '');
+    await noXsd(g.r.xml, g.r.chave);
+});
+
+test('conferirTotais: vCBSSN adulterado devolve vCBSSN', async () => {
+    const e = emp000();
+    const g = gerar(e, { ibsItem: paraTodas(e, SN_V) });
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros));
+    const p = partesDoXml(g.r.xml);
+    assert.strictEqual(X.conferirTotais(p.dets, p.icms, p.ibs), '');
+    assert.strictEqual(X.conferirTotais(p.dets, p.icms, p.ibs.replace(/<vCBSSN>[^<]*<\/vCBSSN>/, '<vCBSSN>99.00</vCBSSN>')), 'vCBSSN');
+    assert.strictEqual(X.conferirTotais(p.dets, p.icms, p.ibs.replace(/<vIBSSN>[^<]*<\/vIBSSN>/, '<vIBSSN>99.00</vIBSSN>')), 'vIBSSN');
+});
+
+test('Simples sem a opção com gTribSN', () => {
+    const e = empresa('simples', base({ cativ_sn: '01' }));
+    const g = gNovo(SN_V, e);
+    assert.strictEqual(g.r.ok, false);
+    assert.ok(g.montagem.bloqueios.includes(MSG_SEM_GERA_X(1)) || g.r.erros.includes(MSG_SEM_GERA_X(1)), JSON.stringify(g.montagem.bloqueios) + JSON.stringify(g.r.erros));
+    assert.ok(!g.r.xml);
+});
+
+test('sem gTribSN nenhuma tag nova', () => {
+    const g = gerar(emp000());
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros));
+    assert.ok(!SN_TAGS.test(g.r.xml));
+    const p = partesDoXml(g.r.xml);
+    assert.ok(p.ibs.endsWith('</gCBS></IBSCBSTot>'), p.ibs);
+});
+

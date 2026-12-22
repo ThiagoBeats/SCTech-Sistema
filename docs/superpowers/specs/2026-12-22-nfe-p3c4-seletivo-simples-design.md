@@ -89,6 +89,10 @@ percentual canônico, totais por escopo), `2026-12-22-nfe-p3c3-credito-debito-de
 - `Item <n>: Imposto Seletivo: <rótulo> deve ser um percentual de 0 a 999,9999, com até 3 inteiros e 4 decimais (vírgula ou ponto).` (`pIS` e `a alíquota por valor (adRemIS)`)
 - `Item <n>: Imposto Seletivo: a unidade (uTrib) deve ter de 1 a 6 caracteres, sem espaço no começo nem no fim.`
 - `Item <n>: Imposto Seletivo: a quantidade (qTrib) deve ser maior que zero, com até 11 inteiros e 4 casas decimais.`
+- `Item <n>: este item não gera o grupo IBSCBS do IBS/CBS; apague a composição do Simples Nacional (gTribSN).` (composição do Simples em item que não emite o `IBSCBS`)
+- `Item <n>: a composição do Simples Nacional (gTribSN): informe o percentual da CBS (pCBSSN).` e `... informe o valor da CBS (vCBSSN).`
+- `Item <n>: a composição do Simples Nacional (gTribSN): informe o percentual (pIBSSN) e o valor (vIBSSN) do IBS juntos, ou deixe os dois em branco.`
+- `Item <n>: a composição do Simples Nacional (gTribSN): <rótulo> deve ser um valor em reais, sem sinal, com até 13 inteiros e 2 casas decimais.` (`o valor do IBS (vIBSSN)`, `o valor da CBS (vCBSSN)`) e `... <rótulo> deve ser um percentual de 0 a 999,9999, com até 3 inteiros e 4 decimais (vírgula ou ponto).` (`o percentual do IBS (pIBSSN)`, `o percentual da CBS (pCBSSN)`)
 
 ## Emissão (ordem do XSD)
 

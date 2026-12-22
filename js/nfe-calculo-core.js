@@ -551,7 +551,7 @@
     const NI = () => (noNode ? require('./nota-ibs-item-core.js') : raiz.NotaIbsItemCore);
     const r4 = x => Math.round(x * 10000 + 1e-9) / 10000;
     const IBS_SOMAS = ['vBCIBSCBS', 'vIBSUF', 'vIBSMun', 'vIBS', 'vCBS', 'vDifUF', 'vDifMun', 'vDifCBS',
-        'vCredPresIBS', 'vCredPresCondSusIBS', 'vCredPresCBS', 'vCredPresCondSusCBS', 'vIBSEstCred', 'vCBSEstCred', 'vDevTribUF', 'vDevTribMun', 'vDevTribCBS'];
+        'vCredPresIBS', 'vCredPresCondSusIBS', 'vCredPresCBS', 'vCredPresCondSusCBS', 'vIBSEstCred', 'vCBSEstCred', 'vDevTribUF', 'vDevTribMun', 'vDevTribCBS', 'vIBSSN', 'vCBSSN'];
     const zeroIbs = () => { const s = {}; IBS_SOMAS.forEach(k => { s[k] = 0; }); return s; };
     // texto fixo do leiaute para xDecPag: o valor do enum do no na arvore do IBSCBS
     function textoDecPag() {
@@ -658,7 +658,7 @@
             const cc = 'cClassTrib ' + b.cclasstrib, cs = 'CST ' + b.cst;
             // 3c2b: gDevTrib, gRedBC, indTransicao408 e gALCZFMCBS so valem no ramo gIBSCBS (sem transferencia nem ajuste)
             const gera = !!r.grupo && !pede.includes('transf') && !pede.includes('ajuste');
-            const msgs = NI().validar(E.ibsItem, { item: E.item, pede, data: E.data, geraGIBSCBS: gera, fonte: { estorno: cc, transf: cs, ajuste: cs, zfm: cs, cstClass: cs + ', ' + cc } });
+            const msgs = NI().validar(E.ibsItem, { item: E.item, pede, data: E.data, geraGIBSCBS: gera, temIbsCbs: true, fonte: { estorno: cc, transf: cs, ajuste: cs, zfm: cs, cstClass: cs + ', ' + cc } });
             if (msgs.length) { msgs.forEach(m => erros.push({ codigo: 'ibs_item', campo: 'ibs_item', mensagem: m })); return r; }
             const v = NI().paraCalculo(E.ibsItem, pede);
             // 3c2b: so o que foi digitado; nada e calculado (vBC, vIBS e vCBS nao mudam)
@@ -671,6 +671,7 @@
             if (v.redBC) r.redBC = v.redBC;
             if (v.zfmCBS) r.zfmCBS = v.zfmCBS;
             if (v.transicao) r.transicao408 = true;
+            if (v.tribSN) { r.tribSN = v.tribSN; r.somas.vCBSSN += v.tribSN.cbs.v; if (v.tribSN.ibs) r.somas.vIBSSN += v.tribSN.ibs.v; }
             if (pede.length) {
                 if (v.estorno) { r.estorno = v.estorno; r.somas.vIBSEstCred = v.estorno.vIBS; r.somas.vCBSEstCred = v.estorno.vCBS; }
                 if (v.transf) r.transf = v.transf;
@@ -808,7 +809,7 @@
         const monoGrupos = { mono: false, reten: false, ret: false };
         const n = x => (finito(Number(x)) ? Number(x) : 0);
         const I = zeroIbs();
-        let temEstorno = false;
+        let temEstorno = false, temTribSN = false;
         (Array.isArray(linhas) ? linhas : []).forEach(l => {
             T.vIPIDevol += n(l.vIPIDevol);
             T.vProd += n(l.valor); T.vDesc += n(l.desconto); T.vFrete += n(l.frete); T.vSeg += n(l.seguro); T.vOutro += n(l.outros);
@@ -816,6 +817,7 @@
             SOMAS.forEach(k => { S[k] += n(c.somas && c.somas[k]); });
             if (c.ibscbs && c.ibscbs.somas) IBS_SOMAS.forEach(k => { I[k] += n(c.ibscbs.somas[k]); });
             if (c.ibscbs && c.ibscbs.estorno) temEstorno = true;
+            if (c.ibscbs && c.ibscbs.tribSN) temTribSN = true;
             if (c.ufdest) temUFDest = true;
             const iv = c.icms && c.icms.valores ? c.icms.valores : {};
             Object.keys(MONO).forEach(g => { if (MONO[g].some(k => iv[k] !== undefined)) monoGrupos[g] = true; });
@@ -826,7 +828,7 @@
         ['qBCMono', 'qBCMonoReten', 'qBCMonoRet'].forEach(k => { out[k] = r4(S[k]); });
         out.vNF = out.vProd - out.vDesc - S.vICMSDesonDeduz + out.vST + out.vFCPST + out.vFrete + out.vSeg + out.vOutro + out.vII
             + out.vIPI + out.vIPIDevol + S.vPISSTsoma + S.vCOFINSSTsoma;
-        out.ibscbs = Object.assign(I, { temEstorno });
+        out.ibscbs = Object.assign(I, { temEstorno, temTribSN });
         out.temUFDest = temUFDest;
         out.temMono = monoGrupos.mono || monoGrupos.reten || monoGrupos.ret;
         out.monoGrupos = monoGrupos;

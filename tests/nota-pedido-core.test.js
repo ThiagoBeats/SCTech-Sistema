@@ -792,7 +792,8 @@ test('montar: ibsItem por chave vai para a linha', () => {
     assert.deepStrictEqual(r.linhas[0].ibsItem, { estorno: { vIBS: '', vCBS: '', dPerda: '' }, transf: { competApur: '', vIBS: '', vCBS: '' },
         ajuste: { competApur: '2026-12', vIBS: '1,50', vCBS: '2' }, zfm: { competApur: '', vCredPres: '' },
         devUF: { pDevTrib: '', vDevTrib: '' }, devMun: { pDevTrib: '', vDevTrib: '' }, devCBS: { pDevTrib: '', vDevTrib: '' }, redBC: { vRedBCIBS: '', vRedBCCBS: '' },
-        zfmCBS: { tpALCZFMCBS: '', nProcSuframa: '', pAliqEfetRegCBS: '', vTribRegCBS: '' }, bemUsado: { indBemMovelUsado: '' }, transicao: { indTransicao408: '' } });
+        zfmCBS: { tpALCZFMCBS: '', nProcSuframa: '', pAliqEfetRegCBS: '', vTribRegCBS: '' }, bemUsado: { indBemMovelUsado: '' }, transicao: { indTransicao408: '' },
+        tribSN: { pIBSSN: '', vIBSSN: '', pCBSSN: '', vCBSSN: '' } });
     assert.deepStrictEqual([r.linhas[0].calculo.ibscbs.ajuste.vIBS, r.linhas[0].calculo.ibscbs.ajuste.vCBS], [150, 200]);
 });
 
@@ -1003,3 +1004,14 @@ test('montar: erro do IS com o número do item', () => {
     const v = N.montar({ pedido: ped2, empresa: empAv, destinatario: DEST, isItem: { [k1]: { vBCIS: '5' } } });
     assert.ok(v.erros.includes(msg.replace('Item 2', 'Item 1')), v.erros.join('|'));
 });
+// ---------- 3c4: gTribSN em empresa sem IBS/CBS ----------
+test('montar: gTribSN em empresa sem IBS/CBS', () => {
+    const it = () => prod3c1('000', '000001', { icms_cod: '102', icms_aliq: '' });
+    const sem = empSn('simples', it(), TRIB_3C1);
+    const ch = m3c1(sem).linhas.map(l => l.chave);
+    const r = m3c1(sem, { ibsItem: { [ch[0]]: { tribSN: { pCBSSN: '1', vCBSSN: '2' } } } });
+    assert.deepStrictEqual(r.bloqueios.filter(m => /não gera IBS\/CBS/.test(m)), [MSG_SEM_GERA(1)]);
+    const so = m3c1(sem, { ibsItem: { [ch[0]]: { bemUsado: { indBemMovelUsado: '2' } } } });
+    assert.ok(!so.bloqueios.some(m => /não gera IBS\/CBS/.test(m)), so.bloqueios.join('|'));
+});
+

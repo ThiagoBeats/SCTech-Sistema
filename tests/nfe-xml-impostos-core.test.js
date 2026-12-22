@@ -503,3 +503,29 @@ test('isTotXml', () => {
     assert.strictEqual(I.isTotXml(1734), '<ISTot><vIS>17.34</vIS></ISTot>');
     assert.strictEqual(I.isTotXml(0), '<ISTot><vIS>0.00</vIS></ISTot>');
 });
+// ---------- 3c4: composição do Simples (gTribSN) ----------
+test('ibsCbsXml: gTribSN depois do gIBSCBS e antes do gEstornoCred', () => {
+    const SN = { tribSN: { pIBSSN: '7,5', vIBSSN: '12,34', pCBSSN: '0,1234', vCBSSN: '5' } };
+    const x = ibsXml3c1({ cst: '000', cclasstrib: '000001' }, SN);
+    assert.ok(x.includes('</gCBS></gIBSCBS><gTribSN><gIBSSN><pIBSSN>7.5000</pIBSSN><vIBSSN>12.34</vIBSSN></gIBSSN><gCBSSN><pCBSSN>0.1234</pCBSSN><vCBSSN>5.00</vCBSSN></gCBSSN></gTribSN></IBSCBS>'), x);
+    const so = ibsXml3c1({ cst: '000', cclasstrib: '000001' }, { tribSN: { pCBSSN: '1', vCBSSN: '0' } });
+    assert.ok(so.includes('</gIBSCBS><gTribSN><gCBSSN><pCBSSN>1.0000</pCBSSN><vCBSSN>0.00</vCBSSN></gCBSSN></gTribSN></IBSCBS>'), so);
+    assert.ok(!so.includes('gIBSSN'));
+    const dez = ibsXml3c1({ cst: '410', cclasstrib: '410003' }, { tribSN: { pCBSSN: '1', vCBSSN: '2' } });
+    assert.ok(dez.startsWith('<IBSCBS><CST>410</CST><cClassTrib>410003</cClassTrib>') && dez.endsWith('<gTribSN><gCBSSN><pCBSSN>1.0000</pCBSSN><vCBSSN>2.00</vCBSSN></gCBSSN></gTribSN></IBSCBS>') && !dez.includes('gIBSCBS'), dez);
+    const est = ibsXml3c1({ cst: '410', cclasstrib: '410030' }, { estorno: { vIBS: '1', vCBS: '2' }, tribSN: { pCBSSN: '1', vCBSSN: '2' } });
+    assert.ok(/<\/gTribSN><gEstornoCred>/.test(est), est);
+});
+
+test('ibsCbsTotXml: gTribSN último filho, só com temTribSN', () => {
+    const tot = { vBCIBSCBS: 0, vIBSSN: 1000, vCBSSN: 500 };
+    const com = I.ibsCbsTotXml(Object.assign({ temTribSN: true }, tot)).xml;
+    assert.ok(com.endsWith('</gCBS><gTribSN><vIBSSN>10.00</vIBSSN><vCBSSN>5.00</vCBSSN></gTribSN></IBSCBSTot>'), com);
+    const zero = I.ibsCbsTotXml({ temTribSN: true }).xml;
+    assert.ok(zero.includes('<gTribSN><vIBSSN>0.00</vIBSSN><vCBSSN>0.00</vCBSSN></gTribSN>'), zero);
+    assert.ok(!I.ibsCbsTotXml(tot).xml.includes('gTribSN'));
+    assert.ok(!I.ibsCbsTotXml({}).xml.includes('gTribSN'));
+    const ambos = I.ibsCbsTotXml(Object.assign({ temTribSN: true, temEstorno: true }, tot)).xml;
+    assert.ok(ambos.indexOf('<gEstornoCred>') < ambos.indexOf('<gTribSN>'), ambos);
+});
+

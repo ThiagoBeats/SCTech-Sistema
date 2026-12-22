@@ -102,7 +102,7 @@
         ['vICMSMono', 'ICMS', 'vICMSMono'], ['vICMSMonoReten', 'ICMS', 'vICMSMonoReten'], ['vICMSMonoRet', 'ICMS', 'vICMSMonoRet']];
     // qBCMono, qBCMonoReten e qBCMonoRet ficam fora da guarda: no det sao TDec_1104v (4 casas) e no total TDec_1302 (2 casas), entao nao ha soma exata a comparar.
     // IBSCBSTot x det: [tag do total, tags do det somadas], escopo <IBSCBS> do det e <IBSCBSTot> do total (a soma pega todas as ocorrencias)
-    const CONFERE_IBS = ['vBCIBSCBS', 'vIBSUF', 'vIBSMun', 'vIBS', 'vCBS', 'vDif', 'vCredPres', 'vCredPresCondSus', 'vIBSEstCred', 'vCBSEstCred'];
+    const CONFERE_IBS = ['vBCIBSCBS', 'vIBSUF', 'vIBSMun', 'vIBS', 'vCBS', 'vDif', 'vCredPres', 'vCredPresCondSus', 'vIBSEstCred', 'vCBSEstCred', 'vIBSSN', 'vCBSSN'];
     // gTransfCred e gAjusteCompet tem <vIBS> e <vCBS> proprios, que o XSD nao leva a nenhum total: saem do <IBSCBS> antes da soma
     const SEM_TRANSF_AJUSTE = x => x.replace(/<gTransfCred>.*?<\/gTransfCred>/g, '').replace(/<gAjusteCompet>.*?<\/gAjusteCompet>/g, '');
     const DET_IBS = { vBCIBSCBS: 'vBC' };
