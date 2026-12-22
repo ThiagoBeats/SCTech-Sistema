@@ -1373,3 +1373,96 @@ test('reforma por item: contingência', async () => {
     assert.ok(g.r.xml.includes('<gEstornoCred>'));
     await noXsd(g.r.xml, g.r.chave);
 });
+
+// ---------- 3c2a Task 2: tpRegimeIBSCBS no emit e IBS/CBS no Simples com a opcao ----------
+const tribTp = tp => Object.assign({}, TRIB, { tp_regime_ibscbs: tp });
+const comTp = (emp, tp) => Object.assign({}, emp, { nfe: Object.assign({}, emp.nfe, { trib: tribTp(tp) }) });
+const sn1 = (item, extra) => comTp(empresa('simples', item || base(), extra), '1');
+const snBase = extra => base(Object.assign({ ibscbs_cst: '000', cclasstrib: '000001', ibscbs: { cst: '000', cclasstrib: '000001' } }, extra));
+
+test('emit: tpRegimeIBSCBS logo depois do CRT', async () => {
+    for (const tp of ['2', '3', '4']) {
+        const { r } = gerar(comTp(empresa('normal', normal3c1()), tp));
+        assert.strictEqual(r.ok, true, tp + ': ' + JSON.stringify(r.erros));
+        assert.ok(r.xml.includes('<CRT>3</CRT><tpRegimeIBSCBS>' + tp + '</tpRegimeIBSCBS></emit>'), tp);
+        await noXsd(r.xml, r.chave);
+    }
+});
+
+test('emit: sem tpRegimeIBSCBS a tag não sai', async () => {
+    for (const emp of [empresa('normal', normal3c1()), empresa('simples', base())]) {
+        const { r } = gerar(emp);
+        assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
+        assert.ok(!/tpRegimeIBSCBS/.test(r.xml));
+        await noXsd(r.xml, r.chave);
+    }
+});
+
+test('Simples com a opção: itens e total', async () => {
+    const { r } = gerar(sn1(snBase()));
+    assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
+    assert.ok(r.xml.includes('<CRT>1</CRT><tpRegimeIBSCBS>1</tpRegimeIBSCBS></emit>'));
+    assert.strictEqual((r.xml.match(/<IBSCBS>/g) || []).length, 2);
+    assert.strictEqual((r.xml.match(/<IBSCBSTot>/g) || []).length, 1);
+    const p = partesDoXml(r.xml);
+    assert.strictEqual(X.conferirTotais(p.dets, p.icms, p.ibs), '');
+    await noXsd(r.xml, r.chave);
+});
+
+test('Simples com a opção: DIFAL e contingência', async () => {
+    const i = snBase(); Object.assign(i.icms, { p_icms_uf_dest: '17', p_icms_inter: '12', difal_base: 'unica' });
+    const emp = sn1(i);
+    const SCd = Object.assign({}, DEST, { uf: 'SC', ibge: '4205407', cep: '88010-000', cidade: 'Florianopolis' });
+    const op = Object.assign({ finNFe: '1', tpNF: '1', natOp: 'Venda a consumidor', indFinal: '1', indPres: '1', indIEDest: '9' });
+    const g = gerar(emp, { destinatario: SCd, operacao: op });
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros));
+    assert.match(g.r.xml, /<ICMSUFDest>/);
+    assert.match(g.r.xml, /<IBSCBS>/);
+    await noXsd(g.r.xml, g.r.chave);
+    const c = gerar(sn1(snBase()), { contingencia: { tpEmis: 6, dhCont: DH, xJust: 'SEFAZ do estado fora do ar desde as 09h' } }).r;
+    assert.strictEqual(c.ok, true, JSON.stringify(c.erros));
+    assert.match(c.xml, /<IBSCBSTot>/);
+    await noXsd(c.xml, c.chave);
+});
+
+test('Simples com a opção: produto 811 usa os valores por item', async () => {
+    const emp = sn1(prod3c1('811', '811001', { icms_cod: '102', icms_aliq: '' }));
+    const g = gerar(emp, { ibsItem: paraTodas(emp, { ajuste: VALORES_3C1.ajuste }) });
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros));
+    assert.ok(g.r.xml.includes('<gAjusteCompet>'));
+    assert.ok(g.r.xml.includes('<competApur>2025-01</competApur>'));
+    assert.deepStrictEqual(todos(g.r.xml, 'vIBS').slice(0, 1).length, 1);
+    await noXsd(g.r.xml, g.r.chave);
+});
+
+test('Simples sem a opção continua sem IBS/CBS', async () => {
+    const { r } = gerar(empresa('simples', snBase()));
+    assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
+    assert.ok(!/<IBSCBS>/.test(r.xml) && !/<IBSCBSTot>/.test(r.xml));
+    await noXsd(r.xml, r.chave);
+});
+
+test('tpRegimeIBSCBS incompatível não gera XML', () => {
+    const n = gerar(comTp(empresa('normal', normal3c1()), '1')).r;
+    assert.strictEqual(n.ok, false);
+    assert.ok(n.erros.includes('Configuração tributária: o tpRegimeIBSCBS 1 é de contribuinte do Simples Nacional (CRT 1 ou 2), mas a empresa é Regime Normal (Lucro Presumido ou Real) (CRT 3); corrija em Configuração Fiscal.'), JSON.stringify(n.erros));
+    const m = gerar(comTp(empresa('mei', base()), '1')).r;
+    assert.strictEqual(m.ok, false);
+    assert.ok(m.erros.includes('Configuração tributária: o tpRegimeIBSCBS não vale para o MEI (CRT 4); deixe em branco em Configuração Fiscal.'), JSON.stringify(m.erros));
+});
+
+test('Simples com a opção sem alíquota da empresa', () => {
+    const emp = sn1(snBase());
+    emp.nfe.trib = { ind_pres: '1', tp_regime_ibscbs: '1' };
+    const { r } = gerar(emp);
+    assert.strictEqual(r.ok, false);
+    ['CBS', 'IBS estadual', 'IBS municipal'].forEach(nome =>
+        assert.ok(r.erros.some(m => m.includes('informe a alíquota do ' + nome + ' em %')), nome + ': ' + JSON.stringify(r.erros)));
+});
+
+test('Simples com a opção: item sem CST bloqueia', () => {
+    const emp = sn1(base({ ibscbs_cst: '', cclasstrib: '', ibscbs: { cst: '', cclasstrib: '' } }));
+    const { r } = gerar(emp);
+    assert.strictEqual(r.ok, false);
+    assert.ok(r.erros.includes('Produto fiscal "Cortina": IBS/CBS: informe o CST e o cClassTrib do IBS/CBS no produto (a empresa optou pelo regime regular do IBS/CBS no Simples Nacional, tpRegimeIBSCBS 1).'), JSON.stringify(r.erros));
+});

@@ -252,7 +252,8 @@
         const opCalc = COD_UF.includes(ufEmp) && ufValida ? operacao : Object.assign({}, operacao, { idDest: '1' });
         // IBS/CBS (so Regime Normal): aliquotas da empresa e data da nota. Aliquota invalida da empresa ja e avisada pela validacao da NF-e (xml-core).
         const nfeEmp = FE.normalizarNfe(emp.nfe);
-        const aliqIbs = t(regime) === 'normal' && !FE.validarNfe(nfeEmp, regime).some(m => /alíquota/.test(m))
+        const geraIbs = FE.geraIbsCbs(regime, nfeEmp);
+        const aliqIbs = geraIbs && !FE.validarNfe(nfeEmp, regime).some(m => /alíquota/.test(m))
             ? { p_ibs_uf: nfeEmp.trib.p_ibs_uf, p_ibs_mun: nfeEmp.trib.p_ibs_mun, p_cbs: nfeEmp.trib.p_cbs } : undefined;
         const dataNota = /^\d{4}-\d{2}-\d{2}$/.test(t(arg.data)) ? t(arg.data) : hojeLocal();
         const opNota = arg.operacao && typeof arg.operacao === 'object' ? NO().normalizar(arg.operacao) : null;
@@ -267,6 +268,7 @@
             const nomeAmb = amb ? (t(amb.amb) || 'ambiente ' + (l.ambienteIdx + 1)) : '';
             let calculo = null;
             const ibsItem = NI().normalizar(Object.prototype.hasOwnProperty.call(ibsItens, l.chave) ? ibsItens[l.chave] : undefined);
+            if (produto && !geraIbs && !NI().vazio(ibsItem)) add('Item ' + (l.nItem || i + 1) + ': esta empresa não gera IBS/CBS na NF-e com este regime e este tpRegimeIBSCBS; apague os valores da reforma deste item.');
             if (!produto) {
                 if (amb && amb.produto_tipo === 'persiana') {
                     const modelo = t(amb.persiana && amb.persiana.modelo);

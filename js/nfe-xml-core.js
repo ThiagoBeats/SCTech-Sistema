@@ -153,6 +153,7 @@
         const regime = dados.regime;
         const crt = FE.crtDoRegime(regime);
         const nfe = FE.normalizarNfe(emp.nfe);
+        const geraIbs = FE.geraIbsCbs(regime, nfe);
         const trib = nfe.trib;
         const erros = [];
         const add = x => { if (!erros.includes(x)) erros.push(x); };
@@ -258,7 +259,7 @@
             const prod = I.prodXml(l, p, calc, crt);
             // IBS/CBS so no Regime Normal; sem calculo (empresa sem aliquota valida) a falha ja esta nos erros da empresa
             let ibs = '';
-            if (crt === 3) {
+            if (geraIbs) {
                 if (calc.ibscbs) ibs = parte(I.ibsCbsXml(calc.ibscbs));
                 else if (!aliqEmpresaInvalida) add('Item ' + nIt + ': a nota do pedido veio sem o cálculo do IBS/CBS.');
             }
@@ -284,7 +285,7 @@
         const vNF = tt.vNF;
         const icmsTot = II().icmsTotXml(tt);
         icmsTot.erros.forEach(e => add(e.mensagem));
-        const ibsTot = crt === 3 ? II().ibsCbsTotXml(tt.ibscbs) : null;
+        const ibsTot = geraIbs ? II().ibsCbsTotXml(tt.ibscbs) : null;
         { const falha = conferirTotais(itens, icmsTot.xml, ibsTot ? ibsTot.xml : undefined); if (falha) add('Erro interno: total da nota não confere com os itens (' + falha + ').'); }
         if (erros.length) return { ok: false, erros };
         const cUF = ibge.slice(0, 2);
@@ -308,7 +309,7 @@
 
         const emit = tag('emit', el('CNPJ', cnpj), el('xNome', txt(dados.razao_social).slice(0, 60).trim()),
             dados.nome_fantasia ? el('xFant', txt(dados.nome_fantasia).slice(0, 60).trim()) : '',
-            endereco('enderEmit', dados, ibge, ufEmp, dados.cep), el('IE', FE.normalizarDados(dados).inscricao_estadual), el('CRT', String(crt)));
+            endereco('enderEmit', dados, ibge, ufEmp, dados.cep), el('IE', FE.normalizarDados(dados).inscricao_estadual), el('CRT', String(crt)), nfe.trib.tp_regime_ibscbs !== '' ? el('tpRegimeIBSCBS', nfe.trib.tp_regime_ibscbs) : '');
 
         const indIE = op.indIEDest;
         const paisEx = exterior ? (() => { const c = opEx.exterior.cPais, it = tabela('paises').itens.find(i => i.codigo === c); return { cPais: c, xPais: it ? it.descricao : '' }; })() : null;

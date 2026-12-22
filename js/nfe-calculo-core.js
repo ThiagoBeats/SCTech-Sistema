@@ -567,6 +567,11 @@
         const b = PF().normalizarItem(produto).ibscbs;
         const erros = [];
         const r = { cst: b.cst, cclasstrib: b.cclasstrib, grupo: null, somas: zeroIbs(), erros };
+        // Simples com a opcao pelo regime regular do IBS/CBS (regime diferente de 'normal'): sem CST ou cClassTrib no produto nao ha o que calcular
+        if (t(E.regime) && t(E.regime) !== 'normal' && (b.cst === '' || b.cclasstrib === '')) {
+            erros.push({ codigo: 'campo_obrigatorio', campo: 'ibscbs.cst', mensagem: 'IBS/CBS: informe o CST e o cClassTrib do IBS/CBS no produto (a empresa optou pelo regime regular do IBS/CBS no Simples Nacional, tpRegimeIBSCBS 1).' });
+            return r;
+        }
         // o produto e a fonte das regras: as mesmas mensagens da validacao do produto fiscal
         PF().pendenciasDetalhe(produto, null, 'normal', E.data ? { data: E.data } : undefined)
             .filter(x => /^ibscbs/.test(x.campo)).forEach(x => erros.push(x));
@@ -756,7 +761,7 @@
         }
 
         // IBS/CBS
-        if (E.aliqIbs) { r.ibscbs = calcularIbsCbs({ linha, produto, aliq: E.aliqIbs, data: E.data, ibsItem: E.ibsItem, item: E.item }); erros.push(...r.ibscbs.erros); }
+        if (E.aliqIbs) { r.ibscbs = calcularIbsCbs({ linha, produto, regime: E.regime, aliq: E.aliqIbs, data: E.data, ibsItem: E.ibsItem, item: E.item }); erros.push(...r.ibscbs.erros); }
 
         // somas: so de partes calculadas sem erro
         const soma = (k, v) => { if (finito(v)) somas[k] += v; };

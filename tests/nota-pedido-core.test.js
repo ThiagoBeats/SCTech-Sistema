@@ -832,3 +832,48 @@ test('montar: Simples não exige valores da reforma', () => {
     const r = m3c1(emp3c1('simples', prod3c1('811', '811001', { icms_cod: '102', icms_aliq: '' })));
     assert.ok(!r.bloqueios.some(m => /gAjusteCompet|gEstornoCred|gTransfCred|gCredPres/.test(m)));
 });
+
+// ---------- 3c2a Task 2: IBS/CBS no Simples com a opcao pelo regime regular ----------
+const trib1 = Object.assign({}, TRIB_3C1, { tp_regime_ibscbs: '1' });
+const empSn = (regime, item, trib) => Object.assign(emp3c1(regime, item), { nfe: { natureza_operacao: 'Venda', emite: true, trib } });
+const MSG_SEM_GERA = n => 'Item ' + n + ': esta empresa não gera IBS/CBS na NF-e com este regime e este tpRegimeIBSCBS; apague os valores da reforma deste item.';
+
+test('montar: Simples com a opção calcula o IBS/CBS', () => {
+    const sn = m3c1(empSn('simples', prod3c1('000', '000001', { icms_cod: '102', icms_aliq: '' }), trib1));
+    const nm = m3c1(emp3c1('normal', prod3c1('000', '000001')));
+    assert.deepStrictEqual(sn.bloqueios, []);
+    assert.ok(sn.linhas[0].calculo.ibscbs.grupo);
+    assert.ok(sn.totais.ibs > 0);
+    assert.strictEqual(sn.linhas[0].calculo.ibscbs.somas.vIBS, nm.linhas[0].calculo.ibscbs.somas.vIBS);
+});
+
+test('montar: Simples sem a opção não calcula', () => {
+    const r = m3c1(emp3c1('simples', prod3c1('000', '000001', { icms_cod: '102', icms_aliq: '' })));
+    assert.strictEqual(r.linhas[0].calculo.ibscbs, null);
+    assert.deepStrictEqual(r.bloqueios, []);
+});
+
+test('montar: valor da reforma sem IBS/CBS', () => {
+    const aj = { ajuste: { competApur: '2026-12', vIBS: '1,50', vCBS: '2' } };
+    const it = () => prod3c1('811', '811001', { icms_cod: '102', icms_aliq: '' });
+    const sem = empSn('simples', it(), TRIB_3C1);
+    const ch = m3c1(sem).linhas.map(l => l.chave);
+    const r = m3c1(sem, { ibsItem: { [ch[0]]: aj } });
+    assert.deepStrictEqual(r.bloqueios.filter(m => /não gera IBS\/CBS/.test(m)), [MSG_SEM_GERA(1)]);
+    // com a opcao e produto 811 valido: nenhuma
+    const com = empSn('simples', it(), trib1);
+    const ch2 = m3c1(com).linhas.map(l => l.chave);
+    const r2 = m3c1(com, { ibsItem: { [ch2[0]]: aj, [ch2[1]]: aj } });
+    assert.ok(!r2.bloqueios.some(m => /não gera IBS\/CBS/.test(m)), r2.bloqueios.join('|'));
+    assert.deepStrictEqual(r2.bloqueios, []);
+    // Regime Normal sem aliquota valida: so as mensagens de aliquota
+    const semAliq = Object.assign(emp3c1('normal', prod3c1('811', '811001')), { nfe: { natureza_operacao: 'Venda', emite: true, trib: { ind_pres: '1' } } });
+    const r3 = m3c1(semAliq, { ibsItem: { [m3c1(semAliq).linhas[0].chave]: aj } });
+    // as mensagens de aliquota da empresa vem do XML (validarNfe com o regime); aqui so nunca a do item
+    assert.ok(!r3.bloqueios.some(m => /não gera IBS\/CBS/.test(m)));
+});
+
+test('montar: Simples com a opção e produto sem CST', () => {
+    const r = m3c1(empSn('simples', prod3c1('', '', { icms_cod: '102', icms_aliq: '', ibscbs: { cst: '', cclasstrib: '' } }), trib1));
+    assert.ok(r.bloqueios.includes('Produto fiscal "Cortina": IBS/CBS: informe o CST e o cClassTrib do IBS/CBS no produto (a empresa optou pelo regime regular do IBS/CBS no Simples Nacional, tpRegimeIBSCBS 1).'), r.bloqueios.join('|'));
+});
