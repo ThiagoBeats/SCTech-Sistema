@@ -3175,10 +3175,32 @@ Reforma tributária por item na NF-e (parte 3c1) — grupos de estorno, transfer
     campo de total para eles nem para o crédito da ZFM)
   - Tentativa de envio: grava ibs_item (os valores digitados por linha, só das linhas com algum campo), como o detExport. Sem esses
     grupos o XML é idêntico ao de antes (teste de regressão)
-  - NÃO existe: monofasia/CST 620 (precisa do grupo comb) e o gMono do total (IBSCBSTot/gMono); as partes 3c2 (tpRegimeIBSCBS,
-    cMunFGIBS, cIndOp, compra governamental, gALCZFMCBS, gDevTrib, gRedBC, indBemMovelUsado, indTransicao408, IBS/CBS no Simples/MEI),
+  - NÃO existe: monofasia/CST 620 (precisa do grupo comb) e o gMono do total (IBSCBSTot/gMono); a parte 3c2a (tpRegimeIBSCBS, cMunFGIBS, cIndOp e IBS/CBS no Simples com a opção; ver
+    abaixo), a parte 3c2b (compra governamental, gALCZFMCBS, gDevTrib, gRedBC, indBemMovelUsado, indTransicao408),
     3c3 (finNFe 5 e 6, tpNFCredito/tpNFDebito, DFeReferenciado, gPagAntecipado) e 3c4 (IS, gTribSN, vNFTot, ISUFEmit,
     gIdentificacaoAdicional, gContranotaPR, vItem, DANFE com IBS/CBS e o resto); cálculo de qualquer um dos valores
+
+Reforma tributária na empresa e na operação da NF-e (parte 3c2a):
+  - Configuração Fiscal da empresa (empresa.html): campo "Tipo de regime do IBS/CBS" (tpRegimeIBSCBS), com "Não informar" e as
+    4 opções oficiais do leiaute (rótulos lidos do XSD). Quem escolhe é o contador; vazio = a tag não sai. Sem valor padrão
+  - O valor é conferido contra o regime da empresa (CRT), só pelo que o XSD diz: 1 vale para Simples Nacional (CRT 1 ou 2); 2, 3 e 4
+    valem para o Regime Normal (CRT 3). Valor incompatível, ou qualquer valor no MEI, dá a mensagem exata e nunca é apagado sozinho
+    (o campo continua visível no MEI se tiver valor, para ter saída)
+  - IBS/CBS por item e total: saem no Regime Normal (como antes) e também no Simples Nacional quando a empresa escolheu o valor 1
+    (opção pelo regime regular). Uma única regra (geraIbsCbs) decide isso na validação, na nota, no XML e nas duas telas. As alíquotas
+    do IBS/CBS na empresa só aparecem quando essa regra é verdadeira. No Simples com a opção, produto sem CST ou cClassTrib do IBS/CBS
+    bloqueia a nota com mensagem própria. Valor da reforma digitado num item de empresa que não gera IBS/CBS agora dá erro
+  - Produto fiscal: o aviso "no Simples e no MEI o IBS/CBS ainda não sai" só aparece quando a empresa realmente não gera IBS/CBS
+  - XML: <tpRegimeIBSCBS> logo depois do <CRT>, só quando preenchido e válido
+  - Nota, bloco "Operação", área recolhida "Reforma (IBS/CBS)": município do fato gerador (cMunFGIBS, 7 dígitos, na tabela do IBGE;
+    o campo só aparece com presença 5 ou quando já tem valor) e indicador do local da operação (cIndOp, 6 dígitos). Os dois são
+    opcionais, por nota, e nunca são inferidos. cMunFGIBS só vale com presença 5, dentro do estado e sem destinatário no exterior
+  - Com cMunFGIBS e presença 5 a nota sai SEM o endereço do destinatário (enderDest), como o XSD pede; nome, CPF/CNPJ, UF e IE continuam
+    obrigatórios. A tentativa de envio guarda os dois campos. Nota sem os campos novos gera o mesmo XML de antes (teste de regressão)
+  - Nada é calculado nem sugerido
+  - NÃO existe: a tabela oficial do cIndOp (o campo é texto livre, só confere os 6 dígitos; a tabela precisa ser baixada à mão do
+    Portal da NF-e); IBS/CBS no Simples sem a opção (gTribSN, parte 3c4); monofasia; as partes 3c2b (compra governamental, ZFM/ALC,
+    devolução de tributo, redução de base, transição), 3c3 e 3c4
 
 Exterior na NF-e (parte 3b) — exportação e destinatário estrangeiro:
   - Cadastro de clientes: "País" (tabela oficial de países) e "Documento no exterior" (idEstrangeiro, de 5 a 20 caracteres), opcionais

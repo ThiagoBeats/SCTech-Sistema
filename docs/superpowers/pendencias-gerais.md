@@ -210,15 +210,15 @@ Dúvidas que ficaram da montagem do XML da NF-e (homologação). Nada abaixo foi
 
 ## NF-e completa, parte 3c1 (reforma por item) — menores deixados para depois
 - Monofasia (CST 620, gIBSCBSMono, inclusive 620003 e 620007, e o `gMono` do total em `IBSCBSTot`) e biodiesel seguem bloqueados com "ainda não é gerado", porque exigem o grupo `comb`. PERGUNTA AO DONO: o SCTech vende combustível? Sem o `comb` o 620 não sai; se a resposta for não, o bloqueio fica como está.
-- Parte 3c2: `tpRegimeIBSCBS` (grupo emit), `cMunFGIBS`, `cIndOp`, `gCompraGov`/`gTribCompraGov`, `gALCZFMCBS`, `gDevTrib`, `gRedBC`, `indBemMovelUsado` (dentro do gRedBC), `indTransicao408` e IBS/CBS no Simples/MEI.
+- Parte 3c2: dividida. A 3c2a (`tpRegimeIBSCBS`, `cMunFGIBS`, `cIndOp` e IBS/CBS no Simples com a opção) está pronta; a 3c2b (`gCompraGov`/`gTribCompraGov`, `gALCZFMCBS`, `gDevTrib`, `gRedBC`, `indBemMovelUsado` dentro do gRedBC, `indTransicao408`) está pendente (ver a seção da 3c2a).
 - Parte 3c3: `finNFe` 5 e 6, `tpNFCredito`/`tpNFDebito`, `DFeReferenciado` e `gPagAntecipado`.
 - Parte 3c4: IS (imposto seletivo), `gTribSN`, `vNFTot`, `ISUFEmit`, `gIdentificacaoAdicional`, `gContranotaPR`, `vItem`, DANFE com IBS/CBS e o resto do leiaute da reforma.
 - `IBSCBSTot` não tem total de transferência, ajuste e crédito da ZFM: o XSD não tem campo; só o estorno ganhou total (`gEstornoCred`).
-- `vDevTrib` do total segue 0 fixo (equivale à soma real porque `gDevTrib` não é gerado); muda na 3c2.
+- `vDevTrib` do total segue 0 fixo (equivale à soma real porque `gDevTrib` não é gerado); muda na 3c2b.
 - `dPerda` é opcional; a data só não pode ser posterior à da nota.
 - `tpCredPresIBSZFM` 0 ("sem crédito presumido") aceita valor diferente de zero, e o valor do crédito não é conferido contra a classificação.
 - Reimportar a tabela oficial (`npm run tabelas-fiscais`) se a NT passar a ligar um grupo por outra coluna que não as flags de hoje.
-- Valor digitado num item em que nenhum cálculo de IBS/CBS roda (Simples/MEI, empresa sem alíquotas, produto sem CST) é mantido em silêncio: não dá erro, não entra no XML, mas fica em `ibs_item` da tentativa. Só se alcança com estado velho (por exemplo, trocar o regime com a janela aberta). Quando a 3c2 decidir o IBS/CBS no Simples, conferir a sobra em `montar` para qualquer linha com valores e sem grupo pedido.
+- Valor digitado num item em que nenhum cálculo de IBS/CBS roda (Simples/MEI, empresa sem alíquotas, produto sem CST) é mantido em silêncio: não dá erro, não entra no XML, mas fica em `ibs_item` da tentativa. Só se alcança com estado velho (por exemplo, trocar o regime com a janela aberta). Resolvido na 3c2a: valor da reforma digitado em item de empresa que não gera IBS/CBS agora dá erro (com o número do item). Segue em silêncio só o caso de produto sem o grupo pedido numa empresa que gera IBS/CBS.
 - Numeração em devolução parcial: as mensagens de `ibs_item` dizem "Item n" com o número do item da nota original (como manda o spec), enquanto as demais mensagens do XML usam a posição do `det`. Com seleção parcial os dois números podem diferir na mesma lista; se confundir, acrescentar a descrição do item à mensagem.
 
 ### Conferir com o contador (parte 3c1)
@@ -228,3 +228,27 @@ Dúvidas que ficaram da montagem do XML da NF-e (homologação). Nada abaixo foi
 - Decisão 5: o `IBSCBSTot` não reflete transferência nem ajuste (os valores deles não entram em nenhum total).
 - Decisão 6: `dPerda` opcional e não posterior à data da nota; é obrigatória no 410030 (perecimento)?
 - Decisão 7: `tpCredPresIBSZFM` 0 aceita valor diferente de zero e o crédito não é conferido contra a classificação.
+
+## NF-e completa, parte 3c2a (reforma na empresa e na operação) — menores deixados para depois
+- Parte 3c2b, nesta ordem: (a) compra governamental, `ide/gCompraGov` e `gIBSCBS/gTribCompraGov` juntos (o XSD diz que o segundo acompanha o primeiro; pede seis valores por item e as chaves `refDFeAnt`); (b) `gALCZFMCBS` por item (ZFM/ALC; o significado de `tpALCZFMCBS` 1 e 2 e a origem de `pAliqEfetRegCBS`/`vTribRegCBS` são da NT/contador); (c) `gDevTrib` por item e `vDevTrib` do total (hoje 0 fixo; passa a somar os itens); (d) `gRedBC` com `indBemMovelUsado` (hoje o CST 222 está bloqueado, decisão 18 da 2b); (e) `indTransicao408`.
+- Parte 3c3 (`finNFe` 5 e 6, `tpNFCredito`, `tpNFDebito`, `DFeReferenciado`, `gPagAntecipado`) e parte 3c4 (IS/ISTot, `gTribSN` — o IBS/CBS do Simples SEM a opção pelo regime regular —, `vNFTot`, `ISUFEmit`, `gIdentificacaoAdicional`, `gContranotaPR`, `vItem`, DANFE com IBS/CBS). Monofasia (CST 620) segue "ainda não é gerado".
+- Tabela do `cIndOp`: não existe no repo e o portal exige login, então o campo é texto livre e só confere os 6 dígitos do XSD. Para ter a validação pela tabela: baixar à mão, no Portal Nacional da NF-e > Documentos > Diversos (ou no anexo da NT 2025.002), a planilha do indicador do local da operação e colocá-la em `tools/tabelas-fiscais/fontes/` (`cindop-*.xlsx`); depois criar `gerar-cindop.js` no molde de `gerar-tpag.js` e a tabela `cind_op` (o código de validação já usa a tabela quando ela existir). As notas da NFS-e citam um "Anexo VII" do Comitê Gestor com `cIndOp`, sem confirmação de que seja a mesma tabela. PERGUNTA EM ABERTO: quem baixa o arquivo (o dono, ou o contador diz qual é a fonte certa).
+- Pendências do contador: a NT pode exigir `tpRegimeIBSCBS` sempre que a nota leva IBS/CBS (hoje é opcional, como no XSD; passa a obrigatório com uma linha em `validarNfe`); e os valores 2 e 3 (tp 2/3) no Regime Normal ("sem regime regular do IBS e da CBS" no XSD) hoje continuam gerando IBS/CBS nos itens.
+- `cMunFGIBS` é digitado a cada nota; não há tabela nem regra que diga o município sozinho (e o sistema não infere).
+
+### Conferir com o contador (parte 3c2a)
+- Decisão 1: divisão em 3c2a e 3c2b; `gCompraGov` e `gTribCompraGov` ficam juntos na 3c2b. Faz sentido gerar um sem o outro?
+- Decisão 2: `tpRegimeIBSCBS` é da empresa, opcional, sem padrão; validado só pelo texto do XSD (1 com CRT 1 ou 2; 2, 3 e 4 com CRT 3). O MEI pode ter algum valor? (hoje dá erro)
+- Decisão 3: IBS/CBS no Simples só com `tpRegimeIBSCBS` 1; sem a opção nada sai; no MEI nada sai.
+- Decisão 4: Regime Normal com `tpRegimeIBSCBS` 2 ou 3 continua gerando IBS/CBS nos itens como antes.
+- Decisão 6: `cMunFGIBS` por nota, só com presença 5, só dentro do estado e sem destinatário no exterior; informado, a nota sai sem `enderDest` (o local de entrega o sistema nunca gera). Uma operação interestadual pode omitir o endereço?
+- Decisão 7: `cIndOp` por nota, opcional, sem inferência e sem tabela por enquanto.
+- Pergunta 1: a NT torna `tpRegimeIBSCBS` obrigatório quando há IBS/CBS na nota?
+- Pergunta 2: Regime Normal com 2 ou 3: o IBS/CBS do item continua saindo ou deve sair vazio? O MEI pode ter o campo?
+- Pergunta 3: Simples com a opção: a alíquota é a da empresa ou há alíquota própria do Simples? Há `cClassTrib` específicos além do que as tabelas do repo ligam?
+- Pergunta 4: `cMunFGIBS`: quando se aplica na prática e qual município digitar?
+- Pergunta 5: `cIndOp`: quando informar e qual código; a tabela é a do Portal da NF-e ou a do Comitê Gestor?
+
+### Perguntas ao dono (parte 3c2a)
+- O cliente vende fora do estabelecimento (presença 5) sem o endereço do comprador? Se não, o `cMunFGIBS` pode ficar de fora na prática.
+- Compra governamental e ZFM/ALC entram na 3c2b ou ficam de fora? Se o SCTech não vende para órgão público nem para a ZFM/ALC, esses grupos nunca serão usados.
