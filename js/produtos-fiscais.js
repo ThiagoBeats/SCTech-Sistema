@@ -271,6 +271,11 @@
     }
     const filtroCstRegular = c => sim(c.ind_gIBSCBS);
     function ibsDet(id, titulo, corpo, aberto) { return '<details class="pf-det" id="' + id + '"' + (aberto ? ' open' : '') + '><summary>' + esc(titulo) + '</summary>' + corpo + '</details>'; }
+    // classificacao do credito presumido da ZFM (tpCredPresIBSZFM): codigos da arvore do XSD, descricoes oficiais do mapa gerado
+    function htmlZfm(valor) {
+        const desc = (raiz.NfeGruposXsd && raiz.NfeGruposXsd.descricoes && raiz.NfeGruposXsd.descricoes.tpCredPresIBSZFM) || {};
+        return '<div class="form-row">' + seletor('pf-ibs-zfm-tp', 'Classificação do crédito presumido (tpCredPresIBSZFM)', PC.TP_CRED_PRES_ZFM().map(c => ({ v: c, l: c + ' — ' + (desc[c] || c) })), valor, 'Escolha…') + '</div>';
+    }
     function htmlIbs(i) {
         const b = i.ibscbs, cp = b.cred_pres;
         const G = PC.gruposIbs(b.cst, b.cclasstrib);
@@ -318,6 +323,7 @@
             const cpAberto = cp.cod === '' || (!!r && ((sim(r.ind_gIBSCredPres) && cp.p_ibs === '') || (sim(r.ind_gCBSCredPres) && cp.p_cbs === '') || (sim(r.ind_dec_pag) && !cp.dec_pag)));
             h += ibsDet('pf-det-ibs-cp', 'Crédito presumido', c, cpAberto);
         }
+        if (G.credPresZfm) h += ibsDet('pf-det-ibs-zfm', 'Crédito presumido do IBS na ZFM', htmlZfm(b.zfm_tp), b.zfm_tp === '');
         if (G.doacao === '2') h += ibsDet('pf-det-ibs-doacao', 'Doação', checkbox('pf-ibs-doacao', 'Operação de doação (indDoacao)', b.ind_doacao), !!b.ind_doacao);
         else if (G.doacao === '1') h += ibsDet('pf-det-ibs-doacao', 'Doação', '<div class="nf-dica" id="pf-ibs-doacao-fixa">Para este cClassTrib a indicação de doação (indDoacao) sai sempre na nota.</div>');
         return h;
@@ -488,6 +494,8 @@
                 if (!sim(r.ind_dec_pag)) cp.dec_pag = false;
             }
         } else if (cps === false) o.cred_pres = { cod: '', p_ibs: '', p_cbs: '', cond_sus: false, dec_pag: false };
+        const zfm = flag(G.credPresZfm, o.cst === '');
+        if (zfm === true) { pega('zfm_tp', 'pf-ibs-zfm-tp'); } else if (zfm === false) limpa(['zfm_tp']);
         const doa = flag(G.doacao, o.cclasstrib === '');
         if (doa === '2') { if (el('pf-ibs-doacao')) o.ind_doacao = el('pf-ibs-doacao').checked; } else if (doa !== null) o.ind_doacao = false;
         return o;
