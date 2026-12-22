@@ -102,6 +102,9 @@
     // dados: { chave, numero, serie, cnf, ambiente, tpEmis? (1 normal | 6 SVC-AN | 7 SVC-RS), escopo?, operacao?, ref_chave? }
     const temDetExport = d => !!d.detExport && typeof d.detExport === 'object' && !Array.isArray(d.detExport)
         && Object.keys(d.detExport).some(k => Array.isArray(d.detExport[k]) && d.detExport[k].some(r => r && typeof r === 'object' && ['nDraw', 'nRE', 'chNFe', 'qExport'].some(c => String(r[c] == null ? '' : r[c]).trim() !== '')));   // so conta com ao menos um registro de verdade
+    // ibsItem (reforma por item): so conta com ao menos um campo preenchido em algum grupo de alguma chave
+    const temIbsItem = d => !!d.ibsItem && typeof d.ibsItem === 'object' && !Array.isArray(d.ibsItem)
+        && Object.keys(d.ibsItem).some(k => { const g = d.ibsItem[k]; return !!g && typeof g === 'object' && Object.keys(g).some(n => g[n] && typeof g[n] === 'object' && Object.keys(g[n]).some(c => ['string', 'number'].includes(typeof g[n][c]) && String(g[n][c]).trim() !== '')); });
     function iniciar(ped, dados, agora) {
         agora = Number.isFinite(agora) ? agora : Date.now();
         const id = dados.chave || dados.id;
@@ -121,6 +124,7 @@
                 if (t.operacao.tpNF !== undefined && t.operacao.tpNF !== '') t.tp_nf = String(t.operacao.tpNF);
             }
             if (dados.ref_chave) t.ref_chave = String(dados.ref_chave);
+            if (temIbsItem(dados)) t.ibs_item = JSON.parse(JSON.stringify(dados.ibsItem));   // reforma por item: valores por chave de linha
             if (temDetExport(dados)) t.det_export = JSON.parse(JSON.stringify(dados.detExport));   // exportacao: detExport por chave de linha
             if (Array.isArray(dados.itens_ref)) t.itens_ref = dados.itens_ref.map(Number);   // devolucao: numero do item da original de cada linha (na ordem dos det)
             ped.nfe_tentativas.push(t);
@@ -135,6 +139,8 @@
             if (dados.ref_chave) t.ref_chave = String(dados.ref_chave);
             if (temDetExport(dados)) t.det_export = JSON.parse(JSON.stringify(dados.detExport));
             else if (dados.operacao && typeof dados.operacao === 'object') delete t.det_export;   // o envio de agora e completo: sem exportacao, nao guarda a antiga
+            if (temIbsItem(dados)) t.ibs_item = JSON.parse(JSON.stringify(dados.ibsItem));
+            else if (dados.operacao && typeof dados.operacao === 'object') delete t.ibs_item;   // idem: sem valores da reforma, nao guarda os antigos
             if (Array.isArray(dados.itens_ref)) t.itens_ref = dados.itens_ref.map(Number);
         }
         t.status = 'enviando'; t.atualizada_em = iso(agora); t.envios = (t.envios || 0) + 1; t.mensagem = ''; t.erros_xsd = [];

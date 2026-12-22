@@ -10,6 +10,7 @@
     const XC = () => (typeof require === 'function' ? require('./nfe-xml-core.js') : raiz.NfeXmlCore);
     const NO = () => (typeof require === 'function' ? require('./nota-operacao-core.js') : raiz.NotaOperacaoCore);
     const NC = () => (typeof require === 'function' ? require('./nfe-calculo-core.js') : raiz.NfeCalculoCore);
+    const NI = () => (typeof require === 'function' ? require('./nota-ibs-item-core.js') : raiz.NotaIbsItemCore);
 
     const t = v => String(v == null ? '' : v).trim();
     const soDig = v => String(v == null ? '' : v).replace(/\D/g, '');
@@ -257,13 +258,15 @@
         const opNota = arg.operacao && typeof arg.operacao === 'object' ? NO().normalizar(arg.operacao) : null;
         const cfops = arg.cfops && typeof arg.cfops === 'object' ? arg.cfops : {};
         const detExp = arg.detExport && typeof arg.detExport === 'object' ? arg.detExport : {};
+        const ibsItens = arg.ibsItem && typeof arg.ibsItem === 'object' && !Array.isArray(arg.ibsItem) ? arg.ibsItem : {};   // valores dos grupos da reforma por chave de linha (3c1)
         const tabCfop = opNota ? tabelaCfop() : null;
         const vistos = new Set();
-        const linhas = grupos.map(l => {
+        const linhas = grupos.map((l, i) => {
             const produto = l.produto_id ? itemFiscal(estado, l.produto_id) : null;
             const amb = l.origem === 'ambiente' ? ambientesDoPedido(ped)[l.ambienteIdx] : null;
             const nomeAmb = amb ? (t(amb.amb) || 'ambiente ' + (l.ambienteIdx + 1)) : '';
             let calculo = null;
+            const ibsItem = NI().normalizar(Object.prototype.hasOwnProperty.call(ibsItens, l.chave) ? ibsItens[l.chave] : undefined);
             if (!produto) {
                 if (amb && amb.produto_tipo === 'persiana') {
                     const modelo = t(amb.persiana && amb.persiana.modelo);
@@ -272,7 +275,7 @@
                 } else add('Ambiente ' + nomeAmb + ': não há produto fiscal cadastrado para esta peça.');
             } else {
                 const nome = t(produto.descricao) || produto.id;
-                calculo = NC().calcularItem({ linha: l, produto, regime, op: opCalc, ufDest, aliqIbs, data: dataNota });
+                calculo = NC().calcularItem({ linha: l, produto, regime, op: opCalc, ufDest, aliqIbs, data: dataNota, ibsItem, item: l.nItem || i + 1 });
                 if (!vistos.has(produto.id)) {
                     vistos.add(produto.id);
                     const proprio = amb ? proprioDoAmbiente(estado, amb) : produto;
@@ -290,7 +293,7 @@
                 // erros do calculo (uma vez por mensagem). A IE do destinatario e o regime tem aviso proprio, dado uma vez so.
                 calculo.erros.forEach(e => {
                     if (e.codigo === 'ie_invalida' || (e.codigo === 'regime' && !temRegime)) return;
-                    add('Produto fiscal "' + nome + '": ' + e.mensagem);
+                    add(e.codigo === 'ibs_item' ? e.mensagem : 'Produto fiscal "' + nome + '": ' + e.mensagem);   // a mensagem dos valores da reforma ja traz o numero do item
                 });
             }
             // CFOP escolhido (cfops[chave]) vale mais que o do produto; so a venda (finalidade 1) sugere o do produto, devolucao/complementar/ajuste nao sugerem nada
@@ -301,7 +304,7 @@
             return Object.assign({}, l, {
                 produto, cfop, calculo, bloco: calculo ? calculo.bloco : null, origemBloco: calculo ? calculo.origemBloco : null,
                 tributos: calculo ? resumoDe(calculo) : tributos(l, null, regime)
-            }, det.length ? { detExport: det } : {});
+            }, det.length ? { detExport: det } : {}, NI().vazio(ibsItem) ? {} : { ibsItem });
         });
 
         // destinatário
