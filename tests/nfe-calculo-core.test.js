@@ -939,8 +939,8 @@ test('vItem: desconto igual ao vProd da zero', () => { assert.strictEqual(C.vIte
 test('vItem: indDeduzDeson 1 subtrai e 0 nao', () => {
     assert.strictEqual(C.vItem(lin({}, { vICMSDesonDeduz: 700 }, { vICMSDeson: 700 }, { deduzDeson: true })), 9300);
     assert.strictEqual(C.vItem(lin({}, { vICMSDesonDeduz: 0 }, { vICMSDeson: 700 }, { deduzDeson: false })), 10000);
-    assert.strictEqual(C.vItem({ valor: 10000, calculo: { icms: { valores: { vICMSDeson: 700 }, extras: { deduzDeson: true } } } }), 9300);
-    assert.strictEqual(C.vItem({ valor: 10000, calculo: { icms: { valores: { vICMSDeson: 700 }, extras: { deduzDeson: false } } } }), 10000);
+    // so somas.vICMSDesonDeduz conta (o mesmo valor que totais usa)
+    assert.strictEqual(C.vItem({ valor: 10000, calculo: { icms: { valores: { vICMSDeson: 700 }, extras: { deduzDeson: true } } } }), 10000);
 });
 test('vItem: ST e FCP ST somam', () => { assert.strictEqual(C.vItem(lin({}, { vST: 800, vFCPST: 100 })), 10900); });
 test('vItem: frete 200, seguro 30, outros 40, vII, IPI e IPI devolvido', () => {
@@ -996,4 +996,27 @@ test('vigenciaVItem: texto do dhEmi contra 2027-01-01, sem UTC', () => {
     assert.strictEqual(C.vigenciaVItem(''), false);
     assert.strictEqual(C.vigenciaVItem(undefined), false);
     assert.strictEqual(C.vigenciaVItem('31/12/2026'), false);
+});
+
+test('vigenciaVItem: deslocamento diferente e data sem hora', () => {
+    assert.strictEqual(C.vigenciaVItem('2026-12-31T23:59:00-02:00'), true);
+    assert.strictEqual(C.vigenciaVItem('2027-01-01T00:00:00-02:00'), false);
+    assert.strictEqual(C.vigenciaVItem('2026-12-31'), true);
+    assert.strictEqual(C.vigenciaVItem('2027-01-01'), false);
+});
+test('vItemDispensado: mono retido ou importacao dispensam; o resto nao', () => {
+    assert.strictEqual(C.vItemDispensado([lin(), lin({}, {}, { vICMSMonoReten: 120 })]), true);
+    assert.strictEqual(C.vItemDispensado([lin(), lin({ cfop: '3102' })]), true);
+    assert.strictEqual(C.vItemDispensado([lin({ cfop: '3.102' })]), true);
+    assert.strictEqual(C.vItemDispensado([lin({ cfop: '5102' }), lin({ cfop: '6.102' }), lin({}, {}, { vICMSMonoReten: 0 })]), false);
+    assert.strictEqual(C.vItemDispensado([]), false);
+    assert.strictEqual(C.vItemDispensado(undefined), false);
+});
+test('invariante: sem item dispensado soma dos vItem = vNF; com mono o helper acusa', () => {
+    const ls = [lin({ cfop: '5102', desconto: 3 }, { vST: 21 }), lin({ cfop: '6102', frete: 7 }, { vIPI: 13 })];
+    assert.strictEqual(C.vItemDispensado(ls), false);
+    assert.strictEqual(ls.reduce((a, l) => a + C.vItem(l), 0), C.totais(ls).vNF);
+    const mono = ls.concat([lin({ cfop: '5102' }, {}, { vICMSMonoReten: 120 })]);
+    assert.strictEqual(C.vItemDispensado(mono), true);
+    assert.notStrictEqual(mono.reduce((a, l) => a + C.vItem(l), 0), C.totais(mono).vNF);
 });
