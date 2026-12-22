@@ -13,7 +13,7 @@ const NotaPedido = (() => {
     const MSG_PRODUCAO = 'A emissão em produção é liberada depois do teste em homologação.';
     const CAMPOS = ['nome', 'doc', 'ie', 'cep', 'rua', 'numero', 'complemento', 'bairro', 'cidade', 'uf', 'ibge'];
     // tabelas oficiais do bloco "Operação" (e do CFOP por item); as do regime vêm de ProdutosFiscaisCore.tabelasDoRegime
-    const TABELAS_OP = ['fin_nfe', 'ind_pres', 'tp_nf', 'ind_final', 'ind_iedest', 'ind_intermed', 'cfop', 'uf', 'paises'];
+    const TABELAS_OP = ['fin_nfe', 'ind_pres', 'tp_nf', 'ind_final', 'ind_iedest', 'ind_intermed', 'cfop', 'uf', 'paises', 'municipios'];
     // ação sobre uma NF-e autorizada do pedido: finalidade, nome e título da janela
     const ACOES = { devolucao: { fin: '4', nome: 'Devolução' }, complementar: { fin: '2', nome: 'Complementar' }, ajuste: { fin: '3', nome: 'Ajuste' } };
     const TIPOS_REF = [['refNFe', 'NF-e (chave de acesso)'], ['refNFeSig', 'NF-e sem sigilo (chave de acesso)'], ['refNF', 'NF modelo 1/1A ou 2 (papel)'],
@@ -65,7 +65,8 @@ const NotaPedido = (() => {
             dhSaiEnt: v('np-op-dhsai'), indIntermed: ind, intermed: ind === '1' ? { cnpj: v('np-op-intermed-cnpj'), id: v('np-op-intermed-id') } : {},
             nfref: est.nfref, origem: est.origem,
             exterior: exteriorLigado() ? { cPais: v('np-d-pais'), idEstrangeiro: v('np-d-idestrangeiro') } : {},
-            exporta: { UFSaidaPais: v('np-op-exp-uf'), xLocExporta: v('np-op-exp-loc'), xLocDespacho: v('np-op-exp-desp') }
+            exporta: { UFSaidaPais: v('np-op-exp-uf'), xLocExporta: v('np-op-exp-loc'), xLocDespacho: v('np-op-exp-desp') },
+            reforma: { cMunFGIBS: v('np-op-cmunfgibs'), cIndOp: v('np-op-cind') }
         });
     }
     // campo com a máscara de moeda ("R$ 1.234,50") -> centavos; texto que não é número -> NaN (o núcleo diz "informe o valor")
@@ -288,6 +289,7 @@ const NotaPedido = (() => {
             NotaOperacaoCore.validarNfref(op.nfref, {}).forEach(add);
         }
         { const ex = document.getElementById('np-op-exporta'); if (ex) { const temDados = ['np-op-exp-uf', 'np-op-exp-loc', 'np-op-exp-desp'].some(id => v(id) !== ''); ex.style.display = (m.operacao && m.operacao.idDest === '3' && op.tpNF === '1') || temDados ? '' : 'none'; } }   // idDest vem do nucleo, nunca da tela; com dados fica visivel para o erro ter saida
+        { const g = document.getElementById('np-op-cmunfgibs-grupo'); if (g) g.style.display = v('np-op-indpres') === '5' || v('np-op-cmunfgibs') !== '' ? '' : 'none'; }   // so mostra; quem valida e o nucleo
         est.erros = lista;
         const bloq = lista.length
             ? `<div id="np-bloqueios" style="color:#F43927;font-size:13px;margin-top:8px"><strong>Antes de emitir a NF-e:</strong><ul class="nf-falta" id="np-erros">${lista.map(b => `<li>${esc(b)}</li>`).join('')}</ul></div>`
@@ -365,6 +367,13 @@ const NotaPedido = (() => {
                 <div class="form-group"><label for="np-op-exp-loc">Local de exportação</label><input type="text" id="np-op-exp-loc" maxlength="60" value="${esc(op.exporta.xLocExporta)}"></div>
                 <div class="form-group"><label for="np-op-exp-desp">Local de despacho (opcional)</label><input type="text" id="np-op-exp-desp" maxlength="60" value="${esc(op.exporta.xLocDespacho)}"></div>
             </div>
+            <details id="np-op-reforma" style="margin-top:8px"${op.reforma.cMunFGIBS !== '' || op.reforma.cIndOp !== '' ? ' open' : ''}>
+                <summary style="cursor:pointer;font-weight:600">Reforma tributária (IBS/CBS) — opcional</summary>
+                <div class="nf-grade">
+                    <div class="form-group"><label for="np-op-cind">Código indicador do local da operação (cIndOp)</label><input type="text" id="np-op-cind" maxlength="6" inputmode="numeric" value="${esc(op.reforma.cIndOp)}"></div>
+                    <div class="form-group" id="np-op-cmunfgibs-grupo" style="display:none"><label for="np-op-cmunfgibs">Município do fato gerador do IBS/CBS (cMunFGIBS)</label><input type="text" id="np-op-cmunfgibs" maxlength="7" inputmode="numeric" value="${esc(op.reforma.cMunFGIBS)}"><span class="info-tag" style="font-size:12px">Com o município informado, o endereço do destinatário não sai no XML.</span></div>
+                </div>
+            </details>
             <h5 style="margin:10px 0 4px">Notas referenciadas <span style="font-weight:400;font-size:12px">(opcional na venda; obrigatória em complementar, ajuste e devolução)</span></h5>
             <div id="np-op-nfref"></div>
             <button type="button" class="btn btn-outline btn-sm" id="np-op-nfref-add" onclick="NotaPedido.addNfref()">+ Adicionar nota referenciada</button>
