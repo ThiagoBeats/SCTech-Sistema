@@ -243,6 +243,12 @@
         const r = (d && d.reforma) || {};
         return (r.ibscbs ? [['Valor do IBS', r.ibscbs.vIBS], ['Valor da CBS', r.ibscbs.vCBS]] : []).concat(r.is ? [['Valor do IS', r.is.vIS]] : []);
     }
+    // Linhas de item que o bloco Fatura/Duplicatas toma da ultima folha. Calibrado no Chromium (e2e nfe-danfe): cada linha de caixas (campo) pesa ~1,4 linha de item
+    // (a de item tem 3,2 mm; a caixa rotulada passa disso; reservado 1,5), o titulo e a fatura pesam 2 cada. Sem fatura nem duplicatas o bloco nao existe: 0.
+    function reservaCobranca(cb) {
+        if (!cb || (!cb.fat && !cb.dup.length)) return 0;
+        return 2 + (cb.fat ? 2 : 0) + Math.ceil(1.5 * Math.ceil(cb.dup.length / 4));
+    }
     function folhasDoDanfe(d) {
         const primeira = ITENS_PRIMEIRA - (extrasDoTotal(d.total).length ? RESERVA_EXTRA_TOTAIS : 0) - (reformaDoTotal(d).length ? RESERVA_EXTRA_TOTAIS : 0);
         const paginas = paginar(d.itens, { primeira, demais: ITENS_DEMAIS });
@@ -250,7 +256,7 @@
         const orc = paginas.length === 1 ? primeira : ITENS_DEMAIS;
         const uso = ultima.reduce((s, i) => s + linhasDoItem(i), 0);
         const cb = d.cobranca;
-        const cobr = cb ? 1 + (cb.fat ? 1 : 0) + Math.ceil(cb.dup.length / 4) : 0;   // titulo + linha da fatura + grade de 4 duplicatas por linha
+        const cobr = reservaCobranca(cb);
         const adic = RESERVA_ADICIONAIS + Math.ceil(adicionalDe(d).length / 90) + cobr;
         if (ultima.length && uso + adic > orc) paginas.push([]);
         return paginas;
@@ -383,7 +389,7 @@
     // Fatura / Duplicatas (so com cobr): na ultima folha, antes dos dados adicionais
     function blocoCobranca(d) {
         const cb = d.cobranca;
-        if (!cb) return '';
+        if (!cb || (!cb.fat && !cb.dup.length)) return '';
         const lote = (cel) => { const out = cel.slice(); while (out.length % 4) out.push(campo('', '')); return out; };
         const linhas = [];
         if (cb.fat) {
@@ -426,7 +432,7 @@
         return '<div class="danfe">' + css + folhas + '</div>';
     }
 
-    const api = { lerNfeProc, code128c, barrasSvg, paginar, danfeHtml, PADROES, TARJA_HOMOLOG, TARJA_CANCELADA, FRASE_CONSULTA, ROT_FRETE, ITENS_PRIMEIRA, ITENS_DEMAIS, RESERVA_ADICIONAIS, RESERVA_EXTRA_TOTAIS, linhasDoItem, folhasDoDanfe, numeroNf, chaveGrupos };
+    const api = { lerNfeProc, code128c, barrasSvg, paginar, danfeHtml, PADROES, TARJA_HOMOLOG, TARJA_CANCELADA, FRASE_CONSULTA, ROT_FRETE, ITENS_PRIMEIRA, ITENS_DEMAIS, RESERVA_ADICIONAIS, RESERVA_EXTRA_TOTAIS, RESERVA_COBRANCA: reservaCobranca, linhasDoItem, folhasDoDanfe, numeroNf, chaveGrupos };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     if (raiz) raiz.DanfeCore = api;
 })(typeof window !== 'undefined' ? window : null);

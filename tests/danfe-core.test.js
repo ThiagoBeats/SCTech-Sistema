@@ -711,6 +711,37 @@ test('DANFE: 120 duplicatas cabem', () => {
     for (let k = 1; k <= 120; k++) assert.ok(h.includes(String(k).padStart(3, '0')));
     const ultima = h.slice(h.lastIndexOf('<section class="danfe-folha"'));
     assert.ok(ultima.includes('Fatura / Duplicatas') && ultima.includes('Dados adicionais'));
-    // a reserva da ultima folha cresce com as duplicatas: 40 itens de 1 linha na 1a folha ja enchem o orcamento -> folha extra so com o bloco e os adicionais
-    assert.ok(folhas.length >= 2);
+    // 40 itens de 1 linha enchem a 1a folha (40 linhas): o bloco e os adicionais vao para uma folha extra, sem itens, que o comporta
+    assert.strictEqual(folhas.length, 2);
+    assert.strictEqual(folhas[1].length, 0);
+    assert.ok(D.RESERVA_COBRANCA(d.cobranca) <= D.ITENS_DEMAIS * 2);
+});
+
+test('DANFE: <cobr/> vazio não desenha bloco nem reserva linhas', () => {
+    const { xml } = proc('simples', base());
+    const vazio = xml.replace('</transp>', '</transp><cobr/>');
+    assert.ok(vazio.includes('<cobr/>'));
+    const c = D.lerNfeProc(vazio).cobranca;
+    assert.strictEqual(c, null);   // sem fatura nem duplicata e o mesmo que sem cobr
+    assert.strictEqual(D.RESERVA_COBRANCA(c), 0);
+    assert.strictEqual(D.danfeHtml(vazio), D.danfeHtml(xml));
+    const aberto = xml.replace('</transp>', '</transp><cobr></cobr>');
+    assert.strictEqual(D.danfeHtml(aberto), D.danfeHtml(xml));
+});
+
+test('DANFE: & e < em nFat e nDup saem escapados', () => {
+    const xml = procCobr(COBR_2).replace('<nFat>F-77</nFat>', '<nFat>A&amp;B&lt;1</nFat>').replace('<nDup>001</nDup>', '<nDup>X&amp;&lt;Y</nDup>');
+    const c = D.lerNfeProc(xml).cobranca;
+    assert.strictEqual(c.fat.nFat, 'A&B<1');
+    assert.strictEqual(c.dup[0].nDup, 'X&<Y');
+    const h = D.danfeHtml(xml);
+    assert.ok(h.includes('A&amp;B&lt;1') && h.includes('X&amp;&lt;Y'));
+    assert.ok(!h.includes('A&B<1') && !h.includes('X&<Y'));
+});
+
+test('RESERVA_COBRANCA: cresce com as linhas de duplicatas', () => {
+    const r = n => D.RESERVA_COBRANCA({ fat: {}, dup: Array.from({ length: n }, () => ({})) });
+    assert.strictEqual(D.RESERVA_COBRANCA(null), 0);
+    assert.ok(r(1) > 0 && r(4) === r(1) && r(5) > r(4) && r(120) > r(60) && r(60) > r(20));
+    assert.ok(r(20) >= 4 + Math.ceil(1.4 * 5));   // calibrado no Chromium: caixa rotulada > 1 linha de item
 });
