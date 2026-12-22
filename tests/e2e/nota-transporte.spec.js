@@ -101,15 +101,16 @@ async function abrirNota(page) {
 }
 const bloco = (page, id) => page.locator('#' + id + ' > summary').click();
 const enviar = async page => { await page.locator('#np-enviar-nfe').click(); await expect(page.locator('#np-resultado-ok')).toBeVisible(); };
-const valoresDoCampo = async (page, campo) => [0, 1, 2].map(i => page.locator('#np-di-' + campo + '-' + i).inputValue());
-const numeros = xml => [...xml.matchAll(/<vFrete>([\d.]+)<\/vFrete>/g)].map(m => m[1]);
+const confereItens = async (page, campo, esperado) => { for (let i = 0; i < esperado.length; i++) await expect(page.locator('#np-di-' + campo + '-' + i)).toHaveValue(esperado[i]); };
+const numeros = xml => [...xml.split('<ICMSTot>')[0].matchAll(/<vFrete>([\d.]+)<\/vFrete>/g)].map(m => m[1]);   // so os itens (det)
+const totalFrete = xml => (/<ICMSTot>.*?<vFrete>([\d.]+)<\/vFrete>/s.exec(xml) || [])[1];
 
 test('frete rateado, editado por item, redistribuido pelo cabeçalho e enviado', async ({ page }) => {
     const sefaz = await sefazFalsa(page);
     await abrirNota(page);
     await page.locator('#np-vfrete').fill('100,00');
     await page.locator('#np-ver-itens').click();
-    expect(await Promise.all(await valoresDoCampo(page, 'frete'))).toEqual(['33,34', '33,33', '33,33']);
+    await confereItens(page, 'frete', ['33,34', '33,33', '33,33']);
     await expect(page.locator('#np-soma-itens')).toContainText('Frete R$ 100,00');
     await expect(page.locator('#np-totais')).toContainText('Frete R$ 100,00');
     // editar o item 1: o cabeçalho vira a soma dos itens e o total acompanha
@@ -120,18 +121,13 @@ test('frete rateado, editado por item, redistribuido pelo cabeçalho e enviado',
     await expect(page.locator('#np-di-frete-1')).toHaveValue('33,33');
     // editar o cabeçalho depois: redistribui e descarta a edição por item
     await page.locator('#np-vfrete').fill('50,00');
-    await expect(page.locator('#np-di-frete-0')).not.toHaveValue('40,00');
+    await confereItens(page, 'frete', ['16,67', '16,67', '16,66']);   // maior resto sobre pesos iguais; a edição de 40,00 foi descartada
     await expect(page.locator('#np-soma-itens')).toContainText('Frete R$ 50,00');
-    const itens = (await Promise.all(await valoresDoCampo(page, 'frete'))).map(x => Number(x.replace(',', '.')));
-    expect(Math.round(itens.reduce((a, b) => a + b, 0) * 100)).toBe(5000);
-    expect(Math.max(...itens) - Math.min(...itens)).toBeLessThan(0.02);
     await expect(page.locator('#np-erros')).toHaveCount(0);
     await enviar(page);
     const xml = sefaz.xmls[0];
-    const v = numeros(xml);
-    expect(v.length).toBe(4);   // 3 itens + ICMSTot
-    expect(Math.round(v.slice(0, 3).reduce((a, b) => a + Number(b), 0) * 100)).toBe(Math.round(Number(v[3]) * 100));
-    expect(v[3]).toBe('50.00');
+    expect(numeros(xml)).toEqual(['16.67', '16.67', '16.66']);
+    expect(totalFrete(xml)).toBe('50.00');
     expect(xml).toContain('<vNF>350.00</vNF>');
     await noXsd(xml, chaveDe(xml));
 });
@@ -144,7 +140,8 @@ test('o item editado sem nenhum frete no cabeçalho vira o frete da nota (soma) 
     await expect(page.locator('#np-vfrete')).toHaveValue('7,50');
     await enviar(page);
     const v = numeros(sefaz.xmls[0]);
-    expect(v).toEqual(['7.50', '7.50']);   // so o item 3 tem frete; o total e a soma
+    expect(v).toEqual(['7.50']);   // so o item 3 tem frete
+    expect(totalFrete(sefaz.xmls[0])).toBe('7.50');
 });
 
 test('transportadora com CNPJ alfanumérico: máscara, DV errado bloqueia, XML com o CNPJ', async ({ page }) => {
@@ -154,7 +151,7 @@ test('transportadora com CNPJ alfanumérico: máscara, DV errado bloqueia, XML c
     await bloco(page, 'np-tr-transportadora');
     await page.locator('#np-tr-doc').pressSequentially('12.abc.345/01de-36');
     await expect(page.locator('#np-tr-doc')).toHaveValue('12.ABC.345/01DE-36');
-    await expect(page.locator('#np-erros')).toContainText('Transporte: transportadora: ');
+    await expect(page.locator('#np-erros')).toContainText('Transporte: transportadora: CNPJ inválido — confira os caracteres. (rejeição 542)');
     await expect(page.locator('#np-enviar-nfe')).toBeDisabled();
     await page.locator('#np-tr-doc').fill('');
     await page.locator('#np-tr-doc').pressSequentially('12.abc.345/01de-35');
@@ -193,6 +190,7 @@ test('veículo com cinco reboques: placa normalizada, o sexto não existe, XML c
 test('modalidade 9 com frete mostra o aviso e não bloqueia a emissão', async ({ page }) => {
     const sefaz = await sefazFalsa(page);
     await abrirNota(page);
+    await page.locator('#np-modfrete').selectOption('9');
     await page.locator('#np-vfrete').fill('10,00');
     await expect(page.locator('#np-avisos')).toContainText('há frete, seguro ou outras despesas com a modalidade 9');
     await expect(page.locator('#np-erros')).toHaveCount(0);
@@ -222,7 +220,7 @@ test('DANFE do que foi emitido mostra transportadora, placa e volumes somados', 
     await expect(page.locator('#np-vol-0-dica')).toHaveText('Use vírgula para os decimais: 1234,500');
     await expect(page.locator('#np-erros')).toHaveCount(0);
     await enviar(page);
-    expect((sefaz.xmls[0].match(/<vol>/g) || []).length).toBe(2);
+    expect(sefaz.xmls[0]).toContain('<vol><qVol>2</qVol><esp>CAIXA</esp><pesoB>5.500</pesoB></vol><vol><qVol>3</qVol><esp>CAIXA</esp><pesoB>7.000</pesoB></vol>');
     await page.evaluate(() => { _nfFechar('nota-pedido'); _nfFechar('nfse-hist'); });
     await abrirJanelaNota(page);
     await page.locator('#nfse-hist .nfe-danfe').click();
