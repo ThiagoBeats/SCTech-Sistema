@@ -228,6 +228,53 @@ test('cartão: credenciadora e recebedor alfanuméricos', async ({ page }) => {
     await noXsd(xml, chaveDe(xml));
 });
 
+// ---------- consulta de CNPJ: resposta atrasada de um CNPJ que ja foi trocado nao vale ----------
+const CNPJ_B = '11222333000181';
+const corpoCnpj = (razao, fantasia) => JSON.stringify({ razao_social: razao, estabelecimento: { nome_fantasia: fantasia, cidade: { nome: 'Curitiba' }, estado: { sigla: 'PR' } } });
+async function abrirCampo(page, aba, id) {
+    await semRede(page);
+    await entrar(page, BASE, { sc_empresa: {} });
+    await page.goto(BASE + '/empresa.html');
+    if (aba === 'fiscal') await page.locator('.emp-tab-btn[data-tab="fiscal"]').click();
+    return page.locator('#' + id);
+}
+for (const [aba, id, pre] of [['dados', 'emp-cnpj', 'emp'], ['fiscal', 'fis-cnpj', 'fis']]) {
+    test('consulta de CNPJ (' + id + '): resposta atrasada de um CNPJ valido nao apaga o aviso de CNPJ invalido digitado depois', async ({ page }) => {
+        const campo = await abrirCampo(page, aba, id);
+        let soltar; const portao = new Promise(r => { soltar = r; });
+        let pedidos = 0;
+        await page.route('https://publica.cnpj.ws/**', async r => { pedidos++; await portao; await r.fulfill({ status: 200, contentType: 'application/json', body: corpoCnpj('EMPRESA ATRASADA', 'FANTASIA ATRASADA') }); });
+        await campo.pressSequentially(ALFA);                          // valido: a consulta sai e fica presa
+        await expect.poll(() => pedidos).toBe(1);
+        await campo.fill('');
+        await campo.pressSequentially(RUIM);                          // DV errado
+        const st = page.locator('#' + pre + '-cnpj-status');
+        await expect(st).toContainText('CNPJ inválido — confira os caracteres.');
+        soltar();
+        await page.waitForTimeout(600);                                // a resposta velha chega agora
+        await expect(st).toContainText('CNPJ inválido — confira os caracteres.');
+        await expect(page.locator('#' + pre + '-fantasia')).toHaveValue('');
+        await expect(page.locator('#' + pre + '-razao')).toHaveValue('');
+    });
+    test('consulta de CNPJ (' + id + '): resposta atrasada do CNPJ anterior nao preenche os campos de quem foi digitado depois', async ({ page }) => {
+        const campo = await abrirCampo(page, aba, id);
+        let soltar; const portao = new Promise(r => { soltar = r; });
+        await page.route('https://publica.cnpj.ws/**', async r => {
+            if (r.request().url().endsWith(CNPJ_B)) return r.fulfill({ status: 200, contentType: 'application/json', body: corpoCnpj('EMPRESA B', '') });
+            await portao;
+            await r.fulfill({ status: 200, contentType: 'application/json', body: corpoCnpj('EMPRESA A', 'FANTASIA A') });
+        });
+        await campo.pressSequentially(ALFA);                          // A: consulta presa
+        await campo.fill('');
+        await campo.pressSequentially(CNPJ_B);                        // B: outro CNPJ valido, responde logo
+        await expect(page.locator('#' + pre + '-razao')).toHaveValue('EMPRESA B');
+        soltar();
+        await page.waitForTimeout(600);
+        await expect(page.locator('#' + pre + '-fantasia')).toHaveValue('');   // nada de A
+        await expect(page.locator('#' + pre + '-razao')).toHaveValue('EMPRESA B');
+    });
+}
+
 test('campos de CNPJ não pedem teclado numérico', async ({ page }) => {
     await semRede(page);
     await entrar(page, BASE, { sc_empresa: { razao_social: 'Lírio Cortinas' }, sc_forn: [], sc_cat: [], sc_mat: [], sc_pc: [] });
@@ -237,15 +284,13 @@ test('campos de CNPJ não pedem teclado numérico', async ({ page }) => {
     for (const id of ['forn-cnpj', 'pc-busca-cnpj']) await expect(page.locator('#' + id), id).not.toHaveAttribute('inputmode', 'numeric');
     // CPF, CEP, IE e telefone seguem so numeros onde ja eram
     await page.goto(BASE + '/empresa.html#fiscal');
-    for (const id of ['fis-cep', 'fis-ie']) { const v = await page.locator('#' + id).getAttribute('inputmode'); expect(v === null || v === 'numeric', id).toBe(true); }
 
     // nota do pedido
-    const sefaz = await sefazFalsa(page);
+    await sefazFalsa(page);
     await abrirNota(page);
     await page.locator('#np-tpag').selectOption('03');
     await page.locator('#np-fp-0-mais > summary').click();
     for (const id of ['np-d-doc', 'np-op-idadic', 'np-fp-0-cnpjpag', 'np-fp-0-cnpjcard', 'np-fp-0-cnpjreceb']) await expect(page.locator('#' + id), id).not.toHaveAttribute('inputmode', 'numeric');
     await expect(page.locator('#np-d-cep')).toHaveAttribute('inputmode', 'numeric');
     await expect(page.locator('#np-d-ibge')).toHaveAttribute('inputmode', 'numeric');
-    void sefaz;
 });

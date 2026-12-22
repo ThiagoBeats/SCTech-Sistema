@@ -649,3 +649,25 @@ test('autorizar: certificado sem CNPJ nao compara (nao bloqueia)', async () => {
         assert.notStrictEqual(r.json.erro, 'cnpj_diferente');
     } finally { await A.fechar(); }
 });
+
+test('consultar: chave com letras so passa com o DV certo (sem rede); chave so de numeros segue como sempre', async () => {
+    const A = await subir();
+    try {
+        await A.certificado();
+        const CnpjCore = require('../js/cnpj-core.js');
+        const base43 = chaveAlfa(1).slice(0, 43);
+        const certo = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map(d => base43 + d).find(c => CnpjCore.chaveValida(c));
+        const errado = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map(d => base43 + d).find(c => !CnpjCore.chaveValida(c));
+        assert.ok(certo && errado);
+        const antes = A.vistas.length;
+        let r = await consultar(A, 'SC', errado);
+        assert.strictEqual(r.status, 400, r.texto);
+        assert.strictEqual(r.json.erro, 'chave');
+        assert.strictEqual(A.vistas.length, antes);   // nada saiu
+        r = await consultar(A, 'SC', certo);
+        assert.strictEqual(r.status, 200, r.texto);   // DV certo: segue (a SEFAZ e a falsa do teste)
+        // so numeros: nao se confere o DV aqui (como sempre)
+        r = await consultar(A, 'SC', chaveDe('SC', 1).slice(0, 43) + '0');
+        assert.notStrictEqual(r.json.erro, 'chave', r.texto);
+    } finally { await A.fechar(); }
+});

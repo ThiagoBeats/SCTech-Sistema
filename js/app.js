@@ -10996,7 +10996,7 @@ async function buscarCNPJ() {
     const btn = document.getElementById('forn-btn-buscar-cnpj');
 
     if (!cnpjRaw || !CnpjCore.valido(cnpjRaw)) {
-        statusEl.innerHTML = '<span style="color:#F43927">⚠️ Informe um CNPJ válido com 14 caracteres.</span>';
+        statusEl.innerHTML = '<span style="color:#F43927">⚠️ ' + CnpjCore.MSG_INVALIDO + '</span>';
         return;
     }
     statusEl.innerHTML = '<span style="color:#8F8F8F">⏳ Consultando...</span>';
@@ -11047,15 +11047,17 @@ async function empresaCnpjMudou(el) {
     if (!CnpjCore.valido(digitos)) {
         _empCnpjConsultado = '';
         if (statusEl) statusEl.innerHTML = digitos.length === 14
-            ? '<span style="color:#F43927">⚠️ CNPJ inválido — confira os caracteres.</span>' : '';
+            ? '<span style="color:#F43927">⚠️ ' + CnpjCore.MSG_INVALIDO + '</span>' : '';
         return;
     }
     if (digitos === _empCnpjConsultado) return;
     _empCnpjConsultado = digitos;
 
     if (statusEl) statusEl.innerHTML = '<span style="color:#8F8F8F">⏳ Consultando...</span>';
+    const atual = () => CnpjCore.normalizar(el.value) === digitos;   // a resposta de um CNPJ que ja foi trocado nao vale
     try {
         const { razao_social, est } = await consultarCNPJ(digitos);
+        if (!atual()) return;
         // So preenche o que estiver vazio: o que voce digitou manda.
         const set = (id, val) => {
             if (!val) return;
@@ -11074,6 +11076,7 @@ async function empresaCnpjMudou(el) {
             setTimeout(() => { if (statusEl) statusEl.innerHTML = ''; }, 4000);
         }
     } catch (e) {
+        if (!atual()) return;
         _empCnpjConsultado = '';   // deixa tentar de novo
         if (statusEl) statusEl.innerHTML = _cnpjMensagemDeErro(e);
     }
@@ -18197,7 +18200,7 @@ async function onCnpjContaPagarInput() {
         return;
     }
     if (digits.length !== 14) { statusEl.textContent = ''; return; }
-    if (!validarCNPJ(digits)) { statusEl.innerHTML = '<span style="color:#F43927">⚠️ CNPJ inválido — confira os caracteres.</span>'; return; }
+    if (!validarCNPJ(digits)) { statusEl.innerHTML = '<span style="color:#F43927">⚠️ ' + CnpjCore.MSG_INVALIDO + '</span>'; return; }
     statusEl.innerHTML = '<span style="color:#8F8F8F">⏳ Consultando...</span>';
     try {
         const res = await fetch(`https://publica.cnpj.ws/cnpj/${digits}`);

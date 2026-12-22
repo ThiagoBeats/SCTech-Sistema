@@ -2322,3 +2322,11 @@ test('CNPJ só números: XML idêntico', () => {
     // hash do XML gerado com o codigo de ANTES do CNPJ alfanumerico
     assert.strictEqual(crypto.createHash('sha256').update(g.r.xml).digest('hex'), '4ce190995f6289f07d616e1f281be798957a8892fb365d96c302500cd5e1bb3e');
 });
+
+test('CNPJ do emitente: so maiuscula ASCII (ß nao vira SS e passa como CNPJ)', () => {
+    const emp = empresa('simples', base(), { cnpj: 'ßABC34501DE35' });   // Unicode toUpperCase() daria SSABC34501DE35 (14 caracteres, formato valido)
+    const g = gerar(emp);
+    assert.strictEqual(g.r.ok, false);
+    assert.ok(g.r.erros.includes('CNPJ do emitente inválido.'), JSON.stringify(g.r.erros));
+    assert.throws(() => X.chave({ cUF: '35', aamm: '2612', cnpj: 'ßABC34501DE35', mod: 55, serie: 1, nNF: 1, tpEmis: 1, cNF: '12345678' }));
+});

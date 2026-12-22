@@ -274,6 +274,7 @@ function criarRotas(opcoes) {
         const e = lerEntrada(c); if (e.erro) return e.erro;
         const chave = String(c.chave == null ? '' : c.chave).trim();
         if (!CHAVE.test(chave)) return erroUso(400, 'chave', 'Chave de acesso inválida (44 caracteres).');
+        if (/[A-Z]/.test(chave) && !CnpjCore.chaveValida(chave)) return erroUso(400, 'chave', 'Chave de acesso inválida (dígito verificador não confere).');   // com letras o DV e' conferido; so de numeros segue como sempre
         d.chave = chave;
         const lc = lerCredencial(c); if (lc.erro) return lc.erro;
         // A NF-e (opcional) serve para montar o nfeProc quando a SEFAZ confirma a autorizacao: ja assinada, ou sem assinar (a assinatura RSA e deterministica)

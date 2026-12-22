@@ -363,7 +363,12 @@ Dúvidas que ficaram da montagem do XML da NF-e (homologação). Nada abaixo foi
 - A NT 2025.001 escreve "código 100" no texto, mas usa 101 e 99 no exemplo (CODE-128: 101 troca C para A, 99 troca A para C; 100 é o Code B). Implementado 101 e 99.
 - Mudanças de comportamento (avisar o dono): cancelamento, CC-e e inutilização passam a recusar CNPJ do emitente com DV errado (antes só conferiam 14 números); a consulta pública de CNPJ só roda para CNPJ válido (antes rodava também com o DV errado); a regex `conferirInut` do `Id` aceita letras na parte do CNPJ.
 - A chave de acesso lida de PDF só vale impressa em grupos e, se tiver letras, com o DV conferido (NT 2025.001, ASCII menos 48, módulo 11).
-- Menores da revisão das tasks: o e2e "sem teclado numérico" pula campos e aceita `inputmode` nulo; não há e2e para 11 caracteres com uma letra, 12 ou 13 dígitos e colar no meio; o cursor pode ficar uma posição fora (limitado); a mensagem de CNPJ inválido está escrita à mão em três lugares; `cnpjMudou` bloqueia a busca quando o DV está errado; o teste-guarda 3 é quase tautológico; `nota-pedido.js` tem uma regex de chave embutida; `modulosDe` repete o laço do `code128c`; falta teste para texto de números ímpar.
+- Menores da revisão das tasks: não há e2e para 11 caracteres com uma letra, 12 ou 13 dígitos e colar no meio; o cursor pode ficar uma posição fora (limitado); `cnpjMudou` bloqueia a busca quando o DV está errado; o teste-guarda 3 é quase tautológico; `nota-pedido.js` tem uma regex de chave embutida; `modulosDe` repete o laço do `code128c`; falta teste para texto de números ímpar.
+- `docDoCliente` (T2): um CPF com caracteres soltos (fora de dígitos e separadores) não é limpo; fica como foi digitado.
+- `chaveNoTexto` (T4): a passada por trechos de texto ainda tem um falso positivo residual (um trecho de 44 caracteres em grupos que por acaso tenha formato e DV certos); só o formato e o DV protegem.
+- Testes do T3: o fixture do teste de `chaveNoTexto`/code128 é difícil de ler (vetores montados em linha) e falta o teste de texto de dígitos de quantidade ímpar no `code128`.
+- Testes-guarda do T5 (os que protegem as regex de `Id` e de chave) não foram feitos em vermelho primeiro (red-green); passam desde que nasceram.
+- A chave da NFS-e (50 dígitos) segue só numérica no cliente e no servidor (`chaveDoXml`/`chaveDoJson`, `\d{50}`): NÃO CONFIRMADO se a chave ganha letras com o CNPJ alfanumérico; sem mudança de código até a Receita publicar.
 
 ### Perguntas ao dono (CNPJ alfanumérico)
 - Algum cliente já tem CNPJ alfanumérico (empresa aberta depois de julho de 2026)? Com isso dá para testar a NFS-e e o certificado de verdade.

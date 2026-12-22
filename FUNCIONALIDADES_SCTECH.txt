@@ -3297,8 +3297,8 @@ CNPJ alfanumérico em todo o sistema:
     são ignorados; qualquer outro caractere (acento, Ç, símbolo) deixa o CNPJ inválido com mensagem, nunca é apagado em silêncio.
     CNPJ com todos os caracteres iguais ou com dígito verificador errado é recusado
   - Digitação: os campos de CNPJ não abrem mais o teclado numérico no celular, aceitam letras, põem em maiúscula e mostram a máscara
-    (12.ABC.345/01DE-35). Onde o campo aceita CPF ou CNPJ, 11 números viram CPF e 11 caracteres com alguma letra viram CNPJ em
-    preenchimento. CPF, CEP, IE, IBGE e telefone continuam só números
+    (12.ABC.345/01DE-35). Onde o campo aceita CPF ou CNPJ, 11 números viram CPF; se os 11 caracteres tiverem alguma letra, o campo
+    trata como um CNPJ ainda sendo digitado, nunca como CPF. CPF, CEP, IE, IBGE e telefone continuam só números
   - Onde vale: empresa (CNPJ e dados fiscais), destinatário da nota, intermediador, cartão (CNPJ da credenciadora e do recebedor),
     CNPJ de quem pagou, eventos da NF-e (cancelamento, carta de correção) e inutilização, produtos fiscais (CNPJ do fabricante),
     fornecedores, contas a pagar (leitura de boleto, XML e DANFE em PDF), boleto, certificado digital, NFS-e e o servidor local

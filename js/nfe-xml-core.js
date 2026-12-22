@@ -66,7 +66,7 @@
     // partes: { cUF, aamm, cnpj, mod, serie, nNF, tpEmis, cNF } -> 44 caracteres
     function chave(p) {
         p = p || {};
-        const cnpj = t(p.cnpj).toUpperCase();
+        const cnpj = t(p.cnpj).replace(/[a-z]/g, c => c.toUpperCase());   // so ASCII: ß nao vira letra valida
         const c43 = String(p.cUF).padStart(2, '0') + String(p.aamm).padStart(4, '0')
             + (/^\d+$/.test(cnpj) ? cnpj.padStart(14, '0') : cnpj)
             + String(p.mod).padStart(2, '0') + String(p.serie).padStart(3, '0') + String(p.nNF).padStart(9, '0')
@@ -220,7 +220,7 @@
         const ibge = soDig(dados.municipio_ibge);
         const ufEmp = t(dados.uf).toUpperCase(), ufDest = t(dest.uf).toUpperCase();
         if (!/^\d{7}$/.test(ibge)) add('Município do emitente sem código IBGE.');
-        const cnpj = t(dados.cnpj).toUpperCase().replace(/[.\/-]/g, '');
+        const cnpj = t(dados.cnpj).replace(/[a-z]/g, c => c.toUpperCase()).replace(/[.\/-]/g, '');
         if (!/^[0-9A-Z]{12}[0-9]{2}$/.test(cnpj)) add('CNPJ do emitente inválido.');
 
         // a operacao do calculo vem da montagem (m.operacao, a que calculou os itens); sem ela, e derivada aqui pela mesma funcao

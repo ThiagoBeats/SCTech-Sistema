@@ -7,6 +7,7 @@
 
     const maiuscula = v => String(v == null ? '' : v).replace(/[a-z]/g, c => c.toUpperCase()); // so ASCII: ß, ı, ﬁ nao viram letras validas
     const normalizar = v => maiuscula(v).replace(/[.\/\-\s]/g, '');
+    const MSG_INVALIDO = 'CNPJ inválido — confira os caracteres.';   // a mesma frase em toda tela
 
     const PESOS = [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
     function calc(s, pesos) {
@@ -112,7 +113,7 @@
             const d = cand.replace(/\D/g, '');
             if (d.length === 44) return d;
         }
-        const tok = s.slice(0, 400000).toUpperCase().split(/\s+/);
+        const tok = maiuscula(s.slice(0, 400000)).split(/\s+/);
         for (let i = 0; i < tok.length; i++) {
             let acc = '', j = i;
             while (j < tok.length && /^[0-9A-Z.]+$/.test(tok[j])) {
@@ -124,7 +125,7 @@
         return '';
     }
 
-    const api = { chaveValida, chaveNoTexto, normalizar, dv, valido, mascara, mascaraParcial, tipoDoc, mascaraDoc, igual, mesmaRaiz, confere, RE_CHAVE, normalizarChave };
+    const api = { MSG_INVALIDO, chaveValida, chaveNoTexto, normalizar, dv, valido, mascara, mascaraParcial, tipoDoc, mascaraDoc, igual, mesmaRaiz, confere, RE_CHAVE, normalizarChave };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else raiz.CnpjCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);

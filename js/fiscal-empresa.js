@@ -451,14 +451,16 @@
         const st = el('fis-cnpj-status');
         if (!raiz.CnpjCore.valido(dig)) {
             _consultado = '';
-            if (st) st.innerHTML = dig.length === 14 ? '<span style="color:#F43927">⚠️ CNPJ inválido — confira os caracteres.</span>' : '';
+            if (st) st.innerHTML = dig.length === 14 ? '<span style="color:#F43927">⚠️ ' + raiz.CnpjCore.MSG_INVALIDO + '</span>' : '';
             return;
         }
         if (dig === _consultado) return;
         _consultado = dig;
         if (st) st.innerHTML = '<span style="color:#8F8F8F">⏳ Consultando...</span>';
+        const atual = () => raiz.CnpjCore.normalizar(campo.value) === dig;   // a resposta de um CNPJ que ja foi trocado nao vale
         try {
             const { razao_social, est } = await consultarCNPJ(dig);
+            if (!atual()) return;
             // so preenche o que estiver vazio: o que foi digitado manda
             const set = (id, v) => { if (!v) return; const c = el(id); if (c && !c.value.trim()) c.value = v; };
             const logr = [est.tipo_logradouro, est.logradouro].filter(Boolean).join(' ');
@@ -476,6 +478,7 @@
             if (typeof _enderecoBotaoCep === 'function') _enderecoBotaoCep('fis');
             if (st) { st.innerHTML = '<span style="color:var(--primary-text)">✅ Dados preenchidos!</span>'; setTimeout(() => { st.innerHTML = ''; }, 4000); }
         } catch (e) {
+            if (!atual()) return;
             _consultado = '';
             if (st) st.innerHTML = typeof _cnpjMensagemDeErro === 'function' ? _cnpjMensagemDeErro(e) : '';
         }
