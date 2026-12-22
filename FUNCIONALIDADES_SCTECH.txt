@@ -3149,7 +3149,7 @@ Operação da nota da NF-e (parte 3a) — janela "Emitir nota fiscal" do pedido:
     números, não por nota, e a faixa considera os números usados por todas as notas, de qualquer escopo
   - Lista de situações: cada tentativa mostra "Venda", "Devolução da NF-e nº N", "Complementar da NF-e nº N" ou "Ajuste da NF-e nº N"
   - Registro em Financeiro > Notas fiscais: guarda finalidade, tipo (tp_nf) e a chave referenciada. "A nota do pedido" é só a venda
-    (finalidade 1). O "Total das autorizadas" e a contagem de notas ao lado não incluem as devoluções; complementar e ajuste entram
+    (finalidade 1). O "Total das autorizadas" e a contagem de notas ao lado não incluem as devoluções (nem as notas de crédito/débito, a partir da 3c3); complementar e ajuste entram
   - DANFE: imprime as notas referenciadas em "Informações complementares", lendo o XML; o XML em si não ganha texto
   - Nota sem pedido (avulsa) fica fora por decisão do dono, por enquanto. Reforma tributária (3c), frete e pagamento
     (parte 4) e regras cruzadas (parte 5) ficam para as próximas partes
