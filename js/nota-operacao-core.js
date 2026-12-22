@@ -5,6 +5,7 @@
 (function (raiz) {
 
     const FE = typeof require === 'function' ? require('./fiscal-empresa-core.js') : raiz.FiscalEmpresaCore;
+    const CC = typeof require === 'function' ? require('./cnpj-core.js') : raiz.CnpjCore;
     // no navegador a pagina carrega o nfe-xml-core depois deste arquivo: resolvido na hora do uso
     const nx = () => (typeof require === 'function' ? require('./nfe-xml-core.js') : raiz.NfeXmlCore);
 
@@ -69,7 +70,7 @@
         return {
             finNFe: t(x.finNFe), tpNF: t(x.tpNF), natOp: t(x.natOp), indFinal: t(x.indFinal), indPres: t(x.indPres),
             indIEDest: t(x.indIEDest), dhSaiEnt: t(x.dhSaiEnt), indIntermed: t(x.indIntermed),
-            intermed: { cnpj: soDig(im.cnpj), id: t(im.id) },
+            intermed: { cnpj: CC.normalizar(im.cnpj), id: t(im.id) },
             tpNFCredito: t(x.tpNFCredito), tpNFDebito: t(x.tpNFDebito),
             refItens: x.refItens === true || x.refItens === 1 || x.refItens === '1' ? '1' : '',
             pagAntecipado: normalizarChaves(x.pagAntecipado),
@@ -77,7 +78,7 @@
             exterior: { cPais: t(ex.cPais), idEstrangeiro: t(ex.idEstrangeiro) },
             exporta: { UFSaidaPais: t(xp.UFSaidaPais), xLocExporta: t(xp.xLocExporta), xLocDespacho: t(xp.xLocDespacho) },
             reforma: { cMunFGIBS: t(rf.cMunFGIBS), cIndOp: t(rf.cIndOp) },
-            dest: { cCIBObra: t(dt.cCIBObra), idAdicional: soDig(dt.idAdicional) }, cIndOpCN: t(x.cIndOpCN)
+            dest: { cCIBObra: t(dt.cCIBObra), idAdicional: CC.normalizar(dt.idAdicional) }, cIndOpCN: t(x.cIndOpCN)
         };
     }
 
@@ -261,7 +262,7 @@
             if (!ibgeValido(r.cUF, ctx)) return 'informe a UF do emitente.';
             if (!/^\d{2}(0[1-9]|1[0-2])$/.test(r.aamm)) return 'informe o m\u00eas e o ano (AAMM) com m\u00eas de 01 a 12.';
             if (nfp) {
-                const cnpj = soDig(r.cnpj), cpf = soDig(r.cpf);
+                const cnpj = CC.normalizar(r.cnpj), cpf = soDig(r.cpf);
                 if ((cnpj !== '') === (cpf !== '')) return 'informe CNPJ ou CPF do produtor (um s\u00f3).';
                 if (cnpj !== '' && !FE.cnpjValido(cnpj)) return 'CNPJ do produtor inv\u00e1lido.';
                 if (cpf !== '' && !cpfValido(cpf)) return 'CPF do produtor inv\u00e1lido.';
@@ -269,7 +270,7 @@
                 if (!(ie === 'ISENTO' || DIG(ie, 2, 14))) return 'inscri\u00e7\u00e3o estadual: "ISENTO" ou de 2 a 14 d\u00edgitos.';
                 if (!['01', '04'].includes(r.mod)) return 'modelo: escolha 01 (NF avulsa) ou 04 (NF de produtor).';
             } else {
-                if (!FE.cnpjValido(soDig(r.cnpj))) return 'CNPJ do emitente inv\u00e1lido.';
+                if (!FE.cnpjValido(CC.normalizar(r.cnpj))) return 'CNPJ do emitente inv\u00e1lido.';
                 if (!['01', '02'].includes(r.mod)) return 'modelo: escolha 01 (NF 1/1A) ou 02.';
             }
             if (!/^(0|[1-9]\d{0,2})$/.test(r.serie)) return 's\u00e9rie de 0 a 999.';

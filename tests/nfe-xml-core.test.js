@@ -2240,3 +2240,85 @@ test('cobr: parcelas do Financeiro de ponta a ponta com nFat digitado', async ()
     assert.strictEqual(e.ok, false);
     assert.ok(e.erros.includes('Cobrança: informe o número, o valor original e o valor líquido da fatura (rejeição 905).'));
 });
+
+// ---------- CNPJ alfanumerico (Receita, jul/2026): letras chegam intactas ao XML; CNPJ so de numeros segue igual ----------
+const ALFA = '12ABC34501DE35', ALFA2 = '1345C3A5000106';
+const ALFA_DIGITADO = '12.abc.345/01de-35';
+
+test('CNPJ alfanumérico: destinatário CNPJ', async () => {
+    const dest = Object.assign({}, DEST, { doc: ALFA_DIGITADO });
+    const g = gerar(empresa('simples', base()), { destinatario: dest, operacao: opVenda() });
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros));
+    assert.ok(g.r.xml.includes('<dest><CNPJ>' + ALFA + '</CNPJ><xNome>'), destDe4(g.r.xml));
+    assert.ok(!g.r.xml.includes('<CPF>'));
+    await noXsd(g.r.xml, g.r.chave);
+    const ruim = gerar(empresa('simples', base()), { destinatario: Object.assign({}, DEST, { doc: '12ABC34501DE36' }), operacao: opVenda() });
+    assert.strictEqual(ruim.r.ok, false);
+    assert.ok(ruim.r.erros.some(e => /CPF\/CNPJ inválido/.test(e)), JSON.stringify(ruim.r.erros));
+});
+
+test('CNPJ alfanumérico: refNF', async () => {
+    const r = comOp(opVenda({ nfref: [{ tipo: 'refNF', cUF: '35', aamm: '2611', cnpj: ALFA_DIGITADO, mod: '01', serie: '1', nNF: '55' }] }));
+    assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
+    assert.ok(r.xml.includes('<NFref><refNF><cUF>35</cUF><AAMM>2611</AAMM><CNPJ>' + ALFA + '</CNPJ><mod>01</mod>'));
+    await noXsd(r.xml, r.chave);
+});
+
+test('CNPJ alfanumérico: infIntermed', async () => {
+    const r = comOp(opVenda({ indPres: '2', indIntermed: '1', intermed: { cnpj: ALFA2.toLowerCase(), id: 'LOJA-01' } }));
+    assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
+    assert.ok(r.xml.includes('<infIntermed><CNPJ>' + ALFA2 + '</CNPJ><idCadIntTran>LOJA-01</idCadIntTran></infIntermed>'));
+    await noXsd(r.xml, r.chave);
+});
+
+test('CNPJ alfanumérico: CNPJAdicional', async () => {
+    const g = g4(empTrib4('simples', { id_adicional: ALFA_DIGITADO }), opVenda());
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros));
+    assert.ok(g.r.xml.includes('<gIdentificacaoAdicional><CNPJAdicional>' + ALFA + '</CNPJAdicional></gIdentificacaoAdicional></emit>'), emitDe4(g.r.xml));
+    await noXsd(g.r.xml, g.r.chave);
+    const d = g4(empTrib4('simples', {}), opVenda({ dest: { cCIBObra: '', idAdicional: ALFA2 } }));
+    assert.strictEqual(d.r.ok, true, JSON.stringify(d.r.erros));
+    assert.ok(d.r.xml.includes('<CNPJAdicional>' + ALFA2 + '</CNPJAdicional>'));
+    await noXsd(d.r.xml, d.r.chave);
+});
+
+test('CNPJ alfanumérico: CNPJPag e card (CNPJ, CNPJReceb)', async () => {
+    const emp = empresa('simples', base());
+    const vNF = centavosDe(gerar(emp).r.xml);
+    const g = gerar(emp, { pagamento: { linhas: [{ tPag: '03', vPag: reaisDe(vNF), CNPJPag: ALFA_DIGITADO, UFPag: 'sp',
+        card: { tpIntegra: '1', CNPJ: ALFA2, tBand: '06', cAut: 'AUT123', CNPJReceb: ALFA } }] } });
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros));
+    assert.ok(pagDe(g.r.xml).includes('<CNPJPag>' + ALFA + '</CNPJPag><UFPag>SP</UFPag><card><tpIntegra>1</tpIntegra><CNPJ>' + ALFA2 + '</CNPJ><tBand>06</tBand><cAut>AUT123</cAut><CNPJReceb>' + ALFA + '</CNPJReceb></card>'), pagDe(g.r.xml));
+    await noXsd(g.r.xml, g.r.chave);
+});
+
+test('CNPJ alfanumérico: emitente e chave com letras', async () => {
+    const emp = empresa('simples', base(), { cnpj: ALFA });
+    const g = gerar(emp);
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros));
+    assert.strictEqual(g.r.chave.slice(6, 20), ALFA);
+    assert.match(g.r.chave, /^[0-9]{6}[0-9A-Z]{12}[0-9]{26}$/);
+    assert.strictEqual(g.r.chave, X.chave({ cUF: '35', aamm: '2612', cnpj: ALFA, mod: 55, serie: 1, nNF: 12, tpEmis: 1, cNF: '40123456' }));
+    assert.ok(g.r.xml.includes('<infNFe Id="NFe' + g.r.chave + '" versao="4.00">'));
+    assert.ok(g.r.xml.includes('<emit><CNPJ>' + ALFA + '</CNPJ>'));
+    assert.strictEqual(val(g.r.xml, 'cDV'), g.r.chave[43]);
+    await noXsd(g.r.xml, g.r.chave);
+});
+
+test('CNPJ só números: XML idêntico', () => {
+    const crypto = require('node:crypto');
+    const emp = empresa('simples', base());
+    const vNF = centavosDe(gerar(emp).r.xml);
+    const dest = Object.assign({}, DEST, { doc: '11.444.777/0001-61' });
+    const op = opVenda({ indPres: '2', indIntermed: '1', intermed: { cnpj: '11.222.333/0001-81', id: 'LOJA-01' },
+        nfref: [{ tipo: 'refNF', cUF: '35', aamm: '2611', cnpj: '11.444.777/0001-61', mod: '01', serie: '1', nNF: '55' },
+            { tipo: 'refNFP', cUF: '35', aamm: '2611', cnpj: '11222333000181', ie: 'ISENTO', mod: '04', serie: '0', nNF: '9' }],
+        dest: { cCIBObra: '', idAdicional: '11.444.777/0001-61' } });
+    const e2 = empTrib4('simples', { id_adicional: '11.222.333/0001-81' });
+    const g = gerar(e2, { destinatario: dest, operacao: op, pagamento: { linhas: [{ tPag: '03', vPag: reaisDe(centavosDe(gerar(e2).r.xml)), CNPJPag: '11.222.333/0001-81', UFPag: 'SP',
+        card: { tpIntegra: '1', CNPJ: '11444777000161', tBand: '06', cAut: 'AUT123', CNPJReceb: '11222333000181' } }] } });
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros));
+    assert.ok(g.r.xml.includes('<dest><CNPJ>11444777000161</CNPJ>'));
+    // hash do XML gerado com o codigo de ANTES do CNPJ alfanumerico
+    assert.strictEqual(crypto.createHash('sha256').update(g.r.xml).digest('hex'), '4ce190995f6289f07d616e1f281be798957a8892fb365d96c302500cd5e1bb3e');
+});

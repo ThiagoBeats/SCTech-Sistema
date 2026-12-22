@@ -7,6 +7,7 @@
 (function (raiz) {
 
     const FE = typeof require === 'function' ? require('./fiscal-empresa-core.js') : raiz.FiscalEmpresaCore;
+    const CC = typeof require === 'function' ? require('./cnpj-core.js') : raiz.CnpjCore;
 
     const t = v => String(v == null ? '' : v).trim();
     const soDig = v => String(v == null ? '' : v).replace(/\D/g, '');
@@ -145,8 +146,8 @@
         const s = k => t(r[k]);
         let miolo;
         if (r.tipo === 'refNFe' || r.tipo === 'refNFeSig' || r.tipo === 'refCTe') miolo = el(r.tipo, s('chave'));
-        else if (r.tipo === 'refNF') miolo = tag('refNF', el('cUF', s('cUF')), el('AAMM', s('aamm')), el('CNPJ', soDig(r.cnpj)), el('mod', s('mod')), el('serie', s('serie')), el('nNF', s('nNF')));
-        else if (r.tipo === 'refNFP') miolo = tag('refNFP', el('cUF', s('cUF')), el('AAMM', s('aamm')), soDig(r.cnpj) ? el('CNPJ', soDig(r.cnpj)) : el('CPF', soDig(r.cpf)),
+        else if (r.tipo === 'refNF') miolo = tag('refNF', el('cUF', s('cUF')), el('AAMM', s('aamm')), el('CNPJ', CC.normalizar(r.cnpj)), el('mod', s('mod')), el('serie', s('serie')), el('nNF', s('nNF')));
+        else if (r.tipo === 'refNFP') miolo = tag('refNFP', el('cUF', s('cUF')), el('AAMM', s('aamm')), CC.normalizar(r.cnpj) ? el('CNPJ', CC.normalizar(r.cnpj)) : el('CPF', soDig(r.cpf)),
             el('IE', s('ie')), el('mod', s('mod')), el('serie', s('serie')), el('nNF', s('nNF')));
         else miolo = tag('refECF', el('mod', s('mod')), el('nECF', s('nECF')), el('nCOO', s('nCOO')));
         return tag('NFref', miolo);
@@ -301,7 +302,7 @@
         });
 
         // destinatario
-        const doc = soDig(dest.doc);
+        const doc = CC.normalizar(dest.doc);
         const ie = t(dest.ie).toLowerCase() === 'isento' ? 'ISENTO' : soDig(dest.ie);
         if (op.indIEDest === null || ie && ie !== 'ISENTO' && !/^\d{2,14}$/.test(ie)) add('Destinatário: inscrição estadual inválida.');
         const dibge = soDig(dest.ibge);
@@ -348,7 +349,7 @@
 
         const indIE = op.indIEDest;
         const paisEx = exterior ? (() => { const c = opEx.exterior.cPais, it = tabela('paises').itens.find(i => i.codigo === c); return { cPais: c, xPais: it ? it.descricao : '' }; })() : null;
-        const destXml = tag('dest', exterior ? el('idEstrangeiro', opEx.exterior.idEstrangeiro) : doc.length === 14 ? el('CNPJ', doc) : el('CPF', doc),
+        const destXml = tag('dest', exterior ? el('idEstrangeiro', opEx.exterior.idEstrangeiro) : CC.tipoDoc(doc) === 'cnpj' ? el('CNPJ', doc) : el('CPF', doc),
             el('xNome', homolog ? HOMOLOG_XNOME : txt(dest.nome).slice(0, 60).trim()),
             opNota && NO().semEnderecoDest(opNota) ? '' : endereco('enderDest', dest, exterior ? NO().MUN_EXTERIOR : dibge, ufDest, dest.cep, paisEx), el('indIEDest', indIE), indIE === '1' ? el('IE', ie) : '',
             t(dest.email) ? el('email', t(dest.email).slice(0, 60)) : '',

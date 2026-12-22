@@ -3,6 +3,8 @@
 // So funcoes puras — sem DOM, sem db, sem rede. Autonomo: nao depende de outros nucleos.
 (function (raiz) {
 
+    const CC = typeof require === 'function' ? require('./cnpj-core.js') : raiz.CnpjCore;
+
     const t = v => String(v == null ? '' : v).trim();
     const soDig = v => String(v == null ? '' : v).replace(/\D/g, '');
     const maius = v => t(v).toLocaleUpperCase('pt-BR');
@@ -56,7 +58,7 @@
         d = d && typeof d === 'object' ? d : {};
         const ie = t(d.inscricao_estadual);
         return {
-            cnpj: soDig(d.cnpj), razao_social: maius(d.razao_social), nome_fantasia: maius(d.nome_fantasia),
+            cnpj: CC.normalizar(d.cnpj), razao_social: maius(d.razao_social), nome_fantasia: maius(d.nome_fantasia),
             cep: soDig(d.cep), logradouro: maius(d.logradouro), numero: t(d.numero), complemento: t(d.complemento), bairro: maius(d.bairro),
             municipio: maius(d.municipio), uf: t(d.uf).toUpperCase(), municipio_ibge: soDig(d.municipio_ibge),
             inscricao_estadual: ie.toLowerCase() === 'isento' ? 'ISENTO' : soDig(ie),
@@ -64,21 +66,13 @@
         };
     }
 
-    function cnpjValido(c) {
-        if (!/^\d{14}$/.test(c) || /^(\d)\1{13}$/.test(c)) return false;
-        const dv = (base, pesos) => {
-            const s = pesos.reduce((a, p, i) => a + Number(base[i]) * p, 0) % 11;
-            return s < 2 ? 0 : 11 - s;
-        };
-        const d1 = dv(c.slice(0, 12), [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]);
-        const d2 = dv(c.slice(0, 12) + d1, [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]);
-        return Number(c[12]) === d1 && Number(c[13]) === d2;
-    }
+    // CNPJ numerico ou alfanumerico (regra da Receita, js/cnpj-core.js); aceita maiuscula, minuscula e mascara
+    function cnpjValido(c) { return CC.valido(c); }
 
     function validarDados(d) {
         const n = normalizarDados(d);
         const p = [];
-        if (n.cnpj.length !== 14) p.push('CNPJ deve ter 14 dígitos.');
+        if (n.cnpj.length !== 14) p.push('CNPJ deve ter 14 caracteres (letras e números).');
         else if (!cnpjValido(n.cnpj)) p.push('CNPJ inválido (dígitos verificadores não conferem).');
         if (!n.razao_social) p.push('Informe a razão social.');
         if (n.cep.length !== 8) p.push('CEP deve ter 8 dígitos.');
@@ -186,7 +180,7 @@
             // configuracao tributaria (NF-e): sem valor sugerido; o contador informa
             trib: {
                 ind_pres: t(tr.ind_pres), p_cbs: t(tr.p_cbs), p_ibs_uf: t(tr.p_ibs_uf), p_ibs_mun: t(tr.p_ibs_mun), tp_regime_ibscbs: t(tr.tp_regime_ibscbs),
-                isuf_emit: soDig(tr.isuf_emit), id_adicional: soDig(tr.id_adicional)
+                isuf_emit: soDig(tr.isuf_emit), id_adicional: CC.normalizar(tr.id_adicional)
             }
         }, inut.length ? { inutilizacoes: inut } : {}, cont ? { contingencia: cont } : {});
     }
@@ -196,13 +190,14 @@
         const dv = n => { const s = c.slice(0, n).split('').reduce((a, d, i) => a + Number(d) * (n + 1 - i), 0) * 10 % 11; return s === 10 ? 0 : s; };
         return Number(c[9]) === dv(9) && Number(c[10]) === dv(10);
     }
-    // identificacao adicional (CPF de 11 ou CNPJ de 14 digitos, com DV valido); vazio nunca da erro
+    // identificacao adicional (CPF de 11 digitos ou CNPJ de 14 caracteres, com DV valido); vazio nunca da erro
     function erroIdAdicional(dig, prefixo) {
-        const d = soDig(dig), p = prefixo || '';
+        const d = CC.normalizar(dig), p = prefixo || '';
         if (d === '') return '';
-        if (d.length === 11) return cpfValido(d) ? '' : p + 'o CPF n\u00e3o \u00e9 v\u00e1lido.';
+        const tipo = CC.tipoDoc(d);
+        if (tipo === 'cpf') return cpfValido(d) ? '' : p + 'o CPF n\u00e3o \u00e9 v\u00e1lido.';
         if (d.length === 14) return cnpjValido(d) ? '' : p + 'o CNPJ n\u00e3o \u00e9 v\u00e1lido.';
-        return p + 'informe um CPF (11 d\u00edgitos) ou um CNPJ (14 d\u00edgitos).';
+        return p + 'informe um CPF (11 d\u00edgitos) ou um CNPJ (14 caracteres, letras e n\u00fameros).';
     }
     // regime (opcional): com ele, exige a configuracao tributaria (indPres sempre; aliquotas do IBS/CBS quando FiscalEmpresaCore.geraIbsCbs: Regime Normal, ou Simples/excesso de sublimite com tpRegimeIBSCBS 1, nunca MEI).
     function validarNfe(n, regime) {

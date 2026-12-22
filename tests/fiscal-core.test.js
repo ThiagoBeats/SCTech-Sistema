@@ -236,3 +236,34 @@ test('tomador: cliente sem os campos novos fica igual', () => {
     const d = F.dadosNotaDoPedido({ pedido, cliente: Object.assign({}, cliente, { pais: '', id_estrangeiro: ' ' }), empresa, tipo: 'nfe' });
     assert.deepStrictEqual(d.tomador, { nome: 'Maria da Silva', doc: '12345678909', endereco: 'Rua A, 10 - Centro', rua: 'Rua A', numero: '10', complemento: '', bairro: 'Centro', cidade: 'Campinas', uf: 'SP', cep: '13000000', email: 'm@x.com' });
 });
+
+// ---------- CNPJ alfanumerico (Receita, jul/2026) ----------
+test('lerXmlNota: CNPJ alfanumérico do emitente e do destinatário mantém as letras', () => {
+    const xml = fx('nfe-venda.xml').replace('<CNPJ>12345678000195</CNPJ>', '<CNPJ>12ABC34501DE35</CNPJ>').replace('<CPF>12345678909</CPF>', '<CNPJ>1345C3A5000106</CNPJ>');
+    const n = F.lerXmlNota(xml).nota;
+    assert.strictEqual(n.emitente_doc, '12ABC34501DE35');
+    assert.strictEqual(n.tomador_doc, '1345C3A5000106');
+    const velho = F.lerXmlNota(fx('nfe-venda.xml')).nota;
+    assert.strictEqual(velho.emitente_doc, '12345678000195');
+    assert.strictEqual(velho.tomador_doc, '12345678909');
+});
+
+test('mascaraDoc: CNPJ alfanumérico, CNPJ numérico e CPF', () => {
+    assert.strictEqual(F.mascaraDoc('12ABC34501DE35'), '12.ABC.345/01DE-35');
+    assert.strictEqual(F.mascaraDoc('12abc34501de35'), '12.ABC.345/01DE-35');
+    assert.strictEqual(F.mascaraDoc('11222333000181'), '11.222.333/0001-81');
+    assert.strictEqual(F.mascaraDoc('12345678909'), '123.456.789-09');
+});
+
+test('conferir e conferirNfePC: o mesmo CNPJ alfanumérico com máscara e minúsculas casa; outro avisa', () => {
+    const pedido = { valor: 3450 };
+    const nota = { cancelada: false, valor: 3450, tomador_doc: '1345C3A5000106', emitente_doc: '12ABC34501DE35' };
+    const empresa = { cnpj: '12.abc.345/01de-35' }, cliente = { cnpj: '1345c3a5000106' };
+    assert.deepStrictEqual(F.conferir(nota, { pedido, cliente, empresa }), []);
+    const outro = F.conferir(Object.assign({}, nota, { emitente_doc: '11222333000181' }), { pedido, cliente, empresa });
+    assert.deepStrictEqual(outro, ['O emitente da nota (11.222.333/0001-81) não é a empresa (CNPJ 12.ABC.345/01DE-35).']);
+    const compra = (doc) => F.lerXmlNota(fx('nfe-compra.xml').replace('<CNPJ>11222333000181</CNPJ>', '<CNPJ>' + doc + '</CNPJ>')).nota;
+    const pc2 = { id: 26001, nfes: [] };
+    assert.deepStrictEqual(F.conferirNfePC(compra('12ABC34501DE35'), { pc: pc2, pcs: [pc2], fornecedorDoc: '12.abc.345/01de-35', total: 1000 }), { recusa: null, avisos: [] });
+    assert.ok(F.conferirNfePC(compra('12ABC34501DE35'), { pc: pc2, pcs: [pc2], fornecedorDoc: '11222333000181', total: 1000 }).avisos.some(a => /não é o fornecedor/.test(a)));
+});

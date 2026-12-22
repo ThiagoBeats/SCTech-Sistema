@@ -174,7 +174,7 @@ test('evento: conferencias (raiz, namespace, tpAmb, UF, CNPJ) recusam sem chamad
             ['sem namespace', cancelar('SC', 1).replace(' xmlns="http://www.portalfiscal.inf.br/nfe"', ''), 'xml_invalido'],
             ['tpAmb 1', cancelar('SC', 1).replace('<tpAmb>2</tpAmb>', '<tpAmb>1</tpAmb>'), 'xml_invalido'],
             ['UF diferente', cancelar('SP', 1), 'xml_invalido'],
-            ['CNPJ diferente', cancelar('SC', 1, { cnpj: '98765432000110' }), 'cnpj_diferente'],
+            ['CNPJ diferente', cancelar('SC', 1, { cnpj: '11222333000181' }), 'cnpj_diferente'],
             ['sem xml', '', 'xml_invalido'],
         ];
         for (const [nome, xml, erro] of casos) {
@@ -315,7 +315,7 @@ test('inutilizar: conexao recusada -> nao_enviada; producao -> 400; XML fora do 
         assert.strictEqual(r.status, 400, r.texto);
         assert.strictEqual(r.json.erro, 'xml_invalido');
         assert.ok(r.json.erros_xsd.length > 0);
-        r = await inutilizar(A, 'SC', inut('SC', { cnpj: '98765432000110' }));
+        r = await inutilizar(A, 'SC', inut('SC', { cnpj: '11222333000181' }));
         assert.strictEqual(r.json.erro, 'cnpj_diferente');
         // Id que nao confere com o corpo
         r = await inutilizar(A, 'SC', inut('SC').replace('<nNFFin>7</nNFFin>', '<nNFFin>8</nNFFin>'));

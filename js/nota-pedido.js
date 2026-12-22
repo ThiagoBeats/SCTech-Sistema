@@ -1294,7 +1294,7 @@ const NfeEnvio = (() => {
         const ref = String((t && t.ref_chave) || (n && n.ref_chave) || '');
         const nome = { '2': 'Complementar', '3': 'Ajuste', '4': 'Devolução', '5': 'Nota de crédito', '6': 'Nota de débito' }[fin];
         if (!nome) return 'Venda';
-        return nome + (/^\d{44}$/.test(ref) ? ' da NF-e nº ' + Number(ref.slice(25, 34)) : '');
+        return nome + (CnpjCore.RE_CHAVE.test(ref) ? ' da NF-e nº ' + Number(ref.slice(25, 34)) : '');
     }
     // abre a janela da nota com a operação de origem (a nota original nunca é alterada)
     function emitirDe(pedidoId, chave, acao) {
@@ -1305,7 +1305,7 @@ const NfeEnvio = (() => {
     // "Corrigir e tentar de novo": a venda reabre a janela da nota; devolução, complementar e ajuste reabrem a mesma janela, com a ação e a chave da original tiradas do escopo da tentativa
     function corrigir(pedidoId, chave) {
         const t = tentativaDe(pedidoDe(pedidoId), chave);
-        const m = /^([23456]):(\d{44})$/.exec(t ? NfeEnvioCore.escopoDe(t) : 'venda');
+        const m = /^([23456]):([0-9]{6}[0-9A-Z]{12}[0-9]{26})$/.exec(t ? NfeEnvioCore.escopoDe(t) : 'venda');
         if (!m) { if (typeof NfseHistorico !== 'undefined') NfseHistorico.emitirNota(); return; }
         emitirDe(pedidoId, m[2], { '2': 'complementar', '3': 'ajuste', '4': 'devolucao', '5': 'credito', '6': 'debito' }[m[1]]);
     }

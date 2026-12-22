@@ -4,6 +4,7 @@
 // Regra de ouro: nenhum codigo/aliquota vem preenchido; o sistema so confere formato e tabela.
 (function (raiz) {
 
+    const CC = typeof require === 'function' ? require('./cnpj-core.js') : raiz.CnpjCore;
     // tabelas oficiais (TabelasFiscaisCore): em Node vem por require; no navegador, do script tabelas-fiscais-core.js (resolvido na hora do uso)
     const TC = () => (typeof module !== 'undefined' && module.exports && typeof require === 'function' ? require('./tabelas-fiscais-core.js') : raiz.TabelasFiscaisCore);
     // mapa de grupos da NF-e (NfeGruposCore): lista de campos do bloco de ICMS
@@ -67,7 +68,7 @@
     function normalizarIpi(x) {
         x = x && typeof x === 'object' ? x : {};
         const o = { usa: x.usa === true };
-        ['cst', 'enq', 'tipo', 'aliq', 'v_unid', 'c_selo', 'q_selo', 'cnpj_prod'].forEach(k => { o[k] = t(x[k]); });
+        ['cst', 'enq', 'tipo', 'aliq', 'v_unid', 'c_selo', 'q_selo', 'cnpj_prod'].forEach(k => { o[k] = k === 'cnpj_prod' ? CC.normalizar(x[k]) : t(x[k]); });
         return o;
     }
     function normalizarPisCofins(x, cst, aliq) {
@@ -166,7 +167,7 @@
         ['id', 'tipo', 'chave', 'nome', 'descricao', 'unidade', 'unidade_trib', 'ncm', 'cest', 'origem', 'cfop_interno', 'cfop_externo'].forEach(k => { out[k] = t(x[k]); });
         // NCM, CEST e CFOP: pontos e espacos saem (6303.92.00 vira 63039200), para a assinatura da conferencia valer pelo codigo
         ['ncm', 'cest', 'cfop_interno', 'cfop_externo'].forEach(k => { out[k] = out[k].replace(/[.\s]/g, ''); });
-        CAMPOS_ITEM_NOVOS.filter(k => k !== 'nve').forEach(k => { out[k] = t(x[k]); });
+        CAMPOS_ITEM_NOVOS.filter(k => k !== 'nve').forEach(k => { out[k] = k === 'cnpj_fab' ? CC.normalizar(x[k]) : t(x[k]); });
         out.nve = (Array.isArray(x.nve) ? x.nve : []).map(t).filter(v => v !== '').slice(0, 8);
         // blocos: item novo traz icms/ipi/pis/cofins; item antigo (campos planos) e migrado aqui
         if (x.icms && typeof x.icms === 'object') out.icms = normalizarBloco(x.icms);
@@ -572,7 +573,7 @@
         i.nve.forEach((v, k) => { if (!/^[A-Z]{2}\d{4}$/.test(v)) add('formato', 'nve.' + k, 'NVE ' + v + ' deve ter 2 letras maiúsculas e 4 números (ex.: AA0001).'); });
         if (t(i.extipi) !== '' && !/^\d{2,3}$/.test(t(i.extipi))) add('formato', 'extipi', 'EX da TIPI deve ter 2 ou 3 dígitos.');
         if (t(i.ind_escala) !== '' && !['S', 'N'].includes(t(i.ind_escala))) add('formato', 'ind_escala', 'Indicador de escala relevante deve ser S ou N.');
-        if (t(i.cnpj_fab) !== '' && !/^\d{14}$/.test(t(i.cnpj_fab))) add('formato', 'cnpj_fab', 'CNPJ do fabricante deve ter 14 dígitos.');
+        if (t(i.cnpj_fab) !== '' && !CC.valido(i.cnpj_fab)) add('formato', 'cnpj_fab', 'CNPJ do fabricante inválido: deve ter 14 caracteres (letras e números) e o final (verificador) correto.');
         if ((t(i.ind_escala) !== '' || t(i.cnpj_fab) !== '') && t(i.cest) === '') add('campo_obrigatorio', 'cest', 'CEST: informe o CEST para usar indicador de escala e CNPJ do fabricante.');
         if (t(i.inf_ad_prod).length > 500) add('formato', 'inf_ad_prod', 'Informações adicionais do produto devem ter no máximo 500 caracteres.');
 
@@ -600,7 +601,7 @@
             if (!/^\d{3}$/.test(t(ip.enq))) add('formato', 'ipi.enq', 'Código de enquadramento do IPI deve ter 3 dígitos.');
             if (t(ip.c_selo).length > 60) add('formato', 'ipi.c_selo', 'IPI: o código do selo de controle (cSelo) deve ter no máximo 60 caracteres.');
             if (t(ip.q_selo) !== '' && !/^\d{1,12}$/.test(t(ip.q_selo))) add('formato', 'ipi.q_selo', 'IPI: a quantidade de selo de controle (qSelo) deve ter de 1 a 12 dígitos.');
-            if (t(ip.cnpj_prod) !== '' && !/^\d{14}$/.test(t(ip.cnpj_prod))) add('formato', 'ipi.cnpj_prod', 'IPI: o CNPJ do produtor (CNPJProd) deve ter 14 dígitos.');
+            if (t(ip.cnpj_prod) !== '' && !CC.valido(ip.cnpj_prod)) add('formato', 'ipi.cnpj_prod', 'IPI: o CNPJ do produtor (CNPJProd) é inválido: deve ter 14 caracteres (letras e números) e o final (verificador) correto.');
         }
 
         // PIS e COFINS: 01/02 usam a aliquota, 03 o valor por unidade; os CST de Outr (49 a 99) exigem `tipo`
