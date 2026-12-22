@@ -14,6 +14,7 @@
     const II = () => (typeof require === 'function' ? require('./nfe-xml-impostos-core.js') : raiz.NfeXmlImpostosCore);
     const NC = () => (typeof require === 'function' ? require('./nfe-calculo-core.js') : raiz.NfeCalculoCore);
     const NO = () => (typeof require === 'function' ? require('./nota-operacao-core.js') : raiz.NotaOperacaoCore);
+    const NR = () => (typeof require === 'function' ? require('./nota-item-ref-core.js') : raiz.NotaItemRefCore);
     const esc = s => II().esc(s);
     const txt = s => II().txt(s);
     const el = (n, v) => '<' + n + '>' + esc(v) + '</' + n + '>';
@@ -246,6 +247,7 @@
             if (opNota) { const e = NO().validarCfop({ item: nIt, cfop: l.cfop, tabela: tabela('cfop'), data: dataEmi, tpNF: opNota.tpNF, idDest: ufEmp && ufDest ? op.idDest : '' }); if (e) add(e); }   // sem UF so ha a mensagem da UF: nada de "interestadual"
             else if (!/^[56]\d{3}$/.test(t(l.cfop))) add('Item ' + nIt + ': CFOP não definido.');
             if (l.detExport) NO().validarDetExport(l.detExport, { item: nIt }).forEach(add);
+            if (opNota && (l.refItem || l.pagAntecipado)) NR().validar({ ref: l.refItem, pag: l.pagAntecipado }, { item: nIt, refItens: opNota.refItens === '1' }).forEach(add);
             // impostoDevol: so em nota de devolucao (finNFe 4); o IPI devolvido e o digitado, nunca calculado aqui
             let devolXml = '', vIPIDevol = 0;
             if (l.devolucao && typeof l.devolucao === 'object') {
@@ -277,7 +279,11 @@
                 calc.ufdest ? parte(I.ufDestXml(calc.ufdest.valores)) : '', ibs);
             const infAd = t(p.inf_ad_prod) ? el('infAdProd', txt(p.inf_ad_prod).slice(0, 500).trim()) : '';
             linhasTot.push({ valor: l.valor, desconto: l.desconto, frete: l.frete, seguro: l.seguro, outros: l.outros, calculo: calc, vIPIDevol });
-            itens.push('<det nItem="' + (itens.length + 1) + '">' + prod + imposto + devolXml + infAd + '</det>');
+            // 3c3: itens da nota original (so com refItens) e pagamento antecipado do item; a ordem e a do XSD (depois do infAdProd)
+            const dfeRef = opNota && opNota.refItens === '1'
+                ? tag('DFeReferenciado', el('chaveAcesso', opNota.origem ? opNota.origem.chave : ''), el('nItem', String(nIt)), l.refItem && l.refItem.indRefPerda ? el('indRefPerda', l.refItem.indRefPerda) : '') : '';
+            const pagItem = opNota && l.pagAntecipado && l.pagAntecipado.length ? tag('gPagAntecipado', ...l.pagAntecipado.map(k => tag('gRefNFe', el('refNFe', k)))) : '';
+            itens.push('<det nItem="' + (itens.length + 1) + '">' + prod + imposto + devolXml + infAd + dfeRef + pagItem + '</det>');
         });
 
         // destinatario
@@ -310,10 +316,12 @@
         const ide = tag('ide', el('cUF', cUF), el('cNF', cnf), el('natOp', txt(natOp)), el('mod', '55'), el('serie', String(serieN)),
             el('nNF', String(numeroNf)), el('dhEmi', dhEmi), opNota && opNota.dhSaiEnt ? el('dhSaiEnt', dhSaida(opNota.dhSaiEnt)) : '',
             el('tpNF', opNota ? opNota.tpNF : '1'), el('idDest', op.idDest), el('cMunFG', ibge), opNota && opNota.reforma.cMunFGIBS !== '' ? el('cMunFGIBS', opNota.reforma.cMunFGIBS) : '',
-            el('tpImp', '1'), el('tpEmis', String(tpEmis)), el('cDV', cDV), el('tpAmb', homolog ? '2' : '1'), el('finNFe', finNota), el('indFinal', opNota ? opNota.indFinal : '1'),
+            el('tpImp', '1'), el('tpEmis', String(tpEmis)), el('cDV', cDV), el('tpAmb', homolog ? '2' : '1'), el('finNFe', finNota),
+            opNota && opNota.tpNFDebito !== '' ? el('tpNFDebito', opNota.tpNFDebito) : '', opNota && opNota.tpNFCredito !== '' ? el('tpNFCredito', opNota.tpNFCredito) : '', el('indFinal', opNota ? opNota.indFinal : '1'),
             el('indPres', opNota ? opNota.indPres : trib.ind_pres), opNota && opNota.indIntermed !== '' ? el('indIntermed', opNota.indIntermed) : '',
             opNota && opNota.reforma.cIndOp !== '' ? el('cIndOp', opNota.reforma.cIndOp) : '', el('procEmi', '0'), el('verProc', ('SCTech ' + t(arg.versao)).trim().slice(0, 20)),
-            ct0 ? el('dhCont', dhCont) + el('xJust', xJust) : '', opNota ? opNota.nfref.map(nfrefXml).join('') : '');
+            ct0 ? el('dhCont', dhCont) + el('xJust', xJust) : '', opNota ? opNota.nfref.map(nfrefXml).join('') : '',
+            opNota && opNota.pagAntecipado.length ? tag('gPagAntecipado', ...opNota.pagAntecipado.map(k => el('refNFe', k))) : '');
 
         const emit = tag('emit', el('CNPJ', cnpj), el('xNome', txt(dados.razao_social).slice(0, 60).trim()),
             dados.nome_fantasia ? el('xFant', txt(dados.nome_fantasia).slice(0, 60).trim()) : '',
