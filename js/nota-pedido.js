@@ -13,9 +13,10 @@ const NotaPedido = (() => {
     const MSG_PRODUCAO = 'A emissão em produção é liberada depois do teste em homologação.';
     const CAMPOS = ['nome', 'doc', 'ie', 'cep', 'rua', 'numero', 'complemento', 'bairro', 'cidade', 'uf', 'ibge'];
     // tabelas oficiais do bloco "Operação" (e do CFOP por item); as do regime vêm de ProdutosFiscaisCore.tabelasDoRegime
-    const TABELAS_OP = ['fin_nfe', 'ind_pres', 'tp_nf', 'ind_final', 'ind_iedest', 'ind_intermed', 'cfop', 'uf', 'paises', 'municipios'];
+    const TABELAS_OP = ['fin_nfe', 'ind_pres', 'tp_nf', 'ind_final', 'ind_iedest', 'ind_intermed', 'tp_nf_credito', 'tp_nf_debito', 'ind_ref_perda', 'cfop', 'uf', 'paises', 'municipios'];
     // ação sobre uma NF-e autorizada do pedido: finalidade, nome e título da janela
-    const ACOES = { devolucao: { fin: '4', nome: 'Devolução' }, complementar: { fin: '2', nome: 'Complementar' }, ajuste: { fin: '3', nome: 'Ajuste' } };
+    const ACOES = { devolucao: { fin: '4', nome: 'Devolução' }, complementar: { fin: '2', nome: 'Complementar' }, ajuste: { fin: '3', nome: 'Ajuste' },
+        credito: { fin: '5', nome: 'Nota de crédito' }, debito: { fin: '6', nome: 'Nota de débito' } };
     const TIPOS_REF = [['refNFe', 'NF-e (chave de acesso)'], ['refNFeSig', 'NF-e sem sigilo (chave de acesso)'], ['refNF', 'NF modelo 1/1A ou 2 (papel)'],
         ['refNFP', 'NF de produtor rural'], ['refCTe', 'CT-e (chave de acesso)'], ['refECF', 'Cupom fiscal (ECF)']];
     // campos de cada tipo de referência: [chave do campo, rótulo, tipo do controle]
@@ -64,6 +65,7 @@ const NotaPedido = (() => {
             finNFe: v('np-op-fin'), tpNF: v('np-op-tpnf'), natOp: v('np-op-natop'), indFinal: v('np-op-indfinal'), indPres: pres, indIEDest: v('np-op-iedest'),
             dhSaiEnt: v('np-op-dhsai'), indIntermed: ind, intermed: ind === '1' ? { cnpj: v('np-op-intermed-cnpj'), id: v('np-op-intermed-id') } : {},
             nfref: est.nfref, origem: est.origem,
+            tpNFCredito: v('np-op-tpcred'), tpNFDebito: v('np-op-tpdeb'), refItens: (document.getElementById('np-op-refitens') || {}).checked ? '1' : '', pagAntecipado: est.pagAntecipado,
             exterior: exteriorLigado() ? { cPais: v('np-d-pais'), idEstrangeiro: v('np-d-idestrangeiro') } : {},
             exporta: { UFSaidaPais: v('np-op-exp-uf'), xLocExporta: v('np-op-exp-loc'), xLocDespacho: v('np-op-exp-desp') },
             reforma: { cMunFGIBS: v('np-op-cmunfgibs'), cIndOp: v('np-op-cind') }
@@ -94,7 +96,7 @@ const NotaPedido = (() => {
     }
     function montar(op, dev) {
         const ped = pedidoDe(est.pedidoId);
-        return NotaPedidoCore.montar({ pedido: ped, empresa: getEmpresa(), destinatario: destinatarioDaTela(), data: NotaPedidoCore.dataDaNota(), operacao: op, cfops: est.cfops, detExport: est.detExport, ibsItem: ibsItemPodado(), devolucao: dev || undefined });
+        return NotaPedidoCore.montar({ pedido: ped, empresa: getEmpresa(), destinatario: destinatarioDaTela(), data: NotaPedidoCore.dataDaNota(), operacao: op, cfops: est.cfops, detExport: est.detExport, ibsItem: ibsItemPodado(), refItem: refItemPodado(), pagAntecipadoItem: pagItemPodado(), devolucao: dev || undefined });
     }
 
     // Confere o que a NF-e exigiria agora (XML de ensaio, nada e gravado nem enviado): devolve as pendencias.
@@ -154,6 +156,17 @@ const NotaPedido = (() => {
     function ibsItemPodado(chaves) {
         const out = {};
         Object.keys(est.ibsItem).forEach(k => { if (Array.isArray(chaves) && !chaves.includes(k)) return; const n = NotaIbsItemCore.normalizar(est.ibsItem[k]); if (!NotaIbsItemCore.vazio(n)) out[k] = n; });
+        return out;
+    }
+    // 3c3: indRefPerda e chaves de pagamento antecipado por item (texto cru em est.refItem/est.pagItem); só as chaves com dado vão para a nota, o envio e a tentativa
+    function refItemPodado(chaves) {
+        const out = {};
+        Object.keys(est.refItem).forEach(k => { if (Array.isArray(chaves) && !chaves.includes(k)) return; const n = NotaItemRefCore.normalizarRef(est.refItem[k]); if (!NotaItemRefCore.refVazio(n)) out[k] = n; });
+        return out;
+    }
+    function pagItemPodado(chaves) {
+        const out = {};
+        Object.keys(est.pagItem).forEach(k => { if (Array.isArray(chaves) && !chaves.includes(k)) return; const n = NotaItemRefCore.normalizarPag(est.pagItem[k]); if (n.length) out[k] = n; });
         return out;
     }
     const IBS_GRUPOS = [
@@ -236,6 +249,36 @@ const NotaPedido = (() => {
         const add = document.getElementById('np-exp-' + i + '-add'); if (add) add.focus();
     }
 
+    // área "Referência e pagamento antecipado" de um item: texto cru; quem valida é o núcleo
+    function areaRef(i, chave) {
+        const cru = est.refItem[chave] && typeof est.refItem[chave] === 'object' ? est.refItem[chave] : {};
+        const perda = cru.indRefPerda == null ? '' : String(cru.indRefPerda);
+        const ehCD = est.fin === '5' || est.fin === '6';
+        const refItens = (document.getElementById('np-op-refitens') || {}).checked === true;
+        const sel = ehCD && (refItens || perda !== '')   // com a opção desmarcada, um valor já digitado continua visível para o erro ter saída
+            ? `<div class="form-group"><label for="np-ref-${i}-perda">Tributo a estornar (indRefPerda)</label><select id="np-ref-${i}-perda">${opcoes(tabela_('ind_ref_perda').map(x => ({ v: x.codigo, l: rotulo(x) })), perda, 'Não informar')}</select></div>` : '';
+        const regs = Array.isArray(est.pagItem[chave]) ? est.pagItem[chave] : [];
+        const aberto = regs.some(k => String(k).trim() !== '') || est.pagAberto[chave];
+        const linhas = regs.map((k, j) => `<div class="form-group"><label for="np-pag-${i}-${j}">Chave de acesso da NF-e de antecipação ${j + 1}</label><input type="text" id="np-pag-${i}-${j}" value="${esc(k)}" autocomplete="off"></div>
+            <button type="button" class="btn btn-outline btn-sm" id="np-pag-${i}-${j}-rem" aria-label="Remover a chave ${j + 1} do pagamento antecipado do item ${i + 1}" onclick="NotaPedido.remPagItem(${i},${j})">Remover</button>`).join('');
+        return `<td class="np-ref-cel">${sel}<details id="np-pag-${i}" data-chave="${esc(chave)}"${aberto ? ' open' : ''}><summary>Pagamento antecipado do item (opcional)</summary>${linhas}
+            <button type="button" class="btn btn-outline btn-sm" id="np-pag-${i}-add" onclick="NotaPedido.addPagItem(${i})">+ chave</button></details></td>`;
+    }
+    function addPagItem(i) {
+        const ch = est && est.chaves && est.chaves[i];
+        if (ch === undefined) return;
+        (est.pagItem[ch] || (est.pagItem[ch] = [])).push('');
+        est.pagAberto[ch] = true;
+        atualizar();
+    }
+    function remPagItem(i, k) {
+        const ch = est && est.chaves && est.chaves[i];
+        if (ch === undefined || !est.pagItem[ch] || est.pagItem[ch][k] === undefined) return;
+        est.pagItem[ch].splice(k, 1);
+        atualizar();
+        const add = document.getElementById('np-pag-' + i + '-add'); if (add) add.focus();
+    }
+
     function tabela(m) {
         if (!m.linhas.length) return `<p id="np-sem-produtos">${esc(MSG_SEM_PRODUTO)}</p>`;
         est.chaves = m.linhas.map(l => l.chave);
@@ -243,10 +286,10 @@ const NotaPedido = (() => {
             const p = l.produto;
             return `<tr class="np-linha"><td>${p ? esc(p.nome || p.descricao) : SEM}</td><td>${esc(l.descricao)}</td><td>${esc(l.quantidade)}</td>
                 <td>${p ? esc(p.unidade) : ''}</td><td>${brl(l.valor)}</td><td>${brl(l.desconto)}</td><td>${p ? esc(p.ncm) : ''}</td>
-                <td>${cfopInput(i, l.cfop)}</td>${celulasTributos(l)}${areaExportacao(i, l.chave)}${areaReforma(i, l)}</tr>`;
+                <td>${cfopInput(i, l.cfop)}</td>${celulasTributos(l)}${areaExportacao(i, l.chave)}${areaReforma(i, l)}${areaRef(i, l.chave)}</tr>`;
         }).join('');
         return `<div style="overflow-x:auto"><table class="np-tabela" id="np-linhas" style="width:100%;font-size:12px;border-collapse:collapse">
-            <thead><tr><th>Produto</th><th>Descrição</th><th>Qtd</th><th>Un.</th><th>Valor</th><th>Desconto</th><th>NCM</th><th>CFOP</th><th>CST/CSOSN · ICMS</th><th>IPI</th><th>PIS</th><th>COFINS</th><th>IBS/CBS</th><th>Exportação</th><th>Reforma (IBS/CBS)</th></tr></thead>
+            <thead><tr><th>Produto</th><th>Descrição</th><th>Qtd</th><th>Un.</th><th>Valor</th><th>Desconto</th><th>NCM</th><th>CFOP</th><th>CST/CSOSN · ICMS</th><th>IPI</th><th>PIS</th><th>COFINS</th><th>IBS/CBS</th><th>Exportação</th><th>Reforma (IBS/CBS)</th><th>Referência e pagamento antecipado</th></tr></thead>
             <tbody>${tr}</tbody></table></div>${totaisHtml(m)}`;
     }
     // devolução / complementar / ajuste: todos os itens da nota original, com os campos de cada ação
@@ -267,11 +310,11 @@ const NotaPedido = (() => {
                    <td><input type="text" id="np-dev-valor-${i}" data-moeda value="${esc(d.valor || '')}" inputmode="decimal" placeholder="R$" aria-label="Valor do item ${i + 1}" style="width:90px"></td>`;
             const cf = l ? l.cfop : (est.cfops[it.chave] || '');
             return `<tr class="np-linha"><td><input type="checkbox" id="np-dev-sel-${i}"${d.sel ? ' checked' : ''} aria-label="Escolher o item ${i + 1}"></td><td>${it.nItem}</td><td>${esc(it.descricao)}</td>
-                <td>${esc(num(it.quantidade))}</td><td>${brl(it.valor)}</td>${ent}<td>${cfopInput(i, cf)}</td>${celulasTributos(l)}${areaReforma(i, l)}</tr>`;
+                <td>${esc(num(it.quantidade))}</td><td>${brl(it.valor)}</td>${ent}<td>${cfopInput(i, cf)}</td>${celulasTributos(l)}${areaReforma(i, l)}${areaRef(i, it.chave)}</tr>`;
         }).join('');
         const cab = ehDev ? '<th>Devolver</th><th>IPI devolvido (R$)</th><th>% devolvido</th>' : '<th>Quantidade</th><th>Valor (R$)</th>';
         return `<div style="overflow-x:auto"><table class="np-tabela" id="np-linhas" style="width:100%;font-size:12px;border-collapse:collapse">
-            <thead><tr><th></th><th>Item</th><th>Descrição</th><th>Qtd original</th><th>Valor original</th>${cab}<th>CFOP</th><th>CST/CSOSN · ICMS</th><th>IPI</th><th>PIS</th><th>COFINS</th><th>IBS/CBS</th><th>Reforma (IBS/CBS)</th></tr></thead>
+            <thead><tr><th></th><th>Item</th><th>Descrição</th><th>Qtd original</th><th>Valor original</th>${cab}<th>CFOP</th><th>CST/CSOSN · ICMS</th><th>IPI</th><th>PIS</th><th>COFINS</th><th>IBS/CBS</th><th>Reforma (IBS/CBS)</th><th>Referência e pagamento antecipado</th></tr></thead>
             <tbody>${tr}</tbody></table></div>${m.linhas.length ? totaisHtml(m) : ''}`;
     }
 
@@ -349,7 +392,8 @@ const NotaPedido = (() => {
         est.enviando = true;
         bt.disabled = true;
         const opEnvio = lerOperacao(), devEnvio = devolucaoAtual();
-        const dados = { destinatario: destinatarioDaTela(), pagamento: pagamentoDaTela(), frete: freteDaTela(), operacao: opEnvio, cfops: Object.assign({}, est.cfops), detExport: detExportPodado(), ibsItem: ibsItemPodado(montar(opEnvio, devEnvio).linhas.map(l => l.chave)),
+        const chavesLinhas = montar(opEnvio, devEnvio).linhas.map(l => l.chave);   // só as linhas da nota atual (linha não escolhida não vai)
+        const dados = { destinatario: destinatarioDaTela(), pagamento: pagamentoDaTela(), frete: freteDaTela(), operacao: opEnvio, cfops: Object.assign({}, est.cfops), detExport: detExportPodado(), ibsItem: ibsItemPodado(chavesLinhas), refItem: refItemPodado(chavesLinhas), pagAntecipadoItem: pagItemPodado(chavesLinhas),
             escopo: est.escopo, ref_chave: est.origem ? est.origem.chave : '', devolucao: devEnvio };
         const pedidoId = est.pedidoId;
         try { await NfeEnvio.emitir(pedidoId, dados, mostrarResultado); }
@@ -371,7 +415,10 @@ const NotaPedido = (() => {
 
     // ---------- bloco "Operação" ----------
     function blocoOperacao(op, acao) {
-        const tpLivre = op.finNFe === '3' || op.finNFe === '4';
+        const tpLivre = ['3', '4', '5', '6'].includes(op.finNFe);
+        const ehCD = op.finNFe === '5' || op.finNFe === '6';
+        const tipoCD = op.finNFe === '5' ? `<div class="form-group"><label for="np-op-tpcred">Tipo da nota de crédito (tpNFCredito)</label>${selTab('np-op-tpcred', 'tp_nf_credito', op.tpNFCredito, { vazio: 'Escolha…' })}</div>`
+            : op.finNFe === '6' ? `<div class="form-group"><label for="np-op-tpdeb">Tipo da nota de débito (tpNFDebito)</label>${selTab('np-op-tpdeb', 'tp_nf_debito', op.tpNFDebito, { vazio: 'Escolha…' })}</div>` : '';
         const aviso = acao ? `<div id="np-op-aviso" class="info-tag" style="margin:6px 0;font-size:12px">O sistema não escolhe a natureza da operação, a presença nem o CFOP de ${esc(ACOES[acao].nome.toLowerCase())}: preencha cada um. Escolha os itens e as quantidades na tabela.</div>` : '<div id="np-op-aviso"></div>';
         return `<details open id="np-op" class="np-op" style="${acao ? 'border:2px solid var(--primary, #1a73e8);' : 'border:1px solid #d0d0d0;'}border-radius:8px;padding:8px 12px;margin-bottom:10px">
             <summary style="cursor:pointer;font-weight:700">Operação</summary>${aviso}
@@ -379,11 +426,13 @@ const NotaPedido = (() => {
                 <div class="form-group"><label for="np-op-natop">Natureza da operação</label><input type="text" id="np-op-natop" value="${esc(op.natOp)}"></div>
                 <div class="form-group"><label for="np-op-fin">Finalidade</label>${selTab('np-op-fin', 'fin_nfe', op.finNFe, { so: [op.finNFe], desabilitado: true })}</div>
                 <div class="form-group"><label for="np-op-tpnf">Tipo</label>${selTab('np-op-tpnf', 'tp_nf', op.tpNF, { desabilitado: !tpLivre })}</div>
+                ${tipoCD}
                 <div class="form-group"><label for="np-op-indfinal">Consumidor final</label>${selTab('np-op-indfinal', 'ind_final', op.indFinal, { vazio: 'Escolha…' })}</div>
                 <div class="form-group"><label for="np-op-indpres">Presença</label>${selTab('np-op-indpres', 'ind_pres', op.indPres, { vazio: 'Escolha…' })}</div>
                 <div class="form-group" id="np-op-iedest-grupo"><label for="np-op-iedest">IE do destinatário</label><select id="np-op-iedest"></select></div>
                 <div class="form-group"><label for="np-op-dhsai">Data/hora de saída (opcional)</label><input type="datetime-local" id="np-op-dhsai" value="${esc(op.dhSaiEnt)}"></div>
             </div>
+            ${ehCD ? '<div class="form-group"><label for="np-op-refitens" style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="np-op-refitens" style="width:auto"> Referenciar cada item ao item da nota original (DFeReferenciado)</label></div>' : ''}
             <div class="nf-grade" id="np-op-intermed-bloco" style="display:none">
                 <div class="form-group"><label for="np-op-intermed">Intermediador</label>${selTab('np-op-intermed', 'ind_intermed', op.indIntermed, { vazio: 'Escolha…' })}</div>
                 <div class="form-group" id="np-op-intermed-dados" style="display:none"><label for="np-op-intermed-cnpj">CNPJ do intermediador</label><input type="text" id="np-op-intermed-cnpj" value="${esc(op.intermed.cnpj)}" inputmode="numeric"></div>
@@ -401,9 +450,14 @@ const NotaPedido = (() => {
                     <div class="form-group" id="np-op-cmunfgibs-grupo" style="display:none"><label for="np-op-cmunfgibs">Município do fato gerador do IBS/CBS (cMunFGIBS)</label><input type="text" id="np-op-cmunfgibs" maxlength="7" inputmode="numeric" value="${esc(op.reforma.cMunFGIBS)}"><span class="info-tag" style="font-size:12px">Com o município informado, o endereço do destinatário não sai no XML.</span></div>
                 </div>
             </details>
-            <h5 style="margin:10px 0 4px">Notas referenciadas <span style="font-weight:400;font-size:12px">(opcional na venda; obrigatória em complementar, ajuste e devolução)</span></h5>
+            <h5 style="margin:10px 0 4px">Notas referenciadas <span style="font-weight:400;font-size:12px">(opcional na venda; obrigatória em complementar, ajuste, devolução, nota de crédito e nota de débito)</span></h5>
             <div id="np-op-nfref"></div>
             <button type="button" class="btn btn-outline btn-sm" id="np-op-nfref-add" onclick="NotaPedido.addNfref()">+ Adicionar nota referenciada</button>
+            <details id="np-op-pag" style="margin-top:8px"><summary style="cursor:pointer;font-weight:600">Pagamento antecipado (opcional)</summary>
+                <div class="info-tag" style="font-size:12px">Chaves de acesso das NF-e de antecipação: o sistema não procura nem liga notas sozinho.</div>
+                <div id="np-op-pag-lista"></div>
+                <button type="button" class="btn btn-outline btn-sm" id="np-op-pag-add" onclick="NotaPedido.addPag()">+ chave</button>
+            </details>
         </details>`;
     }
     // as opções do indicador da IE só trazem o que a IE do destinatário permite
@@ -453,6 +507,25 @@ const NotaPedido = (() => {
         }).join('');
         devolverFoco(foco);
     }
+    // pagamento antecipado da nota (est.pagAntecipado): redesenhado só quando a estrutura muda
+    function renderPag() {
+        const alvo = document.getElementById('np-op-pag-lista');
+        if (!alvo) return;
+        alvo.innerHTML = est.pagAntecipado.map((k, i) => `<div class="np-pag-linha" style="border-top:1px dashed #ccc;padding-top:6px;margin-top:6px"><div class="form-group"><label for="np-op-pag-${i}">Chave de acesso da NF-e de antecipação ${i + 1}</label><input type="text" id="np-op-pag-${i}" value="${esc(k)}" autocomplete="off"></div>
+            <button type="button" class="btn btn-outline btn-sm" id="np-op-pag-${i}-rem" aria-label="Remover a chave ${i + 1} do pagamento antecipado" onclick="NotaPedido.remPag(${i})">Remover</button></div>`).join('');
+    }
+    function addPag() {
+        if (!est) return;
+        est.pagAntecipado.push('');
+        renderPag(); atualizar();
+        const novo = document.getElementById('np-op-pag-' + (est.pagAntecipado.length - 1)); if (novo) novo.focus();
+    }
+    function remPag(i) {
+        if (!est || est.pagAntecipado[i] === undefined) return;
+        est.pagAntecipado.splice(i, 1);
+        renderPag(); atualizar();
+        const add = document.getElementById('np-op-pag-add'); if (add) add.focus();
+    }
     function addNfref() { if (!est) return; est.nfref.push({ tipo: 'refNFe', chave: '' }); renderNfref(); atualizar(); }
     function remNfref(i) {
         if (!est || (i === 0 && est.origem) || !est.nfref[i]) return;
@@ -494,6 +567,12 @@ const NotaPedido = (() => {
             }
             return false;
         }
+        m = /^np-op-pag-(\d+)$/.exec(id);
+        if (m) { if (est.pagAntecipado[Number(m[1])] !== undefined) est.pagAntecipado[Number(m[1])] = e.target.value; return false; }
+        m = /^np-ref-(\d+)-perda$/.exec(id);
+        if (m) { const ch = est.chaves && est.chaves[Number(m[1])]; if (ch !== undefined) est.refItem[ch] = { indRefPerda: e.target.value }; return false; }
+        m = /^np-pag-(\d+)-(\d+)$/.exec(id);
+        if (m) { const ch = est.chaves && est.chaves[Number(m[1])]; if (ch !== undefined && est.pagItem[ch] && est.pagItem[ch][Number(m[2])] !== undefined) est.pagItem[ch][Number(m[2])] = e.target.value; return false; }
         m = /^np-dev-(sel|qtd|valor|ipi|p)-(\d+)$/.exec(id);
         if (m) {
             const ch = est.chaves && est.chaves[Number(m[2])];
@@ -529,7 +608,7 @@ const NotaPedido = (() => {
         let op0 = NotaOperacaoCore.padrao(emp);
         let tom = FiscalCore.dadosNotaDoPedido({ pedido: ped, cliente: clienteDe(ped), empresa: emp, tipo: 'nfe' }).tomador;
         let ie0 = '';
-        est = { pedidoId: ped.id, acao: '', fin: '1', escopo: 'venda', origem: null, original: null, nfref: [], cfops: {}, detExport: {}, ibsItem: {}, expAberto: {}, outrosAberto: {}, dev: {}, chaves: [] };
+        est = { pedidoId: ped.id, acao: '', fin: '1', escopo: 'venda', origem: null, original: null, nfref: [], cfops: {}, detExport: {}, ibsItem: {}, expAberto: {}, outrosAberto: {}, dev: {}, chaves: [], pagAntecipado: [], refItem: {}, pagItem: {}, pagAberto: {} };
         if (acao) {
             const orig = NfeEnvioCore.tentativas(ped).find(t => t.id === opcoesAbrir.tentativaId);
             if (!orig || orig.status !== 'autorizada' || NfeEnvioCore.escopoDe(orig) !== 'venda') { showAlert('Esta ação só vale para uma NF-e de venda autorizada do pedido.', '⚠️'); est = null; return; }
@@ -596,6 +675,7 @@ const NotaPedido = (() => {
         };
         o.addEventListener('toggle', e => { const d = e.target; if (d && d.dataset && d.dataset.chave !== undefined && /^np-exp-/.test(d.id || '')) est.expAberto[d.dataset.chave] = d.open; }, true);
         o.addEventListener('toggle', e => { const d = e.target; if (d && d.dataset && d.dataset.chave !== undefined && /^np-ibs-\d+-outros$/.test(d.id || '')) { const n = NotaIbsItemCore.normalizar(est.ibsItem[d.dataset.chave] || {}); est.outrosAberto[d.dataset.chave] = d.open && !GRUPOS_OUTROS.some(g => NotaIbsItemCore.grupoPreenchido(n, g)); } }, true);   // so guarda a abertura feita pelo usuario; a abertura por haver dados nao fica gravada
+        o.addEventListener('toggle', e => { const d = e.target; if (d && d.dataset && d.dataset.chave !== undefined && /^np-pag-\d+$/.test(d.id || '')) { const tem = (est.pagItem[d.dataset.chave] || []).some(k => String(k).trim() !== ''); est.pagAberto[d.dataset.chave] = d.open && !tem; } }, true);   // só guarda a abertura feita pelo usuário
         o.addEventListener('input', aoMudar);
         o.addEventListener('change', aoMudar);
         if (temProd) {
@@ -605,6 +685,7 @@ const NotaPedido = (() => {
             sincronizarIE(op0.indIEDest);
             mostrarIntermed();
             renderNfref();
+            renderPag();
         }
         atualizar();
         if (NfeEnvioCore.tentativas(ped).some(t => NfeEnvioCore.escopoDe(t) === est.escopo)) mostrarSituacaoDoPedido(ped);
@@ -669,7 +750,7 @@ const NotaPedido = (() => {
         NfseEmissao.abrir(id);
     }
 
-    return { abrir, atualizar, abrirNfse, enviar, addNfref, remNfref, addExp, remExp, contingenciaDaEmpresa, contingenciaPrevia };
+    return { abrir, atualizar, abrirNfse, enviar, addNfref, remNfref, addExp, remExp, addPag, remPag, addPagItem, remPagItem, contingenciaDaEmpresa, contingenciaPrevia };
 })();
 
 // ---------- Envio da NF-e a SEFAZ (homologacao) ----------
@@ -779,7 +860,7 @@ const NfeEnvio = (() => {
     function montarXml(ped, emp, dados, o) {
         const dh = o.dhEmi || new Date();   // uma so dhEmi: a do XML e a data do calculo
         const m = NotaPedidoCore.montar({ pedido: ped, empresa: emp, destinatario: dados.destinatario, data: NotaPedidoCore.dataDaNota(dh),
-            operacao: dados.operacao, cfops: dados.cfops, detExport: dados.detExport, ibsItem: dados.ibsItem, devolucao: dados.devolucao });
+            operacao: dados.operacao, cfops: dados.cfops, detExport: dados.detExport, ibsItem: dados.ibsItem, refItem: dados.refItem, pagAntecipadoItem: dados.pagAntecipadoItem, devolucao: dados.devolucao });
         return NfeXmlCore.montar({ montagem: m, operacao: dados.operacao, empresa: emp, destinatario: dados.destinatario, pedidoId: ped.id, numero: o.numero, serie: o.serie, cnf: o.cnf,
             dhEmi: dh, ambiente: AMBIENTE, pagamento: dados.pagamento, frete: dados.frete, versao: VERSAO, contingencia: o.contingencia });
     }
@@ -836,7 +917,7 @@ const NfeEnvio = (() => {
             if (!reusar) { try { localStorage.setItem('sc_empresa', empTexto || '{}'); } catch (e) { /* melhor esforco */ } }
         };
         const t = NfeEnvioCore.iniciar(ped, { chave: r.chave, numero, serie: nfe.serie, cnf, ambiente: AMBIENTE, tpEmis,
-            escopo: dados && dados.escopo, operacao: dados && dados.operacao, detExport: dados && dados.detExport, ibsItem: dados && dados.ibsItem, ref_chave: dados && dados.ref_chave,
+            escopo: dados && dados.escopo, operacao: dados && dados.operacao, detExport: dados && dados.detExport, ibsItem: dados && dados.ibsItem, refItem: dados && dados.refItem, pagAntecipadoItem: dados && dados.pagAntecipadoItem, ref_chave: dados && dados.ref_chave,
             itens_ref: dados && dados.devolucao && Array.isArray(dados.devolucao.linhas) ? dados.devolucao.linhas.map(l => l.nItem) : undefined }, Date.now());
         if (!t) return { erro: ['Esta NF-e já está concluída ou bloqueada neste pedido. Atualize a tela. Nada foi enviado.'], outra: true };
         t.xml_nfe = r.xml; t.v_nf = vNfDe(r.xml);
@@ -937,7 +1018,7 @@ const NfeEnvio = (() => {
             return { ok: false, motivo: 'preparo' };
         }
         if (decisao.acao === 'ja_autorizada') {
-            const tipoEsc = { '2': 'o complementar', '3': 'o ajuste', '4': 'a devolução' }[String((dados && dados.escopo) || '').charAt(0)];   // so no escopo de devolução, complementar e ajuste
+            const tipoEsc = { '2': 'o complementar', '3': 'o ajuste', '4': 'a devolução', '5': 'a nota de crédito', '6': 'a nota de débito' }[String((dados && dados.escopo) || '').charAt(0)];   // so no escopo de devolução, complementar e ajuste
             const txtJa = tipoEsc && String((dados && dados.escopo) || '').charAt(1) === ':' ? 'Esta NF-e já tem ' + tipoEsc + ' nº ' + decisao.tentativa.numero + '. Emitir outra mesmo assim?' : 'Este pedido já tem a NF-e nº ' + decisao.tentativa.numero + '. Emitir outra mesmo assim?';
             const ok = typeof showConfirm === 'function' ? await showConfirm(txtJa, '⚠️', 'Emitir outra', 'Cancelar') : false;
             if (!ok) { mostrarT(decisao.tentativa); return { ok: false, motivo: 'ja_autorizada' }; }
@@ -1039,7 +1120,7 @@ const NfeEnvio = (() => {
     function rotuloDe(t, n) {
         const fin = String((t && (t.finalidade || (t.operacao && t.operacao.finNFe))) || (n && n.finalidade) || '1');
         const ref = String((t && t.ref_chave) || (n && n.ref_chave) || '');
-        const nome = { '2': 'Complementar', '3': 'Ajuste', '4': 'Devolução' }[fin];
+        const nome = { '2': 'Complementar', '3': 'Ajuste', '4': 'Devolução', '5': 'Nota de crédito', '6': 'Nota de débito' }[fin];
         if (!nome) return 'Venda';
         return nome + (/^\d{44}$/.test(ref) ? ' da NF-e nº ' + Number(ref.slice(25, 34)) : '');
     }
@@ -1052,9 +1133,9 @@ const NfeEnvio = (() => {
     // "Corrigir e tentar de novo": a venda reabre a janela da nota; devolução, complementar e ajuste reabrem a mesma janela, com a ação e a chave da original tiradas do escopo da tentativa
     function corrigir(pedidoId, chave) {
         const t = tentativaDe(pedidoDe(pedidoId), chave);
-        const m = /^([234]):(\d{44})$/.exec(t ? NfeEnvioCore.escopoDe(t) : 'venda');
+        const m = /^([23456]):(\d{44})$/.exec(t ? NfeEnvioCore.escopoDe(t) : 'venda');
         if (!m) { if (typeof NfseHistorico !== 'undefined') NfseHistorico.emitirNota(); return; }
-        emitirDe(pedidoId, m[2], { '2': 'complementar', '3': 'ajuste', '4': 'devolucao' }[m[1]]);
+        emitirDe(pedidoId, m[2], { '2': 'complementar', '3': 'ajuste', '4': 'devolucao', '5': 'credito', '6': 'debito' }[m[1]]);
     }
     function renderLinha(l, pode, ped) {
         const n = l.nota, t = l.tent;
@@ -1075,8 +1156,8 @@ const NfeEnvio = (() => {
         if (st === 'autorizada' && pend && pode) acoes.push(bt('nfe-verificar-canc', 'Verificar na SEFAZ', `NfeEnvio.verificarCancelamento(${pid}, ${ch})`));
         if (t && (st === 'pendente' || (st === 'rejeitada' && NfeEnvioCore.jaIncerta(t))) && pode) acoes.push(bt('nfe-verificar', 'Verificar agora', `NfeEnvio.verificar(${pid}, ${ch})`));
         if ((st === 'rejeitada' || st === 'nao_enviada') && pode) acoes.push(`<button type="button" class="btn btn-success btn-sm nfe-corrigir" onclick="${esc(`NfeEnvio.corrigir(${pid}, ${ch})`)}">Corrigir e tentar de novo</button>`);
-        if (st === 'autorizada' && t && pode && !pend && NfeEnvioCore.escopoDe(t) === 'venda' && t.ambiente === AMBIENTE) {   // devolucao, complementar e ajuste nascem de uma NF-e de venda autorizada
-            [['devolucao', 'Emitir devolução'], ['complementar', 'Emitir complementar'], ['ajuste', 'Emitir ajuste']].forEach(([a, txt]) => acoes.push(bt('nfe-' + a, txt, `NfeEnvio.emitirDe(${pid}, ${ch}, '${a}')`)));
+        if (st === 'autorizada' && t && pode && !pend && NfeEnvioCore.escopoDe(t) === 'venda' && t.ambiente === AMBIENTE) {   // devolucao, complementar, ajuste, nota de credito e de debito nascem de uma NF-e de venda autorizada
+            [['devolucao', 'Emitir devolução'], ['complementar', 'Emitir complementar'], ['ajuste', 'Emitir ajuste'], ['credito', 'Emitir nota de crédito'], ['debito', 'Emitir nota de débito']].forEach(([a, txt]) => acoes.push(bt('nfe-' + a, txt, `NfeEnvio.emitirDe(${pid}, ${ch}, '${a}')`)));
         }
         acoes.push(bt('nfe-detalhes', 'Detalhes', `NfeEnvio.detalhes(${pid}, ${ch})`));
         const msg = t && ['rejeitada', 'conflito', 'nao_enviada', 'pendente', 'denegada'].includes(st) && t.mensagem
