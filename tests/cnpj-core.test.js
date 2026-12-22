@@ -22,7 +22,7 @@ test('valido: oficiais validos', () => {
 
 test('valido: invalidos', () => {
     ['R55231B3000700', '90.024.420/0001A2', '90.025.108/0001-01', '12ABC34501DE36', '00000000000000', '11111111111111', 'AAAAAAAAAAAAAA',
-        '12ABC34501DE3', '12ABC34501DE350', '12ABC34501DE3Ç', '12ABC34501DE35_', '', null, undefined, 123]
+        '12ABC34501DE3', '12ABC34501DE350', '12ABC34501DE3Ç', '12ABC34501DE3_', '', null, undefined, 123]
         .forEach(v => assert.equal(C.valido(v), false, String(v)));
     assert.equal(C.valido('12ABC34501DE35\u00A0'), true);
 });
@@ -71,4 +71,33 @@ test('igual/mesmaRaiz/confere/normalizarChave/RE_CHAVE', () => {
     assert.ok(C.RE_CHAVE.test(ch));
     assert.ok(!C.RE_CHAVE.test(ch.toLowerCase()));
     assert.ok(!C.RE_CHAVE.test(ch.slice(1)));
+});
+
+test('so ASCII e maiuscula: nada e alterado em silencio', () => {
+    ['ß', 'ı', 'ﬁ', 'Ç'].forEach(c => {
+        assert.equal(C.normalizar(c), c);
+        assert.equal(C.valido(c + 'ABC34501DE' + C.dv('SSABC34501DE')), false);
+        assert.equal(C.valido(c + 'ABC34501DE35'), false);
+    });
+    assert.equal(C.valido('ßABC34501DE' + C.dv('SSABC34501DE')), false);
+    assert.equal(C.valido('ıABC34501DE' + C.dv('IIABC34501DE')), false);
+});
+
+test('O/0 e I/1 sao distintos', () => {
+    assert.notEqual(C.dv('OOOOOOOOOOOO'), C.dv('000000000000'));
+    assert.notEqual(C.dv('IIIIIIIIIIII'), C.dv('111111111111'));
+    assert.equal(C.valido('OOOOOOOOOOOO' + C.dv('OOOOOOOOOOOO')), true);
+    assert.equal(C.valido('OOOOOOOOOOOO' + C.dv('000000000000')), false);
+});
+
+test('tipoDoc/mascaraDoc: 11 com letra, 12 e 13 digitos; normalizarChave com Id', () => {
+    assert.equal(C.tipoDoc('1234567890A'), 'cnpj');
+    assert.equal(C.mascaraDoc('1234567890A'), '12.345.678/90A');
+    assert.equal(C.tipoDoc('123456789012'), '');
+    assert.equal(C.tipoDoc('1234567890123'), '');
+    assert.equal(C.mascaraDoc('123456789012'), '12.345.678/9012');
+    assert.equal(C.mascaraDoc('1234567890123'), '12.345.678/9012-3');
+    const ch = X.chave({ cUF: 35, aamm: '2612', cnpj: '12ABC34501DE35', mod: 55, serie: 1, nNF: 1, tpEmis: 1, cNF: '12345678' });
+    assert.equal(C.normalizarChave('Id="NFe' + ch + '"'), ch);
+    assert.equal(C.normalizarChave('nfe' + ch.toLowerCase()), ch);
 });

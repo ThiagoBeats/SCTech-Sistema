@@ -5,7 +5,8 @@
 // Spec: docs/superpowers/specs/2026-12-22-cnpj-alfanumerico-design.md.
 (function (raiz) {
 
-    const normalizar = v => String(v == null ? '' : v).toUpperCase().replace(/[.\/\-\s]/g, '');
+    const maiuscula = v => String(v == null ? '' : v).replace(/[a-z]/g, c => c.toUpperCase()); // so ASCII: ß, ı, ﬁ nao viram letras validas
+    const normalizar = v => maiuscula(v).replace(/[.\/\-\s]/g, '');
 
     const PESOS = [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
     function calc(s, pesos) {
@@ -39,7 +40,7 @@
         return o;
     }
     function mascaraParcial(v) {
-        const src = String(v == null ? '' : v).toUpperCase().replace(/[^0-9A-Z]/g, '');
+        const src = maiuscula(v).replace(/[^0-9A-Z]/g, '');
         let s = '';
         for (const c of src) {
             if (s.length >= 14) break;
@@ -60,7 +61,7 @@
         return '';
     }
     function mascaraDoc(v) {
-        const n = String(v == null ? '' : v).toUpperCase().replace(/[^0-9A-Z]/g, '');
+        const n = maiuscula(v).replace(/[^0-9A-Z]/g, '');
         if (/^\d{0,11}$/.test(n)) {
             const g = [n.slice(0, 3), n.slice(3, 6), n.slice(6, 9), n.slice(9, 11)];
             let o = g[0];
@@ -84,9 +85,9 @@
     }
 
     const RE_CHAVE = /^\d{6}[0-9A-Z]{12}\d{26}$/;
-    const normalizarChave = v => String(v == null ? '' : v).toUpperCase().replace(/^\s*(ID)?\s*NFE/, '').replace(/[^0-9A-Z]/g, '');
+    const normalizarChave = v => maiuscula(v).replace(/[^0-9A-Z]/g, '').replace(/^(ID)?NFE/, '');
 
     const api = { normalizar, dv, valido, mascara, mascaraParcial, tipoDoc, mascaraDoc, igual, mesmaRaiz, confere, RE_CHAVE, normalizarChave };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
-    raiz.CnpjCore = api;
+    else raiz.CnpjCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);
