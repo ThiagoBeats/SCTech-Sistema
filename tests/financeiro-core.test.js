@@ -314,3 +314,15 @@ test('custoSnapshotPedido: persiana sem custo no cadastro conta como item sem cu
     const velho = { ambientes: [{ tecidos: [{ tecidoId: 1, consumo_linear: 2 }] }] };
     assert.deepStrictEqual(F.custoSnapshotPedido(velho, { catalogo: [{ id: 1, nome: 'L', preco_custo: 10 }] }).itens.map(i => i.origem), ['tecido']);
 });
+
+test('acharContaDuplicadaNota: CNPJ alfanumerico casa em mascara/minuscula; numerico x alfa nao casa', () => {
+    const cps = [{ id: 1, pedido_compra_id: 9, cnpj_fornecedor: '12.ABC.345/01DE-35', valor: 1000, status: 'Pendente' }];
+    for (const c of ['12ABC34501DE35', '12abc34501de35', '12.abc.345/01de-35']) {
+        assert.strictEqual(F.acharContaDuplicadaNota(cps, { cnpj: c, valor: 1000 }).id, 1, c);
+    }
+    assert.strictEqual(F.acharContaDuplicadaNota(cps, { cnpj: '12345678000195', valor: 1000 }), null);
+    // legado: guardado com mascara, procurado so com numeros (e o inverso)
+    const leg = [{ id: 2, pedido_compra_id: 9, cnpj_fornecedor: '12.345.678/0001-95', valor: 50, status: 'Pendente' }];
+    assert.strictEqual(F.acharContaDuplicadaNota(leg, { cnpj: '12345678000195', valor: 50 }).id, 2);
+    assert.strictEqual(F.acharContaDuplicadaNota([{ id: 3, pedido_compra_id: 9, cnpj_fornecedor: '12345678000195', valor: 50, status: 'Pendente' }], { cnpj: '12.345.678/0001-95', valor: 50 }).id, 3);
+});

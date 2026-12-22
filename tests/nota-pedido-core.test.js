@@ -1015,3 +1015,17 @@ test('montar: gTribSN em empresa sem IBS/CBS', () => {
     assert.ok(!so.bloqueios.some(m => /não gera IBS\/CBS/.test(m)), so.bloqueios.join('|'));
 });
 
+
+// ---------- CNPJ alfanumerico (Receita, jul/2026): destinatario ----------
+test('destinatário: CNPJ alfanumérico válido passa; DV errado bloqueia; CPF segue igual', () => {
+    const bl = doc => N.montar({ pedido: PEDIDO, empresa: EMPRESA, destinatario: Object.assign({}, DEST, { doc }) }).bloqueios;
+    assert.deepStrictEqual(bl('12ABC34501DE35'), []);
+    assert.deepStrictEqual(bl('12.abc.345/01de-35'), []);
+    assert.deepStrictEqual(bl('1345C3A5000106'), []);
+    assert.deepStrictEqual(bl('529.982.247-25'), []);
+    assert.deepStrictEqual(bl('11.222.333/0001-81'), []);
+    assert.ok(bl('12ABC34501DE36').includes('Destinatário: CPF/CNPJ inválido.'));
+    assert.ok(bl('12ABC34501').includes('Destinatário: CPF/CNPJ inválido.'));
+    assert.ok(bl('529.982.247-26').includes('Destinatário: CPF/CNPJ inválido.'));
+    assert.ok(bl('').includes('Destinatário: informe o CPF ou CNPJ.'));
+});

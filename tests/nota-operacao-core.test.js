@@ -635,10 +635,33 @@ test('validar: cCIBObra', () => {
 test('validar: identificação adicional do destinatário', () => {
     const p = 'Destinatário: identificação adicional: ';
     const e = v => N.validar(venda({ dest: { cCIBObra: '', idAdicional: v } }), ctx());
-    tem(e('123456789012'), p + 'informe um CPF (11 dígitos) ou um CNPJ (14 dígitos).');
+    tem(e('123456789012'), p + 'informe um CPF (11 dígitos) ou um CNPJ (14 caracteres, letras e números).');
     tem(e('52998224726'), p + 'o CPF não é válido.');
     tem(e('11222333000182'), p + 'o CNPJ não é válido.');
     assert.deepStrictEqual(e(CPF_OK4), []);
     assert.deepStrictEqual(e('11222333000181'), []);
     assert.deepStrictEqual(e('529.982.247-25'), []);
+});
+
+// ---------- CNPJ alfanumerico (Receita, jul/2026) ----------
+test('CNPJ alfanumérico: intermediador e idAdicional', () => {
+    const ALFA = '12ABC34501DE35', ALFA2 = '1345C3A5000106';
+    assert.strictEqual(N.normalizar({ intermed: { cnpj: '12.abc.345/01de-35', id: 'X' } }).intermed.cnpj, ALFA);
+    assert.strictEqual(N.normalizar({ dest: { idAdicional: '12.abc.345/01de-35' } }).dest.idAdicional, ALFA);
+    const im = c => venda({ indPres: '2', indIntermed: '1', intermed: { cnpj: c, id: 'LOJA-01' } });
+    assert.ok(!N.validar(im(ALFA), ctx()).includes('Intermediador: CNPJ inv\u00e1lido.'));
+    assert.ok(!N.validar(im('12.abc.345/01de-35'), ctx()).includes('Intermediador: CNPJ inv\u00e1lido.'));
+    tem(N.validar(im('12ABC34501DE36'), ctx()), 'Intermediador: CNPJ inv\u00e1lido.');
+    assert.deepStrictEqual(N.validar(venda({ dest: { cCIBObra: '', idAdicional: ALFA2 } }), ctx()).filter(e => /identifica/.test(e)), []);
+    tem(N.validar(venda({ dest: { cCIBObra: '', idAdicional: '12ABC34501DE36' } }), ctx()), 'Destinat\u00e1rio: identifica\u00e7\u00e3o adicional: o CNPJ n\u00e3o \u00e9 v\u00e1lido.');
+});
+
+test('CNPJ alfanumérico: refNF e refNFP aceitam a letra e recusam DV errado', () => {
+    const nf = { tipo: 'refNF', cUF: '35', aamm: '2612', cnpj: '12abc34501de35', mod: '01', serie: '1', nNF: '123' };
+    assert.deepStrictEqual(nref(nf), []);
+    assert.deepStrictEqual(nref(Object.assign({}, nf, { cnpj: '12.ABC.345/01DE-35' })), []);
+    assert.deepStrictEqual(nref(Object.assign({}, nf, { cnpj: '12ABC34501DE36' })), ['Nota referenciada 1: CNPJ do emitente inv\u00e1lido.']);
+    const nfp = { tipo: 'refNFP', cUF: '35', aamm: '2612', cnpj: '1345C3A5000106', ie: 'ISENTO', mod: '04', serie: '0', nNF: '5' };
+    assert.deepStrictEqual(nref(nfp), []);
+    assert.deepStrictEqual(nref(Object.assign({}, nfp, { cnpj: '1345C3A5000107' })), ['Nota referenciada 1: CNPJ do produtor inv\u00e1lido.']);
 });

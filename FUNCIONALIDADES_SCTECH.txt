@@ -1335,7 +1335,8 @@ Comissão de RT (Retorno Técnico para Arquiteto):
 
 Formulário de cadastro/edição:
   - CNPJ (text com máscara 00.000.000/0000-00):
-    → Busca automática na API CNPJ.ws ao preencher
+    → Aceita CNPJ com letras (alfanumérico); minúscula vira maiúscula ao digitar
+    → Busca automática na API CNPJ.ws ao preencher (só para CNPJ válido; com letras não foi confirmado)
     → Auto-preenche: razão social, nome fantasia e endereço se encontrado
   - Razão Social (text)
   - Nome Fantasia (text)
@@ -2909,7 +2910,7 @@ No celular a barra de abas rola de lado.
 Campos:
   - Razão Social (text, obrigatório para salvar)
   - Nome Fantasia (text)
-  - CNPJ (text com máscara automática: 00.000.000/0000-00)
+  - CNPJ (text com máscara automática: 00.000.000/0000-00; aceita letras no CNPJ alfanumérico)
   - Endereço Completo (text)
   - Cidade (text): vem da consulta de CNPJ; só é guardada (cidade em sc_empresa)
     e usada na saída/volta das Rotas do dia, junto do endereço, sem repetir
@@ -3285,6 +3286,36 @@ Pagamento completo e cobrança (parte 4a):
   - NÃO existe: transporte, frete, seguro e outras despesas (parte 4b); ligação automática do meio do Financeiro a uma forma de
     pagamento; TEF; reabrir/corrigir uma nota não restaura o pagamento e a cobrança digitados, como os outros mapas; o bloco do DANFE
     fica na última folha e não antes dos totais, como no leiaute oficial
+
+CNPJ alfanumérico em todo o sistema:
+  - Regra oficial da Receita (em vigor desde julho de 2026): o CNPJ passa a ter 14 caracteres, com letras e números nas 12 primeiras
+    posições (8 da raiz e 4 da ordem) e 2 dígitos verificadores sempre numéricos. CNPJ só de números continua valendo e funciona
+    exatamente como antes (o XML da NF-e é igual byte a byte). Nada foi migrado: o que já estava guardado, com ou sem máscara,
+    continua valendo
+  - Um só lugar faz toda a conta (js/cnpj-core.js): validar, máscara, comparar e ler chave de acesso. Todas as telas e o servidor usam
+    a mesma regra. Letra minúscula vira maiúscula ao digitar e antes de validar, guardar ou comparar. Só ponto, barra, hífen e espaço
+    são ignorados; qualquer outro caractere (acento, Ç, símbolo) deixa o CNPJ inválido com mensagem, nunca é apagado em silêncio.
+    CNPJ com todos os caracteres iguais ou com dígito verificador errado é recusado
+  - Digitação: os campos de CNPJ não abrem mais o teclado numérico no celular, aceitam letras, põem em maiúscula e mostram a máscara
+    (12.ABC.345/01DE-35). Onde o campo aceita CPF ou CNPJ, 11 números viram CPF; se os 11 caracteres tiverem alguma letra, o campo
+    trata como um CNPJ ainda sendo digitado, nunca como CPF. CPF, CEP, IE, IBGE e telefone continuam só números
+  - Onde vale: empresa (CNPJ e dados fiscais), destinatário da nota, intermediador, cartão (CNPJ da credenciadora e do recebedor),
+    CNPJ de quem pagou, eventos da NF-e (cancelamento, carta de correção) e inutilização, produtos fiscais (CNPJ do fabricante),
+    fornecedores, contas a pagar (leitura de boleto, XML e DANFE em PDF), boleto, certificado digital, NFS-e e o servidor local
+  - Certificado digital: o CNPJ do certificado é lido também com letras (só vale com o dígito verificador certo) e comparado com o da
+    nota ou da empresa sem diferenciar máscara ou minúscula. Texto só de números é lido como antes
+  - Chave de acesso com letras: aceita no app, no servidor e na leitura de DANFE em PDF. A chave lida de um PDF só vale quando está
+    impressa em grupos e, se tiver letras, o dígito verificador é conferido (regra da NT 2025.001)
+  - DANFE: imprime a chave com letras e o código de barras CODE-128 troca entre os conjuntos A e C como a NT 2025.001 manda. A chave
+    só de números gera exatamente o mesmo código de hoje
+  - Mudanças de comportamento: cancelamento, carta de correção e inutilização agora recusam CNPJ do emitente com dígito verificador
+    errado (antes só conferiam se tinha 14 números); a consulta pública de CNPJ só roda para CNPJ válido (antes rodava também com o
+    dígito errado)
+  - NÃO existe: consulta externa de dados de CNPJ com letras (a consulta pública CNPJ.ws não foi confirmada para CNPJ alfanumérico);
+    cadastro de CNPJ em clientes (clientes têm só CPF); migração de dados. Cancelamento, carta de correção e inutilização de emitente
+    com CNPJ com letras ainda são barrados pelos XSDs oficiais deste pacote (a validação local devolve "xml_invalido" e nada vai à
+    SEFAZ) até baixarmos o pacote atualizado; a autorização da NF-e não é afetada. NFS-e Nacional com letras na DPS e na chave: não
+    confirmado. Ver docs/superpowers/pendencias-gerais.md
 
 Exterior na NF-e (parte 3b) — exportação e destinatário estrangeiro:
   - Cadastro de clientes: "País" (tabela oficial de países) e "Documento no exterior" (idEstrangeiro, de 5 a 20 caracteres), opcionais
@@ -3945,7 +3976,7 @@ Toasts de Notificação:
 
 Máscara de CNPJ:
   - Aplicada automaticamente ao campo de CNPJ (fornecedores e empresa)
-  - Formato: 00.000.000/0000-00
+  - Formato: 00.000.000/0000-00 (ou 12.ABC.345/01DE-35 no CNPJ alfanumérico; letras em maiúscula, sem teclado numérico)
 
 Auto-preenchimentos inteligentes:
   - Ref. → Tecido: digitar referência no campo de texto auto-seleciona o tecido

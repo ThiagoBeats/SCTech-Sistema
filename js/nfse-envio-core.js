@@ -18,6 +18,8 @@
 // Global: NfseEnvioCore.
 (function (raiz) {
 
+    const CC = typeof require === 'function' ? require('./cnpj-core.js') : raiz.CnpjCore;
+
     const ENVIANDO_RECENTE_MS = 2 * 60 * 1000;   // "enviando" mais novo que isto: ainda pode estar em andamento (outra janela)
     const FINAIS = ['autorizada', 'rejeitada', 'nao_enviada'];
     const DESCONHECIDO_MIN_MS = 5 * 60 * 1000;    // "a Receita nao tem esta DPS" so vale para um desfecho desconhecido com 5 min ou mais
@@ -137,11 +139,11 @@
     // Existe mas sem XML para conferir -> continua pendente (nao reenvia). Existe e nao confere -> 'conflito' (bloqueia, sem novo numero).
     const MSG_CONFLITO = 'A Receita já tem uma nota com este número que não confere com este pedido. Não reenvie; confira no Consulta Pública e fale com o suporte.';
     function confere(t, xml) {
-        const idm = /<infDPS[^>]*\sId="(DPS\d{42})"/.exec(xml || '');
+        const idm = /<infDPS[^>]*\sId="(DPS\d{8}[0-9A-Z]{14}\d{20})"/.exec(xml || '');
         if (!idm || idm[1] !== t.id) return false;
-        const tm = /<toma>\s*<(?:CPF|CNPJ)>(\d+)</.exec(xml);
+        const tm = /<toma>\s*<(?:CPF|CNPJ)>([0-9A-Za-z]+)</.exec(xml);
         const vm = /<vServ>\s*([\d.]+)\s*<\/vServ>/.exec(xml);
-        if (t.tomador_doc && (!tm || tm[1] !== t.tomador_doc)) return false;
+        if (t.tomador_doc && (!tm || CC.normalizar(tm[1]) !== CC.normalizar(t.tomador_doc))) return false;
         if (t.v_serv && (!vm || vm[1] !== t.v_serv)) return false;
         return true;
     }

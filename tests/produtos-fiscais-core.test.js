@@ -615,7 +615,7 @@ test('det/prod: fator, GTIN, NVE, EX TIPI, escala, cBenef', () => {
     assert.strictEqual(um({ extipi: '1' })[0].codigo, 'formato');
     assert.deepStrictEqual(um({ extipi: '01' }), []);
     assert.deepStrictEqual(um({ ind_escala: 'S' }).map(x => x.mensagem), ['CEST: informe o CEST para usar indicador de escala e CNPJ do fabricante.']);
-    assert.deepStrictEqual(um({ ind_escala: 'S', cest: '1234567', cnpj_fab: '12345678000199' }), []);
+    assert.deepStrictEqual(um({ ind_escala: 'S', cest: '1234567', cnpj_fab: '12345678000195' }), []);
     assert.deepStrictEqual(um({ cnpj_fab: '123', cest: '1234567' }).map(x => x.codigo), ['formato']);
 });
 
@@ -969,4 +969,22 @@ test('IS: assinatura só muda com IS', () => {
     const e = estadoCom(sem);
     const conf = P.conferir(sem, 'ana', new Date('2026-12-17T10:00:00Z'), e, 'simples');
     assert.strictEqual(P.situacao(conf, estadoCom(conf), 'simples'), 'conferido');
+});
+
+// ---------- CNPJ alfanumerico (Receita, jul/2026) ----------
+test('CNPJ alfanumérico: cnpj_fab e ipi.cnpj_prod (normalizados e validados)', () => {
+    const um = (extra) => P.pendenciasDetalhe(Object.assign(completo(), extra), estadoCom(completo()), 'simples');
+    assert.deepStrictEqual(um({ cest: '1234567', cnpj_fab: '12ABC34501DE35' }), []);
+    assert.deepStrictEqual(um({ cest: '1234567', cnpj_fab: '1345C3A5000106' }), []);
+    const n = P.normalizarItem(Object.assign(completo(), { cnpj_fab: '12.abc.345/01de-35' }));
+    assert.strictEqual(n.cnpj_fab, '12ABC34501DE35');
+    const r = um({ cest: '1234567', cnpj_fab: '12ABC34501DE36' });
+    assert.deepStrictEqual(r.map(x => x.codigo), ['formato']);
+    assert.ok(!/dígitos/.test(r[0].mensagem), r[0].mensagem);
+    const ipi = cnpj => um({ ipi: { usa: true, cst: '50', enq: '999', tipo: 'aliq', aliq: '5', cnpj_prod: cnpj } }).filter(x => x.campo === 'ipi.cnpj_prod');
+    assert.deepStrictEqual(ipi('12ABC34501DE35'), []);
+    assert.deepStrictEqual(ipi('12.abc.345/01de-35'), []);
+    const e = ipi('12ABC34501DE36');
+    assert.strictEqual(e.length, 1);
+    assert.ok(!/dígitos/.test(e[0].mensagem), e[0].mensagem);
 });

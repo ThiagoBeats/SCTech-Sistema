@@ -337,7 +337,7 @@ Dúvidas que ficaram da montagem do XML da NF-e (homologação). Nada abaixo foi
 - Regra 797: os 10 anos são contados da data da emissão, não da "data atual" do texto oficial.
 - Menores da revisão final: sem e2e para o ramo "Substituir", remover forma e remover duplicata; o aviso #np-cobr-aviso não é limpo; o "detalhes" aberto fica aberto depois de limpar a data; a dica de 120 duplicatas não aparece ao trazer do Financeiro.
 - Formato antigo do pagamento (`{tPag, indPag, xPag}`): o `xPag` é descartado em silêncio quando a forma não é 99. Igual ao de antes, porque a tela guarda o texto escondido.
-- CNPJ alfanumérico: toda conferência de CNPJ do projeto (`FiscalEmpresaCore.cnpjValido`, nota-pedido-core, nfse-dps-core, intermediador, os campos do cartão, CNPJPag e CNPJReceb) aceita só dígitos. O XSD TCnpj aceita o CNPJ alfanumérico, em vigor desde 07/2026. Fica para uma parte pequena à parte, reaproveitando o mod 11 do `dv()` de nfe-xml-core.js.
+- CNPJ alfanumérico: resolvido na parte "CNPJ alfanumérico em todo o sistema" (ver a seção própria no fim deste arquivo).
 
 ### Conferir com o contador (parte 4a)
 - Decisão 1: a regra 865 (soma das formas menor que o total) bloqueia, embora a SEFAZ a marque como implementação futura no modelo 55.
@@ -354,3 +354,26 @@ Dúvidas que ficaram da montagem do XML da NF-e (homologação). Nada abaixo foi
 
 ### Respondida pelo dono (parte 4a)
 - Pergunta 3: os clientes recebem em cartão com maquininha separada (POS), em 22/12/2026. Tipo de integração 2 (não integrado), sem TEF nesta parte; o sistema não pré-escolhe o tipo.
+
+## CNPJ alfanumérico — menores deixados para depois
+- NÃO CONFIRMADO (testar em homologação): a NFS-e Nacional aceitar CNPJ alfanumérico no leiaute e na `Id` da DPS (`DPS` + 42 caracteres). O servidor e o cliente agora aceitam a `Id` com letras (`DPS\d{8}[0-9A-Z]{14}\d{20}`) e o SEFIN falso troca as letras por 0 na chave falsa de 50 dígitos. Se a Receita aceitar letras na `Id` e na chave, revisar o link de consulta da NFS-e (`urlConsulta`, `dig(chave)`), que hoje descarta as letras.
+- NÃO CONFIRMADO: o `2.16.76.1.3.3` do e-CNPJ ICP-Brasil gravar letras (o sistema lê o CNPJ do certificado também com letras; `cnpjDoTexto` só confere o DV quando o texto tem letras, texto só de números é lido como antes).
+- NÃO CONFIRMADO: `publica.cnpj.ws` aceitar CNPJ com letras (busca de dados do fornecedor e da empresa). A consulta roda sem mudança de endereço.
+- XSD do pacote oficial vendorizado ainda numérico (resultado da sonda da Task 5): para emitente alfanumérico, os XSDs de cancelamento e de CC-e recusam a `Id`, o CNPJ e a `chNFe`, e o de inutilização recusa a `Id`. O servidor responde `400 xml_invalido` e nada vai à SEFAZ. A autorização da NF-e não é afetada, porque o `tiposBasico_v4.00` já é alfanumérico. Correção: baixar o pacote oficial atualizado quando for publicado; nunca editar os schemas atuais. Os testes que fixam isso ficam num único bloco marcado em `tests/servidor-nfe-eventos.test.js`.
+- A NT 2025.001 escreve "código 100" no texto, mas usa 101 e 99 no exemplo (CODE-128: 101 troca C para A, 99 troca A para C; 100 é o Code B). Implementado 101 e 99.
+- Mudanças de comportamento (avisar o dono): cancelamento, CC-e e inutilização passam a recusar CNPJ do emitente com DV errado (antes só conferiam 14 números); a consulta pública de CNPJ só roda para CNPJ válido (antes rodava também com o DV errado); a regex `conferirInut` do `Id` aceita letras na parte do CNPJ.
+- A chave de acesso lida de PDF só vale impressa em grupos e, se tiver letras, com o DV conferido (NT 2025.001, ASCII menos 48, módulo 11).
+- Menores da revisão das tasks: não há e2e para 11 caracteres com uma letra, 12 ou 13 dígitos e colar no meio; o cursor pode ficar uma posição fora (limitado); `cnpjMudou` bloqueia a busca quando o DV está errado; o teste-guarda 3 é quase tautológico; `nota-pedido.js` tem uma regex de chave embutida; `modulosDe` repete o laço do `code128c`; falta teste para texto de números ímpar.
+- `docDoCliente` (T2): um CPF com caracteres soltos (fora de dígitos e separadores) não é limpo; fica como foi digitado.
+- `chaveNoTexto` (T4): a passada por trechos de texto ainda tem um falso positivo residual (um trecho de 44 caracteres em grupos que por acaso tenha formato e DV certos); só o formato e o DV protegem.
+- Testes do T3: o fixture do teste de `chaveNoTexto`/code128 é difícil de ler (vetores montados em linha) e falta o teste de texto de dígitos de quantidade ímpar no `code128`.
+- Testes-guarda do T5 (os que protegem as regex de `Id` e de chave) não foram feitos em vermelho primeiro (red-green); passam desde que nasceram.
+- A chave da NFS-e (50 dígitos) segue só numérica no cliente e no servidor (`chaveDoXml`/`chaveDoJson`, `\d{50}`): NÃO CONFIRMADO se a chave ganha letras com o CNPJ alfanumérico; sem mudança de código até a Receita publicar.
+
+### Perguntas ao dono (CNPJ alfanumérico)
+- Algum cliente já tem CNPJ alfanumérico (empresa aberta depois de julho de 2026)? Com isso dá para testar a NFS-e e o certificado de verdade.
+
+### Decisões do plano (CNPJ alfanumérico)
+- A normalização tira só `.`, `/`, `-` e espaço; qualquer outro caractere fica e invalida o CNPJ (nada é apagado em silêncio). O filtro de digitação é outra função e descarta o que não é letra A–Z ou número.
+- CNPJ com todos os caracteres iguais é inválido: mais rígido que a referência da RFB, que só recusa zeros.
+- Minúscula vira maiúscula só em ASCII (`ß` não vira `SS`).

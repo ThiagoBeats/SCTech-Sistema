@@ -251,3 +251,32 @@ test('DANFE: a reserva do bloco Fatura/Duplicatas evita estouro de folha (medido
     expect(medidas.length).toBeGreaterThan(8);
     for (const p of medidas) { expect(p.margemMm, JSON.stringify(p)).toBeGreaterThanOrEqual(0); expect(p.maiorMm, JSON.stringify(p)).toBeLessThanOrEqual(285.1); }
 });
+
+test('DANFE com chave com letras mostra a chave em grupos e as barras', async ({ page }) => {
+    const empAlfa = Object.assign({}, EMP, { cnpj: '12ABC34501DE35' });
+    const montagem = N.montar({ pedido: PED, empresa: empAlfa, destinatario: DEST });
+    const r = X.montar({ montagem, destinatario: DEST, pedidoId: PED.id, empresa: empAlfa, numero: 14, serie: 1, cnf: '40123456', dhEmi: new Date('2026-12-17T13:00:00Z'),
+        ambiente: 'homologacao', pagamento: { tPag: '01' }, frete: { modFrete: '9' }, versao: '1.0.0' });
+    if (!r.ok) throw new Error(JSON.stringify(r.erros));
+    const prot = '<protNFe versao="4.00"><infProt><tpAmb>2</tpAmb><verAplic>X</verAplic><chNFe>' + r.chave + '</chNFe><dhRecbto>2026-12-17T10:00:05-03:00</dhRecbto>'
+        + '<nProt>135260000000001</nProt><digVal>abc=</digVal><cStat>100</cStat><xMotivo>Autorizado o uso da NF-e</xMotivo></infProt></protNFe>';
+    const xmlAlfa = '<?xml version="1.0" encoding="UTF-8"?><nfeProc versao="4.00" xmlns="http://www.portalfiscal.inf.br/nfe">' + r.xml + prot + '</nfeProc>';
+    await abrir(page, '/pedidos.html', [nota(1, 12, COM_XML.chave, COM_XML.xml), nota(4, 14, r.chave, xmlAlfa)]);
+    await janelaNotas(page);
+    const grupos = c => c.replace(/([0-9A-Z]{4})(?=[0-9A-Z])/g, '$1 ');
+    expect(r.chave).toMatch(/^\d{6}12ABC34501DE35\d{24}$/);
+    await page.locator('#nfse-hist .nfe-linha[data-nfe="' + r.chave + '"] .nfe-danfe').click();
+    const papel = page.locator('#doc-modal-paper');
+    await expect(page.locator('#doc-modal-topbar-title')).toHaveText('DANFE — NF-e nº 14');
+    await expect(papel).toContainText(grupos(r.chave));
+    await expect(papel).toContainText('12.ABC.345/01DE-35');
+    const barras = papel.locator('svg').first();
+    await expect(barras).toBeVisible();
+    const modAlfa = Number(/viewBox="0 0 (\d+)/.exec(await papel.innerHTML())[1]);
+    await page.locator('#doc-modal-topbar-actions .doc-modal-btn-close').click();
+    await page.locator('#nfse-hist .nfe-linha[data-nfe="' + COM_XML.chave + '"] .nfe-danfe').click();
+    await expect(page.locator('#doc-modal-topbar-title')).toHaveText('DANFE — NF-e nº 12');
+    await expect(page.locator('#doc-modal-paper')).toContainText(COM_XML.chave.replace(/(\d{4})(?=\d)/g, '$1 '));
+    const modNum = Number(/viewBox="0 0 (\d+)/.exec(await page.locator('#doc-modal-paper').innerHTML())[1]);
+    expect(modAlfa).toBeGreaterThan(modNum);
+});

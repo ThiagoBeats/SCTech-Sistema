@@ -10,10 +10,11 @@ const certificado = require('./certificado.js');
 const sefin = require('./sefin.js');
 const xmldsig = require('./xmldsig.js');
 const diagnostico = require('./diagnostico.js');
+const CnpjCore = require('../js/cnpj-core.js');   // nucleo UMD (puro): confere o CNPJ da DPS com o do certificado
 const VERSAO = require('../package.json').version;
 
 const SHA = /^[0-9a-f]{64}$/;
-const ID_DPS = /^DPS\d{42}$/;
+const ID_DPS = /^DPS\d{8}[0-9A-Z]{14}\d{20}$/;   // mesmo formato do cliente (nfse-envio-core): DPS + cMun(7) + tpInsc(1) + CNPJ(14, pode ter letras) + serie(5) + numero(15)
 const AMBIENTES = ['testes', 'producao'];
 
 const erroUso = (status, erro, mensagem) => ({ status, json: { ok: false, erro, mensagem } });
@@ -122,7 +123,7 @@ function criarRotas(opcoes) {
         if (tpAmb !== (amb.ambiente === 'producao' ? '1' : '2')) return 'O ambiente da DPS não confere com o ambiente de emissão (a nota não foi enviada).';
         const prest = filho(inf, 'prest');
         const cnpj = texto(prest && filho(prest, 'CNPJ'));
-        if (cnpj && cred.cnpj && cnpj !== cred.cnpj) return 'O CNPJ do certificado digital (' + cred.cnpj + ') é diferente do CNPJ da empresa na nota (' + cnpj + '). A Receita exige o certificado do emitente.';
+        if (CnpjCore.confere(cnpj, cred.cnpj) === false) return 'O CNPJ do certificado digital (' + cred.cnpj + ') é diferente do CNPJ da empresa na nota (' + cnpj + '). A Receita exige o certificado do emitente.';
         return '';
     }
 

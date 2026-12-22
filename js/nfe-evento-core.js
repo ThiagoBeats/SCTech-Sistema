@@ -16,6 +16,7 @@
 (function (raiz) {
 
     const XC = typeof require === 'function' ? require('./nfe-xml-core.js') : raiz.NfeXmlCore;
+    const CC = typeof require === 'function' ? require('./cnpj-core.js') : raiz.CnpjCore;
     const { esc, txt } = XC;
 
     const NS = 'http://www.portalfiscal.inf.br/nfe';
@@ -61,8 +62,8 @@
     }
 
     function validarBase(a, erros) {
-        if (!/^\d{44}$/.test(t(a.chave))) erros.push('Chave de acesso inválida (44 dígitos).');
-        if (soDig(a.cnpj).length !== 14) erros.push('CNPJ do emitente inválido.');
+        if (!CC.RE_CHAVE.test(CC.normalizarChave(a.chave))) erros.push('Chave de acesso inválida (44 caracteres, letras e números).');
+        if (!CC.valido(a.cnpj)) erros.push('CNPJ do emitente inválido.');
         if (!dataValida(a.dhEvento)) erros.push('Data/hora do evento inválida.');
     }
 
@@ -77,7 +78,7 @@
         const just = txt(a.justificativa);
         if (just.length < 15 || just.length > 255) erros.push('A justificativa do cancelamento deve ter de 15 a 255 caracteres.');
         if (erros.length) return { erros };
-        return montarEvento({ tpEvento: '110111', chave: t(a.chave), cnpj: soDig(a.cnpj), nSeq, dhEvento: a.dhEvento, dhRecbto: a.dhRecbto,
+        return montarEvento({ tpEvento: '110111', chave: CC.normalizarChave(a.chave), cnpj: CC.normalizar(a.cnpj), nSeq, dhEvento: a.dhEvento, dhRecbto: a.dhRecbto,
             det: el('descEvento', 'Cancelamento') + el('nProt', nProt) + el('xJust', just) });
     }
 
@@ -90,7 +91,7 @@
         const corr = txt(a.correcao);
         if (corr.length < 15 || corr.length > 1000) erros.push('A correção deve ter de 15 a 1000 caracteres.');
         if (erros.length) return { erros };
-        return montarEvento({ tpEvento: '110110', chave: t(a.chave), cnpj: soDig(a.cnpj), nSeq, dhEvento: a.dhEvento, dhRecbto: a.dhRecbto,
+        return montarEvento({ tpEvento: '110110', chave: CC.normalizarChave(a.chave), cnpj: CC.normalizar(a.cnpj), nSeq, dhEvento: a.dhEvento, dhRecbto: a.dhRecbto,
             det: el('descEvento', 'Carta de Correcao') + el('xCorrecao', corr) + el('xCondUso', COND_USO) });
     }
 
@@ -108,7 +109,7 @@
         const cUF = UF_COD[sigla];
         if (!cUF) erros.push('UF inválida.');
         else if (ufSemInutilizacao(sigla)) return { erros: [MSG_SEM_INUT] };
-        if (soDig(a.cnpj).length !== 14) erros.push('CNPJ do emitente inválido.');
+        if (!CC.valido(a.cnpj)) erros.push('CNPJ do emitente inválido.');
         const ano = t(a.ano);
         if (!/^\d{2}$/.test(ano)) erros.push('Ano inválido (2 dígitos).');
         const serie = inteiro(a.serie);
@@ -120,7 +121,7 @@
         const just = txt(a.justificativa);
         if (just.length < 15 || just.length > 255) erros.push('A justificativa deve ter de 15 a 255 caracteres.');
         if (erros.length) return { erros };
-        const cnpj = soDig(a.cnpj);
+        const cnpj = CC.normalizar(a.cnpj);
         const id = 'ID' + cUF + ano + cnpj + '55' + String(serie).padStart(3, '0') + String(ini).padStart(9, '0') + String(fim).padStart(9, '0');
         const xml = '<inutNFe xmlns="' + NS + '" versao="4.00"><infInut Id="' + id + '">'
             + el('tpAmb', '2') + el('xServ', 'INUTILIZAR') + el('cUF', String(cUF)) + el('ano', ano) + el('CNPJ', cnpj) + el('mod', '55')

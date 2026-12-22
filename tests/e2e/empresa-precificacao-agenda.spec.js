@@ -105,7 +105,7 @@ test('apagar um digito deixa consultar de novo', async ({ page }) => {
     // quem apaga esta corrigindo: a correcao precisa poder consultar
     await page.fill('#emp-cnpj', '1234567800019');
     expect(await page.locator('#emp-cnpj-status').innerText(), 'incompleto limpa o aviso').toBe('');
-    await page.fill('#emp-cnpj', '98765432000100');
+    await page.fill('#emp-cnpj', '98765432000198');
     await expect(page.locator('#emp-cnpj-status')).toContainText('preenchidos');
 });
 

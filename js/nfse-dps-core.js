@@ -7,6 +7,7 @@
 
     const cfg = typeof require === 'function' ? require('./nfse-config-core.js') : raiz.NfseConfigCore;
     const fisc = typeof require === 'function' ? require('./fiscal-core.js') : raiz.FiscalCore;
+    const CC = typeof require === 'function' ? require('./cnpj-core.js') : raiz.CnpjCore;
 
     const VER_APLIC = 'SCTech-1.0';
     const LIMITE_DESC = 1000;
@@ -33,17 +34,8 @@
         }
         return true;
     }
-    function cnpjValido(d) {
-        if (!/^\d{14}$/.test(d) || /^(\d)\1{13}$/.test(d)) return false;
-        for (let n = 12; n <= 13; n++) {
-            const pesos = n === 12 ? [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2] : [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
-            let s = 0;
-            for (let i = 0; i < n; i++) s += Number(d[i]) * pesos[i];
-            const r = s % 11;
-            if ((r < 2 ? 0 : 11 - r) !== Number(d[n])) return false;
-        }
-        return true;
-    }
+    // CNPJ numerico ou alfanumerico (regra oficial da Receita). A NFS-e Nacional aceitar letras no TSCnpj/Id da DPS: NAO CONFIRMADO.
+    const cnpjValido = d => CC.valido(d);
 
     // ---------- valores por ambiente ----------
     // O pedido nao guarda preco por ambiente: o total dele soma o valor do tecido de cada ambiente
@@ -131,7 +123,7 @@
         const a = ajustes || {};
         const pega = (k, base) => (a[k] !== undefined && a[k] !== null ? t(a[k]) : t(base)).replace(/\s*[\r\n]+\s*/g, ' ');
         return {
-            nome: pega('nome', dn.nome), doc: soDig(a.doc !== undefined ? a.doc : dn.doc), email: pega('email', dn.email),
+            nome: pega('nome', dn.nome), doc: CC.normalizar(a.doc !== undefined ? a.doc : dn.doc), email: pega('email', dn.email),
             cep: soDig(a.cep !== undefined ? a.cep : dn.cep), rua: pega('rua', dn.rua), numero: pega('numero', dn.numero),
             complemento: pega('complemento', dn.complemento), bairro: pega('bairro', dn.bairro),
             cidade: pega('cidade', dn.cidade), uf: pega('uf', dn.uf).toUpperCase()
@@ -153,10 +145,11 @@
         chk.faltando.forEach(x => erros.push(x));
 
         // prestador
-        const docEmp = soDig(empresa.cnpj);
+        const docEmp = CC.normalizar(empresa.cnpj);
         let tipoInsc = '';
         if (docEmp.length === 14) { tipoInsc = '2'; if (!cnpjValido(docEmp)) erros.push('Dados da Empresa: o CNPJ não é válido.'); }
-        else if (docEmp.length === 11) { tipoInsc = '1'; if (!cpfValido(docEmp)) erros.push('Dados da Empresa: o CPF não é válido.'); }
+        else if (docEmp.length === 11 && CC.tipoDoc(docEmp) === 'cpf') { tipoInsc = '1'; if (!cpfValido(docEmp)) erros.push('Dados da Empresa: o CPF não é válido.'); }
+        else if (CC.tipoDoc(docEmp) === 'cnpj') erros.push('Dados da Empresa: o CNPJ não é válido (deve ter 14 caracteres).');
         else erros.push('Dados da Empresa: informe o CNPJ do prestador.');
 
         // valor
@@ -171,8 +164,9 @@
         // tomador
         const tom = tomadorDoPedido(pedido, o.cliente, empresa, o.tomador);
         if (!tom.nome) erros.push('Tomador: informe o nome.');
-        if (tom.doc.length === 11) { if (!cpfValido(tom.doc)) erros.push('Tomador: o CPF não é válido.'); }
+        if (tom.doc.length === 11 && CC.tipoDoc(tom.doc) === 'cpf') { if (!cpfValido(tom.doc)) erros.push('Tomador: o CPF não é válido.'); }
         else if (tom.doc.length === 14) { if (!cnpjValido(tom.doc)) erros.push('Tomador: o CNPJ não é válido.'); }
+        else if (CC.tipoDoc(tom.doc) === 'cnpj') erros.push('Tomador: o CNPJ não é válido (deve ter 14 caracteres).');
         else erros.push('Tomador: informe o CPF ou o CNPJ.');
         const tIbge = soDig(o.tomadorIbge);
         if (!/^\d{8}$/.test(tom.cep)) erros.push('Tomador: informe o CEP (8 dígitos).');

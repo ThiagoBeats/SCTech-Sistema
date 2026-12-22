@@ -102,7 +102,7 @@
     const norm = s => String(s == null ? '' : s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
     // Trechos distintivos: valem como pedaco do identificador.
     const SUBSTR = ['email', 'senha', 'password', 'telefone', 'celular', 'whats', 'codigo', 'cnpj', 'cpf', 'digitavel',
-        'agencia', 'iban', 'usuario', 'token', 'busca', 'search', 'filtro', 'documento', 'numero_conta', 'conta_numero', 'filter', 'colar', 'nfe'];
+        'agencia', 'iban', 'usuario', 'token', 'busca', 'search', 'filtro', 'documento', 'numero_conta', 'conta_numero', 'filter', 'colar', 'nfe', 'idadic'];
     // Curtos/ambiguos: so valem como palavra inteira (separada por - _ espaco ou maiuscula).
     const TOKENS = ['url', 'site', 'cep', 'doc', 'tel', 'cod', 'sku', 'chave', 'pix', 'placa', 'login', 'cor',
         'ref', 'referencia', 'lote', 'medida', 'ie', 'num', 'numero', 'chave'];
@@ -140,7 +140,7 @@
         return !(ehExcluidoPorNome(f.id) || ehExcluidoPorNome(f.name));
     }
 
-    const api = { formatarMoedaDigitos, formatarMoeda, lerMoeda, capitalizar, inserirCapitalizado, aceitaMaiuscula };
+    const api = { formatarMoedaDigitos, formatarMoeda, lerMoeda, capitalizar, inserirCapitalizado, aceitaMaiuscula, ehExcluidoPorNome };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     if (raiz) raiz.MascarasCore = api;
 

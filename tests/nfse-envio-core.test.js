@@ -372,3 +372,17 @@ test('R3.2: conflito -- podeResolver libera mesmo recente; a consulta com existe
     assert.deepStrictEqual([r.mudou, r.cedo, c.status], [false, true, 'conflito']);  // nada muda; a tela trata como "consulta impossivel", nao como "aguarde 5 min"
     assert.strictEqual(E.resolverManual(c, { motivo: 'motivo valido', por: 'x' }, T0 + 4).ok, true);
 });
+
+test('CNPJ alfanumerico: <toma><CNPJ> alfa e lido na conferencia (R3), em maiuscula/minuscula', () => {
+    const xmlAlfa = (id, doc) => nfseXml(id, doc, '3450.00').replace('<toma><CPF>' + doc + '</CPF></toma>', '<toma><CNPJ>' + doc + '</CNPJ></toma>');
+    const mk = () => { const ped = {}; const t = E.iniciar(ped, dados(11, { tomador_doc: '12ABC34501DE35', v_serv: '3450.00' }), T0); E.aplicar(t, { resultado: 'desconhecido' }, T0); return t; };
+    let t = mk();
+    let r = E.aplicarConsulta(t, { existe: true, chave: '1'.repeat(50), xmlNfse: xmlAlfa(dados(11).id, '12ABC34501DE35') }, T0 + 1);
+    assert.deepStrictEqual([r.conflito, t.status], [undefined, 'autorizada']);
+    t = mk();
+    r = E.aplicarConsulta(t, { existe: true, chave: '1'.repeat(50), xmlNfse: xmlAlfa(dados(11).id, '12abc34501de35') }, T0 + 1);
+    assert.deepStrictEqual([r.conflito, t.status], [undefined, 'autorizada']);
+    t = mk();
+    r = E.aplicarConsulta(t, { existe: true, chave: '1'.repeat(50), xmlNfse: xmlAlfa(dados(11).id, '12ABC34501DE99') }, T0 + 1);
+    assert.strictEqual(r.conflito, true);
+});

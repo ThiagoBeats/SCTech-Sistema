@@ -56,8 +56,7 @@
 
     // ---------- util ----------
     const esc = s => (typeof escapeHtml === 'function' ? escapeHtml(s) : String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])));
-    const soDigitos = s => String(s == null ? '' : s).replace(/\D/g, '');
-    const fmtCnpj = s => { const d = soDigitos(s); return d.length === 14 ? d.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5') : (s || ''); };
+    const fmtCnpj = s => { const n = CnpjCore.normalizar(s); return n.length === 14 ? CnpjCore.mascara(n) : (s || ''); };
     const fmtData = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || ''); return m ? m[3] + '/' + m[2] + '/' + m[1] : ''; };
     const hojeIso = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
     const paraBinario = buf => {

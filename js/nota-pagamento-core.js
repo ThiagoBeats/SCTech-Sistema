@@ -6,6 +6,7 @@
 
     const t = v => (typeof v === 'string' ? v.trim() : (typeof v === 'number' && Number.isFinite(v) ? String(v) : ''));
     const soDig = v => t(v).replace(/\D/g, '');
+    const CC = typeof require === 'function' ? require('./cnpj-core.js') : raiz.CnpjCore;
     const NI = () => (typeof require === 'function' ? require('./nota-ibs-item-core.js') : raiz.NotaIbsItemCore);
     const TX = () => (typeof require === 'function' ? require('./nfe-xml-impostos-core.js') : raiz.NfeXmlImpostosCore);
     const tam = s => TX().txt(s).length;   // tamanho do que vai para o XML (depois do tratamento do texto)
@@ -32,10 +33,10 @@
     function linhaNormal(o) {
         const l = linhaVazia();
         l.indPag = t(o.indPag); l.tPag = t(o.tPag); l.xPag = t(o.xPag); l.vPag = t(o.vPag); l.dPag = t(o.dPag);
-        l.CNPJPag = soDig(o.CNPJPag); l.UFPag = t(o.UFPag).toUpperCase();
+        l.CNPJPag = CC.normalizar(o.CNPJPag); l.UFPag = t(o.UFPag).toUpperCase();
         const c = objeto(o.card) ? o.card : {};
         CAMPOS_CARD.forEach(k => { l.card[k] = t(c[k]); });
-        l.card.CNPJ = soDig(c.CNPJ); l.card.CNPJReceb = soDig(c.CNPJReceb);
+        l.card.CNPJ = CC.normalizar(c.CNPJ); l.card.CNPJReceb = CC.normalizar(c.CNPJReceb);
         return l;
     }
 

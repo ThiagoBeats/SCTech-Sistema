@@ -5,6 +5,7 @@
 // Global: DanfeCore.
 (function (raiz) {
 
+    const CC = typeof require === 'function' ? require('./cnpj-core.js') : raiz.CnpjCore;
     const TARJA_HOMOLOG = 'SEM VALOR FISCAL — AMBIENTE DE HOMOLOGAÇÃO';
     const TARJA_CANCELADA = 'NF-e CANCELADA';
     const FRASE_CONSULTA = 'Consulta de autenticidade no portal nacional da NF-e www.nfe.fazenda.gov.br/portal ou no site da Sefaz Autorizadora';
@@ -113,8 +114,8 @@
         if (!infNFe) return null;
         const ide = bloco(infNFe, 'ide');
         const emitX = bloco(infNFe, 'emit'), destX = bloco(infNFe, 'dest');
-        const chave = dig(valor(prot, 'chNFe')) || dig(atributo(limpo, 'infNFe', 'Id'));
-        if (chave.length !== 44) return null;   // sem chave valida nao ha codigo de barras: nada de DANFE inventado
+        const chave = CC.normalizarChave(valor(prot, 'chNFe')) || CC.normalizarChave(atributo(limpo, 'infNFe', 'Id'));
+        if (!CC.RE_CHAVE.test(chave)) return null;   // sem chave valida nao ha codigo de barras: nada de DANFE inventado
         const totX = bloco(infNFe, 'total');
         const tot = bloco(totX, 'ICMSTot');
         const ibsTotX = bloco(totX, 'IBSCBSTot'), isTotX = bloco(totX, 'ISTot');   // grupos da reforma (so quando existem no XML autorizado)
@@ -192,10 +193,51 @@
         return { valores, modulos };
     }
 
+    // ---------- CODE-128 hibrido A/C (chave com letras; NT Conjunta DFe 2025.001, item 6) ----------
+    // Comeca em C (pares de digitos); letra exige o conjunto A (simbolo = ASCII - 32). Troca C->A = 101, A->C = 99
+    // (a NT escreve "100" no texto, mas o exemplo dela usa 101 e 99; 100 e Code B). Em A, run de 4 ou mais digitos volta para C.
+    const TROCA_C_A = 101, TROCA_A_C = 99;
+    const checksum128 = simbolos => simbolos.reduce((s, v, i) => s + (i ? v * i : v), 0) % 103;
+    function modulosDe(valores) {
+        let modulos = '';
+        valores.forEach(v => {
+            let barra = true;
+            Array.from(PADROES[v]).forEach(w => { modulos += (barra ? '1' : '0').repeat(Number(w)); barra = !barra; });
+        });
+        return modulos;
+    }
+    // texto (4 ou mais digitos no comeco, depois so 0-9 A-Z) -> { valores:[105, ..., checksum, 106], modulos }
+    function code128(texto) {
+        const t = String(texto == null ? '' : texto);
+        if (!/^\d{4,}[0-9A-Z]*$/.test(t)) throw new Error('CODE-128 híbrido: texto inválido.');
+        if (/^\d+$/.test(t) && t.length % 2 === 0) return code128c(t);
+        const sim = [START_C];
+        let conj = 'C';
+        const emA = ch => sim.push(ch.charCodeAt(0) - 32);
+        (t.match(/\d+|[A-Z]+/g)).forEach(run => {
+            if (/^\d/.test(run)) {
+                if (conj === 'C') {
+                    for (let i = 0; i + 1 < run.length; i += 2) sim.push(Number(run.slice(i, i + 2)));
+                    if (run.length % 2) { sim.push(TROCA_C_A); emA(run[run.length - 1]); conj = 'A'; }
+                } else if (run.length >= 4) {
+                    let i = 0;
+                    if (run.length % 2) { emA(run[0]); i = 1; }
+                    sim.push(TROCA_A_C); conj = 'C';
+                    for (; i < run.length; i += 2) sim.push(Number(run.slice(i, i + 2)));
+                } else Array.from(run).forEach(emA);
+            } else {
+                if (conj === 'C') { sim.push(TROCA_C_A); conj = 'A'; }
+                Array.from(run).forEach(emA);
+            }
+        });
+        const valores = sim.concat(checksum128(sim), STOP);
+        return { valores, modulos: modulosDe(valores) };
+    }
+
     // SVG escalavel do codigo de barras (zona de silencio de 10 modulos de cada lado)
     function barrasSvg(digitos, opts) {
         const altura = (opts && opts.altura) || 40;
-        const c = code128c(digitos);
+        const c = code128(digitos);
         const SIL = 10, total = c.modulos.length + 2 * SIL;
         let rects = '', i = 0;
         while (i < c.modulos.length) {
@@ -284,7 +326,7 @@
     }
     const dia = s => dataHora(s).slice(0, 10);
     const numeroNf = n => String(dig(n)).padStart(9, '0').replace(/(\d{3})(\d{3})(\d{3})/, '$1.$2.$3');
-    const chaveGrupos = c => dig(c).replace(/(\d{4})(?=\d)/g, '$1 ');
+    const chaveGrupos = c => CC.normalizarChave(c).replace(/([0-9A-Z]{4})(?=[0-9A-Z])/g, '$1 ');
     function docMasc(d) {
         const s = String(d || '').toUpperCase().replace(/[^0-9A-Z]/g, '');
         if (s.length === 11) return s.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4');
@@ -432,7 +474,7 @@
         return '<div class="danfe">' + css + folhas + '</div>';
     }
 
-    const api = { lerNfeProc, code128c, barrasSvg, paginar, danfeHtml, PADROES, TARJA_HOMOLOG, TARJA_CANCELADA, FRASE_CONSULTA, ROT_FRETE, ITENS_PRIMEIRA, ITENS_DEMAIS, RESERVA_ADICIONAIS, RESERVA_EXTRA_TOTAIS, RESERVA_COBRANCA: reservaCobranca, linhasDoItem, folhasDoDanfe, numeroNf, chaveGrupos };
+    const api = { lerNfeProc, code128c, code128, checksum128, barrasSvg, paginar, danfeHtml, PADROES, TARJA_HOMOLOG, TARJA_CANCELADA, FRASE_CONSULTA, ROT_FRETE, ITENS_PRIMEIRA, ITENS_DEMAIS, RESERVA_ADICIONAIS, RESERVA_EXTRA_TOTAIS, RESERVA_COBRANCA: reservaCobranca, linhasDoItem, folhasDoDanfe, numeroNf, chaveGrupos };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     if (raiz) raiz.DanfeCore = api;
 })(typeof window !== 'undefined' ? window : null);

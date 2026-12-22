@@ -46,7 +46,7 @@ const NfseEmissao = (() => {
 
     // ---------- leitura da tela ----------
     function tomadorDaTela() {
-        return { nome: v('ne-tom-nome'), doc: v('ne-tom-doc'), email: v('ne-tom-email'), cep: v('ne-tom-cep'), rua: v('ne-tom-rua'),
+        return { nome: v('ne-tom-nome'), doc: CnpjCore.normalizar(v('ne-tom-doc')), email: v('ne-tom-email'), cep: v('ne-tom-cep'), rua: v('ne-tom-rua'),
             numero: v('ne-tom-numero'), complemento: v('ne-tom-complemento'), bairro: v('ne-tom-bairro'), cidade: v('ne-tom-cidade'), uf: v('ne-tom-uf') };
     }
     // Municipio do local da instalacao quando o pedido tem CEP de instalacao diferente do tomador; senao e o do tomador.
@@ -173,7 +173,7 @@ const NfseEmissao = (() => {
             </div>
             <h4 class="nf-sub">Tomador (só para esta nota)</h4>
             <div class="nf-grade">
-                ${campo('ne-tom-nome', 'Nome', tom.nome)}${campo('ne-tom-doc', 'CPF/CNPJ', tom.doc)}
+                ${campo('ne-tom-nome', 'Nome', tom.nome)}${campo('ne-tom-doc', 'CPF/CNPJ', tom.doc, 'autocapitalize="characters" oninput="mascaraMaiuscula(this)"')}
                 ${campo('ne-tom-email', 'E-mail', tom.email)}
                 <div class="form-group"><label for="ne-tom-cep">CEP</label>
                     <div class="campo-com-botao"><input type="text" id="ne-tom-cep" inputmode="numeric" autocomplete="off" placeholder="00000-000" value="${esc(tom.cep ? EnderecoCore.mascaraCep(tom.cep) : '')}"><button type="button" class="btn btn-outline" id="ne-tom-buscar-cep" style="display:none" onclick="buscarEnderecoCep('ne-tom')">Buscar endereço</button></div>
@@ -390,7 +390,7 @@ const NfseEmissao = (() => {
             if (v === null) delete ped.nfse_tentativas; else ped.nfse_tentativas = v;
             if (!reusar) { try { localStorage.setItem('sc_empresa', empTexto || '{}'); } catch (e) { /* melhor esforco */ } }
         };
-        const tomDoc = (/<toma>\s*<(?:CPF|CNPJ)>(\d+)</.exec(dps.xml) || [])[1] || '';
+        const tomDoc = CnpjCore.normalizar((/<toma>\s*<(?:CPF|CNPJ)>([0-9A-Za-z]+)</.exec(dps.xml) || [])[1] || '');
         const vServ = (/<vServ>\s*([\d.]+)\s*<\/vServ>/.exec(dps.xml) || [])[1] || '';
         const t = NfseEnvioCore.iniciar(ped, { id: dps.id, numero: dps.numero, serie: dps.serie, ambiente: dps.ambiente, tomador_doc: tomDoc, v_serv: vServ }, Date.now());
         if (!t) return { erro: ['Esta emissão já está concluída ou bloqueada neste pedido. Atualize a tela. Nada foi enviado.'], outra: true };
@@ -666,7 +666,7 @@ const NfseHistorico = (() => {
         if (!_qrPromessa) {
             _qrPromessa = new Promise(ok => {
                 const s = document.createElement('script');
-                s.src = 'js/vendor/qrcode-generator.js?v=20261261a';
+                s.src = 'js/vendor/qrcode-generator.js?v=20261262a';
                 s.onload = () => ok(typeof qrcode === 'function');
                 s.onerror = () => { if (s.parentNode) s.parentNode.removeChild(s); ok(false); };
                 document.head.appendChild(s);

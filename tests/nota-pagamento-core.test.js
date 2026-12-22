@@ -268,3 +268,21 @@ test('tamanhos conferidos depois do tratamento do texto (cAut, idTermPag, xPag)'
     tem(V([L({ tPag: '99', xPag: '\u2026'.repeat(21) })]), U + ' "Outros": descreva o meio de pagamento (2 a 60 caracteres) (rejeição 441).');
     nao(V([L({ tPag: '99', xPag: '\u2026'.repeat(20) })]), U + ' "Outros": descreva o meio de pagamento (2 a 60 caracteres) (rejeição 441).');
 });
+
+// ---------- CNPJ alfanumerico (Receita, jul/2026) ----------
+test('CNPJ alfanumérico: normalizar mantém as letras e tira a máscara', () => {
+    const n = P.normalizar({ linhas: [{ tPag: '03', vPag: '10,00', CNPJPag: '12.abc.345/01de-35', UFPag: 'SP',
+        card: { tpIntegra: '1', CNPJ: '1345c3a5000106', CNPJReceb: '12.ABC.345/01DE-35' } }] });
+    assert.strictEqual(n.linhas[0].CNPJPag, '12ABC34501DE35');
+    assert.strictEqual(n.linhas[0].card.CNPJ, '1345C3A5000106');
+    assert.strictEqual(n.linhas[0].card.CNPJReceb, '12ABC34501DE35');
+});
+
+test('CNPJ alfanumérico: CNPJPag, card.CNPJ e CNPJReceb válidos passam; DV errado dá 961/437/796', () => {
+    const ok = V([L({ CNPJPag: '12ABC34501DE35', UFPag: 'SP', tPag: '03' }, { tpIntegra: '1', CNPJ: '1345C3A5000106', tBand: '06', cAut: 'A1', CNPJReceb: '12abc34501de35' })]);
+    assert.deepStrictEqual(ok, []);
+    tem(V([L({ CNPJPag: '12ABC34501DE36', UFPag: 'SP' })]), 'Forma de pagamento: o CNPJ de quem pagou n\u00e3o \u00e9 v\u00e1lido (rejei\u00e7\u00e3o 961).');
+    const c = { tpIntegra: '2', tBand: '06' };
+    assert.ok(V([L({ tPag: '03' }, Object.assign({ CNPJ: '12ABC34501DE36' }, c))]).some(e => /rejei\u00e7\u00e3o 437/.test(e)));
+    assert.ok(V([L({ tPag: '03' }, Object.assign({ CNPJReceb: '12ABC34501DE36' }, c))]).some(e => /rejei\u00e7\u00e3o 796/.test(e)));
+});

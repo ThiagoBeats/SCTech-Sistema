@@ -174,7 +174,7 @@ test('evento: conferencias (raiz, namespace, tpAmb, UF, CNPJ) recusam sem chamad
             ['sem namespace', cancelar('SC', 1).replace(' xmlns="http://www.portalfiscal.inf.br/nfe"', ''), 'xml_invalido'],
             ['tpAmb 1', cancelar('SC', 1).replace('<tpAmb>2</tpAmb>', '<tpAmb>1</tpAmb>'), 'xml_invalido'],
             ['UF diferente', cancelar('SP', 1), 'xml_invalido'],
-            ['CNPJ diferente', cancelar('SC', 1, { cnpj: '98765432000110' }), 'cnpj_diferente'],
+            ['CNPJ diferente', cancelar('SC', 1, { cnpj: '11222333000181' }), 'cnpj_diferente'],
             ['sem xml', '', 'xml_invalido'],
         ];
         for (const [nome, xml, erro] of casos) {
@@ -315,7 +315,7 @@ test('inutilizar: conexao recusada -> nao_enviada; producao -> 400; XML fora do 
         assert.strictEqual(r.status, 400, r.texto);
         assert.strictEqual(r.json.erro, 'xml_invalido');
         assert.ok(r.json.erros_xsd.length > 0);
-        r = await inutilizar(A, 'SC', inut('SC', { cnpj: '98765432000110' }));
+        r = await inutilizar(A, 'SC', inut('SC', { cnpj: '11222333000181' }));
         assert.strictEqual(r.json.erro, 'cnpj_diferente');
         // Id que nao confere com o corpo
         r = await inutilizar(A, 'SC', inut('SC').replace('<nNFFin>7</nNFFin>', '<nNFFin>8</nNFFin>'));
@@ -364,5 +364,75 @@ test('evento: 218 (NF-e ja cancelada) no cancelamento -> duplicidade', async () 
         assert.strictEqual(r.json.resultado, 'duplicidade');
         assert.strictEqual(r.json.cStat, '218');
         assert.strictEqual(r.json.xml_proc, null);
+    } finally { await A.fechar(); }
+});
+
+// ---------- CNPJ alfanumerico: evento e inutilizacao x certificado pelo CnpjCore ----------
+const { gerarPfxAlfa } = require('./pfx-alfa-ajuda.js');
+const CNPJ_ALFA = '12ABC34501DE35';
+const chaveAlfa = n => NfeWs.codigoUf('SC') + '2612' + CNPJ_ALFA + '55' + '001' + String(n).padStart(9, '0') + '1' + '12345678' + '0';
+async function certAlfa(A) {
+    const pfx = gerarPfxAlfa({ cnpj: CNPJ_ALFA, senha: SENHA });
+    const r = await postar(A.porta, 'nfse/certificado', { pfxB64: pfx.toString('base64'), senha: SENHA });
+    assert.strictEqual(r.json.ok, true, r.texto);
+    assert.strictEqual(r.json.cnpj, CNPJ_ALFA);
+}
+// =====================================================================================================================
+// SONDA DO XSD VENDORIZADO (Task 5) - ATUALIZAR QUANDO O PACOTE OFICIAL NOVO FOR VENDORIZADO
+// Os XSD oficiais de cancelamento, CC-e e inutilizacao em servidor/schemas ainda sao so numericos. Este bloco fixa as reclamacoes EXATAS
+// medidas hoje para CNPJ/chave com letras. Com o pacote atualizado, trocar estes asserts por "autoriza/registra" (e apagar a pendencia).
+// =====================================================================================================================
+const NSX = "Element '{http://www.portalfiscal.inf.br/nfe}";
+const IDEV = (tp, ch) => NSX + "infEvento', attribute 'Id': [facet 'pattern'] The value 'ID" + tp + ch + "01' is not accepted by the pattern 'ID[0-9]{52}'.";
+const CNPJEV = NSX + "CNPJ': [facet 'pattern'] The value '12ABC34501DE35' is not accepted by the pattern '[0-9]{0}|[0-9]{14}'.";
+const CHNFE = (pad) => NSX + "chNFe': [facet 'pattern'] The value '" + chaveAlfa(1) + "' is not accepted by the pattern '" + pad + "'.";
+const PAD_CANC = '(1[1-7]|2[1-9]|3[1,2,3,5]|4[1-3]|5[0-3])(0[6-9]|[1-9][\\d])(0[1-9]|1[0-2])([\\d]{14})([\\d]{5})([\\d]{9})([\\d]{10})';
+const PAD_CCE = '[0-9]{44}';
+const IDINUT = NSX + "infInut', attribute 'Id': [facet 'pattern'] The value 'ID422612ABC34501DE3555001000000005000000007' is not accepted by the pattern 'ID[0-9]{41}'.";
+test('SONDA XSD vendorizado: cancelamento e CC-e com CNPJ/chave alfa passam a conferencia do servidor e o XSD recusa Id, CNPJ e chNFe; inutilizacao so o Id', async () => {
+    const A = await subir();
+    try {
+        await certAlfa(A);
+        const msgs = r => r.json.erros_xsd.map(e => e.mensagem).filter(m => !/Missing child element\(s\)\. Expected is \( \{http:\/\/www\.w3\.org\/2000\/09\/xmldsig#\}Signature \)/.test(m));
+        const inu = inut('SC', { cnpj: CNPJ_ALFA });
+        assert.ok(inu.includes('<CNPJ>' + CNPJ_ALFA + '</CNPJ>'));
+        const casos = [
+            ['cancelamento', await evento(A, 'SC', cancelar('SC', 1, { chave: chaveAlfa(1), cnpj: CNPJ_ALFA })), [IDEV('110111', chaveAlfa(1)), CNPJEV, CHNFE(PAD_CANC)]],
+            ['CC-e', await evento(A, 'SC', cce('SC', 1, { chave: chaveAlfa(1), cnpj: CNPJ_ALFA })), [IDEV('110110', chaveAlfa(1)), CNPJEV, CHNFE(PAD_CCE)]],
+            ['inutilizacao', await inutilizar(A, 'SC', inu), [IDINUT]],
+        ];
+        for (const [nome, r, esperadas] of casos) {
+            assert.strictEqual(r.status, 400, nome + ' ' + r.texto);
+            assert.strictEqual(r.json.erro, 'xml_invalido', nome);   // nao e cnpj_diferente nem "Id invalido" do servidor
+            const m = msgs(r);
+            assert.strictEqual(m.length, esperadas.length, nome + ': ' + JSON.stringify(m));   // so estas reclamacoes, nenhuma outra
+            esperadas.forEach(e => assert.ok(m.some(x => x.endsWith(e)), nome + ': falta a reclamacao ' + e));
+        }
+        // a inutilizacao NAO reclama do CNPJ (o leiaute da inutilizacao usa o TCnpj alfa de tiposBasico_v4.00)
+        assert.ok(!msgs(casos[2][1]).some(x => x.includes(NSX + "CNPJ'")), 'inutilizacao nao reclama do CNPJ');
+        assert.strictEqual(A.F.eventos, 0);
+        assert.strictEqual(A.F.inutilizacoes, 0);
+        assert.deepStrictEqual(A.vistas, []);
+    } finally { await A.fechar(); }
+});
+test('evento/inutilizacao com CNPJ alfa x certificado numerico (ou outro CNPJ alfa) -> cnpj_diferente', async () => {
+    const A = await subir();
+    try {
+        await A.certificado();
+        for (const xml of [cancelar('SC', 1, { chave: chaveAlfa(1), cnpj: CNPJ_ALFA }), cce('SC', 1, { chave: chaveAlfa(1), cnpj: CNPJ_ALFA })]) {
+            const r = await evento(A, 'SC', xml);
+            assert.strictEqual(r.json.erro, 'cnpj_diferente', r.texto);
+            assert.strictEqual(r.json.mensagem, 'O CNPJ do certificado digital (' + CNPJ + ') é diferente do CNPJ do evento (' + CNPJ_ALFA + '). A SEFAZ exige o certificado do emitente.');
+        }
+        const ri = await inutilizar(A, 'SC', inut('SC', { cnpj: CNPJ_ALFA }));
+        assert.strictEqual(ri.json.erro, 'cnpj_diferente', ri.texto);
+        assert.strictEqual(ri.json.mensagem, 'O CNPJ do certificado digital (' + CNPJ + ') é diferente do CNPJ da inutilização (' + CNPJ_ALFA + '). A SEFAZ exige o certificado do emitente.');
+        await certAlfa(A);
+        const outro = '12ABC34501DE35'.replace('12ABC345', '99ZZZ999');
+        const outroDv = require('../js/cnpj-core.js').dv(outro.slice(0, 12));
+        const r2 = await inutilizar(A, 'SC', inut('SC', { cnpj: outro.slice(0, 12) + outroDv }));
+        assert.strictEqual(r2.json.erro, 'cnpj_diferente', r2.texto);
+        assert.strictEqual(A.F.eventos, 0);
+        assert.strictEqual(A.F.inutilizacoes, 0);
     } finally { await A.fechar(); }
 });

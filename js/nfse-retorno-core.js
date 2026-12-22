@@ -8,6 +8,7 @@
 (function (raiz) {
 
     const FiscalCore = typeof require === 'function' && typeof module !== 'undefined' ? require('./fiscal-core.js') : raiz.FiscalCore;
+    const CC = typeof require === 'function' ? require('./cnpj-core.js') : raiz.CnpjCore;
     const URL_CONSULTA = 'https://www.nfse.gov.br/ConsultaPublica/?tpc=1&chave=';
     const TARJA_TESTES = 'NFS-E SEM VALIDADE JURÍDICA';
     const ORIGEM = 'sctech_nfse';   // marca o registro de sc_nf emitido pelo SCTech (as notas anexadas a mao nao tem)
@@ -23,9 +24,9 @@
     };
     const pct = s => (s === '' || s == null || !isFinite(Number(s)) ? '—' : String(Number(s)).replace('.', ',') + '%');
     function docMasc(d) {
-        d = dig(d);
-        if (d.length === 11) return d.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4');
-        if (d.length === 14) return d.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, '$1.$2.$3/$4-$5');
+        d = CC.normalizar(d);
+        if (/^\d{11}$/.test(d)) return d.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4');
+        if (d.length === 14) return CC.mascara(d);
         return d || '—';
     }
     const cepMasc = c => (dig(c).length === 8 ? dig(c).replace(/(\d{5})(\d{3})/, '$1-$2') : (c || ''));
@@ -66,7 +67,7 @@
         opts = opts || {};
         const testes = (d.ambiente || opts.ambiente || '') !== 'producao';   // sem ambiente conhecido: tarja (nunca finge validade)
         const nome = d.emit.nome || empresa.razao_social || empresa.nome_fantasia || '';
-        const cnpj = d.emit.doc || dig(empresa.cnpj);
+        const cnpj = d.emit.doc || CC.normalizar(empresa.cnpj);
         const eEmit = d.emit.end;
         const endTxt = e => [[e.rua, e.numero].filter(Boolean).join(', '), e.complemento, e.bairro, e.cidade_cod ? 'Município IBGE ' + e.cidade_cod : '', e.uf, e.cep ? 'CEP ' + cepMasc(e.cep) : ''].filter(Boolean).join(' · ');
         const url = urlConsulta(d.chave);

@@ -6,6 +6,7 @@
 
     const PF = typeof require === 'function' ? require('./produtos-fiscais-core.js') : raiz.ProdutosFiscaisCore;
     const FE = typeof require === 'function' ? require('./fiscal-empresa-core.js') : raiz.FiscalEmpresaCore;
+    const CC = typeof require === 'function' ? require('./cnpj-core.js') : raiz.CnpjCore;
     // calculo unico da NF-e (js/nfe-calculo-core.js); resolvido na hora do uso
     const XC = () => (typeof require === 'function' ? require('./nfe-xml-core.js') : raiz.NfeXmlCore);
     const NO = () => (typeof require === 'function' ? require('./nota-operacao-core.js') : raiz.NotaOperacaoCore);
@@ -43,17 +44,7 @@
         }
         return true;
     }
-    function cnpjValido(d) {
-        if (!/^\d{14}$/.test(d) || /^(\d)\1{13}$/.test(d)) return false;
-        for (let n = 12; n <= 13; n++) {
-            const pesos = n === 12 ? [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2] : [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
-            let s = 0;
-            for (let i = 0; i < n; i++) s += Number(d[i]) * pesos[i];
-            const r = s % 11;
-            if ((r < 2 ? 0 : 11 - r) !== Number(d[n])) return false;
-        }
-        return true;
-    }
+    const cnpjValido = d => CC.valido(d);
 
     function valorDoAmbiente(a) {
         const tec = (a && a.tecidos) || [];
@@ -318,12 +309,12 @@
         });
 
         // destinatário
-        const doc = soDig(dest.doc);
+        const doc = CC.normalizar(dest.doc);
         if (!t(dest.nome)) add('Destinatário: informe o nome.');
         const semEnd = !!opNota && NO().semEnderecoDest(opNota);   // cMunFGIBS + presenca 5: o enderDest nao sai no XML
         if (!exterior) {
             if (!doc) add('Destinatário: informe o CPF ou CNPJ.');
-            else if (!(doc.length === 11 ? cpfValido(doc) : doc.length === 14 ? cnpjValido(doc) : false)) add('Destinatário: CPF/CNPJ inválido.');
+            else if (!(CC.tipoDoc(doc) === 'cpf' ? cpfValido(doc) : CC.tipoDoc(doc) === 'cnpj' ? cnpjValido(doc) : false)) add('Destinatário: CPF/CNPJ inválido.');
             if (!semEnd && soDig(dest.cep).length !== 8) add('Destinatário: CEP deve ter 8 dígitos.');
         }
         if (!semEnd) {

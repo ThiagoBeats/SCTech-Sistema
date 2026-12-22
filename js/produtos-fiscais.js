@@ -229,7 +229,7 @@
         }
         h += '</div><div class="form-row">' + campo('pf-ipi-c_selo', 'Código do selo de controle (cSelo, opcional)', ip.c_selo, 'maxlength="60"')
             + campo('pf-ipi-q_selo', 'Quantidade de selo de controle (qSelo, opcional)', ip.q_selo, 'inputmode="numeric" maxlength="12"')
-            + campo('pf-ipi-cnpj_prod', 'CNPJ do produtor (CNPJProd, opcional)', ip.cnpj_prod, 'inputmode="numeric" maxlength="18"') + '</div>';
+            + campo('pf-ipi-cnpj_prod', 'CNPJ do produtor (CNPJProd, opcional)', ip.cnpj_prod, 'autocapitalize="characters" oninput="mascaraMaiuscula(this)" maxlength="18"') + '</div>';
         return h;
     }
 
@@ -359,7 +359,7 @@
             + campo('pf-nve', 'NVE (até 8, separados por vírgula; ex.: AA0001)', i.nve.join(', '))
             + campo('pf-extipi', 'EX da TIPI (EXTIPI, 2 ou 3 dígitos)', i.extipi, 'inputmode="numeric" maxlength="3"')
             + seletor('pf-ind-escala', 'Escala relevante (indEscala)', IND_ESCALA, i.ind_escala, 'Não informar')
-            + campo('pf-cnpj-fab', 'CNPJ do fabricante (CNPJFab; exige CEST)', i.cnpj_fab, 'inputmode="numeric" maxlength="18"') + '</div>'
+            + campo('pf-cnpj-fab', 'CNPJ do fabricante (CNPJFab; exige CEST)', i.cnpj_fab, 'autocapitalize="characters" oninput="mascaraMaiuscula(this)" maxlength="18"') + '</div>'
             + areaTexto('pf-inf-ad-prod', 'Informações adicionais do produto (infAdProd, até 500 caracteres)', i.inf_ad_prod, 'maxlength="500"') + '</details>';
 
         h += '<h4 class="pf-sec">ICMS (operação interna)</h4>';

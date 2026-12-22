@@ -297,7 +297,7 @@ test('validarNfe: Suframa', () => {
 
 test('validarNfe: identificação adicional do emitente', () => {
     const e = v => F.validarNfe(comTrib({ id_adicional: v }), 'simples');
-    assert.ok(e('123456789012').includes(msgIdAd + 'informe um CPF (11 dígitos) ou um CNPJ (14 dígitos).'));
+    assert.ok(e('123456789012').includes(msgIdAd + 'informe um CPF (11 dígitos) ou um CNPJ (14 caracteres, letras e números).'));
     assert.ok(e(CPF_DV).includes(msgIdAd + 'o CPF não é válido.'));
     assert.ok(e('11222333000182').includes(msgIdAd + 'o CNPJ não é válido.'));
     assert.deepStrictEqual(e(CPF_OK), []);
@@ -312,4 +312,43 @@ test('erroIdAdicional', () => {
     assert.strictEqual(F.erroIdAdicional('', 'X: '), '');
     assert.strictEqual(F.erroIdAdicional(CPF_OK, 'X: '), '');
     assert.strictEqual(F.erroIdAdicional(CPF_DV, 'X: '), 'X: o CPF não é válido.');
+});
+
+// ---------- CNPJ alfanumerico (Receita, jul/2026) ----------
+const ALFA = '12ABC34501DE35', ALFA2 = '1345C3A5000106';
+
+test('normalizarDados: CNPJ alfanumérico mantém as letras em maiúscula e tira a máscara', () => {
+    assert.strictEqual(F.normalizarDados({ cnpj: '12.abc.345/01de-35' }).cnpj, ALFA);
+    assert.strictEqual(F.normalizarDados({ cnpj: ALFA2 }).cnpj, ALFA2);
+    assert.strictEqual(F.normalizarDados({ cnpj: '11.222.333/0001-81' }).cnpj, '11222333000181');
+});
+
+test('cnpjValido: aceita alfanumérico e recusa DV errado', () => {
+    assert.strictEqual(F.cnpjValido(ALFA), true);
+    assert.strictEqual(F.cnpjValido(ALFA2), true);
+    assert.strictEqual(F.cnpjValido('12abc34501de35'), true);
+    assert.strictEqual(F.cnpjValido('12ABC34501DE36'), false);
+    assert.strictEqual(F.cnpjValido('90.024.420/0001A2'), false);
+});
+
+test('validarDados: CNPJ alfanumérico válido passa; inválido e curto têm mensagem', () => {
+    assert.deepStrictEqual(F.validarDados(dadosOk({ cnpj: '12.abc.345/01de-35' })), []);
+    assert.ok(F.validarDados(dadosOk({ cnpj: '12ABC34501DE36' })).includes('CNPJ inválido (dígitos verificadores não conferem).'));
+    assert.ok(F.validarDados(dadosOk({ cnpj: '12ABC345' })).includes('CNPJ deve ter 14 caracteres (letras e números).'));
+});
+
+test('erroIdAdicional: CPF, CNPJ alfanumérico e tamanhos errados', () => {
+    const p = 'X: ';
+    assert.strictEqual(F.erroIdAdicional('52998224725', p), '');
+    assert.strictEqual(F.erroIdAdicional(ALFA, p), '');
+    assert.strictEqual(F.erroIdAdicional('12.abc.345/01de-35', p), '');
+    assert.strictEqual(F.erroIdAdicional('', p), '');
+    assert.strictEqual(F.erroIdAdicional('12ABC34501DE36', p), p + 'o CNPJ não é válido.');
+    assert.strictEqual(F.erroIdAdicional('12ABC34501DE', p), p + 'informe um CPF (11 dígitos) ou um CNPJ (14 caracteres, letras e números).');
+    assert.strictEqual(F.erroIdAdicional('52998224726', p), p + 'o CPF não é válido.');
+});
+
+test('normalizarNfe: id_adicional alfanumérico em maiúscula, sem máscara', () => {
+    assert.strictEqual(F.normalizarNfe({ trib: { ind_pres: '1', id_adicional: '12.abc.345/01de-35' } }).trib.id_adicional, ALFA);
+    assert.strictEqual(F.normalizarNfe({ trib: { ind_pres: '1', id_adicional: '529.982.247-25' } }).trib.id_adicional, '52998224725');
 });

@@ -53,7 +53,7 @@ async function iniciarSefinFalsa(opcoes) {
     function gerarNota(idDps, dpsXml) {
         sequencia++;
         const n = String(sequencia);
-        const chave = ('2' + idDps.slice(3, 10) + '2' + idDps.slice(11, 25) + n.padStart(13, '0') + '26' + '12' + '0000000').slice(0, 50).padEnd(50, '0');
+        const chave = ('2' + idDps.slice(3, 10) + '2' + idDps.slice(11, 25).replace(/[^0-9]/g, '0') + n.padStart(13, '0') + '26' + '12' + '0000000').slice(0, 50).padEnd(50, '0');
         const xml = '<?xml version="1.0" encoding="UTF-8"?><NFSe xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.01"><infNFSe Id="NFS' + chave + '">'
             + '<nNFSe>' + n + '</nNFSe><dhProc>2026-12-01T10:00:00-03:00</dhProc>' + dpsXml.replace(/^<\?xml[^>]*\?>/, '') + '</infNFSe></NFSe>';
         const nota = { chave, numero: n, xml };
@@ -72,7 +72,7 @@ async function iniciarSefinFalsa(opcoes) {
         try {
             const j = JSON.parse(corpoBuf.toString('utf8'));
             dpsXml = zlib.gunzipSync(Buffer.from(String(j.dpsXmlGZipB64 || ''), 'base64')).toString('utf8');
-            idDps = (/<infDPS[^>]*\sId="(DPS\d{42})"/.exec(dpsXml) || [])[1] || '';
+            idDps = (/<infDPS[^>]*\sId="(DPS\d{8}[0-9A-Z]{14}\d{20})"/.exec(dpsXml) || [])[1] || '';
         } catch (e) {
             return json(res, 400, { erros: [{ Codigo: 'E1225', Descricao: 'Falha na decodificacao da base 64 da area de dados.' }] });
         }
