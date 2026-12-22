@@ -211,7 +211,7 @@ Dúvidas que ficaram da montagem do XML da NF-e (homologação). Nada abaixo foi
 ## NF-e completa, parte 3c1 (reforma por item) — menores deixados para depois
 - Monofasia (CST 620, gIBSCBSMono, inclusive 620003 e 620007, e o `gMono` do total em `IBSCBSTot`) e biodiesel seguem bloqueados com "ainda não é gerado", porque exigem o grupo `comb`. PERGUNTA AO DONO: o SCTech vende combustível? Sem o `comb` o 620 não sai; se a resposta for não, o bloqueio fica como está.
 - Parte 3c2: dividida. A 3c2a (`tpRegimeIBSCBS`, `cMunFGIBS`, `cIndOp` e IBS/CBS no Simples com a opção) está pronta; a 3c2b (`gALCZFMCBS`, `gDevTrib`, `gRedBC`, `indBemMovelUsado`, `indTransicao408`) está pronta, exceto a compra governamental (`gCompraGov`/`gTribCompraGov`), que virou a 3c2c (ver a seção da 3c2b).
-- Parte 3c3: `finNFe` 5 e 6, `tpNFCredito`/`tpNFDebito`, `DFeReferenciado` e `gPagAntecipado`.
+- Parte 3c3: pronta (ver a seção da 3c3).
 - Parte 3c4: IS (imposto seletivo), `gTribSN`, `vNFTot`, `ISUFEmit`, `gIdentificacaoAdicional`, `gContranotaPR`, `vItem`, DANFE com IBS/CBS e o resto do leiaute da reforma.
 - `IBSCBSTot` não tem total de transferência, ajuste e crédito da ZFM: o XSD não tem campo; só o estorno ganhou total (`gEstornoCred`).
 - `vDevTrib` do total é a soma dos itens por escopo (feito na 3c2b); sem devolução continua 0.
@@ -231,7 +231,7 @@ Dúvidas que ficaram da montagem do XML da NF-e (homologação). Nada abaixo foi
 
 ## NF-e completa, parte 3c2a (reforma na empresa e na operação) — menores deixados para depois
 - Parte 3c2b: pronta, exceto (a) compra governamental (3c2c, ver a seção da 3c2b), `ide/gCompraGov` e `gIBSCBS/gTribCompraGov` juntos (o XSD diz que o segundo acompanha o primeiro; pede seis valores por item e as chaves `refDFeAnt`); (b, pronto) `gALCZFMCBS` por item (ZFM/ALC; o significado de `tpALCZFMCBS` 1 e 2 e a origem de `pAliqEfetRegCBS`/`vTribRegCBS` são da NT/contador); (c, pronto) `gDevTrib` por item e `vDevTrib` do total (soma dos itens por escopo); (d, pronto) `gRedBC` com `indBemMovelUsado`; (e, pronto) `indTransicao408`.
-- Parte 3c3 (`finNFe` 5 e 6, `tpNFCredito`, `tpNFDebito`, `DFeReferenciado`, `gPagAntecipado`) e parte 3c4 (IS/ISTot, `gTribSN` — o IBS/CBS do Simples SEM a opção pelo regime regular —, `vNFTot`, `ISUFEmit`, `gIdentificacaoAdicional`, `gContranotaPR`, `vItem`, DANFE com IBS/CBS). Monofasia (CST 620) segue "ainda não é gerado".
+- Parte 3c3: pronta (ver a seção da 3c3). Parte 3c4 (IS/ISTot, `gTribSN` — o IBS/CBS do Simples SEM a opção pelo regime regular —, `vNFTot`, `ISUFEmit`, `gIdentificacaoAdicional`, `gContranotaPR`, `vItem`, DANFE com IBS/CBS). Monofasia (CST 620) segue "ainda não é gerado".
 - Tabela do `cIndOp`: não existe no repo e o portal exige login, então o campo é texto livre e só confere os 6 dígitos do XSD. Para ter a validação pela tabela: baixar à mão, no Portal Nacional da NF-e > Documentos > Diversos (ou no anexo da NT 2025.002), a planilha do indicador do local da operação e colocá-la em `tools/tabelas-fiscais/fontes/` (`cindop-*.xlsx`); depois criar `gerar-cindop.js` no molde de `gerar-tpag.js` e a tabela `cind_op` (o código de validação já usa a tabela quando ela existir). As notas da NFS-e citam um "Anexo VII" do Comitê Gestor com `cIndOp`, sem confirmação de que seja a mesma tabela. PERGUNTA EM ABERTO: quem baixa o arquivo (o dono, ou o contador diz qual é a fonte certa).
 - Pendências do contador: a NT pode exigir `tpRegimeIBSCBS` sempre que a nota leva IBS/CBS (hoje é opcional, como no XSD; passa a obrigatório com uma linha em `validarNfe`); e os valores 2 e 3 (tp 2/3) no Regime Normal ("sem regime regular do IBS e da CBS" no XSD) hoje continuam gerando IBS/CBS nos itens.
 - `cMunFGIBS` é digitado a cada nota; não há tabela nem regra que diga o município sozinho (e o sistema não infere).
@@ -270,3 +270,29 @@ Dúvidas que ficaram da montagem do XML da NF-e (homologação). Nada abaixo foi
 
 ### Pergunta ao dono (parte 3c2b)
 - A pergunta 5 do spec (compra governamental entra?) é a mesma pergunta 7 da 3c2a e decide a 3c2c.
+
+## NF-e completa, parte 3c3 (nota de crédito e de débito) — menores deixados para depois
+- Nota de crédito ou de débito sem pedido (só existe pendurada numa NF-e de venda autorizada).
+- Pagamento antecipado sem procurar nota: as chaves são digitadas; o sistema não busca nem liga a NF-e de antecipação.
+- Débito 09 (emitido pelo destinatário): aparece na lista oficial, mas não há fluxo de nota de entrada própria.
+- DANFE sem o texto de crédito/débito.
+- Reabrir/corrigir uma nota não restaura o `refItem` nem o pagamento antecipado do item (igual aos valores da reforma por item); o usuário preenche de novo.
+
+### Conferir com o contador (parte 3c3)
+- Decisão 1: crédito/débito ficam pendurados numa NF-e de venda autorizada (como complementar/ajuste), com valor por item e impostos pelo cálculo de hoje. Deve levar ICMS/IPI/PIS/COFINS ou só IBS/CBS, e com que CFOP/CST/`cClassTrib`?
+- Decisão 2: o tipo (`tpNFCredito`/`tpNFDebito`) é obrigatório na finalidade 5/6 e proibido fora dela (o XSD só diz que é opcional).
+- Decisão 3: `DFeReferenciado` é opcional e desmarcado; marcado, usa a chave e o `nItem` reais da original. A NT o exige em 5/6?
+- Decisão 4: `tpNF` segue a regra de hoje (1 por padrão, editável como no ajuste). Crédito/débito pedem `tpNF` específico?
+- Decisão 5: crédito e débito não entram no "Total das autorizadas".
+- Decisão 6: pagamento antecipado é lista de chaves digitadas, em qualquer finalidade, validadas como as do `NFref`.
+- Decisão 7: os tipos e o `indRefPerda` vêm do XSD por tabela gerada.
+- Pergunta 1: quais tipos de crédito/débito um cortineiro usa de fato (ex.: crédito 04 "Redução de valores ou quantidades", débito 04 "Multa e juros")?
+- Pergunta 2: a nota leva ICMS/IPI/PIS/COFINS, só IBS/CBS, ou depende do tipo? Qual CFOP/CST/`cClassTrib`? Qual `tpNF`?
+- Pergunta 3: `DFeReferenciado` é obrigatório? Quando usar `indRefPerda`?
+- Pergunta 4: o cortineiro recebe sinal (entrada) e precisa emitir NF-e de antecipação? Se sim, essa nota (débito 06?) entra numa parte futura. Qual o sinal certo nesses casos?
+
+### Por que o sistema pede quantidade na nota de crédito/débito
+- A quantidade maior que zero por item é exigida como na complementar/ajuste. PERGUNTA AO CONTADOR: a "Redução de valores" (crédito 04) deve aceitar item sem quantidade?
+
+### Perguntas ao dono (parte 3c3)
+- Pergunta 5 do spec: os clientes dão desconto ou abatimento depois da venda (o caso típico da nota de crédito 04)?
