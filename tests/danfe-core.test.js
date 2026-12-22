@@ -745,3 +745,100 @@ test('RESERVA_COBRANCA: cresce com as linhas de duplicatas', () => {
     assert.ok(r(1) > 0 && r(4) === r(1) && r(5) > r(4) && r(120) > r(60) && r(60) > r(20));
     assert.ok(r(20) >= 4 + Math.ceil(1.4 * 5));   // calibrado no Chromium: caixa rotulada > 1 linha de item
 });
+
+// ---------- CNPJ alfanumerico: CODE-128 hibrido A/C e chave com letras ----------
+// Decodificador independente: percorre os valores, conhece C (pares), A (ASCII - 32) e as trocas 101 (C->A) e 99 (A->C).
+function decodificarHibrido(valores) {
+    assert.strictEqual(valores[0], 105);
+    assert.strictEqual(valores[valores.length - 1], 106);
+    const corpo = valores.slice(1, -2);
+    let soma = 105; corpo.forEach((v, i) => { soma += v * (i + 1); });
+    assert.strictEqual(valores[valores.length - 2], soma % 103, 'checksum');
+    let conj = 'C', texto = '';
+    corpo.forEach(v => {
+        if (conj === 'C') { if (v === 101) conj = 'A'; else { assert.ok(v <= 99, 'par ' + v); texto += String(v).padStart(2, '0'); } }
+        else if (v === 99) conj = 'C';
+        else { assert.ok(v <= 63, 'simbolo A ' + v); texto += String.fromCharCode(v + 32); }
+    });
+    return texto;
+}
+const chaveAlfa = cnpj => X.chave({ cUF: '35', aamm: '2612', cnpj, mod: '55', serie: 1, nNF: 12, tpEmis: 1, cNF: '40123456' });
+const sha = s => require('crypto').createHash('sha256').update(s).digest('hex');
+
+test('code128: só dígitos pares = code128c', () => {
+    assert.deepStrictEqual(D.code128('12345678'), D.code128c('12345678'));
+    const ch = chaveAlfa('11222333000181');
+    assert.deepStrictEqual(D.code128(ch), D.code128c(ch));
+});
+
+test('code128: símbolos pela regra da NT', () => {
+    const v = t => D.code128(t).valores.slice(0, -2);
+    assert.deepStrictEqual(v('12345678'), [105, 12, 34, 56, 78]);
+    assert.deepStrictEqual(v('1234A'), [105, 12, 34, 101, 33]);
+    assert.throws(() => D.code128('123A'), /CODE-128 híbrido: texto inválido\./);
+    assert.deepStrictEqual(v('12345A'), [105, 12, 34, 101, 21, 33]);
+    assert.deepStrictEqual(v('1234AB56789C'), [105, 12, 34, 101, 33, 34, 21, 99, 67, 89, 101, 35]);
+    assert.deepStrictEqual(v('1234A5678B'), [105, 12, 34, 101, 33, 99, 56, 78, 101, 34]);
+    assert.deepStrictEqual(v('1234A567B'), [105, 12, 34, 101, 33, 21, 22, 23, 34]);
+    assert.deepStrictEqual(v('1234A56789'), [105, 12, 34, 101, 33, 21, 99, 67, 89]);
+    assert.throws(() => D.code128('1234a'), /texto inválido/);
+    assert.throws(() => D.code128(''), /texto inválido/);
+});
+
+test('checksum128: exemplo da NT e penúltimo valor dos casos gerados', () => {
+    assert.strictEqual(D.checksum128([105, 52, 25, 101, 33, 34, 99, 83]), 30);
+    ['12345678', '1234A', '12345A', '1234AB56789C', '1234A5678B', '1234A567B', '1234A56789'].forEach(t => {
+        const c = D.code128(t);
+        assert.strictEqual(c.valores[c.valores.length - 2], D.checksum128(c.valores.slice(0, -2)), t);
+    });
+});
+
+test('code128: chaves com letras decodificam de volta', () => {
+    ['12ABC34501DE35', 'A2B3C4D5E6F735', '12345A678B9035', '123456A7890135', 'ABCDEFGHIJKL80', '1234ABC56789'.slice(0, 12) + '35'].forEach(cnpj => {
+        const ch = chaveAlfa(cnpj);
+        assert.strictEqual(ch.length, 44);
+        assert.strictEqual(ch.slice(6, 20), cnpj);
+        const c = D.code128(ch);
+        assert.strictEqual(decodificarHibrido(c.valores), ch, cnpj);
+        assert.ok(c.valores.every(n => Number.isInteger(n) && n >= 0 && n <= 106));
+        assert.match(c.modulos, /^[01]+$/);
+        assert.deepStrictEqual(decodificar(c.modulos), c.valores, 'modulos decodificam para os valores');
+        assert.ok(c.modulos.endsWith('1100011101011'), 'termina no stop');
+        assert.ok(c.modulos.length > D.code128c(chaveAlfa('11222333000181')).modulos.length);
+    });
+});
+
+test('DANFE: chave numérica igual byte a byte', () => {
+    const ch = '35261211222333000181550010000000121401234560';
+    assert.strictEqual(chaveAlfa('11222333000181'), ch);
+    assert.strictEqual(sha(D.barrasSvg(ch, { altura: 38 })), 'e53d204310e479e9c4c7fb0e758e2d9bc06f387faa3c07b2faedc665ca788e73');
+    assert.strictEqual(sha(D.chaveGrupos(ch)), 'e40422785b12bf85fc237dc7f9ac0fccfaea21bca374faaa08dbcb1e9604763a');
+    assert.strictEqual(sha(D.danfeHtml(proc('simples', base()).xml, { logo: '' })), '79b0b3f861134c939df3c63481c1c9d5cbef7ecc0652d5615f41bf1ee72b94dc');
+});
+
+test('lerNfeProc: chave com letras (com e sem chNFe no protocolo)', () => {
+    const ALFA = '12ABC34501DE35';
+    const emp = Object.assign(empresa('simples', base()), { cnpj: ALFA });
+    const montagem = N.montar({ pedido: PEDIDO, empresa: emp, destinatario: DEST });
+    const r = X.montar({ montagem, destinatario: DEST, pedidoId: 7, empresa: emp, numero: 12, serie: 1, cnf: '40123456', dhEmi: DH, ambiente: 'homologacao',
+        pagamento: { tPag: '01' }, frete: { modFrete: '9' }, versao: '1.0.0' });
+    assert.ok(r.ok, JSON.stringify(r.erros));
+    assert.strictEqual(r.chave.slice(6, 20), ALFA);
+    const prot = '<protNFe versao="4.00"><infProt><tpAmb>2</tpAmb><verAplic>X</verAplic><chNFe>' + r.chave + '</chNFe><dhRecbto>2026-12-17T10:00:05-03:00</dhRecbto>'
+        + '<nProt>135260000000001</nProt><digVal>abc=</digVal><cStat>100</cStat><xMotivo>Autorizado o uso da NF-e</xMotivo></infProt></protNFe>';
+    const monta = p => '<?xml version="1.0" encoding="UTF-8"?><nfeProc versao="4.00" xmlns="http://www.portalfiscal.inf.br/nfe">' + r.xml + p + '</nfeProc>';
+    const xml = monta(prot);
+    const d = D.lerNfeProc(xml);
+    assert.ok(d);
+    assert.strictEqual(d.chave, r.chave);
+    assert.ok(/[A-Z]/.test(d.chave) && d.chave.length === 44);
+    const semCh = D.lerNfeProc(monta(prot.replace(/<chNFe>[^<]*<\/chNFe>/, '')));
+    assert.ok(semCh);
+    assert.strictEqual(semCh.chave, r.chave);
+    const h = D.danfeHtml(xml, { logo: '' });
+    assert.ok(h.includes(D.chaveGrupos(r.chave)));
+    assert.match(D.chaveGrupos(r.chave), /^\d{4} \d{2}12 ABC3 4501 DE35 /);
+    assert.ok(h.includes(D.barrasSvg(r.chave, { altura: 38 })));
+    assert.ok(D.code128(r.chave).modulos.length > D.code128c(chaveAlfa('11222333000181')).modulos.length);
+    assert.ok(h.includes('12.ABC.345/01DE-35'));
+});
