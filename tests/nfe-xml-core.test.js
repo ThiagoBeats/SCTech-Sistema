@@ -899,10 +899,16 @@ test('CFOP 1xxx/2xxx passam e 7xxx dá a mensagem do núcleo', async () => {
     assert.ok(venda.erros.some(m => /nota de saída pede CFOP começando com 5 ou 6/.test(m)));
 });
 
+const M321 = 'Devolução (finalidade 4): informe a NF-e referenciada; sem ela só são aceitos os CFOP 1.201, 1.202, 1.410, 1.411, 5.921 e 6.921 (rejeição 321).';
+const M254 = 'Nota complementar (finalidade 2): informe a NF-e referenciada (rejeição 254).';
+const M255 = 'Nota complementar (finalidade 2): informe exatamente uma NF-e referenciada (rejeição 255).';
+const M864 = 'Presencial fora do estabelecimento (indicador de presença 5): informe a NF-e ou a NF referenciada (rejeição 864).';
+const M794 = 'Nota modelo 55 não aceita o indicador de presença 4 (NFC-e com entrega em domicílio) (rejeição 794).';
+const M316 = 'Documento referenciado: a chave informada é a chave desta própria nota (rejeição 316).';
 test('operação inválida devolve os erros do núcleo', () => {
-    const r = comOp(opDevol({ nfref: [] }), () => ({ cfop: '1202' }));
+    const r = comOp(opDevol({ nfref: [] }), () => ({ cfop: '1102' }));
     assert.strictEqual(r.ok, false);
-    assert.ok(r.erros.includes('Operação: a finalidade 4 exige pelo menos uma nota referenciada.'), JSON.stringify(r.erros));
+    assert.ok(r.erros.includes(M321), JSON.stringify(r.erros));
     const r2 = comOp(opVenda({ natOp: '', nfref: [{ tipo: 'refNFe', chave: '123' }] }));
     assert.ok(r2.erros.includes('Operação: informe a natureza da operação.'));
     assert.ok(r2.erros.includes('Nota referenciada 1: a chave de acesso deve ter 44 caracteres.'), JSON.stringify(r2.erros));
@@ -1470,7 +1476,7 @@ test('Simples com a opção: item sem CST bloqueia', () => {
 });
 
 // ---------- 3c2a: cMunFGIBS, cIndOp e destinatario sem endereco ----------
-const RF = (reforma, extra) => opVenda(Object.assign({ indPres: '5', reforma }, extra));
+const RF = (reforma, extra) => opVenda(Object.assign({ indPres: '5', reforma, nfref: [{ tipo: 'refNFe', chave: CH }] }, extra));
 const SEM_END = { nome: 'Maria da Silva', doc: '529.982.247-25', ie: '', uf: 'SP' };
 function comReforma(op, dest, extra) {
     const emp = empresa('simples', base());
@@ -1519,7 +1525,7 @@ test('cMunFGIBS interestadual não gera XML', () => {
 });
 
 test('nota sem os campos novos tem enderDest e ide de hoje', () => {
-    const r = comOp(opVenda({ indPres: '5' }));
+    const r = comOp(opVenda({ indPres: '5', nfref: [{ tipo: 'refNFe', chave: CH }] }));
     assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
     assert.match(r.xml, /<enderDest>/);
     assert.ok(!/<cMunFGIBS>|<cIndOp>/.test(r.xml));
@@ -2557,4 +2563,59 @@ test('pino 5: nota sem gIBSCBS, XML idêntico (frete, desconto, IPI e ST)', () =
     assert.ok(/<vFrete>/.test(r.xml) && /<vDesc>/.test(r.xml) && /<vIPI>/.test(r.xml) && /<vICMSST>/.test(r.xml));
     assert.strictEqual(sha5(r.xml), '9c6d95e63ac9d406efea2d5dd571316fc2562788cb6fd4d382dbf2fb07d01864');
     assert.ok(SEM_VITEM(r.xml));
+});
+
+// ---------- NF-e parte 5: regras cruzadas na montagem ----------
+const CFOP_COMP = () => ({ cfop: '5102' });
+const opComp = extra => Object.assign({ finNFe: '2', tpNF: '1', natOp: 'Complemento', indFinal: '1', indPres: '0', indIEDest: '9', nfref: [{ tipo: 'refNFe', chave: CH }] }, extra);
+const FRASE_GENERICA = f => 'Operação: a finalidade ' + f + ' exige pelo menos uma nota referenciada.';
+
+test('montar: 254 e 255 na nota complementar', () => {
+    const duas = comOp(opComp({ nfref: [{ tipo: 'refNFe', chave: CH }, { tipo: 'refNFe', chave: chv('55', 124) }] }), CFOP_COMP);
+    assert.strictEqual(duas.ok, false);
+    assert.ok(duas.erros.includes(M255), JSON.stringify(duas.erros));
+    const zero = comOp(opComp({ nfref: [] }), CFOP_COMP);
+    assert.strictEqual(zero.ok, false);
+    assert.ok(zero.erros.includes(M254), JSON.stringify(zero.erros));
+    assert.ok(!zero.erros.includes(M255) && !zero.erros.includes(FRASE_GENERICA('2')), JSON.stringify(zero.erros));
+    const uma = comOp(opComp(), CFOP_COMP);
+    assert.ok(!uma.erros || (!uma.erros.includes(M254) && !uma.erros.includes(M255)), JSON.stringify(uma.erros));
+});
+
+test('montar: 321 na devolução sem referência', () => {
+    const lista = comOp(opDevol({ nfref: [] }), () => ({ cfop: '1202' }));
+    assert.ok(!lista.erros || (!lista.erros.includes(M321) && !lista.erros.includes(FRASE_GENERICA('4'))), JSON.stringify(lista.erros));
+    const fora = comOp(opDevol({ nfref: [] }), () => ({ cfop: '1102' }));
+    assert.strictEqual(fora.ok, false);
+    assert.ok(fora.erros.includes(M321), JSON.stringify(fora.erros));
+});
+
+test('montar: 864 e 794 no indicador de presença', () => {
+    const sem = comOp(opVenda({ indPres: '5' }));
+    assert.strictEqual(sem.ok, false);
+    assert.ok(sem.erros.includes(M864), JSON.stringify(sem.erros));
+    const com = comOp(opVenda({ indPres: '5', nfref: [{ tipo: 'refNFe', chave: CH }] }));
+    assert.ok(!com.erros || !com.erros.includes(M864), JSON.stringify(com.erros));
+    const q = comOp(opVenda({ indPres: '4' }));
+    assert.strictEqual(q.ok, false);
+    assert.ok(q.erros.includes(M794), JSON.stringify(q.erros));
+});
+
+test('montar: 316 só quando a refNFe é a chave da própria nota', () => {
+    const base0 = comOp(opComp(), CFOP_COMP);
+    assert.strictEqual(base0.ok, true, JSON.stringify(base0.erros));
+    const propria = comOp(opComp({ nfref: [{ tipo: 'refNFe', chave: base0.chave }] }), CFOP_COMP);
+    assert.strictEqual(propria.ok, false);
+    assert.ok(propria.erros.includes(M316), JSON.stringify(propria.erros));
+    const cte = comOp(opComp({ nfref: [{ tipo: 'refNFe', chave: CH }, { tipo: 'refCTe', chave: base0.chave }] }), CFOP_COMP);
+    assert.ok(!cte.erros || !cte.erros.includes(M316), JSON.stringify(cte.erros));
+});
+
+test('montar: venda sem operacao valida o indPres da empresa (864)', () => {
+    const emp = empresa('simples', base());
+    emp.nfe.trib = Object.assign({}, emp.nfe.trib, { ind_pres: '5' });
+    const montagem = N.montar({ pedido: PEDIDO, empresa: emp, destinatario: DEST });
+    const r = X.montar({ montagem, destinatario: DEST, pedidoId: 7, empresa: emp, numero: 12, serie: 1, cnf: '40123456', dhEmi: DH, ambiente: 'homologacao', pagamento: { tPag: '01' }, frete: { modFrete: '9' }, versao: '1.0.0' });
+    assert.strictEqual(r.ok, false);
+    assert.ok(r.erros.includes(M864), JSON.stringify(r.erros));
 });

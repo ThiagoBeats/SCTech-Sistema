@@ -19,6 +19,7 @@
     const NIS = () => (typeof require === 'function' ? require('./nota-is-item-core.js') : raiz.NotaIsItemCore);
     const PG = () => (typeof require === 'function' ? require('./nota-pagamento-core.js') : raiz.NotaPagamentoCore);
     const CB = () => (typeof require === 'function' ? require('./nota-cobranca-core.js') : raiz.NotaCobrancaCore);
+    const NV = () => (typeof require === 'function' ? require('./nfe-validacao-core.js') : raiz.NfeValidacaoCore);
     const NT = () => (typeof require === 'function' ? require('./nota-transporte-core.js') : raiz.NotaTransporteCore);
     const esc = s => II().esc(s);
     const txt = s => II().txt(s);
@@ -316,6 +317,10 @@
         if (op.indIEDest === null || ie && ie !== 'ISENTO' && !/^\d{2,14}$/.test(ie)) add('Destinatário: inscrição estadual inválida.');
         const dibge = soDig(dest.ibge);
 
+        // regras cruzadas da nota inteira (255, 321, 864, 794; a 316 so depois da chave)
+        const refsNv = opNota ? opNota.nfref.map(r => ({ tipo: r.tipo, chave: r.chave })) : [];
+        const argNv = { finNFe: finNota, indPres: opNota ? opNota.indPres : trib.ind_pres, refs: refsNv, cfops: linhas.map(l => l.cfop) };
+        NV().validarCruzadas(argNv).forEach(add);
         if (erros.length) return { ok: false, erros };
 
         // totais: somados dos MESMOS calculos que geraram os det (o det e o total nunca divergem)
@@ -336,6 +341,8 @@
         const cUF = ibge.slice(0, 2);
         const ch = chave({ cUF, aamm: dhEmi.slice(2, 4) + dhEmi.slice(5, 7), cnpj, mod: '55', serie: serieN, nNF: numeroNf, tpEmis, cNF: cnf });
         const cDV = ch.slice(43);
+        NV().validarCruzadas(Object.assign({}, argNv, { chave: ch })).filter(m => /rejeição 316/.test(m)).forEach(add);
+        if (erros.length) return { ok: false, erros };
 
         // pais (so o destinatario no exterior): sem CEP, com cPais e xPais (descricao da tabela paises) depois da UF
         const endereco = (tg, d, ibgeX, ufX, cep, pais) => tag(tg, el('xLgr', txt(d.rua || d.logradouro).slice(0, 60).trim()), el('nro', txt(d.numero).slice(0, 60).trim()),

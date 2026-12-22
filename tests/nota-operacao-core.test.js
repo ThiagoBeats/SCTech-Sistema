@@ -118,7 +118,8 @@ test('validar: dhSaiEnt', () => {
 });
 
 test('validar: finalidade 2, 3 e 4 sem referencia', () => {
-    tem(N.validar(venda({ finNFe: '4', tpNF: '0' }), ctx()), 'Operação: a finalidade 4 exige pelo menos uma nota referenciada.');
+    for (const f of ['2', '4']) assert.ok(!N.validar(venda({ finNFe: f, tpNF: f === '4' ? '0' : '1' }), ctx()).includes('Operação: a finalidade ' + f + ' exige pelo menos uma nota referenciada.'));
+    for (const f of ['3', '5', '6']) tem(N.validar(venda({ finNFe: f, tpNFCredito: '04', tpNFDebito: '04' }), ctx()), 'Operação: a finalidade ' + f + ' exige pelo menos uma nota referenciada.');
     const op = N.padraoDeOrigem({}, '4', { chave: CHAVE, tentativa_id: 't', ide: { indFinal: '1' }, dest: { indIEDest: '9' } });
     op.natOp = 'Devolução'; op.indPres = '0';
     assert.deepStrictEqual(N.validar(op, ctx()), []);
