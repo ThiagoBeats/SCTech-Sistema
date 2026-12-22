@@ -2,7 +2,7 @@
 (function (raiz, dados) {
     if (typeof module === 'object' && module.exports) module.exports = dados;
     else { raiz.TabelasFiscais = raiz.TabelasFiscais || {}; raiz.TabelasFiscais['tband'] = dados; }
-})(typeof self !== 'undefined' ? self : this, {"meta":{"titulo":"Bandeira do cartão de crédito/débito","fonte":"Portal Nacional da NF-e - Tabela de bandeiras de cartao, publicada em 2021-03-16 (fontes/tband-2021-03-16.xlsx)","url":"https://www.nfe.fazenda.gov.br/portal/principal.aspx","ato_ou_versao":"Tabela de bandeiras de cartao (publicada em 2021-03-16)","vigente_em":"","nome":"tband","gerado_em":"2026-12-22","total":28},"itens":[
+})(typeof self !== 'undefined' ? self : this, {"meta":{"titulo":"Bandeira do cartão de crédito/débito","fonte":"Portal Nacional da NF-e - Tabela de bandeiras de cartao, publicada em 2021-03-16 (fontes/tband-2021-03-16.xlsx)","url":"https://www.nfe.fazenda.gov.br/portal/exibirArquivo.aspx?conteudo=HoyGo5PttVk=","ato_ou_versao":"Tabela de bandeiras de cartao (publicada em 2021-03-16)","vigente_em":"","nome":"tband","gerado_em":"2026-12-22","total":28},"itens":[
 {"codigo":"01","descricao":"Visa","inicio":"2020-01-01"},
 {"codigo":"02","descricao":"Mastercard","inicio":"2020-01-01"},
 {"codigo":"03","descricao":"American Express","inicio":"2020-01-01"},

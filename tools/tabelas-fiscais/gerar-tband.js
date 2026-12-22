@@ -8,7 +8,7 @@ const comum = require('./comum');
 const { lerXlsx } = require('../xlsx-min');
 const { TITULOS } = require('../../js/tabelas-fiscais-core.js');
 
-const URL_LISTA = 'https://www.nfe.fazenda.gov.br/portal/principal.aspx';
+const URL_LISTA = 'https://www.nfe.fazenda.gov.br/portal/exibirArquivo.aspx?conteudo=HoyGo5PttVk=';
 const DIR_FONTES = path.join(__dirname, 'fontes');
 const REGRA = { formato: /^\d{2}$/, minimo: 28 };
 const vazia = x => x == null || String(x).trim() === '';
