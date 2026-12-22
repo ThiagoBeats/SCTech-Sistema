@@ -72,6 +72,11 @@ valor dos tipos está na documentação do XSD (verbatim no recon) e vira tabela
 5. `pagAntecipado`: cada chave válida (mesmos motivos e textos do `NFref`, com o prefixo `Pagamento antecipado:`), sem repetidas, no máximo 99.
 6. `contaNoTotal` é falso para finalidade 5 e 6 (não somam no total das autorizadas); `ehVenda` não muda.
 
+**Mensagens (texto fixo)**
+- `Operação: para referenciar os itens é preciso a NF-e original; use "Emitir nota de crédito" ou "Emitir nota de débito" na NF-e de venda autorizada.` (`refItens` sem `op.origem.chave`)
+- `Pagamento antecipado: chave <i>: <motivo>` (o motivo é o do `NFref`), `Pagamento antecipado: a chave <i> já foi informada acima.` e `Pagamento antecipado: no máximo 99 chaves.` (mais de 99: só esta)
+- `Configuração da NF-e: a finalidade padrão da empresa só pode ser 1 – NF-e normal. Nota de crédito e nota de débito são escolhidas em cada nota.` (finalidade padrão da empresa 5 ou 6)
+
 **Itens**
 7. `indRefPerda` só com `refItens` marcado e só valores da tabela (`Item <n>: o indicador do tributo a estornar (indRefPerda) só vale com os itens referenciados.`).
 8. `pagAntecipadoItem`: mesmas regras de chave do item 5, prefixo `Item <n>: pagamento antecipado:`.

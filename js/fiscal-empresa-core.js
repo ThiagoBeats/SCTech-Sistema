@@ -216,19 +216,16 @@
         return p;
     }
 
-    // Geradas: 1 a 4 (parte 3a). 5 e 6 sao oficiais mas ainda sem leiaute proprio.
-    const descFin = cod => { const i = tabela('fin_nfe').itens.find(x => x.codigo === cod); return i ? i.descricao : ''; };
+    // Geradas: 1 a 6 (3a: 1 a 4; 3c3: 5 nota de credito e 6 nota de debito). Mantida exportada: os chamadores nao mudam.
     function pendenciaFinalidade(cod) {
-        const c = t(cod);
-        if (c !== '5' && c !== '6') return '';
-        return 'Finalidade ' + c + ' \u2014 ' + descFin(c) + ' ainda n\u00e3o \u00e9 gerada pelo sistema.';
+        return '';
     }
 
     // Finalidade padrao da empresa: so a 1. Complementar, ajuste e devolucao (2, 3, 4) sao escolhidas em cada nota (parte 3a, decisao 3).
     function pendenciaFinalidadeEmpresa(cod) {
         const c = t(cod);
         if (c === '' || c === '1') return '';
-        if (c === '5' || c === '6') return pendenciaFinalidade(c);
+        if (c === '5' || c === '6') return 'Configura\u00e7\u00e3o da NF-e: a finalidade padr\u00e3o da empresa s\u00f3 pode ser 1 \u2013 NF-e normal. Nota de cr\u00e9dito e nota de d\u00e9bito s\u00e3o escolhidas em cada nota.';
         return 'Configura\u00e7\u00e3o da NF-e: a finalidade padr\u00e3o da empresa s\u00f3 pode ser 1 \u2013 NF-e normal. Complementar, ajuste e devolu\u00e7\u00e3o s\u00e3o escolhidas em cada nota.';
     }
 
