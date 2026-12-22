@@ -3,6 +3,8 @@
 // So funcoes puras — sem DOM, sem db, sem localStorage — para rodar em `node --test`.
 (function (raiz) {
 
+    const CC = typeof require === 'function' ? require('./cnpj-core.js') : raiz.CnpjCore;
+
     // Mesmo mapa de CAMPOS_COMISSAO do app.js: campos do pedido por papel.
     const CAMPOS_COMISSAO = {
         vendedor:  { id: 'vendedor_id', nome: 'vendedor_nome', pct: 'comissao_pct',     valor: 'comissao_valor',     paga: 'comissao_paga',     data: 'comissao_data_pgto' },
@@ -203,7 +205,7 @@
     }
 
     function acharContaDuplicadaNota(contasPagar, { cnpj, valor }, toleranciaPct = 1) {
-        const dig = s => String(s || '').replace(/\D/g, '');
+        const dig = s => CC.normalizar(s);
         const alvo = dig(cnpj);
         const tol = Math.max(0.01, valor * toleranciaPct / 100);
         const candidatas = (contasPagar || []).filter(c => c.pedido_compra_id && c.status !== 'Pago' && _naoCancelado(c) && alvo && dig(c.cnpj_fornecedor) === alvo);

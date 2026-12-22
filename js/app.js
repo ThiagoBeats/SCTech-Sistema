@@ -10953,24 +10953,25 @@ function mascaraCPF(el) {
     el.value = v;
 }
 
-// Campo de documento do fornecedor: CPF (ate 11 digitos) ou CNPJ (12 a 14), pela quantidade de digitos.
+// Aplica a mascara de documento (CnpjCore) ao campo sem pular o cursor: conta os caracteres [0-9A-Z] antes do cursor e os reposiciona.
+function _aplicarMascaraDoc(el, fn) {
+    const antes = el.value, ini = el.selectionStart;
+    const novo = fn(antes);
+    if (novo === antes) return;
+    el.value = novo;
+    if (ini != null && document.activeElement === el) {
+        let n = antes.slice(0, ini).replace(/[^0-9A-Za-z]/g, '').length, pos = 0;
+        while (pos < novo.length && n > 0) { if (/[0-9A-Za-z]/.test(novo[pos])) n--; pos++; }
+        el.setSelectionRange(pos, pos);
+    }
+}
+
+// Campo de documento do fornecedor: CPF (11 digitos) ou CNPJ numerico/alfanumerico (14 caracteres); com letra e sempre CNPJ. Grava em maiuscula.
 function mascaraCnpjCpf(el) {
-    const d = el.value.replace(/\D/g, '').slice(0, 14);
-    if (d.length <= 11) {
-        let v = d;
-        if (v.length > 9)      v = v.replace(/^(\d{3})(\d{3})(\d{3})(\d{0,2})/, '$1.$2.$3-$4');
-        else if (v.length > 6) v = v.replace(/^(\d{3})(\d{3})(\d{0,3})/, '$1.$2.$3');
-        else if (v.length > 3) v = v.replace(/^(\d{3})(\d{0,3})/, '$1.$2');
-        el.value = v;
-    } else mascaraCNPJ(el);
+    _aplicarMascaraDoc(el, CnpjCore.mascaraDoc);
 }
 function mascaraCNPJ(el) {
-    let v = el.value.replace(/\D/g, '').slice(0, 14);
-    if (v.length > 12)     v = v.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{0,2})/, '$1.$2.$3/$4-$5');
-    else if (v.length > 8) v = v.replace(/^(\d{2})(\d{3})(\d{3})(\d{0,4})/,        '$1.$2.$3/$4');
-    else if (v.length > 5) v = v.replace(/^(\d{2})(\d{3})(\d{0,3})/,               '$1.$2.$3');
-    else if (v.length > 2) v = v.replace(/^(\d{2})(\d{0,3})/,                       '$1.$2');
-    el.value = v;
+    _aplicarMascaraDoc(el, CnpjCore.mascaraParcial);
 }
 
 // Consulta a mesma base publica usada no cadastro de fornecedor. Devolve o
@@ -10990,12 +10991,12 @@ function _cnpjMensagemDeErro(e) {
 }
 
 async function buscarCNPJ() {
-    const cnpjRaw = document.getElementById('forn-cnpj')?.value.replace(/\D/g, '');
+    const cnpjRaw = CnpjCore.normalizar(document.getElementById('forn-cnpj')?.value);
     const statusEl = document.getElementById('forn-cnpj-status');
     const btn = document.getElementById('forn-btn-buscar-cnpj');
 
-    if (!cnpjRaw || cnpjRaw.length !== 14) {
-        statusEl.innerHTML = '<span style="color:#F43927">⚠️ Informe um CNPJ válido com 14 dígitos.</span>';
+    if (!cnpjRaw || !CnpjCore.valido(cnpjRaw)) {
+        statusEl.innerHTML = '<span style="color:#F43927">⚠️ Informe um CNPJ válido com 14 caracteres.</span>';
         return;
     }
     statusEl.innerHTML = '<span style="color:#8F8F8F">⏳ Consultando...</span>';
@@ -11041,9 +11042,9 @@ let _empCnpjConsultado = '';
 
 async function empresaCnpjMudou(el) {
     mascaraCNPJ(el);
-    const digitos = el.value.replace(/\D/g, '');
+    const digitos = CnpjCore.normalizar(el.value);
     const statusEl = document.getElementById('emp-cnpj-status');
-    if (digitos.length !== 14) {
+    if (!CnpjCore.valido(digitos)) {
         _empCnpjConsultado = '';
         if (statusEl) statusEl.innerHTML = '';
         return;
@@ -11092,8 +11093,7 @@ async function salvarFornecedor() {
     if (!cnpj) { await showAlert('Informe o CNPJ do fornecedor.', '⚠️'); return; }
     if (!nome) { await showAlert('Informe a Razão Social do fornecedor.', '⚠️'); return; }
 
-    const cnpjNorm = cnpj.replace(/\D/g, '');
-    const dupCnpj  = db.fornecedores.find(f => f.cnpj && f.cnpj.replace(/\D/g,'') === cnpjNorm && f.id != editandoIdFornecedor);
+    const dupCnpj  = db.fornecedores.find(f => f.cnpj && CnpjCore.igual(f.cnpj, cnpj) && f.id != editandoIdFornecedor);
     if (dupCnpj) { await showAlert(`CNPJ já cadastrado.\nFornecedor: ${dupCnpj.nome}`, '⚠️'); return; }
 
     const dados = {
@@ -11459,11 +11459,11 @@ function _pcOpcoesFornecedorHTML(lista) {
 }
 
 function filtrarFornecedorPorCNPJ(val) {
-    const busca = val.replace(/\D/g, '');
+    const busca = CnpjCore.normalizar(val);
     const sel = document.getElementById('pc-fornecedor');
     if (!sel) return;
     const filtrados = busca
-        ? db.fornecedores.filter(f => (f.cnpj || '').replace(/\D/g, '').includes(busca))
+        ? db.fornecedores.filter(f => CnpjCore.normalizar(f.cnpj).includes(busca))
         : db.fornecedores;
     sel.innerHTML = _pcOpcoesFornecedorHTML(filtrados);
     if (busca && filtrados.length === 1) sel.value = filtrados[0].id;
@@ -17834,17 +17834,7 @@ async function excluirCR(id) {
 
 // --- CONTAS A PAGAR: validação de CNPJ (dígitos verificadores) ---
 function validarCNPJ(cnpj) {
-    const d = String(cnpj || '').replace(/\D/g, '');
-    if (d.length !== 14 || /^(\d)\1{13}$/.test(d)) return false;
-    const calcDV = (base) => {
-        let pos = base.length - 7, soma = 0;
-        for (let i = 0; i < base.length; i++) { soma += parseInt(base[i]) * pos--; if (pos < 2) pos = 9; }
-        const resto = soma % 11;
-        return resto < 2 ? 0 : 11 - resto;
-    };
-    const dv1 = calcDV(d.slice(0, 12));
-    const dv2 = calcDV(d.slice(0, 12) + dv1);
-    return d === d.slice(0, 12) + String(dv1) + String(dv2);
+    return CnpjCore.valido(cnpj);   // numerico ou alfanumerico (regra oficial da Receita)
 }
 
 // --- CONTAS A PAGAR: decodificação de linha digitável (padrão FEBRABAN) ---
@@ -17935,11 +17925,11 @@ function decodificarLinhaDigitavel(raw) {
 
 // Busca um lançamento anterior pelo número do documento (não há API pública gratuita para isso —
 // só encontra o que já foi lançado/importado antes neste mesmo sistema).
-function buscarNumeroDocumentoHistorico(numero, cnpjDigits) {
+function buscarNumeroDocumentoHistorico(numero, cnpjDoc) {
     const num = String(numero || '').replace(/\D/g, '');
     if (!num) return null;
     return db.contas_pagar.find(cp => cp.numero_documento && cp.numero_documento.replace(/\D/g, '') === num
-        && (!cnpjDigits || (cp.cnpj_fornecedor || '').replace(/\D/g, '') === cnpjDigits)) || null;
+        && (!cnpjDoc || CnpjCore.igual(cp.cnpj_fornecedor, cnpjDoc))) || null;
 }
 
 // Gera as datas de vencimento futuras de uma despesa recorrente, respeitando data-fim (se houver)
@@ -18200,13 +18190,13 @@ async function onCnpjContaPagarInput() {
     const el = document.getElementById('cpm-cnpj');
     const statusEl = document.getElementById('cpm-cnpj-status');
     if (!el || !statusEl) return;
-    const digits = el.value.replace(/\D/g, '');
-    if (digits.length === 11) {
+    const digits = CnpjCore.normalizar(el.value);
+    if (CnpjCore.tipoDoc(digits) === 'cpf') {
         statusEl.innerHTML = BoletoCore.validarCPF(digits) ? '' : '<span style="color:#F43927">⚠️ CPF inválido — confira os dígitos.</span>';
         return;
     }
     if (digits.length !== 14) { statusEl.textContent = ''; return; }
-    if (!validarCNPJ(digits)) { statusEl.innerHTML = '<span style="color:#F43927">⚠️ CNPJ inválido — confira os dígitos.</span>'; return; }
+    if (!validarCNPJ(digits)) { statusEl.innerHTML = '<span style="color:#F43927">⚠️ CNPJ inválido — confira os caracteres.</span>'; return; }
     statusEl.innerHTML = '<span style="color:#8F8F8F">⏳ Consultando...</span>';
     try {
         const res = await fetch(`https://publica.cnpj.ws/cnpj/${digits}`);
@@ -18253,7 +18243,7 @@ function onDocContaPagarInput() {
         return;
     }
     if (digits.length >= 6 && digits.length <= 20) {
-        const cnpjDigits = (document.getElementById('cpm-cnpj')?.value || '').replace(/\D/g, '');
+        const cnpjDigits = CnpjCore.normalizar(document.getElementById('cpm-cnpj')?.value);
         const achado = buscarNumeroDocumentoHistorico(digits, cnpjDigits);
         if (achado) {
             const credorEl = document.getElementById('cpm-credor');
@@ -18294,8 +18284,8 @@ async function adicionarContaPagarManual() {
     if (!descricao)  { await showAlert('Informe a descrição.', '⚠️'); return; }
     if (!(valor > 0)) { await showAlert('Informe o valor.', '⚠️'); return; }
     if (!vencimento) { await showAlert('Informe a data de vencimento.', '⚠️'); return; }
-    const docForn = cnpjFornecedor.replace(/\D/g, '');
-    if ((docForn.length === 14 && !validarCNPJ(docForn)) || (docForn.length === 11 && !BoletoCore.validarCPF(docForn))) {
+    const docForn = CnpjCore.normalizar(cnpjFornecedor);
+    if ((CnpjCore.tipoDoc(docForn) === 'cnpj' && !validarCNPJ(docForn)) || (CnpjCore.tipoDoc(docForn) === 'cpf' && !BoletoCore.validarCPF(docForn))) {
         if (!await showConfirm('O CNPJ/CPF informado parece inválido (dígito verificador não confere). Deseja lançar mesmo assim?', '⚠️', 'Lançar mesmo assim', 'Corrigir')) return;
     }
     if (parcelado && numParcelas < 2) { await showAlert('Informe um número de parcelas maior que 1.', '⚠️'); return; }
@@ -18528,9 +18518,9 @@ async function onArquivoContaPagarSelecionado(file) {
 
 const _SIGLA_GUIA = { darf: 'DARF', das: 'DAS', gps: 'GPS', gnre: 'GNRE', dae: 'DAE/DARE', dam: 'DAM/ISS', fgts: 'FGTS' };
 function _mascaraDocFornecedor(digitos) {
-    const d = String(digitos || '').replace(/\D/g, '');
-    if (d.length === 11) return d.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4');
-    if (d.length === 14) return d.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, '$1.$2.$3/$4-$5');
+    const d = CnpjCore.normalizar(digitos);
+    if (CnpjCore.tipoDoc(d) === 'cpf') return CnpjCore.mascaraDoc(d);
+    if (d.length === 14) return CnpjCore.mascara(d);
     return d;
 }
 function _preencherModalComExtracao(dados, nomeArquivo) {
@@ -18549,7 +18539,7 @@ function _preencherModalComExtracao(dados, nomeArquivo) {
         // CNPJ vindo da tabela do arrecadador federal (DARF/DAS/GPS/FGTS), nao do papel: pede conferencia.
         const stCnpj = document.getElementById('cpm-cnpj-status');
         if (stCnpj && dados.ehGuia && dados.origemDoc === 'tabela' && dados.cnpj
-            && String(document.getElementById('cpm-cnpj')?.value || '').replace(/\D/g, '') === String(dados.cnpj).replace(/\D/g, '')) {
+            && CnpjCore.igual(document.getElementById('cpm-cnpj')?.value, dados.cnpj)) {
             stCnpj.innerHTML = '<span style="color:#B45309">CNPJ do órgão arrecadador — confira.</span>';
         }
         set('cpm-credor', dados.credor || '');
@@ -18690,21 +18680,21 @@ async function _extrairTextoPdf(file) {
 
 // Nota emitida pela propria empresa (mesmo CNPJ ou mesma raiz de 8 digitos = filial): nao e conta a pagar.
 function _docEhDaEmpresa(doc) {
-    const d = String(doc || '').replace(/\D/g, '');
-    const e = String((getEmpresa() || {}).cnpj || '').replace(/\D/g, '');
+    const d = CnpjCore.normalizar(doc);
+    const e = CnpjCore.normalizar((getEmpresa() || {}).cnpj);
     if (!d || e.length !== 14) return false;
-    return d === e || (d.length === 14 && d.slice(0, 8) === e.slice(0, 8));
+    return d === e || (d.length === 14 && CnpjCore.mesmaRaiz(d, e));
 }
 
 // Completa o credor de um documento importado: CNPJ/CPF ja cadastrado como fornecedor -> nome do cadastro (sem consulta);
 // senao, com CNPJ de 14 digitos e sem nome (e `consultar`), consulta publica. `credorPadrao` e o nome de reserva
 // (ex.: "Secretaria da Fazenda SP") quando nada melhor aparece. -> { doc, credor }
 async function _completarCredorImportado({ doc, credor, credorPadrao, consultar }) {
-    const digitos = String(doc || '').replace(/\D/g, '');
+    const digitos = CnpjCore.normalizar(doc);
     let nome = credor || null;
-    const forn = digitos ? (db.fornecedores || []).find(f => String(f.cnpj || '').replace(/\D/g, '') === digitos) : null;
+    const forn = digitos ? (db.fornecedores || []).find(f => CnpjCore.igual(f.cnpj, digitos)) : null;
     if (forn) nome = forn.nome_fantasia || forn.nome || nome;
-    else if (!nome && consultar && digitos.length === 14) {
+    else if (!nome && consultar && CnpjCore.valido(digitos)) {
         try {
             const ctl = new AbortController();
             const timer = setTimeout(() => ctl.abort(), 8000);   // conexao pendurada nao trava a importacao
@@ -18722,7 +18712,7 @@ async function _completarCredorImportado({ doc, credor, credorPadrao, consultar 
 // entre o caminho de PDF-com-texto e os caminhos de OCR (imagem e PDF escaneado).
 async function _extrairCamposGenericos(texto) {
     if (!texto || texto.replace(/\s/g, '').length < 10) return { ok: false, motivo: 'sem_texto' };
-    const cnpjEmpresa = String((getEmpresa() || {}).cnpj || '').replace(/\D/g, '');
+    const cnpjEmpresa = CnpjCore.normalizar((getEmpresa() || {}).cnpj);
 
     // 1) boleto, guia de imposto ou conta de consumo: leitura por rotulos no nucleo (BoletoCore). O pagador e o CNPJ da
     // propria empresa nunca viram fornecedor. CNPJ/CPF e credor saem para qualquer tipo de guia.
@@ -18755,8 +18745,9 @@ async function _extrairCamposGenericos(texto) {
     const em = BoletoCore.emitenteDanfe(texto, { cnpjEmpresa });
     if (em.doc) { cnpj = em.doc; credor = em.nome; }
     else {
-        for (const m of (texto.match(/\d{2}[.\s]?\d{3}[.\s]?\d{3}[\/\s]?\d{4}[-\s]?\d{2}/g) || [])) {
-            const digitos = m.replace(/\D/g, '');
+        // So numeros (corrido ou pontuado, como sempre) ou a forma pontuada com letras; sem DV certo nao vale (validarCNPJ).
+        for (const m of (texto.match(/[0-9A-Z]{2}\.[0-9A-Z]{3}\.[0-9A-Z]{3}\/[0-9A-Z]{4}-\d{2}|\d{2}[.\s]?\d{3}[.\s]?\d{3}[\/\s]?\d{4}[-\s]?\d{2}/g) || [])) {
+            const digitos = CnpjCore.normalizar(m);
             if (!validarCNPJ(digitos) || digitos === cnpjEmpresa) continue;
             cnpj = digitos;
             break;

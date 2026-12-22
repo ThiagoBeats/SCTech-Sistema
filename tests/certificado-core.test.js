@@ -53,3 +53,49 @@ test('cnpjConfere', () => {
     assert.strictEqual(C.cnpjConfere('12345678000195', ''), null);
     assert.strictEqual(C.cnpjConfere(null, undefined), null);
 });
+
+// ---- CNPJ alfanumerico ----
+const { gerarPfxAlfa } = require('./pfx-alfa-ajuda.js');
+const lerAlfa = (cnpj, extra) => C.lerPfx(forge, gerarPfxAlfa(Object.assign({ cnpj, senha: 'senha-teste' }, extra || {})).toString('binary'), 'senha-teste');
+
+test('lerPfx: certificado com CNPJ alfanumerico no SAN devolve o CNPJ com as letras', () => {
+    const r = lerAlfa('12ABC34501DE35');
+    assert.strictEqual(r.ok, true);
+    assert.strictEqual(r.cnpj, '12ABC34501DE35');
+});
+
+test('lerPfx: SAN em minuscula ou com mascara vem normalizado; so numeros segue igual', () => {
+    assert.strictEqual(lerAlfa('12abc34501de35').cnpj, '12ABC34501DE35');
+    assert.strictEqual(lerAlfa('12.ABC.345/01DE-35').cnpj, '12ABC34501DE35');
+    assert.strictEqual(lerAlfa('12345678000195').cnpj, '12345678000195');
+    assert.strictEqual(lerAlfa('12.345.678/0001-95').cnpj, '12345678000195');
+});
+
+test('lerPfx: SAN que nao e CNPJ (curto, DV com letra) nao vira CNPJ; sem SAN fica vazio', () => {
+    assert.strictEqual(lerAlfa('12ABC34501DE').cnpj, '');
+    assert.strictEqual(lerAlfa('12ABC34501DEAB').cnpj, '');
+    assert.strictEqual(lerAlfa(null, { semSan: true }).cnpj, '');
+});
+
+test('lerPfx: sem SAN, o CNPJ alfanumerico do CN (apos os dois pontos) e usado', () => {
+    const r = lerAlfa(null, { semSan: true, cn: 'EMPRESA ALFA LTDA:12ABC34501DE35' });
+    assert.strictEqual(r.titular, 'EMPRESA ALFA LTDA');
+    assert.strictEqual(r.cnpj, '12ABC34501DE35');
+});
+
+test('cnpjConfere com CNPJ alfanumerico: mascara/minuscula igual; numerico x alfa bloqueia; vazio nao compara', () => {
+    assert.strictEqual(C.cnpjConfere('12ABC34501DE35', '12.abc.345/01de-35'), true);
+    assert.strictEqual(C.cnpjConfere('12ABC34501DE35', '12ABC34501DE35'), true);
+    assert.strictEqual(C.cnpjConfere('12345678000195', '12ABC34501DE35'), false);
+    assert.strictEqual(C.cnpjConfere('12ABC34501DE35', '12345678000195'), false);
+    assert.strictEqual(C.cnpjConfere('', '12ABC34501DE35'), null);
+    assert.strictEqual(C.cnpjConfere('12ABC34501DE35', null), null);
+});
+
+test('cnpj_diferente do certificado: numerico contra CNPJ alfa bloqueia (false), mesmo CNPJ em mascara nao', () => {
+    const cert = lerAlfa('12345678000195');
+    assert.strictEqual(C.cnpjConfere(cert.cnpj, '12ABC34501DE35'), false);
+    const alfa = lerAlfa('12ABC34501DE35');
+    assert.strictEqual(C.cnpjConfere(alfa.cnpj, '12.ABC.345/01DE-35'), true);
+    assert.strictEqual(C.cnpjConfere(lerAlfa(null, { semSan: true }).cnpj, '12ABC34501DE35'), null);
+});

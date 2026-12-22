@@ -2,10 +2,21 @@
 // Nucleo da conferencia do certificado digital A1 (.pfx/.p12). So funcoes puras — sem DOM, sem db, sem rede.
 // O node-forge entra por parametro (a tela o carrega so quando preciso). Global: CertificadoCore.
 // A senha so existe dentro de lerPfx: nada aqui a guarda nem a escreve em log.
+// CNPJ alfanumerico: se a ICP-Brasil gravar letras no OID 2.16.76.1.3.3 (ou no CN), funciona e vem normalizado (maiusculas, sem mascara);
+// NAO CONFIRMADO que as ACs ja emitam assim (pendencia registrada). Certificado so de numeros segue igual.
 (function (raiz) {
+
+    const CC = typeof require === 'function' ? require('./cnpj-core.js') : raiz.CnpjCore;
 
     const OID_CNPJ = '2.16.76.1.3.3';   // ICP-Brasil: CNPJ do responsavel (e-CNPJ), otherName do SAN
     const soDigitos = s => String(s == null ? '' : s).replace(/\D/g, '');
+    // Texto do certificado -> CNPJ normalizado ('' se nao for): 14 caracteres [0-9A-Z] (DV certo, ou 14 como hoje exige 14 digitos); com lixo no meio, cai no so-digitos de antes.
+    function cnpjDoTexto(t) {
+        const n = CC.normalizar(t);
+        if (CC.valido(n) || /^[0-9A-Z]{12}\d{2}$/.test(n)) return n;
+        const d = soDigitos(t);
+        return d.length === 14 ? d : '';
+    }
 
     // Data do forge (Date) -> 'AAAA-MM-DD' em UTC.
     const dataIso = d => (d instanceof Date && !isNaN(d)) ? d.toISOString().slice(0, 10) : '';
@@ -26,8 +37,8 @@
             if (alt.type !== 0 || !Array.isArray(alt.value) || !alt.value.length) continue;
             const oid = alt.value[0];
             if (!oid || oid.value !== oidBin) continue;
-            const d = soDigitos(textoDe(alt.value[1]));
-            if (d.length === 14) return d;
+            const d = cnpjDoTexto(textoDe(alt.value[1]));
+            if (d) return d;
         }
         return '';
     }
@@ -66,7 +77,7 @@
         const i = cn.indexOf(':');
         const titular = (i >= 0 ? cn.slice(0, i) : cn).trim();
         let cnpj = cnpjDoSan(forge, cert);
-        if (!cnpj && i >= 0) { const d = soDigitos(cn.slice(i + 1)); if (d.length === 14) cnpj = d; }
+        if (!cnpj && i >= 0) cnpj = cnpjDoTexto(cn.slice(i + 1));
         const fe = cert.issuer.getField('CN') || cert.issuer.getField('O');
         return {
             ok: true,
@@ -94,9 +105,7 @@
 
     // true/false; null quando nao da para comparar (algum lado vazio).
     function cnpjConfere(cnpjCert, cnpjEmpresa) {
-        const a = soDigitos(cnpjCert), b = soDigitos(cnpjEmpresa);
-        if (!a || !b) return null;
-        return a === b;
+        return CC.confere(cnpjCert, cnpjEmpresa);
     }
 
     const api = { lerPfx, situacao, cnpjConfere };

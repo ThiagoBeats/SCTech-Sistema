@@ -281,3 +281,41 @@ test('montarDps: valor (centavos) substitui o total do pedido em vServ; sem valo
     assert.strictEqual(r.ok, false);
     assert.ok(r.erros.includes('O pedido não tem valor para emitir a nota.'));
 });
+
+// ---- CNPJ alfanumerico ----
+const sha = x => require('node:crypto').createHash('sha256').update(x).digest('hex');
+const CLI_CNPJ = Object.assign({}, CLIENTE, { cpf: '11.222.333/0001-81' });
+
+test('regressao: XML da DPS com prestador CNPJ numerico e tomador CPF / CNPJ numerico e identico ao de antes (sha256)', () => {
+    assert.strictEqual(sha(montar({ numero: 42 }).xml), '1a597de7a22df33fc60a719daf23faf099453852a2af5738aa417f9cecabefc9');
+    assert.strictEqual(sha(montar({ numero: 42, cliente: CLI_CNPJ }).xml), 'f76227d9907ed8b87b59d89d09db8fccfd56f832491c6ab0ff91eab0fe574a4a');
+});
+
+test('montarDps: prestador e tomador com CNPJ alfanumerico saem em <prest>/<toma> e o Id da DPS leva as letras', () => {
+    const emp = { razao_social: 'ALFA LTDA', cnpj: '12.abc.345/01de-35' };
+    const r = montar({ numero: 42, empresa: emp, cliente: Object.assign({}, CLIENTE, { cpf: '' }), tomador: { doc: '22.ab1.c23/00zx-' + '00' } });
+    assert.strictEqual(r.ok, false);   // CNPJ do tomador com DV errado e recusado, nunca apagado em silencio
+    assert.ok(r.erros.some(e => /Tomador: o CNPJ/.test(e)));
+    const ok = montar({ numero: 42, empresa: emp, cliente: Object.assign({}, CLIENTE, { cpf: '' }), tomador: { doc: '12abc34501de35' } });
+    assert.strictEqual(ok.ok, true, JSON.stringify(ok.erros));
+    assert.ok(ok.xml.includes('<prest><CNPJ>12ABC34501DE35</CNPJ>'));
+    assert.ok(ok.xml.includes('<toma><CNPJ>12ABC34501DE35</CNPJ>'));
+    assert.strictEqual(ok.id, 'DPS4106902' + '2' + '12ABC34501DE35' + '00001' + '000000000000042');
+    assert.strictEqual(ok.id.length, 45);
+});
+
+test('montarDps: CNPJ alfa do prestador com DV errado ou tamanho errado e recusado; tipoInsc 2 so para CNPJ', () => {
+    const ruim = montar({ numero: 1, empresa: { cnpj: '12ABC34501DE36' } });
+    assert.ok(ruim.erros.some(e => /Empresa: o CNPJ não é válido/.test(e)));
+    const curto = montar({ numero: 1, empresa: { cnpj: '12ABC34501D' } });
+    assert.ok(curto.erros.some(e => /Empresa: o CNPJ não é válido/.test(e)));
+    const cpf = montar({ numero: 1, empresa: { cnpj: '123.456.789-09' } });
+    assert.ok(!cpf.erros || !cpf.erros.some(e => /Empresa/.test(e)));
+    assert.match(cpf.id, /^DPS41069021/);
+});
+
+test('cnpjValido da NFS-e usa a regra oficial (alfa e numerico)', () => {
+    assert.ok(D.cnpjValido('12ABC34501DE35'));
+    assert.ok(!D.cnpjValido('12ABC34501DE36'));
+    assert.ok(D.cnpjValido('12345678000195'));
+});

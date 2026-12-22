@@ -113,3 +113,10 @@ test('registroDaTentativa: registro de sc_nf com XML, numero, chave, valor do se
     const s = R.registroDaTentativa({ id: 1 }, { id: ID_DPS, numero: 42, serie: '1', ambiente: 'producao', numero_nfse: '9', chave: CH, v_serv: '10.00', historico: [] }, Date.UTC(2026, 11, 1, 13, 0, 0));
     assert.deepStrictEqual([s.numero, s.valor, s.xml, s.data_emissao], ['9', 10, '', '2026-12-01']);
 });
+
+test('CNPJ alfanumerico: emit.doc da NFS-e e preservado e sai mascarado na impressao', () => {
+    const xml = nfse().replace('<emit><CNPJ>12345678000195</CNPJ>', '<emit><CNPJ>12abc34501de35</CNPJ>');
+    const d = F.lerNfseNacional(xml);
+    assert.strictEqual(d.emit.doc, '12ABC34501DE35');
+    assert.ok(R.danfseHtml(xml, { razao_social: 'X' }).includes('12.ABC.345/01DE-35'));
+});

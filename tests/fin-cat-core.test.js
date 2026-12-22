@@ -186,3 +186,20 @@ test("planoMigracaoV4: categoria vinda do legado ganha categoria_auto; a ja defi
     const dois = p.cr.find(x => x.id === 2);
     assert.ok(!dois || dois.set.categoria_auto === undefined);
 });
+
+test('planoMigracaoV4: fornecedor casa por CNPJ alfanumerico, mascara, minusculas e legado', () => {
+    const e = {
+        agoraISO: '2026-11-24T10:00:00.000Z', contas_receber: [], despesas_fixas: [], pedidos: [], clientes: [],
+        contas_pagar: [
+            { id: 1, categoria: 'x', data_vencimento: '2026-05-05', credor_nome: 'A', cnpj_fornecedor: '12abc34501de35', valor: 5 },
+            { id: 2, categoria: 'x', data_vencimento: '2026-05-05', credor_nome: 'B', cnpj_fornecedor: '12.ABC.345/01DE-35', valor: 5 },
+            { id: 3, categoria: 'x', data_vencimento: '2026-05-05', credor_nome: 'C', cnpj_fornecedor: '12.345.678/0001-95', valor: 5 },
+            { id: 4, categoria: 'x', data_vencimento: '2026-05-05', credor_nome: 'D', cnpj_fornecedor: '12345678000195', valor: 5 },
+            { id: 5, categoria: 'x', data_vencimento: '2026-05-05', credor_nome: 'E', cnpj_fornecedor: '98765432000110', valor: 5 }
+        ],
+        fornecedores: [{ id: 'fa', nome: 'Alfa', cnpj: '12.ABC.345/01DE-35' }, { id: 'fn', nome: 'Numerico', cnpj: '12.345.678/0001-95' }]
+    };
+    const p = F.planoMigracaoV4(e);
+    const forn = id => p.cp.find(x => x.id === id).set.fornecedor_id;
+    assert.deepStrictEqual([forn(1), forn(2), forn(3), forn(4), forn(5)], ['fa', 'fa', 'fn', 'fn', undefined]);
+});

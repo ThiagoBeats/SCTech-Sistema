@@ -306,7 +306,7 @@ function _nfDadosAtuais() {
     const v = id => (document.getElementById(id)?.value || '').trim();
     return {
         tipo: v('nf-tipo'),
-        tomador: { nome: v('nf-tom-nome'), doc: v('nf-tom-doc'), endereco: [[v('nf-tom-rua'), v('nf-tom-numero')].filter(Boolean).join(', '), v('nf-tom-complemento'), v('nf-tom-bairro')].filter(Boolean).join(' - '), rua: v('nf-tom-rua'), numero: v('nf-tom-numero'), complemento: v('nf-tom-complemento'), bairro: v('nf-tom-bairro'), cidade: v('nf-tom-cidade'), uf: v('nf-tom-uf'), cep: v('nf-tom-cep'), email: v('nf-tom-email') },
+        tomador: { nome: v('nf-tom-nome'), doc: CnpjCore.normalizar(v('nf-tom-doc')), endereco: [[v('nf-tom-rua'), v('nf-tom-numero')].filter(Boolean).join(', '), v('nf-tom-complemento'), v('nf-tom-bairro')].filter(Boolean).join(' - '), rua: v('nf-tom-rua'), numero: v('nf-tom-numero'), complemento: v('nf-tom-complemento'), bairro: v('nf-tom-bairro'), cidade: v('nf-tom-cidade'), uf: v('nf-tom-uf'), cep: v('nf-tom-cep'), email: v('nf-tom-email') },
         itens: _nfItensDoForm(), valor_total: _nfSomar(), observacoes: v('nf-obs')
     };
 }
