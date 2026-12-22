@@ -43,7 +43,7 @@ Pendências pequenas fora do Financeiro, para revisar quando o usuário pedir.
 Dúvidas que ficaram da montagem do XML da NF-e (homologação). Nada abaixo foi "decidido" pelo sistema além do que o XSD oficial exige.
 - [ ] Base de cálculo do IBS/CBS: o sistema usa valor dos produtos − desconto (sem deduzir ICMS/PIS/COFINS e sem frete/IPI). Conferir a regra de 2026.
 - [ ] IBS/CBS suportado só com CST 000/010/011 (com o grupo gIBSCBS) e 400/410 (sem grupo). CSTs 200–222 (redução), 510/515 (diferimento), 550, 620 (monofasia) e 8xx viram erro até o contador dizer quais a loja usa; 010/011 podem exigir campos que o XSD não cobra.
-- [ ] Simples/MEI: confirmar se o cAtivSN é exigido no MEI e se a NT 2026.005 pede o grupo gTribSN na loja (hoje não é emitido). O tpRegimeIBSCBS também não é emitido (só vale para Simples com opção pelo regime regular).
+- [ ] Simples/MEI: confirmar se o cAtivSN é exigido no MEI e se a NT 2026.005 pede o grupo gTribSN na loja (hoje não é emitido; 3c4: digitado, só em item que gera IBS/CBS). O tpRegimeIBSCBS também não é emitido (só vale para Simples com opção pelo regime regular).
 - [ ] Emitente com inscrição estadual "ISENTO" passa no XSD, mas a SEFAZ pode rejeitar (cadastro). Só dá para saber no teste em homologação.
 - [ ] Forma de pagamento cartão (03/04), boleto (15) e PIX (17) podem exigir o grupo `card` ou dados do meio de pagamento na SEFAZ; hoje não é emitido.
 - [ ] indFinal fixo em 1 (consumidor final), tpNF 1 (saída); PIS/COFINS com CST 49/99 saem zerados. Confirmar se é isso mesmo.
@@ -212,7 +212,7 @@ Dúvidas que ficaram da montagem do XML da NF-e (homologação). Nada abaixo foi
 - Monofasia (CST 620, gIBSCBSMono, inclusive 620003 e 620007, e o `gMono` do total em `IBSCBSTot`) e biodiesel seguem bloqueados com "ainda não é gerado", porque exigem o grupo `comb`. PERGUNTA AO DONO: o SCTech vende combustível? Sem o `comb` o 620 não sai; se a resposta for não, o bloqueio fica como está.
 - Parte 3c2: dividida. A 3c2a (`tpRegimeIBSCBS`, `cMunFGIBS`, `cIndOp` e IBS/CBS no Simples com a opção) está pronta; a 3c2b (`gALCZFMCBS`, `gDevTrib`, `gRedBC`, `indBemMovelUsado`, `indTransicao408`) está pronta, exceto a compra governamental (`gCompraGov`/`gTribCompraGov`), que virou a 3c2c (ver a seção da 3c2b).
 - Parte 3c3: pronta (ver a seção da 3c3).
-- Parte 3c4: IS (imposto seletivo), `gTribSN`, `vNFTot`, `ISUFEmit`, `gIdentificacaoAdicional`, `gContranotaPR`, `vItem`, DANFE com IBS/CBS e o resto do leiaute da reforma.
+- Parte 3c4: pronta, exceto `vItem`/`vNFTot` (parte 5) e a compra governamental (3c2c).
 - `IBSCBSTot` não tem total de transferência, ajuste e crédito da ZFM: o XSD não tem campo; só o estorno ganhou total (`gEstornoCred`).
 - `vDevTrib` do total é a soma dos itens por escopo (feito na 3c2b); sem devolução continua 0.
 - `dPerda` é opcional; a data só não pode ser posterior à da nota.
@@ -231,7 +231,7 @@ Dúvidas que ficaram da montagem do XML da NF-e (homologação). Nada abaixo foi
 
 ## NF-e completa, parte 3c2a (reforma na empresa e na operação) — menores deixados para depois
 - Parte 3c2b: pronta, exceto (a) compra governamental (3c2c, ver a seção da 3c2b), `ide/gCompraGov` e `gIBSCBS/gTribCompraGov` juntos (o XSD diz que o segundo acompanha o primeiro; pede seis valores por item e as chaves `refDFeAnt`); (b, pronto) `gALCZFMCBS` por item (ZFM/ALC; o significado de `tpALCZFMCBS` 1 e 2 e a origem de `pAliqEfetRegCBS`/`vTribRegCBS` são da NT/contador); (c, pronto) `gDevTrib` por item e `vDevTrib` do total (soma dos itens por escopo); (d, pronto) `gRedBC` com `indBemMovelUsado`; (e, pronto) `indTransicao408`.
-- Parte 3c3: pronta (ver a seção da 3c3). Parte 3c4 (IS/ISTot, `gTribSN` — o IBS/CBS do Simples SEM a opção pelo regime regular —, `vNFTot`, `ISUFEmit`, `gIdentificacaoAdicional`, `gContranotaPR`, `vItem`, DANFE com IBS/CBS). Monofasia (CST 620) segue "ainda não é gerado".
+- Parte 3c3: pronta (ver a seção da 3c3). Parte 3c4: pronta, exceto `vItem`/`vNFTot` (parte 5) e a compra governamental (3c2c). Monofasia (CST 620) segue "ainda não é gerado".
 - Tabela do `cIndOp`: não existe no repo e o portal exige login, então o campo é texto livre e só confere os 6 dígitos do XSD. Para ter a validação pela tabela: baixar à mão, no Portal Nacional da NF-e > Documentos > Diversos (ou no anexo da NT 2025.002), a planilha do indicador do local da operação e colocá-la em `tools/tabelas-fiscais/fontes/` (`cindop-*.xlsx`); depois criar `gerar-cindop.js` no molde de `gerar-tpag.js` e a tabela `cind_op` (o código de validação já usa a tabela quando ela existir). As notas da NFS-e citam um "Anexo VII" do Comitê Gestor com `cIndOp`, sem confirmação de que seja a mesma tabela. PERGUNTA EM ABERTO: quem baixa o arquivo (o dono, ou o contador diz qual é a fonte certa).
 - Pendências do contador: a NT pode exigir `tpRegimeIBSCBS` sempre que a nota leva IBS/CBS (hoje é opcional, como no XSD; passa a obrigatório com uma linha em `validarNfe`); e os valores 2 e 3 (tp 2/3) no Regime Normal ("sem regime regular do IBS e da CBS" no XSD) hoje continuam gerando IBS/CBS nos itens.
 - `cMunFGIBS` é digitado a cada nota; não há tabela nem regra que diga o município sozinho (e o sistema não infere).
@@ -296,3 +296,27 @@ Dúvidas que ficaram da montagem do XML da NF-e (homologação). Nada abaixo foi
 
 ### Perguntas ao dono (parte 3c3)
 - Pergunta 5 do spec: os clientes dão desconto ou abatimento depois da venda (o caso típico da nota de crédito 04)?
+
+## NF-e completa, parte 3c4 (Imposto Seletivo, gTribSN e campos novos) — menores deixados para depois
+- `vItem`/`vNFTot`: ficam para a parte 5, porque a regra está na NT (o XSD só diz que a soma dos itens deve bater com o total, sem fórmula).
+- Reabrir/corrigir uma nota não restaura o `isItem`, como os outros mapas por item; o usuário preenche de novo.
+- DANFE sem o leiaute oficial da reforma: IBS, CBS e IS entram só como valores no bloco de totais, lidos do XML.
+- DANFE: nota do Regime Normal mostra IBS e CBS mesmo com 0,00 (o dono pode preferir esconder as linhas zeradas; é um ajuste pequeno).
+- Contranota de produtor rural só vale em tpNF 0; a venda não aceita tpNF 0, então ela só é alcançável em nota de entrada de devolução, ajuste, crédito ou débito. Se o contador quiser em venda, é uma regra a relaxar.
+- Simples sem a opção pelo regime regular, com gTribSN digitado: a tela mostra a mensagem genérica de "a empresa não gera IBS/CBS" (manda apagar os valores), não uma mensagem própria do gTribSN.
+- Unidade do IS (`uTrib`): o texto não é conferido contra o padrão do XSD (TStringRTC); caracteres como tabulação passam na validação do sistema e só são barrados pela conferência geral do XSD.
+
+### Conferir com o contador (parte 3c4)
+- Decisão 1: CST e cClassTrib do IS ficam no produto, como texto de dígitos, sem tabela (não há tabela oficial do IS no repo).
+- Decisão 2: o IS não depende da regra de IBS/CBS da empresa; sai sempre que o produto tem os códigos.
+- Decisão 3: o `vNF` não muda com IS nem com IBS/CBS; `vItem`/`vNFTot` ficam para a parte 5.
+- Decisão 4: `gTribSN` é digitado e só vale em item que gera `IBSCBS`; o sistema não verifica o CRT.
+- Decisão 5: a contranota só vale em nota de entrada (`tpNF` 0), pela definição dos 5 valores.
+- Decisão 6: CIB-Obras/CNO e identificação adicional do destinatário são por nota, não do cadastro do cliente.
+- Decisão 7: o DANFE mostra IBS, CBS e IS no bloco de totais, só quando existem no XML.
+- Pergunta 1: algum produto de cortineiro tem Imposto Seletivo? Quais CST/cClassTrib do IS?
+- Pergunta 2: empresa do Simples: quando usar `gTribSN`? A empresa do Simples sem a opção pelo regime regular deve gerar `IBSCBS` com `gTribSN` (hoje a regra da 3c2a não gera)?
+- Pergunta 3: `vItem`/`vNFTot`: a nota precisa deles já? (A parte 5 traz a regra da NT.)
+
+### Perguntas ao dono (parte 3c4)
+- Pergunta 4: algum cliente tem inscrição na Suframa, faz obra com CNO/CIB, ou compra de produtor rural?
