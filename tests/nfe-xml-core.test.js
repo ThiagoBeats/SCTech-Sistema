@@ -2143,3 +2143,100 @@ test('pagamento: sem pagamento novo nenhuma tag nova', () => {
     });
     assert.strictEqual(n, 6);
 });
+
+// ---------- 4a: cobranca (fatura e duplicatas) ----------
+const CB = require('../js/nota-cobranca-core.js');
+const cobrDe = xml => xml.slice(xml.indexOf('<cobr>'), xml.indexOf('</cobr>') + 7);
+const ptPonto = c => Math.floor(c / 100) + '.' + String(c % 100).padStart(2, '0');
+
+test('cobr: fatura e duas duplicatas entre transp e pag', async () => {
+    const emp = empresa('simples', base());
+    const vNF = centavosDe(gerar(emp).r.xml);
+    const a = Math.floor(vNF / 2), b = vNF - a;
+    const g = gerar(emp, { cobranca: { fat: { nFat: '123', vOrig: reaisDe(vNF), vLiq: reaisDe(vNF) }, dup: [{ nDup: '001', dVenc: '2026-12-20', vDup: reaisDe(a) }, { nDup: '002', dVenc: '2027-01-20', vDup: reaisDe(b) }] } });
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros));
+    assert.strictEqual(cobrDe(g.r.xml), '<cobr><fat><nFat>123</nFat><vOrig>' + ptPonto(vNF) + '</vOrig><vLiq>' + ptPonto(vNF) + '</vLiq></fat>'
+        + '<dup><nDup>001</nDup><dVenc>2026-12-20</dVenc><vDup>' + ptPonto(a) + '</vDup></dup><dup><nDup>002</nDup><dVenc>2027-01-20</dVenc><vDup>' + ptPonto(b) + '</vDup></dup></cobr>');
+    assert.ok(g.r.xml.includes('</transp><cobr><fat>'));
+    assert.ok(g.r.xml.includes('</dup></cobr><pag>'));
+    await noXsd(g.r.xml, g.r.chave);
+});
+
+test('cobr: só a fatura com desconto', async () => {
+    const emp = empresa('simples', base());
+    const vNF = centavosDe(gerar(emp).r.xml);
+    const g = gerar(emp, { cobranca: { fat: { nFat: 'F-1', vOrig: reaisDe(vNF + 100), vDesc: '1,00', vLiq: reaisDe(vNF) } } });
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros));
+    assert.strictEqual(cobrDe(g.r.xml), '<cobr><fat><nFat>F-1</nFat><vOrig>' + ptPonto(vNF + 100) + '</vOrig><vDesc>1.00</vDesc><vLiq>' + ptPonto(vNF) + '</vLiq></fat></cobr>');
+    await noXsd(g.r.xml, g.r.chave);
+});
+
+test('cobr: 120 duplicatas', async () => {
+    const emp = empresa('simples', base());
+    const vNF = centavosDe(gerar(emp).r.xml);
+    const parte = Math.floor(vNF / 120), resto = vNF - parte * 120;
+    const dup = Array.from({ length: 120 }, (_, i) => ({ nDup: String(i + 1).padStart(3, '0'), dVenc: '2027-01-20', vDup: reaisDe(i === 119 ? parte + resto : parte) }));
+    const g = gerar(emp, { cobranca: { fat: { nFat: '9', vOrig: reaisDe(vNF), vLiq: reaisDe(vNF) }, dup } });
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros));
+    assert.strictEqual((g.r.xml.match(/<dup>/g) || []).length, 120);
+    await noXsd(g.r.xml, g.r.chave);
+});
+
+test('cobr: erros chegam em erros sem XML', () => {
+    const emp = empresa('simples', base());
+    const vNF = centavosDe(gerar(emp).r.xml);
+    const falha = (cobranca, msg) => { const r = gerar(emp, { cobranca }).r; assert.strictEqual(r.ok, false); assert.ok(!r.xml); assert.ok(r.erros.includes(msg), msg + ' em ' + JSON.stringify(r.erros)); };
+    const f = { nFat: '1', vOrig: reaisDe(vNF), vLiq: reaisDe(vNF) };
+    falha({ fat: f, dup: [{ nDup: '001', dVenc: '2026-12-20', vDup: reaisDe(vNF - 100) }] }, 'Cobrança: a soma das duplicatas (R$ ' + reaisDe(vNF - 100) + ') deve ser igual ao valor líquido da fatura (R$ ' + reaisDe(vNF) + ') (rejeição 851).');
+    falha({ fat: f, dup: [{ nDup: '002', dVenc: '2026-12-20', vDup: reaisDe(vNF) }] }, 'Cobrança: duplicata 1: o número deve ser 001; use 3 algarismos em sequência: 001, 002, 003... (rejeição 852).');
+    falha({ dup: [{ nDup: '001', dVenc: '2026-12-20', vDup: reaisDe(vNF) }] }, 'Cobrança: informe o número, o valor original e o valor líquido da fatura (rejeição 905).');
+    falha({ fat: f, dup: [{ nDup: '001', dVenc: '2026-12-16', vDup: reaisDe(vNF) }] }, 'Cobrança: duplicata 1: o vencimento não pode ser antes da emissão da nota (rejeição 900).');
+});
+
+test('cobr: vazia não gera tag', () => {
+    const emp = empresa('simples', base());
+    const ref = gerar(emp).r.xml;
+    [undefined, null, 'x', 5, [], {}, { fat: {}, dup: [] }, { fat: { nFat: '', vOrig: '', vDesc: '', vLiq: '' }, dup: [{ nDup: '', dVenc: '', vDup: '' }] }].forEach(c => {
+        const r = gerar(emp, { cobranca: c }).r;
+        assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
+        assert.strictEqual(r.xml, ref);
+    });
+});
+
+test('sem cobrança nenhuma tag nova', () => {
+    const ops = [opVenda(), opDevol(), opVenda({ finNFe: '2', nfref: [{ tipo: 'refNFe', chave: CH }] }), opVenda({ finNFe: '3', nfref: [{ tipo: 'refNFe', chave: CH }] }), opCred(), opDeb()];
+    let n = 0;
+    ops.forEach(op => {
+        const r = comOp(op, (l, i) => (op.finNFe === '4' ? { cfop: '1202' } : aj3(i)));
+        assert.strictEqual(r.ok, true, op.finNFe + JSON.stringify(r.erros));
+        n++;
+        assert.ok(!/<cobr>|<fat>|<dup>/.test(r.xml), op.finNFe);
+    });
+    assert.strictEqual(n, 6);
+});
+
+test('cobr: parcelas do Financeiro de ponta a ponta com nFat digitado', async () => {
+    const emp = empresa('simples', base());
+    const vNF = centavosDe(gerar(emp).r.xml);
+    const a = Math.floor(vNF / 2), b = vNF - a;
+    const contas = [
+        { pedido_id: 7, status: 'Pendente', valor: b / 100, data_vencimento: '2027-01-20' },
+        { pedido_id: 7, status: 'Pago', valor: 10, data_vencimento: '2026-12-10' },
+        { pedido_id: 7, status: 'Pendente', valor: a / 100, data_vencimento: '2026-12-20' }
+    ];
+    const r = CB.dosFinanceiro(contas, 7);
+    assert.strictEqual(r.qtd, 2);
+    r.cobranca.fat.vOrig = r.cobranca.fat.vLiq = reaisDe(vNF);   // a soma das parcelas em aberto cobre a nota neste caso
+    assert.strictEqual(r.cobranca.fat.vOrig, CB.dosFinanceiro(contas, 7).cobranca.fat.vLiq);
+    r.cobranca.fat.nFat = '777';
+    const g = gerar(emp, { cobranca: r.cobranca });
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros));
+    assert.ok(cobrDe(g.r.xml).startsWith('<cobr><fat><nFat>777</nFat>'));
+    assert.ok(cobrDe(g.r.xml).includes('<dup><nDup>001</nDup><dVenc>2026-12-20</dVenc><vDup>' + ptPonto(a) + '</vDup></dup><dup><nDup>002</nDup>'));
+    await noXsd(g.r.xml, g.r.chave);
+    // sem digitar o numero da fatura: 905
+    const s = CB.dosFinanceiro(contas, 7);
+    const e = gerar(emp, { cobranca: s.cobranca }).r;
+    assert.strictEqual(e.ok, false);
+    assert.ok(e.erros.includes('Cobrança: informe o número, o valor original e o valor líquido da fatura (rejeição 905).'));
+});

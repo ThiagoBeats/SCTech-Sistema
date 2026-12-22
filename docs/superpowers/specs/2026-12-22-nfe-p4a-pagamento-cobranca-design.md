@@ -74,6 +74,10 @@ Cobrança:
 - Se houver fatura: número, valor original e valor líquido obrigatórios (905); desconto não maior que o original (901); líquido = original − desconto (902).
 - Duplicatas: números `001`, `002`... em sequência (852); vencimento em ordem crescente (850), não antes da emissão (900), até 10 anos (797); uma única
   duplicata com vencimento no dia da emissão é erro (853); soma das duplicatas = valor líquido da fatura (851); valor maior que zero (XSD).
+- Duplicata sem fatura é erro (905): a regra 851 compara com o líquido. `nFat` é digitado pelo usuário e nunca preenchido pelo botão do Financeiro.
+  O limite de 10 anos (797) conta da data de emissão. Duplicata em branco deixada pelo "+ duplicata" é descartada (sem erro e sem tag). As checagens de soma,
+  líquido e ordem só rodam sem erro de formato. "Trazer do Financeiro" (`NotaCobrancaCore.dosFinanceiro`) só traz as parcelas em aberto (nem Pago nem Cancelado)
+  do pedido, por vencimento, numeradas 001, 002...; fatura com valor original = líquido = soma, desconto e número vazios; parcela sem vencimento vai por último.
 
 ### Mensagens (texto fixo) — pagamento
 
@@ -101,6 +105,25 @@ Cobrança:
 - `Pagamento: o troco deve ser R$ z, a soma das formas menos o total da nota (rejeição 869).`
 - `Pagamento: o troco deve ser em reais, sem sinal, com até 13 inteiros e 2 casas decimais.`
 - `Pagamento: o troco não pode passar de R$ 300000,00 (rejeição 965).`
+
+### Mensagens (texto fixo) — cobrança
+
+Todas começam com `Cobrança: `. Valores em reais com vírgula e sem milhar. `<i>` é a posição da duplicata, de 1.
+
+- `Cobrança: informe o número, o valor original e o valor líquido da fatura (rejeição 905).` (algum campo da fatura ou alguma duplicata, e falta um dos três)
+- `Cobrança: o número da fatura deve ter de 1 a 60 caracteres.`
+- `Cobrança: <o valor original|o desconto|o valor líquido> da fatura deve ser em reais, sem sinal, com até 13 inteiros e 2 casas decimais.`
+- `Cobrança: o desconto da fatura não pode ser maior que o valor original (rejeição 901).`
+- `Cobrança: o valor líquido da fatura deve ser o valor original menos o desconto (R$ x) (rejeição 902).` (desconto vazio vale 0)
+- `Cobrança: no máximo 120 duplicatas.`
+- `Cobrança: duplicata <i>: o número deve ser <001>; use 3 algarismos em sequência: 001, 002, 003... (rejeição 852).`
+- `Cobrança: duplicata <i>: informe o vencimento (dia/mês/ano válidos).`
+- `Cobrança: duplicata <i>: o vencimento não pode ser antes da emissão da nota (rejeição 900).`
+- `Cobrança: duplicata <i>: o vencimento não pode ser antes do da duplicata anterior (rejeição 850).` (igual ao anterior vale)
+- `Cobrança: duplicata <i>: o vencimento passa de 10 anos da emissão (rejeição 797).`
+- `Cobrança: duplicata <i>: o valor deve ser maior que zero, em reais, com até 13 inteiros e 2 casas decimais.`
+- `Cobrança: uma única duplicata com vencimento no dia da emissão é pagamento à vista; retire a cobrança (rejeição 853).`
+- `Cobrança: a soma das duplicatas (R$ x) deve ser igual ao valor líquido da fatura (R$ y) (rejeição 851).`
 
 ## Emissão (ordem do XSD)
 

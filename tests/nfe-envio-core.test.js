@@ -660,3 +660,36 @@ test('iniciar: tentativa antiga sem pagamento segue normal', () => {
     assert.strictEqual(t.status, 'enviando');
     assert.ok(!('pagamento' in t));
 });
+
+// ---------- NF-e 4a: cobranca ----------
+const NCb = require('../js/nota-cobranca-core.js');
+const COB = { fat: { nFat: ' 9 ', vOrig: '100,00', vLiq: '100,00' }, dup: [{ nDup: '001', dVenc: '2027-01-20', vDup: '100,00' }, { nDup: '', dVenc: '', vDup: '' }] };
+
+test('iniciar: guarda cobranca normalizada', () => {
+    const t = E.iniciar({}, dados(60, { cobranca: COB }));
+    assert.deepStrictEqual(t.cobranca, NCb.normalizar(COB));
+    assert.strictEqual(t.cobranca.fat.nFat, '9');
+    assert.strictEqual(t.cobranca.dup.length, 1);
+});
+
+test('iniciar: sem cobranca a tentativa fica igual', () => {
+    [{}, { cobranca: 'x' }, { cobranca: [] }, { cobranca: {} }, { cobranca: { fat: {}, dup: [{ nDup: '' }] } }].forEach((x, i) => {
+        assert.ok(!('cobranca' in E.iniciar({}, dados(61 + i, x))), JSON.stringify(x));
+    });
+});
+
+test('iniciar: reenvio completo sem cobranca apaga a antiga', () => {
+    const ped = {};
+    const op = { finNFe: '1', tpNF: '1' };
+    const t = E.iniciar(ped, dados(70, { operacao: op, cobranca: COB }));
+    assert.strictEqual(t.cobranca.fat.nFat, '9');
+    t.status = 'rejeitada';
+    E.iniciar(ped, dados(70, {}));   // sem operacao: mantem
+    assert.strictEqual(t.cobranca.fat.nFat, '9');
+    t.status = 'rejeitada';
+    E.iniciar(ped, dados(70, { operacao: op, cobranca: { fat: { nFat: '5', vOrig: '1', vLiq: '1' } } }));
+    assert.strictEqual(t.cobranca.fat.nFat, '5');
+    t.status = 'rejeitada';
+    E.iniciar(ped, dados(70, { operacao: op }));
+    assert.ok(!('cobranca' in t));
+});

@@ -17,6 +17,7 @@
     const NR = () => (typeof require === 'function' ? require('./nota-item-ref-core.js') : raiz.NotaItemRefCore);
     const NIS = () => (typeof require === 'function' ? require('./nota-is-item-core.js') : raiz.NotaIsItemCore);
     const PG = () => (typeof require === 'function' ? require('./nota-pagamento-core.js') : raiz.NotaPagamentoCore);
+    const CB = () => (typeof require === 'function' ? require('./nota-cobranca-core.js') : raiz.NotaCobrancaCore);
     const esc = s => II().esc(s);
     const txt = s => II().txt(s);
     const el = (n, v) => '<' + n + '>' + esc(v) + '</' + n + '>';
@@ -210,6 +211,8 @@
         const dataEmi = dhEmi.slice(0, 10);
         const finPag = opNota ? opNota.finNFe : '1';
         PG().validarLinhas(pag, { dataEmi, finNFe: finPag }).forEach(add);
+        const cobr = CB().normalizar(arg.cobranca);
+        CB().validar(cobr, { dataEmi }).forEach(add);
         const modFrete = t(arg.frete && arg.frete.modFrete) || '9';
         if (!codigoValeEm('mod_frete', modFrete, dataEmi)) add('Frete: escolha uma opção.');
 
@@ -362,6 +365,11 @@
             l.CNPJPag !== undefined ? el('CNPJPag', l.CNPJPag) + el('UFPag', l.UFPag) : '', l.card ? cardXml(l.card) : '')),
             trocoPag !== undefined ? el('vTroco', dec2(trocoPag)) : '');
 
+        // cobr (so quando nao vazia; ja validada): fat? (nFat, vOrig, vDesc?, vLiq) e dup* (nDup, dVenc, vDup), entre transp e pag
+        const cbx = CB().paraXml(cobr);
+        const cobrXml = cbx ? tag('cobr', cbx.fat ? tag('fat', el('nFat', txt(cbx.fat.nFat)), el('vOrig', dec2(cbx.fat.vOrig)), cbx.fat.vDesc !== undefined ? el('vDesc', dec2(cbx.fat.vDesc)) : '', el('vLiq', dec2(cbx.fat.vLiq))) : '',
+            ...cbx.dup.map(d => tag('dup', el('nDup', txt(d.nDup)), el('dVenc', d.dVenc), el('vDup', dec2(d.vDup))))) : '';
+
         const infIntermed = opNota && opNota.indIntermed === '1' ? tag('infIntermed', el('CNPJ', opNota.intermed.cnpj), el('idCadIntTran', txt(opNota.intermed.id))) : '';
         const pid = t(arg.pedidoId != null ? arg.pedidoId : m.pedidoId);
         const infAdic = pid ? tag('infAdic', el('infCpl', txt('Pedido #' + pid))) : '';
@@ -371,7 +379,7 @@
         const exportaXml = xp && (xp.UFSaidaPais || xp.xLocExporta || xp.xLocDespacho)
             ? tag('exporta', el('UFSaidaPais', xp.UFSaidaPais), el('xLocExporta', txt(xp.xLocExporta)), xp.xLocDespacho ? el('xLocDespacho', txt(xp.xLocDespacho)) : '') : '';
         const xml = '<NFe xmlns="' + NS + '"><infNFe Id="NFe' + ch + '" versao="4.00">' + ide + emit + destXml + itens.join('') + total
-            + tag('transp', el('modFrete', modFrete)) + pagXml + infIntermed + infAdic + exportaXml + '</infNFe></NFe>';
+            + tag('transp', el('modFrete', modFrete)) + cobrXml + pagXml + infIntermed + infAdic + exportaXml + '</infNFe></NFe>';
         return { ok: true, xml, chave: ch };
     }
 
