@@ -130,12 +130,12 @@ test('UF e municipio do destinatario pelos seletores: Curitiba/PR preenche cidad
     await expect(page.locator('#np-d-ibge')).toHaveValue('4106902');
 });
 
-test('forma de pagamento da tabela ainda nao gerada (91) bloqueia com a mensagem, a 17 libera', async ({ page }) => {
+test('forma de pagamento 91 (pagamento posterior) libera o envio', async ({ page }) => {
     await abrir(page, EMPRESA());
     await conferencia(page, 26604);
     await page.locator('#np-tpag').selectOption('91');
-    await expect(page.locator('#np-bloqueios')).toContainText('Forma de pagamento 91 — Pagamento Posterior ainda não é gerada pelo sistema.');
-    await expect(page.locator('#np-enviar-nfe')).toBeDisabled();
+    await expect(page.locator('#np-bloqueios')).toHaveCount(0);   // sem mensagem de forma não gerada
+    await expect(page.locator('#np-enviar-nfe')).toBeEnabled();
     await page.locator('#np-tpag').selectOption('17');
     await expect(page.locator('#np-enviar-nfe')).toBeEnabled();
 });

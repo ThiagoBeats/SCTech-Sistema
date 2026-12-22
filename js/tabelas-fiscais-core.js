@@ -17,7 +17,9 @@
         ind_iedest: 'Indicador da IE do destinatário', ind_intermed: 'Intermediador da transação',
         tp_nf_credito: 'Tipo da nota de crédito', tp_nf_debito: 'Tipo da nota de débito',
         ind_ref_perda: 'Tributo a estornar do item referenciado',
-        ind_op_cn: 'Tipo de operação da contranota de produtor rural'
+        ind_op_cn: 'Tipo de operação da contranota de produtor rural',
+        tband: 'Bandeira do cartão de crédito/débito',
+        tp_integra: 'Tipo de integração do pagamento com o cartão'
     };
     const NAO_NUMERICAS = { uf: true };
     const DIAS_ANTIGA = 90;

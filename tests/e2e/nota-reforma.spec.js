@@ -246,7 +246,7 @@ test('reforma: devolução mostra a coluna, usa o item da original e não guarda
     await expect(page.locator('#np-ibs-0')).toHaveCount(0);   // linha ainda não escolhida: célula vazia
     await page.locator('#np-op-natop').fill('Devolução de venda');
     await page.locator('#np-op-indpres').selectOption('0');
-    await page.locator('#np-tpag').selectOption('17');
+    await page.locator('#np-tpag').selectOption('90');   // devolucao: forma 90 (rejeicao 871)
     await page.locator('#np-dev-qtd-0').fill('1');
     await page.locator('#np-dev-qtd-1').fill('1');
     await page.locator('#np-cfop-0').fill('1202');

@@ -46,7 +46,19 @@ const NotaPedido = (() => {
     function campo(k, rot, val, extra) {
         return `<div class="form-group"><label for="np-d-${k}">${rot}</label><input type="text" id="np-d-${k}" value="${esc(val)}" ${extra || ''}></div>`;
     }
-    const pagamentoDaTela = () => ({ tPag: v('np-tpag'), indPag: v('np-indpag') || '0', xPag: v('np-xpag') });
+    // 4a: pagamento e cobrança são texto cru em est (pagLinhas, troco, cobranca); quem valida é o núcleo
+    const FP_LEG = { tpag: 'np-tpag', indpag: 'np-indpag', xpag: 'np-xpag' };   // a linha 0 mantém os ids de antes
+    const FP_CAMPOS = { tpag: ['tPag'], indpag: ['indPag'], xpag: ['xPag'], vpag: ['vPag'], dpag: ['dPag'], cnpjpag: ['CNPJPag'], ufpag: ['UFPag'],
+        tpintegra: ['card', 'tpIntegra'], cnpjcard: ['card', 'CNPJ'], tband: ['card', 'tBand'], caut: ['card', 'cAut'], cnpjreceb: ['card', 'CNPJReceb'], idterm: ['card', 'idTermPag'] };
+    const fpId = (i, k) => (i === 0 && FP_LEG[k]) || 'np-fp-' + i + '-' + k;
+    const novaLinhaPag = () => ({ indPag: '0', tPag: '', xPag: '', vPag: '', dPag: '', CNPJPag: '', UFPag: '', card: { tpIntegra: '', CNPJ: '', tBand: '', cAut: '', CNPJReceb: '', idTermPag: '' }, aberto: false });
+    const pagamentoDaTela = () => ({
+        linhas: est.pagLinhas.map(l => ({ indPag: l.indPag, tPag: l.tPag, xPag: l.tPag === '99' ? l.xPag : '', vPag: l.vPag, dPag: l.dPag, CNPJPag: l.CNPJPag, UFPag: l.UFPag, card: Object.assign({}, l.card) })),
+        vTroco: est.troco });
+    // duplicata em branco (só o número sugerido pelo "+ duplicata") não vai para a nota
+    const dupEmBranco = d => String(d.dVenc).trim() === '' && String(d.vDup).trim() === '' && d.nDup === d.auto;
+    const cobrancaDaTela = () => ({ fat: Object.assign({}, est.cobranca.fat),
+        dup: est.cobranca.dup.filter(d => !dupEmBranco(d)).map(d => ({ nDup: d.nDup, dVenc: d.dVenc, vDup: d.vDup })) });
     const freteDaTela = () => ({ modFrete: v('np-modfrete') || '9' });
     const opcoes = (lista, atual, vazio) => (vazio ? '<option value="">' + esc(vazio) + '</option>' : '')
         + lista.map(o => '<option value="' + esc(o.v) + '"' + (o.v === atual ? ' selected' : '') + '>' + esc(o.l) + '</option>').join('');
@@ -117,7 +129,7 @@ const NotaPedido = (() => {
         const numero = Number.isInteger(nfe.proximo_numero) && nfe.proximo_numero > 0 ? nfe.proximo_numero : 1;
         try {
             const r = NfeXmlCore.montar({ montagem: m, operacao: op, empresa: emp, destinatario: destinatarioDaTela(), pedidoId: ped.id, numero, serie: nfe.serie,
-                cnf: NfeXmlCore.novoCnf(numero, 0.5), dhEmi: new Date(), ambiente: 'homologacao', pagamento: pagamentoDaTela(), frete: freteDaTela(), versao: NfeEnvio.VERSAO,
+                cnf: NfeXmlCore.novoCnf(numero, 0.5), dhEmi: new Date(), ambiente: 'homologacao', pagamento: pagamentoDaTela(), cobranca: cobrancaDaTela(), frete: freteDaTela(), versao: NfeEnvio.VERSAO,
                 contingencia: contingenciaPrevia(emp) });
             return r.ok ? [] : r.erros;
         } catch (e) { return ['Não foi possível conferir a NF-e: ' + (e && e.message ? e.message : 'erro inesperado') + '.']; }
@@ -368,7 +380,10 @@ const NotaPedido = (() => {
         if (!corpo || !est) return;
         const foco = guardarFoco(corpo);
         const ped = pedidoDe(est.pedidoId);
-        const x = document.getElementById('np-xpag-grupo'); if (x) x.style.display = v('np-tpag') === '99' ? '' : 'none';
+        est.pagLinhas.forEach((l, i) => {   // só mostra/esconde: nada é apagado ao trocar a forma
+            const x = document.getElementById(i === 0 ? 'np-xpag-grupo' : 'np-fp-' + i + '-xpag-grupo'); if (x) x.style.display = l.tPag === '99' ? '' : 'none';
+            const c = document.getElementById('np-fp-' + i + '-cartao'); if (c) c.style.display = (NotaPagamentoCore.CARTAO_TPAG.includes(l.tPag) || NotaPagamentoCore.temCard(l)) ? '' : 'none';
+        });
         const op = lerOperacao();
         const dev = devolucaoAtual();
         const m = montar(op, dev);
@@ -418,7 +433,7 @@ const NotaPedido = (() => {
         bt.disabled = true;
         const opEnvio = lerOperacao(), devEnvio = devolucaoAtual();
         const chavesLinhas = montar(opEnvio, devEnvio).linhas.map(l => l.chave);   // só as linhas da nota atual (linha não escolhida não vai)
-        const dados = { destinatario: destinatarioDaTela(), pagamento: pagamentoDaTela(), frete: freteDaTela(), operacao: opEnvio, cfops: Object.assign({}, est.cfops), detExport: detExportPodado(), ibsItem: ibsItemPodado(chavesLinhas), isItem: isItemPodado(chavesLinhas), refItem: refItemPodado(chavesLinhas), pagAntecipadoItem: pagItemPodado(chavesLinhas),
+        const dados = { destinatario: destinatarioDaTela(), pagamento: pagamentoDaTela(), cobranca: cobrancaDaTela(), frete: freteDaTela(), operacao: opEnvio, cfops: Object.assign({}, est.cfops), detExport: detExportPodado(), ibsItem: ibsItemPodado(chavesLinhas), isItem: isItemPodado(chavesLinhas), refItem: refItemPodado(chavesLinhas), pagAntecipadoItem: pagItemPodado(chavesLinhas),
             escopo: est.escopo, ref_chave: est.origem ? est.origem.chave : '', devolucao: devEnvio };
         const pedidoId = est.pedidoId;
         try { await NfeEnvio.emitir(pedidoId, dados, mostrarResultado); }
@@ -561,6 +576,89 @@ const NotaPedido = (() => {
         renderPag(); atualizar();
         const add = document.getElementById('np-op-pag-add'); if (add) add.focus();
     }
+    // formas de pagamento (est.pagLinhas): redesenhadas só quando a estrutura muda
+    function linhaPagHtml(l, i, n) {
+        const id = k => fpId(i, k);
+        const rot = n > 1 ? ' ' + (i + 1) : '';
+        const tem = [l.dPag, l.CNPJPag, l.UFPag].some(x => String(x).trim() !== '') || NotaPagamentoCore.temCard(l);
+        const selT = (k, nome, atual, rotuloNao) => `<select id="${id(k)}"><option value="">${rotuloNao}</option>${tabela_(nome).map(it => '<option value="' + esc(it.codigo) + '"' + (it.codigo === atual ? ' selected' : '') + '>' + esc(rotulo(it)) + '</option>').join('')}</select>`;
+        const inp = (k, rot2, val, extra) => `<div class="form-group"><label for="${id(k)}">${rot2}</label><input type="text" id="${id(k)}" value="${esc(val)}" autocomplete="off" ${extra || ''}></div>`;
+        const c = l.card;
+        return `<div class="np-fp-linha" style="border-top:1px dashed #ccc;padding-top:6px;margin-top:6px">
+            <div class="nf-grade">
+                <div class="form-group"><label for="${id('tpag')}">Forma de pagamento${rot}</label><select id="${id('tpag')}">${opcoes(NfeXmlCore.TPAG, l.tPag, 'Escolha…')}</select></div>
+                <div class="form-group" id="${i === 0 ? 'np-xpag-grupo' : 'np-fp-' + i + '-xpag-grupo'}" style="display:${l.tPag === '99' ? '' : 'none'}"><label for="${id('xpag')}">Descreva o meio de pagamento (Outros)</label><input type="text" id="${id('xpag')}" maxlength="60" value="${esc(l.xPag)}"></div>
+                <div class="form-group"><label for="${id('vpag')}">Valor (R$)</label><input type="text" id="${id('vpag')}" inputmode="decimal" autocomplete="off" value="${esc(l.vPag)}">${n === 1 ? '<span class="info-tag" style="font-size:12px">em branco vale o total da nota</span>' : ''}</div>
+                <div class="form-group"><label for="${id('indpag')}">Prazo</label><select id="${id('indpag')}"><option value="0"${l.indPag === '0' ? ' selected' : ''}>Pagamento à vista</option><option value="1"${l.indPag === '1' ? ' selected' : ''}>Pagamento a prazo</option></select></div>
+            </div>
+            <details id="np-fp-${i}-mais" style="margin-top:4px"${tem || l.aberto ? ' open' : ''}><summary style="cursor:pointer">Mais detalhes (opcional)</summary>
+                <div class="nf-grade" style="margin-top:4px">
+                    <div class="form-group"><label for="${id('dpag')}">Data do pagamento</label><input type="date" id="${id('dpag')}" value="${esc(l.dPag)}"></div>
+                    ${inp('cnpjpag', 'CNPJ de quem pagou', l.CNPJPag, 'inputmode="numeric"')}${inp('ufpag', 'UF de quem pagou', l.UFPag, 'maxlength="2"')}
+                </div>
+                <div class="nf-grade" id="np-fp-${i}-cartao" style="margin-top:4px;display:${NotaPagamentoCore.CARTAO_TPAG.includes(l.tPag) || NotaPagamentoCore.temCard(l) ? '' : 'none'}">
+                    <div class="form-group"><label for="${id('tpintegra')}">Integração do cartão</label>${selT('tpintegra', 'tp_integra', c.tpIntegra, 'Não informar')}</div>
+                    ${inp('cnpjcard', 'CNPJ da credenciadora', c.CNPJ, 'inputmode="numeric"')}
+                    <div class="form-group"><label for="${id('tband')}">Bandeira</label>${selT('tband', 'tband', c.tBand, 'Não informar')}</div>
+                    ${inp('caut', 'Autorização', c.cAut)}${inp('cnpjreceb', 'CNPJ do recebedor', c.CNPJReceb, 'inputmode="numeric"')}${inp('idterm', 'Terminal', c.idTermPag)}
+                </div>
+            </details>
+            ${n > 1 ? `<button type="button" class="btn btn-outline btn-sm" id="np-fp-${i}-rem" aria-label="Remover a forma de pagamento ${i + 1}" onclick="NotaPedido.remForma(${i})">Remover</button>` : ''}
+        </div>`;
+    }
+    function renderFormas() {
+        const alvo = document.getElementById('np-pag-lista');
+        if (!alvo || !est) return;
+        alvo.innerHTML = est.pagLinhas.map((l, i) => linhaPagHtml(l, i, est.pagLinhas.length)).join('');
+    }
+    function addForma() {
+        if (!est || est.pagLinhas.length >= NotaPagamentoCore.MAX_LINHAS) return;
+        est.pagLinhas.push(novaLinhaPag());
+        renderFormas(); atualizar();
+        const novo = document.getElementById(fpId(est.pagLinhas.length - 1, 'tpag')); if (novo) novo.focus();
+    }
+    function remForma(i) {
+        if (!est || est.pagLinhas.length < 2 || !est.pagLinhas[i]) return;
+        est.pagLinhas.splice(i, 1);
+        renderFormas(); atualizar();
+        const add = document.getElementById('np-fp-add'); if (add) add.focus();
+    }
+    // cobrança (est.cobranca): a lista de duplicatas é redesenhada só quando a estrutura muda
+    function renderDups() {
+        const alvo = document.getElementById('np-cobr-dup-lista');
+        if (!alvo || !est) return;
+        alvo.innerHTML = est.cobranca.dup.map((d, i) => `<div class="np-dup-linha" style="border-top:1px dashed #ccc;padding-top:6px;margin-top:6px"><div class="nf-grade">
+            <div class="form-group"><label for="np-cobr-dup-${i}-ndup">Duplicata ${i + 1}: número</label><input type="text" id="np-cobr-dup-${i}-ndup" maxlength="60" value="${esc(d.nDup)}" autocomplete="off"></div>
+            <div class="form-group"><label for="np-cobr-dup-${i}-dvenc">Vencimento</label><input type="date" id="np-cobr-dup-${i}-dvenc" value="${esc(d.dVenc)}"></div>
+            <div class="form-group"><label for="np-cobr-dup-${i}-vdup">Valor (R$)</label><input type="text" id="np-cobr-dup-${i}-vdup" inputmode="decimal" autocomplete="off" value="${esc(d.vDup)}"></div></div>
+            <button type="button" class="btn btn-outline btn-sm" id="np-cobr-dup-${i}-rem" aria-label="Remover a duplicata ${i + 1}" onclick="NotaPedido.remDup(${i})">Remover</button></div>`).join('');
+    }
+    const COBR_FAT = { nfat: 'nFat', vorig: 'vOrig', vdesc: 'vDesc', vliq: 'vLiq' };
+    function addDup() {
+        if (!est) return;
+        const nDup = String(est.cobranca.dup.length + 1).padStart(3, '0');
+        est.cobranca.dup.push({ nDup, dVenc: '', vDup: '', auto: nDup });
+        renderDups(); atualizar();
+        const novo = document.getElementById('np-cobr-dup-' + (est.cobranca.dup.length - 1) + '-dvenc'); if (novo) novo.focus();
+    }
+    function remDup(i) {
+        if (!est || !est.cobranca.dup[i]) return;
+        est.cobranca.dup.splice(i, 1);
+        renderDups(); atualizar();
+        const add = document.getElementById('np-cobr-add'); if (add) add.focus();
+    }
+    async function trazerParcelas() {
+        if (!est) return;
+        const aviso = document.getElementById('np-cobr-aviso');
+        const r = NotaCobrancaCore.dosFinanceiro(db.contas_receber, est.pedidoId);
+        if (!r.qtd) { if (aviso) aviso.textContent = r.aviso; return; }
+        if (!NotaCobrancaCore.vazia(cobrancaDaTela()) && !await showConfirm('Substituir a fatura e as duplicatas pelas parcelas em aberto do Financeiro?', '❓', 'Substituir', 'Cancelar')) return;
+        if (!est) return;
+        est.cobranca = { fat: Object.assign({}, r.cobranca.fat), dup: r.cobranca.dup.map(d => ({ nDup: d.nDup, dVenc: d.dVenc, vDup: d.vDup, auto: '' })) };
+        Object.keys(COBR_FAT).forEach(k => { const e = document.getElementById('np-cobr-' + k); if (e) e.value = est.cobranca.fat[COBR_FAT[k]]; });
+        if (aviso) aviso.textContent = '';
+        renderDups(); atualizar();
+    }
     function addNfref() { if (!est) return; est.nfref.push({ tipo: 'refNFe', chave: '' }); renderNfref(); atualizar(); }
     function remNfref(i) {
         if (!est || (i === 0 && est.origem) || !est.nfref[i]) return;
@@ -609,6 +707,20 @@ const NotaPedido = (() => {
             if (ch !== undefined && cp) (est.isItem[ch] && typeof est.isItem[ch] === 'object' ? est.isItem[ch] : (est.isItem[ch] = {}))[cp[1]] = e.target.value;
             return false;
         }
+        m = /^np-fp-(\d+)-([a-z]+)$/.exec(id);
+        let k = null, li = null;
+        if (m && FP_CAMPOS[m[2]]) { k = m[2]; li = Number(m[1]); }
+        else { k = Object.keys(FP_LEG).find(x => FP_LEG[x] === id) || null; if (k) li = 0; }
+        if (k) {
+            const l = est.pagLinhas[li], p = FP_CAMPOS[k];
+            if (l) { if (p.length === 2) l[p[0]][p[1]] = e.target.value; else l[p[0]] = e.target.value; }
+            return false;
+        }
+        if (id === 'np-troco') { est.troco = e.target.value; return false; }
+        m = /^np-cobr-(nfat|vorig|vdesc|vliq)$/.exec(id);
+        if (m) { est.cobranca.fat[COBR_FAT[m[1]]] = e.target.value; return false; }
+        m = /^np-cobr-dup-(\d+)-(ndup|dvenc|vdup)$/.exec(id);
+        if (m) { const d = est.cobranca.dup[Number(m[1])]; if (d) d[{ ndup: 'nDup', dvenc: 'dVenc', vdup: 'vDup' }[m[2]]] = e.target.value; return false; }
         m = /^np-op-pag-(\d+)$/.exec(id);
         if (m) { if (est.pagAntecipado[Number(m[1])] !== undefined) est.pagAntecipado[Number(m[1])] = e.target.value; return false; }
         m = /^np-ref-(\d+)-perda$/.exec(id);
@@ -650,7 +762,7 @@ const NotaPedido = (() => {
         let op0 = NotaOperacaoCore.padrao(emp);
         let tom = FiscalCore.dadosNotaDoPedido({ pedido: ped, cliente: clienteDe(ped), empresa: emp, tipo: 'nfe' }).tomador;
         let ie0 = '';
-        est = { pedidoId: ped.id, acao: '', fin: '1', escopo: 'venda', origem: null, original: null, nfref: [], cfops: {}, detExport: {}, ibsItem: {}, isItem: {}, isAberto: {}, expAberto: {}, outrosAberto: {}, dev: {}, chaves: [], pagAntecipado: [], refItem: {}, pagItem: {}, pagAberto: {} };
+        est = { pedidoId: ped.id, acao: '', fin: '1', escopo: 'venda', origem: null, original: null, nfref: [], cfops: {}, detExport: {}, ibsItem: {}, isItem: {}, isAberto: {}, expAberto: {}, outrosAberto: {}, dev: {}, chaves: [], pagAntecipado: [], refItem: {}, pagItem: {}, pagAberto: {}, pagLinhas: [novaLinhaPag()], troco: '', cobranca: { fat: { nFat: '', vOrig: '', vDesc: '', vLiq: '' }, dup: [] } };
         if (acao) {
             const orig = NfeEnvioCore.tentativas(ped).find(t => t.id === opcoesAbrir.tentativaId);
             if (!orig || orig.status !== 'autorizada' || NfeEnvioCore.escopoDe(orig) !== 'venda') { showAlert('Esta ação só vale para uma NF-e de venda autorizada do pedido.', '⚠️'); est = null; return; }
@@ -687,11 +799,25 @@ const NotaPedido = (() => {
                 ${acao ? campo('uf', 'UF', tom.uf, ro) : '<div class="form-group" id="np-d-uf-sel"></div><div class="form-group" id="np-d-mun-sel"></div>'}${campo('ibge', 'Código IBGE da cidade ' + (acao ? '' : '<span class="info-tag">vem do CEP</span>'), acao ? tom.ibge : '', 'inputmode="numeric" maxlength="7" ' + ro)}
             </div>` : ''}
             ${temProd ? `<h4 class="nf-sub">Forma de pagamento e frete</h4><div class="nf-grade" id="np-pag">
-                <div class="form-group"><label for="np-tpag">Forma de pagamento</label><select id="np-tpag">${opcoes(NfeXmlCore.TPAG, '', 'Escolha…')}</select></div>
-                <div class="form-group" id="np-xpag-grupo" style="display:none"><label for="np-xpag">Descreva o meio de pagamento (Outros)</label><input type="text" id="np-xpag" maxlength="60"></div>
-                <div class="form-group"><label for="np-indpag">Prazo</label><select id="np-indpag"><option value="0">Pagamento à vista</option><option value="1">Pagamento a prazo</option></select></div>
+                <div id="np-pag-lista" style="grid-column:1/-1"></div>
+                <div class="form-group" style="grid-column:1/-1"><button type="button" class="btn btn-outline btn-sm" id="np-fp-add" onclick="NotaPedido.addForma()">+ forma de pagamento</button></div>
+                <div class="form-group"><label for="np-troco">Troco (opcional)</label><input type="text" id="np-troco" inputmode="decimal" autocomplete="off"></div>
                 <div class="form-group"><label for="np-modfrete">Frete</label><select id="np-modfrete">${opcoes(NfeXmlCore.MOD_FRETE, '9')}</select></div>
-            </div>` : ''}
+            </div>
+            <details id="np-cobr" style="margin-top:8px"><summary style="cursor:pointer;font-weight:600">Cobrança (fatura e duplicatas) (opcional)</summary>
+                <div class="nf-grade" style="margin-top:6px">
+                    <div class="form-group"><label for="np-cobr-nfat">Número da fatura</label><input type="text" id="np-cobr-nfat" maxlength="60" autocomplete="off"></div>
+                    <div class="form-group"><label for="np-cobr-vorig">Valor original (R$)</label><input type="text" id="np-cobr-vorig" inputmode="decimal" autocomplete="off"></div>
+                    <div class="form-group"><label for="np-cobr-vdesc">Desconto (R$) (opcional)</label><input type="text" id="np-cobr-vdesc" inputmode="decimal" autocomplete="off"></div>
+                    <div class="form-group"><label for="np-cobr-vliq">Valor líquido (R$)</label><input type="text" id="np-cobr-vliq" inputmode="decimal" autocomplete="off"></div>
+                </div>
+                <div id="np-cobr-dup-lista"></div>
+                <div style="margin-top:6px;display:flex;gap:8px;flex-wrap:wrap">
+                    <button type="button" class="btn btn-outline btn-sm" id="np-cobr-add" onclick="NotaPedido.addDup()">+ duplicata</button>
+                    <button type="button" class="btn btn-outline btn-sm" id="np-cobr-trazer" onclick="NotaPedido.trazerParcelas()">Trazer as parcelas do Financeiro</button>
+                </div>
+                <div id="np-cobr-aviso" role="status" style="font-size:13px;margin-top:6px"></div>
+            </details>` : ''}
             <div id="np-nfe-corpo"></div>
             <div id="np-faixa-contingencia" role="status" style="display:none;margin-top:8px;padding:6px 10px;border-radius:6px;background:#fff3cd;color:#7a5200;font-weight:700;font-size:13px"></div>
             <div class="nf-rodape" style="margin-top:8px">
@@ -719,6 +845,7 @@ const NotaPedido = (() => {
         o.addEventListener('toggle', e => { const d = e.target; if (d && d.dataset && d.dataset.chave !== undefined && /^np-ibs-\d+-outros$/.test(d.id || '')) { const n = NotaIbsItemCore.normalizar(est.ibsItem[d.dataset.chave] || {}); est.outrosAberto[d.dataset.chave] = d.open && !GRUPOS_OUTROS.some(g => NotaIbsItemCore.grupoPreenchido(n, g)); } }, true);   // so guarda a abertura feita pelo usuario; a abertura por haver dados nao fica gravada
         o.addEventListener('toggle', e => { const d = e.target; if (d && d.dataset && d.dataset.chave !== undefined && /^np-is-\d+$/.test(d.id || '')) est.isAberto[d.dataset.chave] = d.open && NotaIsItemCore.vazio(NotaIsItemCore.normalizar(est.isItem[d.dataset.chave])); }, true);   // só guarda a abertura feita pelo usuário
         o.addEventListener('toggle', e => { const d = e.target; if (d && d.dataset && d.dataset.chave !== undefined && /^np-pag-\d+$/.test(d.id || '')) { const tem = (est.pagItem[d.dataset.chave] || []).some(k => String(k).trim() !== ''); est.pagAberto[d.dataset.chave] = d.open && !tem; } }, true);   // só guarda a abertura feita pelo usuário
+        o.addEventListener('toggle', e => { const d = e.target; const mm = d && /^np-fp-(\d+)-mais$/.exec(d.id || ''); if (mm && est && est.pagLinhas[Number(mm[1])]) est.pagLinhas[Number(mm[1])].aberto = d.open; }, true);
         o.addEventListener('input', aoMudar);
         o.addEventListener('change', aoMudar);
         if (temProd) {
@@ -729,6 +856,8 @@ const NotaPedido = (() => {
             mostrarIntermed();
             renderNfref();
             renderPag();
+            renderFormas();
+            renderDups();
         }
         atualizar();
         if (NfeEnvioCore.tentativas(ped).some(t => NfeEnvioCore.escopoDe(t) === est.escopo)) mostrarSituacaoDoPedido(ped);
@@ -793,7 +922,7 @@ const NotaPedido = (() => {
         NfseEmissao.abrir(id);
     }
 
-    return { abrir, atualizar, abrirNfse, enviar, addNfref, remNfref, addExp, remExp, addPag, remPag, addPagItem, remPagItem, contingenciaDaEmpresa, contingenciaPrevia };
+    return { abrir, atualizar, abrirNfse, enviar, addNfref, remNfref, addExp, remExp, addPag, remPag, addForma, remForma, addDup, remDup, trazerParcelas, addPagItem, remPagItem, contingenciaDaEmpresa, contingenciaPrevia };
 })();
 
 // ---------- Envio da NF-e a SEFAZ (homologacao) ----------
@@ -905,7 +1034,7 @@ const NfeEnvio = (() => {
         const m = NotaPedidoCore.montar({ pedido: ped, empresa: emp, destinatario: dados.destinatario, data: NotaPedidoCore.dataDaNota(dh),
             operacao: dados.operacao, cfops: dados.cfops, detExport: dados.detExport, ibsItem: dados.ibsItem, isItem: dados.isItem, refItem: dados.refItem, pagAntecipadoItem: dados.pagAntecipadoItem, devolucao: dados.devolucao });
         return NfeXmlCore.montar({ montagem: m, operacao: dados.operacao, empresa: emp, destinatario: dados.destinatario, pedidoId: ped.id, numero: o.numero, serie: o.serie, cnf: o.cnf,
-            dhEmi: dh, ambiente: AMBIENTE, pagamento: dados.pagamento, frete: dados.frete, versao: VERSAO, contingencia: o.contingencia });
+            dhEmi: dh, ambiente: AMBIENTE, pagamento: dados.pagamento, cobranca: dados.cobranca, frete: dados.frete, versao: VERSAO, contingencia: o.contingencia });
     }
     // Em varias abas, a reserva roda dentro de um lock do navegador; sem ele, o bloco sincrono abaixo.
     function reservarComTrava(pedidoId, decisao, dados) {
@@ -960,7 +1089,7 @@ const NfeEnvio = (() => {
             if (!reusar) { try { localStorage.setItem('sc_empresa', empTexto || '{}'); } catch (e) { /* melhor esforco */ } }
         };
         const t = NfeEnvioCore.iniciar(ped, { chave: r.chave, numero, serie: nfe.serie, cnf, ambiente: AMBIENTE, tpEmis,
-            escopo: dados && dados.escopo, operacao: dados && dados.operacao, detExport: dados && dados.detExport, ibsItem: dados && dados.ibsItem, isItem: dados && dados.isItem, refItem: dados && dados.refItem, pagAntecipadoItem: dados && dados.pagAntecipadoItem, ref_chave: dados && dados.ref_chave,
+            escopo: dados && dados.escopo, pagamento: dados && dados.pagamento, cobranca: dados && dados.cobranca, operacao: dados && dados.operacao, detExport: dados && dados.detExport, ibsItem: dados && dados.ibsItem, isItem: dados && dados.isItem, refItem: dados && dados.refItem, pagAntecipadoItem: dados && dados.pagAntecipadoItem, ref_chave: dados && dados.ref_chave,
             itens_ref: dados && dados.devolucao && Array.isArray(dados.devolucao.linhas) ? dados.devolucao.linhas.map(l => l.nItem) : undefined }, Date.now());
         if (!t) return { erro: ['Esta NF-e já está concluída ou bloqueada neste pedido. Atualize a tela. Nada foi enviado.'], outra: true };
         t.xml_nfe = r.xml; t.v_nf = vNfDe(r.xml);

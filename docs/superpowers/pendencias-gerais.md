@@ -320,3 +320,37 @@ Dúvidas que ficaram da montagem do XML da NF-e (homologação). Nada abaixo foi
 
 ### Perguntas ao dono (parte 3c4)
 - Pergunta 4: algum cliente tem inscrição na Suframa, faz obra com CNO/CIB, ou compra de produtor rural?
+  - **Resposta do dono (22/12/2026):** nenhum cliente tem inscrição na Suframa, faz obra com CNO/CIB, compra de produtor rural nem vende combustível. Os campos ficam (leiaute completo), sem trabalho a mais. A **monofasia** (CST 620, grupo de combustível) sai do roteiro até algum cliente precisar. No DANFE, as linhas de IBS/CBS zeradas **continuam aparecendo** (o dono não quer escondê-las).
+
+## NF-e completa, parte 4a (pagamento e cobrança) — menores deixados para depois
+- Transporte, frete, seguro e outras despesas: parte 4b.
+- Reabrir/corrigir uma nota não restaura o pagamento e a cobrança digitados, como os outros mapas; o usuário preenche de novo.
+- DANFE: o bloco Fatura/Duplicatas fica na última folha, antes de "Dados adicionais". O leiaute oficial o põe antes dos totais; ajustar se o contador exigir.
+- O número da fatura (`nFat`) é digitado pelo usuário; o sistema não o sugere.
+- Regra 900 × 850: a ordem do spec foi corrigida pelo Anexo I (a 900 vale antes da emissão).
+- Regra 437: vale para o CNPJ da credenciadora do cartão.
+- Regra 871 (devolução e ajuste exigem "Sem pagamento"): não era seguida antes; as fixtures de devolução e ajuste foram ajustadas.
+- Duplicata sem fatura é erro (905).
+- Formas 90 e 91 com valor vazio saem com 0,00; nas outras linhas, valor vazio em nota com mais de uma linha é erro.
+- Qualquer campo do cartão exige o tipo de integração (`tpIntegra`) preenchido.
+- O `nDup` é sugerido (próximo número) ao incluir duplicata à mão; depois de remover uma, a sugestão pode repetir um número, e o núcleo avisa.
+- Regra 797: os 10 anos são contados da data da emissão, não da "data atual" do texto oficial.
+- Menores da revisão final: sem e2e para o ramo "Substituir", remover forma e remover duplicata; o aviso #np-cobr-aviso não é limpo; o "detalhes" aberto fica aberto depois de limpar a data; a dica de 120 duplicatas não aparece ao trazer do Financeiro.
+- Formato antigo do pagamento (`{tPag, indPag, xPag}`): o `xPag` é descartado em silêncio quando a forma não é 99. Igual ao de antes, porque a tela guarda o texto escondido.
+- CNPJ alfanumérico: toda conferência de CNPJ do projeto (`FiscalEmpresaCore.cnpjValido`, nota-pedido-core, nfse-dps-core, intermediador, os campos do cartão, CNPJPag e CNPJReceb) aceita só dígitos. O XSD TCnpj aceita o CNPJ alfanumérico, em vigor desde 07/2026. Fica para uma parte pequena à parte, reaproveitando o mod 11 do `dv()` de nfe-xml-core.js.
+
+### Conferir com o contador (parte 4a)
+- Decisão 1: a regra 865 (soma das formas menor que o total) bloqueia, embora a SEFAZ a marque como implementação futura no modelo 55.
+- Decisão 2: linha única com valor vazio vale o total da nota (regra de hoje).
+- Decisão 3: o cartão não é obrigatório nas formas 03, 04 e 17 (a regra 391 é do modelo 65 / futura no 55).
+- Decisão 4: "Trazer as parcelas do Financeiro" só traz parcelas em aberto e só quando o usuário clica.
+- Decisão 5: bandeiras: a planilha oficial de 16/03/2021 (28 códigos) é a tabela; o Anexo I cita só 01 a 09 e 99. Qual documento ampliou as bandeiras de 01–09 para 01–27? (a planilha de 16/03/2021 é a fonte usada)
+- Pergunta 1: qual forma de pagamento usar para cada meio do Financeiro (PIX dinâmico × estático, boleto, crediário)?
+- Pergunta 2: a nota a prazo deve sempre levar a cobrança (duplicatas)?
+- A regra 963 não lista as formas 20, 23 e 24: o contador espera cartão ou PIX com dados nessas formas?
+- A regra 865 bloqueia embora a SEFAZ a marque como implementação futura no modelo 55 (ver a decisão 1).
+- A regra 797 conta os 10 anos da data da emissão; o texto oficial diz "data atual".
+- O bloco Fatura/Duplicatas do DANFE na última folha, antes de "Dados adicionais", e não antes dos totais.
+
+### Respondida pelo dono (parte 4a)
+- Pergunta 3: os clientes recebem em cartão com maquininha separada (POS), em 22/12/2026. Tipo de integração 2 (não integrado), sem TEF nesta parte; o sistema não pré-escolhe o tipo.

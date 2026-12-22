@@ -61,7 +61,7 @@ function gerar(emp, extra) {
         operacao: extra && extra.operacao, cfops: extra && extra.cfops, detExport: extra && extra.detExport, ibsItem: extra && extra.ibsItem, isItem: extra && extra.isItem });
     const r = X.montar(Object.assign({
         montagem, destinatario: dest, pedidoId: 7, empresa: emp, numero: 12, serie: 1, cnf: '40123456', dhEmi: DH, ambiente: 'homologacao',
-        pagamento: { tPag: '01' }, frete: { modFrete: '9' }, versao: '1.0.0'
+        pagamento: { tPag: extra && extra.operacao && ['3', '4'].includes(String(extra.operacao.finNFe)) ? '90' : '01' }, frete: { modFrete: '9' }, versao: '1.0.0'
     }, extra));
     return { montagem, r };
 }

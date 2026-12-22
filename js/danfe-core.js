@@ -91,6 +91,16 @@
         };
     }
 
+    // cobr -> { fat, dup } (texto do XML); null sem cobr
+    function cobrancaDe(cobr) {
+        if (!cobr) return null;
+        const f = bloco(cobr, 'fat');
+        return {
+            fat: f ? { nFat: valor(f, 'nFat'), vOrig: valor(f, 'vOrig'), vDesc: valor(f, 'vDesc'), vLiq: valor(f, 'vLiq') } : null,
+            dup: blocos(cobr, 'dup').map(u => ({ nDup: valor(u, 'nDup'), dVenc: valor(u, 'dVenc'), vDup: valor(u, 'vDup') }))
+        };
+    }
+
     // nfeProc -> dados do DANFE. null quando nao ha protNFe/infProt com cStat 100 ou 150 (nota nao autorizada: nada de DANFE inventado).
     function lerNfeProc(xml) {
         if (typeof xml !== 'string' || !xml) return null;
@@ -150,6 +160,7 @@
                 vol: { qVol: valor(vol, 'qVol'), esp: valor(vol, 'esp'), pesoB: valor(vol, 'pesoB'), pesoL: valor(vol, 'pesoL') }
             },
             infCpl: valor(bloco(infNFe, 'infAdic'), 'infCpl'),
+            cobranca: cobrancaDe(bloco(infNFe, 'cobr')),
             reforma: { ibscbs: ibsTotX ? { vIBS: valor(bloco(ibsTotX, 'gIBS'), 'vIBS'), vCBS: valor(bloco(ibsTotX, 'gCBS'), 'vCBS') } : null, is: isTotX ? { vIS: valor(isTotX, 'vIS') } : null }
         };
     }
@@ -232,13 +243,21 @@
         const r = (d && d.reforma) || {};
         return (r.ibscbs ? [['Valor do IBS', r.ibscbs.vIBS], ['Valor da CBS', r.ibscbs.vCBS]] : []).concat(r.is ? [['Valor do IS', r.is.vIS]] : []);
     }
+    // Linhas de item que o bloco Fatura/Duplicatas toma da ultima folha. Calibrado no Chromium (e2e nfe-danfe): cada linha de caixas (campo) pesa ~1,4 linha de item
+    // (a de item tem 3,2 mm; a caixa rotulada passa disso; reservado 1,5), o titulo e a fatura pesam 2 cada. Sem fatura nem duplicatas o bloco nao existe: 0.
+    function reservaCobranca(cb) {
+        if (!cb || (!cb.fat && !cb.dup.length)) return 0;
+        return 2 + (cb.fat ? 2 : 0) + Math.ceil(1.5 * Math.ceil(cb.dup.length / 4));
+    }
     function folhasDoDanfe(d) {
         const primeira = ITENS_PRIMEIRA - (extrasDoTotal(d.total).length ? RESERVA_EXTRA_TOTAIS : 0) - (reformaDoTotal(d).length ? RESERVA_EXTRA_TOTAIS : 0);
         const paginas = paginar(d.itens, { primeira, demais: ITENS_DEMAIS });
         const ultima = paginas[paginas.length - 1];
         const orc = paginas.length === 1 ? primeira : ITENS_DEMAIS;
         const uso = ultima.reduce((s, i) => s + linhasDoItem(i), 0);
-        const adic = RESERVA_ADICIONAIS + Math.ceil(adicionalDe(d).length / 90);
+        const cb = d.cobranca;
+        const cobr = reservaCobranca(cb);
+        const adic = RESERVA_ADICIONAIS + Math.ceil(adicionalDe(d).length / 90) + cobr;
         if (ultima.length && uso + adic > orc) paginas.push([]);
         return paginas;
     }
@@ -367,6 +386,25 @@
             + '<table class="danfe-itens" style="width:100%;border-collapse:collapse;table-layout:fixed"><thead><tr>' + th + '</tr></thead><tbody>' + linhas + '</tbody></table>';
     }
 
+    // Fatura / Duplicatas (so com cobr): na ultima folha, antes dos dados adicionais
+    function blocoCobranca(d) {
+        const cb = d.cobranca;
+        if (!cb || (!cb.fat && !cb.dup.length)) return '';
+        const lote = (cel) => { const out = cel.slice(); while (out.length % 4) out.push(campo('', '')); return out; };
+        const linhas = [];
+        if (cb.fat) {
+            const f = cb.fat;
+            const cel = [campo('Fatura', f.nFat)];
+            if (f.vOrig !== '') cel.push(campo('Valor original', dinheiro(f.vOrig)));
+            if (f.vDesc !== '') cel.push(campo('Desconto', dinheiro(f.vDesc)));
+            if (f.vLiq !== '') cel.push(campo('Valor líquido', dinheiro(f.vLiq)));
+            linhas.push(lote(cel).join(''));
+        }
+        const dups = cb.dup.map(u => campo('Nº ' + u.nDup + ' · ' + (dataHora(u.dVenc) || u.dVenc), dinheiro(u.vDup)));
+        for (let k = 0; k < dups.length; k += 4) linhas.push(lote(dups.slice(k, k + 4)).join(''));
+        return secao('Fatura / Duplicatas') + tabela(linhas);
+    }
+
     function blocoAdicional(d) {
         const homolog = d.tpAmb === '2';
         const txt = [adicionalDe(d), homolog ? TARJA_HOMOLOG : ''].filter(Boolean).join(' | ');
@@ -389,12 +427,12 @@
             return '<section class="danfe-folha">' + cabecalho(d, opts, n, total)
                 + (n === 1 ? blocoDestTotal(d) : '')
                 + (itens.length || n === 1 ? tabelaItens(itens) : '')
-                + (n === total ? blocoAdicional(d) : '') + '</section>';
+                + (n === total ? blocoCobranca(d) + blocoAdicional(d) : '') + '</section>';
         }).join('');
         return '<div class="danfe">' + css + folhas + '</div>';
     }
 
-    const api = { lerNfeProc, code128c, barrasSvg, paginar, danfeHtml, PADROES, TARJA_HOMOLOG, TARJA_CANCELADA, FRASE_CONSULTA, ROT_FRETE, ITENS_PRIMEIRA, ITENS_DEMAIS, RESERVA_ADICIONAIS, RESERVA_EXTRA_TOTAIS, linhasDoItem, folhasDoDanfe, numeroNf, chaveGrupos };
+    const api = { lerNfeProc, code128c, barrasSvg, paginar, danfeHtml, PADROES, TARJA_HOMOLOG, TARJA_CANCELADA, FRASE_CONSULTA, ROT_FRETE, ITENS_PRIMEIRA, ITENS_DEMAIS, RESERVA_ADICIONAIS, RESERVA_EXTRA_TOTAIS, RESERVA_COBRANCA: reservaCobranca, linhasDoItem, folhasDoDanfe, numeroNf, chaveGrupos };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     if (raiz) raiz.DanfeCore = api;
 })(typeof window !== 'undefined' ? window : null);

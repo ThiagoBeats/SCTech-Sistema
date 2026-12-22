@@ -105,6 +105,15 @@ test('extrair: ind_op_cn do XSD oficial', () => {
     assert.ok(d('5').startsWith('NF-e de Entrada, com emissão de nota posterior'));
 });
 
+test('extrair: tp_integra do XSD oficial', () => {
+    assert.deepStrictEqual(cods('tp_integra'), ['1', '2']);
+    assert.ok(tab.tp_integra.every(i => i.descricao.trim()), 'descricao vazia');
+    assert.ok(tab.tp_integra.every(i => !i.descricao.includes('\n')), 'quebra de linha');
+    const d = c => tab.tp_integra.find(i => i.codigo === c).descricao;
+    assert.ok(d('1').startsWith('Pagamento integrado com o sistema de automação da empresa'));
+    assert.ok(d('2').startsWith('Pagamento não integrado'));
+});
+
 test('extrair: correcao de erro de digitacao do XSD so atinge ind_iedest 1', () => {
     assert.deepStrictEqual(gerarXsd.CORRECOES, { ind_iedest: { '1': 'Contribuinte ICMS' } });
     assert.strictEqual(tab.ind_iedest.find(i => i.codigo === '1').descricao, 'Contribuinte ICMS');
@@ -127,10 +136,10 @@ test('extrair: XSD sem os elementos esperados falha', () => {
     assert.throws(() => gerarXsd.extrair('<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"></xs:schema>'));
 });
 
-test('gerar: escreve as 20 tabelas num diretorio temporario e todas carregam', () => {
+test('gerar: escreve as 21 tabelas num diretorio temporario e todas carregam', () => {
     const dir = tmp();
     const caminhos = gerarXsd.gerar({ dir });
-    assert.strictEqual(caminhos.length, 20);
+    assert.strictEqual(caminhos.length, 21);
     for (const c of caminhos) {
         const t = require(c);
         assert.strictEqual(t.meta.total, t.itens.length);

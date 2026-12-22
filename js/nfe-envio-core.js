@@ -131,6 +131,18 @@
         Object.keys(src).forEach(k => { const n = NIS().normalizar(src[k]); if (!NIS().vazio(n)) out[k] = n; });
         return out;
     };
+    // 4a: pagamento (varias formas, cartao, troco) normalizado; so se vier um objeto (qualquer formato)
+    const NP = () => (typeof require === 'function' ? require('./nota-pagamento-core.js') : raiz.NotaPagamentoCore);
+    const temPagamento = d => !!d && !!d.pagamento && typeof d.pagamento === 'object' && !Array.isArray(d.pagamento);
+    const guardaPagamento = (t, dados, reenvio) => {
+        if (temPagamento(dados)) t.pagamento = NP().normalizar(dados.pagamento); else if (reenvio) delete t.pagamento;
+    };
+    // 4a: cobranca (fatura e duplicatas) normalizada; so se nao vazia
+    const NCb = () => (typeof require === 'function' ? require('./nota-cobranca-core.js') : raiz.NotaCobrancaCore);
+    const guardaCobranca = (t, dados, reenvio) => {
+        const c = dados && dados.cobranca !== undefined ? NCb().normalizar(dados.cobranca) : null;
+        if (c && !NCb().vazia(c)) t.cobranca = c; else if (reenvio) delete t.cobranca;
+    };
     const guardaIs = (t, dados, reenvio) => {
         const is = isItemGuardado(dados);
         if (Object.keys(is).length) t.is_item = is; else if (reenvio) delete t.is_item;
@@ -162,6 +174,8 @@
             if (temIbsItem(dados)) t.ibs_item = ibsItemGuardado(dados);   // reforma por item: valores por chave de linha
             guardaRefPag(t, dados, false);
             guardaIs(t, dados, false);
+            guardaPagamento(t, dados, false);
+            guardaCobranca(t, dados, false);
             if (temDetExport(dados)) t.det_export = JSON.parse(JSON.stringify(dados.detExport));   // exportacao: detExport por chave de linha
             if (Array.isArray(dados.itens_ref)) t.itens_ref = dados.itens_ref.map(Number);   // devolucao: numero do item da original de cada linha (na ordem dos det)
             ped.nfe_tentativas.push(t);
@@ -180,6 +194,8 @@
             else if (dados.operacao && typeof dados.operacao === 'object') delete t.ibs_item;   // idem: sem valores da reforma, nao guarda os antigos
             guardaRefPag(t, dados, !!(dados.operacao && typeof dados.operacao === 'object'));   // idem para o indRefPerda e o pagamento antecipado do item
             guardaIs(t, dados, !!(dados.operacao && typeof dados.operacao === 'object'));   // idem para o Imposto Seletivo do item
+            guardaPagamento(t, dados, !!(dados.operacao && typeof dados.operacao === 'object'));   // idem para o pagamento
+            guardaCobranca(t, dados, !!(dados.operacao && typeof dados.operacao === 'object'));   // idem para a cobranca
             if (Array.isArray(dados.itens_ref)) t.itens_ref = dados.itens_ref.map(Number);
         }
         t.status = 'enviando'; t.atualizada_em = iso(agora); t.envios = (t.envios || 0) + 1; t.mensagem = ''; t.erros_xsd = [];

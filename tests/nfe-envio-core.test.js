@@ -615,3 +615,81 @@ test('iniciar: tentativa antiga sem is_item segue normal', () => {
     assert.strictEqual(t.status, 'enviando');
     assert.ok(!('is_item' in t));
 });
+
+// ---------- NF-e 4a: pagamento (varias formas, cartao, troco) ----------
+const NP = require('../js/nota-pagamento-core.js');
+
+test('iniciar: guarda pagamento normalizado (formato antigo e novo)', () => {
+    const a = E.iniciar({}, dados(50, { pagamento: { tPag: '01', indPag: '0', xPag: 'Permuta' } }));
+    assert.deepStrictEqual(a.pagamento, NP.normalizar({ tPag: '01', indPag: '0' }));
+    assert.strictEqual(a.pagamento.linhas.length, 1);
+    const n = E.iniciar({}, dados(51, { pagamento: { vTroco: ' 1,00 ', linhas: [{ tPag: ' 03 ', vPag: ' 10,00 ', CNPJPag: '11.222.333/0001-81', UFPag: 'sp', card: { tpIntegra: '2', tBand: '06' } }, 'lixo', { tPag: '01' }] } }));
+    assert.strictEqual(n.pagamento.linhas.length, 2);
+    assert.strictEqual(n.pagamento.vTroco, '1,00');
+    assert.strictEqual(n.pagamento.linhas[0].tPag, '03');
+    assert.strictEqual(n.pagamento.linhas[0].CNPJPag, '11222333000181');
+    assert.strictEqual(n.pagamento.linhas[0].UFPag, 'SP');
+    assert.strictEqual(n.pagamento.linhas[0].card.tBand, '06');
+});
+
+test('iniciar: sem pagamento a tentativa fica igual', () => {
+    assert.ok(!('pagamento' in E.iniciar({}, dados(52, {}))));
+    assert.ok(!('pagamento' in E.iniciar({}, dados(53, { pagamento: 'x' }))));
+    assert.ok(!('pagamento' in E.iniciar({}, dados(54, { pagamento: [] }))));
+});
+
+test('iniciar: reenvio completo sem pagamento apaga o antigo; sem operacao mantem; com novo troca', () => {
+    const ped = {};
+    const op = { finNFe: '1', tpNF: '1' };
+    const t = E.iniciar(ped, dados(55, { operacao: op, pagamento: { tPag: '17' } }));
+    assert.strictEqual(t.pagamento.linhas[0].tPag, '17');
+    t.status = 'rejeitada';
+    E.iniciar(ped, dados(55, {}));   // sem operacao: mantem
+    assert.strictEqual(t.pagamento.linhas[0].tPag, '17');
+    t.status = 'rejeitada';
+    E.iniciar(ped, dados(55, { operacao: op, pagamento: { linhas: [{ tPag: '01', vPag: '5,00' }] } }));
+    assert.strictEqual(t.pagamento.linhas[0].tPag, '01');
+    t.status = 'rejeitada';
+    E.iniciar(ped, dados(55, { operacao: op }));
+    assert.ok(!('pagamento' in t));
+});
+
+test('iniciar: tentativa antiga sem pagamento segue normal', () => {
+    const ped = { nfe_tentativas: [{ id: String(56).padStart(44, '0'), numero: 56, serie: '1', cnf: '12345678', ambiente: 'homologacao', status: 'rejeitada', envios: 1, erros_xsd: [], historico: [] }] };
+    const t = E.iniciar(ped, dados(56, {}));
+    assert.strictEqual(t.status, 'enviando');
+    assert.ok(!('pagamento' in t));
+});
+
+// ---------- NF-e 4a: cobranca ----------
+const NCb = require('../js/nota-cobranca-core.js');
+const COB = { fat: { nFat: ' 9 ', vOrig: '100,00', vLiq: '100,00' }, dup: [{ nDup: '001', dVenc: '2027-01-20', vDup: '100,00' }, { nDup: '', dVenc: '', vDup: '' }] };
+
+test('iniciar: guarda cobranca normalizada', () => {
+    const t = E.iniciar({}, dados(60, { cobranca: COB }));
+    assert.deepStrictEqual(t.cobranca, NCb.normalizar(COB));
+    assert.strictEqual(t.cobranca.fat.nFat, '9');
+    assert.strictEqual(t.cobranca.dup.length, 1);
+});
+
+test('iniciar: sem cobranca a tentativa fica igual', () => {
+    [{}, { cobranca: 'x' }, { cobranca: [] }, { cobranca: {} }, { cobranca: { fat: {}, dup: [{ nDup: '' }] } }].forEach((x, i) => {
+        assert.ok(!('cobranca' in E.iniciar({}, dados(61 + i, x))), JSON.stringify(x));
+    });
+});
+
+test('iniciar: reenvio completo sem cobranca apaga a antiga', () => {
+    const ped = {};
+    const op = { finNFe: '1', tpNF: '1' };
+    const t = E.iniciar(ped, dados(70, { operacao: op, cobranca: COB }));
+    assert.strictEqual(t.cobranca.fat.nFat, '9');
+    t.status = 'rejeitada';
+    E.iniciar(ped, dados(70, {}));   // sem operacao: mantem
+    assert.strictEqual(t.cobranca.fat.nFat, '9');
+    t.status = 'rejeitada';
+    E.iniciar(ped, dados(70, { operacao: op, cobranca: { fat: { nFat: '5', vOrig: '1', vLiq: '1' } } }));
+    assert.strictEqual(t.cobranca.fat.nFat, '5');
+    t.status = 'rejeitada';
+    E.iniciar(ped, dados(70, { operacao: op }));
+    assert.ok(!('cobranca' in t));
+});

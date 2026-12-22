@@ -322,7 +322,7 @@ async function devolucao(page, sefaz) {
     await expect(page.locator('#np-linhas')).toBeVisible();
     await page.locator('#np-op-natop').fill('Devolução de venda');
     await page.locator('#np-op-indpres').selectOption('0');
-    await page.locator('#np-tpag').selectOption('17');
+    await page.locator('#np-tpag').selectOption('90');   // devolucao: forma 90 (rejeicao 871)
     await page.locator('#np-dev-qtd-0').fill('1');
     await page.locator('#np-cfop-0').fill('1202');
 }

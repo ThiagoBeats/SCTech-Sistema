@@ -7,6 +7,7 @@ const path = require('node:path');
 const gerarCest = require('../tools/tabelas-fiscais/gerar-cest');
 const gerarCfop = require('../tools/tabelas-fiscais/gerar-cfop');
 const gerarTpag = require('../tools/tabelas-fiscais/gerar-tpag');
+const gerarTband = require('../tools/tabelas-fiscais/gerar-tband');
 const comum = require('../tools/tabelas-fiscais/comum');
 
 const FX = path.join(__dirname, 'fixtures', 'tabelas-fiscais');
@@ -108,4 +109,34 @@ test('tabelas geradas de CEST, CFOP e tPag: formato e itens esperados', () => {
     assert.ok(cfop.itens.find(i => i.codigo === '5102') && cfop.itens.find(i => i.codigo === '6102'));
     assert.ok(cfop.itens.length >= 500 && cest.itens.length >= 900 && tpag.itens.length >= 15);
     assert.ok(tpag.itens.every(i => /^\d{2}$/.test(i.codigo)));
+});
+
+test('tBand montar: itens com vigencia; sem coluna Operadora lanca erro', () => {
+    const itens = gerarTband.montar([['Tabela de bandeiras'], ['tBand', 'Operadora', 'dIniVig ', 'dFimVig'], ['01', 'Visa', '43831'], []]);
+    assert.deepStrictEqual(itens, [{ codigo: '01', descricao: 'Visa', inicio: '2020-01-01' }]);
+    assert.throws(() => gerarTband.montar([['tBand', 'Nome', 'dIniVig', 'dFimVig']]), /Operadora/);
+    assert.throws(() => gerarTband.montar([['x']]), /tBand/);
+});
+
+test('tabela gerada de tBand: 28 bandeiras da planilha oficial', () => {
+    const t = require('../js/tabelas-fiscais/tband.js');
+    assert.strictEqual(t.meta.nome, 'tband');
+    assert.strictEqual(t.meta.total, 28);
+    const d = c => t.itens.find(i => i.codigo === c).descricao;
+    assert.strictEqual(d('06'), 'Elo');
+    assert.strictEqual(d('18'), 'JcB');
+    assert.strictEqual(d('27'), 'Ticket');
+    assert.strictEqual(d('99'), 'Outros');
+    assert.ok(t.itens.every(i => i.inicio === '2020-01-01' && i.fim === undefined));
+    const esperados = []; for (let n = 1; n <= 27; n++) esperados.push(String(n).padStart(2, '0')); esperados.push('99');
+    assert.deepStrictEqual(t.itens.map(i => i.codigo), esperados);
+    assert.ok(t.itens.every(i => !i.descricao.includes('<')));
+});
+
+test('tBand gerar: a tabela gravada esta em dia', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tband-'));
+    const arq = gerarTband.gerar({ dir });
+    const sem = s => s.replace(/"gerado_em":"[^"]*"/, '');
+    const versionado = fs.readFileSync(path.join(__dirname, '..', 'js', 'tabelas-fiscais', 'tband.js'), 'utf8');
+    assert.strictEqual(sem(fs.readFileSync(arq, 'utf8')), sem(versionado));
 });
