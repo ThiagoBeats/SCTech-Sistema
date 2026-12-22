@@ -5,6 +5,7 @@ const V = require('../js/nfe-validacao-core.js');
 
 const CH = '35261211222333000181550010000001231123456780';
 const OUTRA = '35261211222333000181550010000009991123456781';
+const M254 = 'Nota complementar (finalidade 2): informe a NF-e referenciada (rejeição 254).';
 const M255 = 'Nota complementar (finalidade 2): informe exatamente uma NF-e referenciada (rejeição 255).';
 const M321 = 'Devolução (finalidade 4): informe a NF-e referenciada; sem ela só são aceitos os CFOP 1.201, 1.202, 1.410, 1.411, 5.921 e 6.921 (rejeição 321).';
 const M864 = 'Presencial fora do estabelecimento (indicador de presença 5): informe a NF-e ou a NF referenciada (rejeição 864).';
@@ -14,13 +15,14 @@ const nfe = c => ({ tipo: 'refNFe', chave: c || OUTRA });
 const sig = c => ({ tipo: 'refNFeSig', chave: c || OUTRA });
 const v = e => V.validarCruzadas(Object.assign({ finNFe: '1', indPres: '1', refs: [], cfops: ['5102'] }, e));
 
-test('255: complementar exige exatamente uma NF-e referenciada', () => {
-    assert.deepStrictEqual(v({ finNFe: '2' }), [M255]);
+test('254/255: complementar sem referência e com mais de uma', () => {
+    assert.deepStrictEqual(v({ finNFe: '2' }), [M254]);
     assert.deepStrictEqual(v({ finNFe: '2', refs: [nfe(), nfe(CH)] }), [M255]);
-    assert.deepStrictEqual(v({ finNFe: '2', refs: [nfe(), sig()] }), [M255]);
+    assert.deepStrictEqual(v({ finNFe: '2', refs: [nfe(), { tipo: 'refNF' }] }), [M255]);
+    assert.deepStrictEqual(v({ finNFe: '2', refs: [{ tipo: 'refNF' }] }), []);
+    assert.deepStrictEqual(v({ finNFe: '2', refs: [nfe(), sig()] }), []);
     assert.deepStrictEqual(v({ finNFe: '2', refs: [nfe()] }), []);
     assert.deepStrictEqual(v({ finNFe: '2', refs: [sig()] }), []);
-    assert.deepStrictEqual(v({ finNFe: '2', refs: [nfe(), { tipo: 'refNF' }] }), []);
     assert.deepStrictEqual(v({ finNFe: '1', refs: [nfe(), nfe(CH)] }), []);
 });
 
@@ -49,7 +51,7 @@ test('794: modelo 55 não aceita presença 4', () => {
 
 test('316: referência com a chave da própria nota', () => {
     assert.deepStrictEqual(v({ chave: CH, refs: [nfe(CH)] }), [M316]);
-    assert.deepStrictEqual(v({ chave: CH, refs: [sig(CH)] }), [M316]);
+    assert.deepStrictEqual(v({ chave: CH, refs: [sig(CH)] }), []);
     assert.deepStrictEqual(v({ chave: CH, refs: [{ tipo: 'refCTe', chave: CH }] }), []);
     assert.deepStrictEqual(v({ refs: [nfe(CH)] }), []);
     assert.deepStrictEqual(v({ chave: '', refs: [nfe('')] }), []);

@@ -8,6 +8,7 @@
     const CFOP_DEV_SEM_REF = ['1201', '1202', '1410', '1411', '5921', '6921'];
     const semPonto = v => t(v).replace(/[.\s]/g, '');
 
+    const M254 = 'Nota complementar (finalidade 2): informe a NF-e referenciada (rejeição 254).';
     const M255 = 'Nota complementar (finalidade 2): informe exatamente uma NF-e referenciada (rejeição 255).';
     const M321 = 'Devolução (finalidade 4): informe a NF-e referenciada; sem ela só são aceitos os CFOP 1.201, 1.202, 1.410, 1.411, 5.921 e 6.921 (rejeição 321).';
     const M864 = 'Presencial fora do estabelecimento (indicador de presença 5): informe a NF-e ou a NF referenciada (rejeição 864).';
@@ -21,17 +22,24 @@
         const refs = (Array.isArray(e.refs) ? e.refs : []).filter(r => r && typeof r === 'object');
         const cfops = (Array.isArray(e.cfops) ? e.cfops : []).map(semPonto);
         const tipo = r => t(r.tipo);
-        const nfes = refs.filter(r => tipo(r) === 'refNFe' || tipo(r) === 'refNFeSig');
+        const nfes = refs.filter(r => tipo(r) === 'refNFe');
+        // NF referenciada para 254/255 (Anexo I): NF-e (refNFe) e NF modelo 1/1A (refNF)
+        const nfRef = refs.filter(r => tipo(r) === 'refNFe' || tipo(r) === 'refNF');
+        const temSig = refs.some(r => tipo(r) === 'refNFeSig');
         const erros = [];
-        // 255: complementar com exatamente uma NF-e (zero tambem bloqueia: o sistema fala sozinho nas finalidades 2 e 4)
-        if (fin === '2' && nfes.length !== 1) erros.push(M255);
-        // 321: devolucao sem documento referenciado so com CFOP da lista; leitura permissiva: algum item na lista dispensa
+        // 254/255 (Anexo I): complementar sem NF referenciada = 254; com mais de uma = 255.
+        // NAO CONFIRMADO: refNFeSig nao consta no Anexo I; so dispensa a 254 e nao entra na contagem da 255 (nunca bloqueia por ele).
+        if (fin === '2' && !nfRef.length && !temSig) erros.push(M254);
+        if (fin === '2' && nfRef.length > 1) erros.push(M255);
+        // 321: devolucao sem documento referenciado so com CFOP da lista; leitura permissiva: algum item na lista dispensa.
+        // NAO CONFIRMADO: refCTe nao consta na lista oficial de documentos da 321, mas dispensa a regra (nunca bloqueia indevidamente).
         if (fin === '4' && !refs.length && !cfops.some(c => CFOP_DEV_SEM_REF.includes(c))) erros.push(M321);
-        // 864: presencial fora do estabelecimento exige NF-e ou NF referenciada (refNFP, refECF e refCTe nao valem)
-        if (pres === '5' && !refs.some(r => ['refNFe', 'refNFeSig', 'refNF'].includes(tipo(r)))) erros.push(M864);
+        // 864: presencial fora do estabelecimento exige NF-e ou NF referenciada (refNFP, refECF e refCTe nao valem).
+        // NAO CONFIRMADO: refNFeSig nao consta no Anexo I; so dispensa a regra.
+        if (pres === '5' && !nfRef.length && !temSig) erros.push(M864);
         // 794: modelo 55 nao aceita indPres 4
         if (pres === '4') erros.push(M794);
-        // 316: chave referenciada igual a da propria nota
+        // 316: so refNFe (Anexo I); refNFeSig nao conta
         if (chave && nfes.some(r => t(r.chave) === chave)) erros.push(M316);
         return erros;
     }

@@ -14,7 +14,7 @@ Fontes: XSD `servidor/schemas/nfe/leiauteNFe_v4.00.xsd` (PL_010i v1.02, vale em 
 | `vItem` (XSD:5468) e `vNFTot` (XSD:5851) | nunca emitidos; deixados para a parte 5 desde a 3c1 porque a fórmula está na NT, não no XSD |
 | Totais 564, 537, 601, 610 | valem só "por construção" (o total e o `vNF` saem da mesma função que os itens); nada os confere de fato |
 | `conferirTotais` (`nfe-xml-core.js:96-143`) | já confere 531-534, 538, 602/603, 795, 798-800, 859-863, 1073-1177 contra o XML lido |
-| Regras cruzadas 255, 321, 864, 794, 316 | 255 e 321 só exigem "pelo menos uma" referência (`nota-operacao-core.js:177`), sem o limite de uma e sem a exceção de CFOP; 864, 794 e a chave própria não existem |
+| Regras cruzadas 254, 255, 321, 864, 794, 316 | 254/255 e 321 só exigem "pelo menos uma" referência (`nota-operacao-core.js:177`), sem o limite de uma e sem a exceção de CFOP; 864, 794 e a chave própria não existem |
 
 ## Objetivos
 
@@ -89,7 +89,9 @@ Totais (conferidos contra o XML lido; em caso de falha a mensagem acrescenta: "E
 - `Total da nota: vNFTot (R$ x) difere da soma dos vItem (R$ y) (rejeição 1094).`
 
 Cruzadas (bloqueiam):
-- 255: `Nota complementar (finalidade 2): informe exatamente uma NF-e referenciada (rejeição 255).`
+- 254 (complementar sem NF referenciada): `Nota complementar (finalidade 2): informe a NF-e referenciada (rejeição 254).`
+- 255 (complementar com mais de uma): `Nota complementar (finalidade 2): informe exatamente uma NF-e referenciada (rejeição 255).` Conta `refNFe` e `refNF` (Anexo I: NF-e e NF modelo 1/1A); uma só `refNF` é válida; `refNFe` + `refNF` bloqueia. `refNFeSig` só dispensa a 254 e não entra na contagem da 255 (não consta no Anexo I; NÃO CONFIRMADO, nunca bloqueia).
+- 864: conta `refNFe` e `refNF`; `refNFeSig` só dispensa a regra (NÃO CONFIRMADO). 316: só `refNFe`. 321: `refCTe` dispensa a regra, embora fora da lista oficial (NÃO CONFIRMADO).
 - 321: `Devolução (finalidade 4): informe a NF-e referenciada; sem ela só são aceitos os CFOP 1.201, 1.202, 1.410, 1.411, 5.921 e 6.921 (rejeição 321).`
 - 864: `Presencial fora do estabelecimento (indicador de presença 5): informe a NF-e ou a NF referenciada (rejeição 864).`
 - 794: `Nota modelo 55 não aceita o indicador de presença 4 (NFC-e com entrega em domicílio) (rejeição 794).`
@@ -129,7 +131,7 @@ Cruzadas (bloqueiam):
 5. Nota com frete, desconto, IPI e ST ao mesmo tempo: `vItem` por item e soma = `vNFTot` = `vNF`.
 6. Arredondamento com muitos itens (ex.: 50 itens com centavos de resto): soma exata dos `vItem`, nunca arredondar a soma.
 7. Nota sem `gIBSCBS`: XML idêntico (sha fixado).
-8. 321 com CFOP da lista e sem referência; 255 com duas referências; 316 com a chave própria.
+8. 321 com CFOP da lista e sem referência; 254 sem referência e 255 com duas referências; 316 com a chave própria.
 
 ## Decisões do desenvolvedor (para o dono e o contador conferirem)
 
@@ -142,7 +144,7 @@ Cruzadas (bloqueiam):
    avisar o suporte.
 3. **Conferência explícita de 564, 537, 601, 610**, na mesma linguagem e citando o código. Motivo: hoje só valem por construção e uma mudança futura
    quebraria em silêncio. Custo se errado: nenhum efeito em notas corretas.
-4. **Cruzadas com fonte oficial enforçadas: 255, 864, 794, 316 e a exceção de CFOP da 321.** Motivo: texto e condição no Anexo I. Custo se errado: bloqueia
+4. **Cruzadas com fonte oficial enforçadas: 254, 255, 864, 794, 316 e a exceção de CFOP da 321.** Motivo: texto e condição no Anexo I. Custo se errado: bloqueia
    nota que a SEFAZ aceitaria (a 321 usa a leitura permissiva por isso).
 5. **CFOP × finalidade, CEST × NCM, cBenef por UF, cClassTrib × regime, limites por UF (417/418/628/935) e 805 não são enforçados.** Motivo: sem fonte
    oficial ou dependem de tabela da UF. Custo se errado: a rejeição só aparece na SEFAZ, não antes.
