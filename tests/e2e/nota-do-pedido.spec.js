@@ -187,3 +187,29 @@ test('texto do cliente e do ambiente com HTML aparece como texto', async ({ page
     await expect(page.locator('#nota-pedido b')).toHaveCount(0);
     await expect(page.locator('#np-linhas i')).toHaveCount(0);
 });
+
+test('a seção Transporte e despesas aparece com os campos', async ({ page }) => {
+    await abrir(page, EMPRESA());
+    await conferencia(page, 26602);
+    await expect(page.locator('#nota-pedido h4.nf-sub', { hasText: 'Transporte e despesas' })).toHaveCount(1);
+    for (const id of ['np-modfrete', 'np-vfrete', 'np-vseg', 'np-voutro', 'np-ver-itens']) await expect(page.locator('#' + id)).toHaveCount(1);
+    for (const t of ['Transportadora (opcional)', 'Retenção de ICMS do transporte (opcional)', 'Veículo (opcional)', 'Volumes (opcional)'])
+        await expect(page.locator('#nota-pedido details > summary', { hasText: t })).toHaveCount(1);
+    await expect(page.locator('#nota-pedido h4.nf-sub', { hasText: 'Forma de pagamento' })).toHaveText('Forma de pagamento');
+    await expect(page.locator('#np-tr-doc')).not.toHaveAttribute('inputmode', 'numeric');
+});
+
+test('frete do cabeçalho é rateado, editar um item vira a soma no cabeçalho e o totais mostra o frete', async ({ page }) => {
+    await abrir(page, EMPRESA());
+    await conferencia(page, 26602);
+    await page.locator('#np-vfrete').fill('100,50');
+    await expect(page.locator('#np-totais')).toContainText('Frete R$ 100,50');
+    await expect(page.locator('#np-soma-itens')).toContainText('Frete R$ 100,50');
+    await page.locator('#np-ver-itens').click();
+    await expect(page.locator('#np-di-frete-0')).toHaveValue('100,50');
+    await page.locator('#np-di-frete-0').fill('80');
+    await expect(page.locator('#np-vfrete')).toHaveValue('80,00');
+    await page.locator('#np-vfrete').fill('-5');
+    await expect(page.locator('#np-erros')).toContainText('Frete, seguro ou outras despesas: o valor deve ser em reais');
+    await expect(page.locator('#np-enviar-nfe')).toBeDisabled();
+});

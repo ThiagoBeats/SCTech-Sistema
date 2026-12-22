@@ -58,3 +58,22 @@ test('o guarda enxerga o problema: pagina que usa CnpjCore sem a tag e reprovada
     assert.ok(usaCnpjCore('fiscal-core.js'));
     assert.strictEqual(scripts.indexOf('cnpj-core.js'), -1);
 });
+
+test('toda pagina que carrega nfe-xml-core.js carrega nota-transporte-core.js antes, e cnpj-core.js antes dele', () => {
+    const paginas = fs.readdirSync(RAIZ).filter(f => /\.html$/.test(f));
+    const falhas = [];
+    let vistas = 0;
+    for (const pg of paginas) {
+        const scripts = scriptsDaPagina(fs.readFileSync(path.join(RAIZ, pg), 'utf8'));
+        const iXml = scripts.indexOf('nfe-xml-core.js');
+        if (iXml < 0) continue;
+        vistas++;
+        const iTr = scripts.indexOf('nota-transporte-core.js');
+        const iCnpj = scripts.indexOf('cnpj-core.js');
+        if (iTr < 0) falhas.push(pg + ': carrega nfe-xml-core.js sem js/nota-transporte-core.js');
+        else if (iTr > iXml) falhas.push(pg + ': nota-transporte-core.js vem depois de nfe-xml-core.js');
+        if (iTr >= 0 && (iCnpj < 0 || iCnpj > iTr)) falhas.push(pg + ': cnpj-core.js deve vir antes de nota-transporte-core.js');
+    }
+    assert.ok(vistas >= 5, 'achou as paginas da NF-e?');
+    assert.deepStrictEqual(falhas, [], falhas.join('\n'));
+});
