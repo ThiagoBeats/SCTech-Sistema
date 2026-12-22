@@ -812,6 +812,7 @@
         let temEstorno = false, temTribSN = false;
         (Array.isArray(linhas) ? linhas : []).forEach(l => {
             T.vIPIDevol += n(l.vIPIDevol);
+            T.vII += n(l.vII);
             T.vProd += n(l.valor); T.vDesc += n(l.desconto); T.vFrete += n(l.frete); T.vSeg += n(l.seguro); T.vOutro += n(l.outros);
             const c = l.calculo || {};
             SOMAS.forEach(k => { S[k] += n(c.somas && c.somas[k]); });
@@ -835,5 +836,26 @@
         return out;
     }
 
-    return { valorOperacao, calcularIcms, calcularIpi, calcularPisCofins, calcularDifal, calcularIbsCbs, operacao, exigeDifal, escolherBloco, MSG_SEM_BLOCO_EXTERIOR, qTrib, calcularItem, totais };
+    // ---------- vItem por item e vigencia (parte 5) ----------
+    // NT 2026.008 v1.02, formula de 2025/2026 (a conta do vNF por item): sem vIBS, vCBS, vIS nem monofasicos de IBS/CBS.
+    // Pendencia datada: a formula de 2027 e contraditoria na NT (possivel dupla contagem); decidir com o contador ate 29/03/2027 (homologacao) / 26/04/2027 (producao).
+    const VITEM_ATE = '2027-01-01';
+    function vigenciaVItem(dhEmi) {
+        if (typeof dhEmi !== 'string' || !/^\d{4}-\d{2}-\d{2}/.test(dhEmi)) return false;
+        return dhEmi.slice(0, 10) < VITEM_ATE;
+    }
+    function vItem(l) {
+        l = l || {};
+        const n = x => (finito(Number(x)) ? Number(x) : 0);
+        const c = l.calculo || {};
+        const so = c.somas || {};
+        const iv = c.icms && c.icms.valores ? c.icms.valores : {};
+        let deson = n(so.vICMSDesonDeduz);
+        if (so.vICMSDesonDeduz === undefined && c.icms && c.icms.extras && c.icms.extras.deduzDeson) deson = n(iv.vICMSDeson);
+        return n(l.valor) - n(l.desconto) - deson + n(so.vST) + n(iv.vICMSMonoReten) + n(so.vFCPST)
+            + n(l.frete) + n(l.seguro) + n(l.outros) + n(l.vII) + n(so.vIPI) + n(l.vIPIDevol)
+            + n(so.vPISSTsoma) + n(so.vCOFINSSTsoma);
+    }
+
+    return { valorOperacao, calcularIcms, calcularIpi, calcularPisCofins, calcularDifal, calcularIbsCbs, operacao, exigeDifal, escolherBloco, MSG_SEM_BLOCO_EXTERIOR, qTrib, calcularItem, totais, vItem, vigenciaVItem };
 });
