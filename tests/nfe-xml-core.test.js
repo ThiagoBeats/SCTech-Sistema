@@ -2518,3 +2518,43 @@ test('transp: o XML da nota é o do núcleo (paraXml) com o mesmo normalizar', (
     const tag = (n, ...f) => '<' + n + '>' + f.join('') + '</' + n + '>';
     assert.ok(r.xml.includes(NT4.paraXml(FRETE_COMPLETO, (n, v) => el(n, v.replace(/&/g, '&amp;')), tag)));
 });
+
+// ---------- NF-e 5: nota sem gIBSCBS, XML identico (sha256 fixado com o codigo de ANTES da parte 5) ----------
+const sha5 = x => crypto.createHash('sha256').update(x).digest('hex');
+const SEM_VITEM = xml => !/<vItem>|<vNFTot>/.test(xml);
+const semGIbs5 = dhEmi => gerar(empresa('normal', normal3c1({ ibscbs_cst: '410', cclasstrib: '410003' })), { dhEmi }).r;   // o dhEmi sai 2 minutos antes do Date
+
+test('regressão 5: nota sem gIBSCBS, XML idêntico (2026-12-31)', () => {
+    const r = semGIbs5(new Date('2027-01-01T03:01:00Z'));
+    assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
+    assert.ok(r.xml.includes('<dhEmi>2026-12-31T23:59:00-03:00</dhEmi>') && !/<gIBSCBS>/.test(r.xml));
+    assert.strictEqual(sha5(r.xml), '72ca6189293fe86a928030727082ccd22e199fda481badb8d7db44d3a0662376');
+    assert.ok(SEM_VITEM(r.xml));
+});
+
+test('regressão 5: nota sem gIBSCBS, XML idêntico (2027-01-01)', () => {
+    const r = semGIbs5(new Date('2027-01-01T03:02:00Z'));
+    assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
+    assert.ok(r.xml.includes('<dhEmi>2027-01-01T00:00:00-03:00</dhEmi>') && !/<gIBSCBS>/.test(r.xml));
+    assert.strictEqual(sha5(r.xml), '80242f1dc2784710b296b753fe4e5b485b0465d54d9223615385897f129e5067');
+    assert.ok(SEM_VITEM(r.xml));
+});
+
+test('regressão 5: nota sem gIBSCBS, XML idêntico (frete, desconto, IPI e ST)', () => {
+    const emp = empresa('normal', normal3c1({ ibscbs_cst: '410', cclasstrib: '410003' }));
+    const montagem = N.montar({ pedido: PED3, empresa: emp, destinatario: DEST, despesas: { vFrete: 100001, vSeg: 33333, vOutro: 1 } });
+    const l = montagem.linhas[0];
+    const op = NCc.operacao({ ufEmit: 'SP', ufDest: 'SP', ie: DEST.ie });
+    const prodST = Object.assign({}, l.produto, { icms: { cod: '10', mod_bc: '3', p_icms: '18', mod_bc_st: '4', p_mva_st: '40', p_icms_st: '18', p_fcp_st: '2' },
+        ipi: { usa: true, cst: '50', enq: '999', tipo: 'aliq', aliq: '10' } });
+    const calc = NCc.calcularItem({ linha: l, produto: prodST, regime: 'normal', op, ufDest: 'SP', aliqIbs: TRIB });
+    assert.deepStrictEqual(calc.erros, []);
+    montagem.linhas[0] = Object.assign({}, l, { calculo: calc });
+    const r = X.montar({ montagem, destinatario: DEST, pedidoId: 7, empresa: emp, numero: 12, serie: 1, cnf: '40123456', dhEmi: DH, ambiente: 'homologacao',
+        pagamento: { tPag: '01' }, frete: { modFrete: '9' }, versao: '1.0.0' });
+    assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
+    assert.ok(r.xml.includes('<dhEmi>2026-12-17T09:58:00-03:00</dhEmi>') && !/<gIBSCBS>/.test(r.xml));
+    assert.ok(/<vFrete>/.test(r.xml) && /<vDesc>/.test(r.xml) && /<vIPI>/.test(r.xml) && /<vICMSST>/.test(r.xml));
+    assert.strictEqual(sha5(r.xml), '9c6d95e63ac9d406efea2d5dd571316fc2562788cb6fd4d382dbf2fb07d01864');
+    assert.ok(SEM_VITEM(r.xml));
+});
