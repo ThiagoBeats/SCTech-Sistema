@@ -19,7 +19,7 @@ const GRUPOS = [
 ];
 
 // Subarvores do IBS/CBS que a NF-e deste projeto ainda nao emite (ficam para as proximas partes). So podem ser opcionais no XSD.
-const EXCLUIR_RTC = ['gIBSCBSMono', 'gTribSN', 'gTribCompraGov', 'gMono'];
+const EXCLUIR_RTC = ['gIBSCBSMono', 'gTribCompraGov', 'gMono'];
 // Arvores: { nome: [tipo complexo | elemento] }
 const ARVORES = { IBSCBS: { tipo: 'TTribNFe' }, IBSCBSTot: { elemento: 'IBSCBSTot' } };
 

@@ -16,7 +16,8 @@
         tp_nf: 'Tipo do documento (entrada/saída)', id_dest: 'Local de destino da operação', ind_final: 'Consumidor final',
         ind_iedest: 'Indicador da IE do destinatário', ind_intermed: 'Intermediador da transação',
         tp_nf_credito: 'Tipo da nota de crédito', tp_nf_debito: 'Tipo da nota de débito',
-        ind_ref_perda: 'Tributo a estornar do item referenciado'
+        ind_ref_perda: 'Tributo a estornar do item referenciado',
+        ind_op_cn: 'Tipo de operação da contranota de produtor rural'
     };
     const NAO_NUMERICAS = { uf: true };
     const DIAS_ANTIGA = 90;
