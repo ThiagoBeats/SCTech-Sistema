@@ -517,6 +517,8 @@ test('DANFE: nota sem enderDest', () => {
     assert.ok(h.length > 0);
 });
 
+const NORMAL_IBS = { icms_cod: '00', icms_aliq: '18', ibscbs_cst: '000', cclasstrib: '000001', pis_cst: '01', pis_aliq: '0,65', cofins_cst: '01', cofins_aliq: '3' };
+
 test('DANFE: sem IBSCBSTot nem ISTot o HTML é igual ao de antes', () => {
     const c = require('crypto');
     const hash = x => c.createHash('sha256').update(D.danfeHtml(x)).digest('hex');
@@ -529,7 +531,6 @@ test('DANFE: sem IBSCBSTot nem ISTot o HTML é igual ao de antes', () => {
 });
 
 // ---------- DANFE com IBS, CBS e IS (3c4) ----------
-const NORMAL_IBS = { icms_cod: '00', icms_aliq: '18', ibscbs_cst: '000', cclasstrib: '000001', pis_cst: '01', pis_aliq: '0,65', cofins_cst: '01', cofins_aliq: '3' };
 const IBS_TXT = v => '<IBSCBSTot><vBCIBSCBS>100.00</vBCIBSCBS><gIBS><gIBSUF><vDif>0.00</vDif><vDevTrib>0.00</vDevTrib><vIBSUF>' + v.uf + '</vIBSUF></gIBSUF><gIBSMun><vDif>0.00</vDif><vDevTrib>0.00</vDevTrib><vIBSMun>0.00</vIBSMun></gIBSMun><vIBS>' + v.ibs + '</vIBS><vCredPres>0.00</vCredPres><vCredPresCondSus>0.00</vCredPresCondSus></gIBS><gCBS><vDif>0.00</vDif><vDevTrib>0.00</vDevTrib><vCBS>' + v.cbs + '</vCBS><vCredPres>0.00</vCredPres><vCredPresCondSus>0.00</vCredPresCondSus></gCBS></IBSCBSTot>';
 // reescreve o fim do <total>: so o que se pede (ISTot antes do IBSCBSTot, como no XSD)
 function comReforma(xml, { ibs, is }) {
@@ -565,7 +566,8 @@ test('DANFE: Valor do IBS, da CBS e do IS no bloco de totais', () => {
     assert.ok(!tem(h, 'Valor do IBS') && !tem(h, 'Valor da CBS') && tem(h, 'Valor do IS') && h.includes('>7,50<'));
     h = D.danfeHtml(comReforma(xml, { ibs: { uf: '0.00', ibs: '0.00', cbs: '0.00' }, is: '0.00' }));
     ROT_REF.forEach(r => assert.ok(tem(h, r), r));
-    assert.strictEqual(h.split('>0,00<').length - 1 >= 3, true);
+    const zeros = x => x.split('>0,00<').length - 1;
+    assert.strictEqual(zeros(h) - zeros(D.danfeHtml(comReforma(xml, {}))), 3, 'IBS, CBS e IS zerados, uma celula cada');
     h = D.danfeHtml(comReforma(xml, {}));
     ROT_REF.forEach(r => assert.ok(!tem(h, r), r));
     // a linha nova tem 5 celulas e vem depois da linha de extras
@@ -587,7 +589,8 @@ test('DANFE: IBS, CBS e IS de uma nota montada pelos núcleos (IS e IBS/CBS reai
     assert.ok(d.reforma.is && d.reforma.ibscbs, JSON.stringify(d.reforma));
     const h = D.danfeHtml(xml);
     ROT_REF.forEach(rt => assert.ok(h.includes('>' + rt + '<'), rt));
-    assert.ok(h.includes('>' + (Number(d.reforma.is.vIS) ? D.lerNfeProc(xml).reforma.is.vIS.replace('.', ',') : '0,00') + '<'));
+    assert.strictEqual(d.reforma.is.vIS, '15.00', 'dois itens com IS de 7,50');
+    [d.reforma.is.vIS, d.reforma.ibscbs.vIBS, d.reforma.ibscbs.vCBS].forEach(v => assert.ok(h.includes('>' + v.replace('.', ',') + '<'), v));
 });
 
 test('DANFE: a 1ª folha reserva a linha nova', () => {
@@ -602,5 +605,7 @@ test('DANFE: a 1ª folha reserva a linha nova', () => {
     assert.strictEqual(com[0].length, n - D.RESERVA_EXTRA_TOTAIS);
     assert.deepStrictEqual([].concat(...com).map(i => i.cProd), [].concat(...sem).map(i => i.cProd), 'nenhum item perdido');
     const quarenta = D.folhasDoDanfe(D.lerNfeProc(doc(40, { is: '7.50' })));
-    quarenta.forEach(f => assert.ok(f.reduce((s, i) => s + D.linhasDoItem(i), 0) <= D.ITENS_PRIMEIRA - D.RESERVA_EXTRA_TOTAIS || quarenta.indexOf(f) > 0));
+    assert.strictEqual([].concat(...quarenta).length, 40, 'nenhum item perdido');
+    assert.ok(quarenta.length > 1);
+    assert.ok(quarenta[0].reduce((s, i) => s + D.linhasDoItem(i), 0) <= D.ITENS_PRIMEIRA - D.RESERVA_EXTRA_TOTAIS, 'a 1ª folha respeita a reserva');
 });

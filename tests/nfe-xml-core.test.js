@@ -1824,6 +1824,13 @@ test('IS: unidade, quantidade e alíquota por valor saem na ordem do XSD', async
     await noXsd(g.r.xml, g.r.chave);
 });
 
+test('IS: unidade com espaço no meio e símbolo do Latin-1 passa no XSD', async () => {
+    const g = gIs({ vBCIS: '100', pIS: '7,5', uTrib: 'm² a', qTrib: '2', vIS: '3' });
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros));
+    assert.ok(g.r.xml.includes('<uTrib>m² a</uTrib><qTrib>2.0000</qTrib>'), g.r.xml);
+    await noXsd(g.r.xml, g.r.chave);
+});
+
 test('IS: só os códigos quando nada foi digitado', async () => {
     const g = gerar(empIs());
     assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros));
@@ -1953,7 +1960,6 @@ test('sem gTribSN nenhuma tag nova', () => {
     const p = partesDoXml(g.r.xml);
     assert.ok(p.ibs.endsWith('</gCBS></IBSCBSTot>'), p.ibs);
 });
-
 
 // ---------- 3c4 Task 4: ISUFEmit, identificação adicional, cCIBObra e contranota ----------
 const CPF4 = '52998224725', CNPJ4 = '11222333000181';

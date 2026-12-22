@@ -40,7 +40,8 @@
         if (cent('vBCIS')) erros.push(PI + ROTULO.vBCIS + FMT_DIN);
         if (pct('pIS')) erros.push(PI + ROTULO.pIS + FMT_PCT);
         if (pct('adRemIS')) erros.push(PI + 'a alíquota por valor (adRemIS)' + FMT_PCT);
-        if (nn.uTrib !== '' && (nn.uTrib.length > 6 || bruto.uTrib !== nn.uTrib)) erros.push(PI + 'a unidade (uTrib) deve ter de 1 a 6 caracteres, sem espaço no começo nem no fim.');
+        // padrão TStringRTC do XSD: 1ª e última letra de U+0021 a U+00FF, as do meio de U+0020 a U+00FF; as pontas já vêm aparadas pelo normalizar
+        if (nn.uTrib !== '' && (nn.uTrib.length > 6 || !/^[!-\u00ff]([ -\u00ff]*[!-\u00ff])?$/.test(nn.uTrib))) erros.push(PI + 'a unidade (uTrib) deve ter de 1 a 6 caracteres, sem tab e sem símbolos como € (só letras, números e símbolos do Latin-1); espaços no começo e no fim são ignorados.');
         if (nn.qTrib !== '' && NO().qExportXml(nn.qTrib) === '') erros.push(PI + 'a quantidade (qTrib) deve ser maior que zero, com até 11 inteiros e 4 casas decimais.');
         if (cent('vIS')) erros.push(PI + ROTULO.vIS + FMT_DIN);
         return erros;

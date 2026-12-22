@@ -65,10 +65,10 @@ test('validar: formatos', () => {
     const Q = PI + 'a quantidade (qTrib) deve ser maior que zero, com até 11 inteiros e 4 casas decimais.';
     assert.deepStrictEqual(com({ uTrib: 'kg', qTrib: '0' }), [Q]);
     assert.deepStrictEqual(com({ uTrib: 'kg', qTrib: '0,0000' }), [Q]);
-    const U = PI + 'a unidade (uTrib) deve ter de 1 a 6 caracteres, sem espaço no começo nem no fim.';
+    const U = PI + 'a unidade (uTrib) deve ter de 1 a 6 caracteres, sem tab e sem símbolos como € (só letras, números e símbolos do Latin-1); espaços no começo e no fim são ignorados.';
     assert.deepStrictEqual(com({ uTrib: 'abcdefg', qTrib: '1' }), [U]);
-    assert.deepStrictEqual(com({ uTrib: ' kg', qTrib: '1' }), [U]);
-    assert.deepStrictEqual(com({ uTrib: 'kg ', qTrib: '1' }), [U]);
+    ['a\tb', '€', 'a\u0100'].forEach(u => assert.deepStrictEqual(com({ uTrib: u, qTrib: '1' }), [U], JSON.stringify(u)));
+    ['a b', 'ÿ', 'm²', ' kg ', 'kg '].forEach(u => assert.deepStrictEqual(com({ uTrib: u, qTrib: '1' }), [], JSON.stringify(u)));
     assert.deepStrictEqual(com({ uTrib: 'abcdef', qTrib: '1' }), []);
     assert.deepStrictEqual(V({ vBCIS: '0', pIS: '0', vIS: '0,00', adRemIS: '0' }), []);
 });

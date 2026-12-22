@@ -210,7 +210,7 @@ test('IS: envio', async ({ page }) => {
     const ped = await lerPed(page, 31001);
     const t = ped.nfe_tentativas[0];
     expect(t.is_item['0:cortina']).toEqual({ vBCIS: '100,00', pIS: '7,5', adRemIS: '2', uTrib: 'UN', qTrib: '10', vIS: '7,50' });
-    // o vNF não muda com o IS: confere com a mesma nota sem o IS
+    // o vNF não muda com o IS: continua o valor do item (100,00), sem somar o IS
     const vNF = /<vNF>([^<]+)<\/vNF>/.exec(xml)[1];
     expect(vNF).toBe('100.00');
 });

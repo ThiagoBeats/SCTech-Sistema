@@ -304,7 +304,7 @@ Dúvidas que ficaram da montagem do XML da NF-e (homologação). Nada abaixo foi
 - DANFE: nota do Regime Normal mostra IBS e CBS mesmo com 0,00 (o dono pode preferir esconder as linhas zeradas; é um ajuste pequeno).
 - Contranota de produtor rural só vale em tpNF 0; a venda não aceita tpNF 0, então ela só é alcançável em nota de entrada de devolução, ajuste, crédito ou débito. Se o contador quiser em venda, é uma regra a relaxar.
 - Simples sem a opção pelo regime regular, com gTribSN digitado: a tela mostra a mensagem genérica de "a empresa não gera IBS/CBS" (manda apagar os valores), não uma mensagem própria do gTribSN.
-- Unidade do IS (`uTrib`): o texto não é conferido contra o padrão do XSD (TStringRTC); caracteres como tabulação passam na validação do sistema e só são barrados pela conferência geral do XSD.
+- Total do `gTribSN` (`IBSCBSTot`): o XSD exige `vIBSSN` e `vCBSSN` juntos; uma nota em que só a CBS do Simples foi digitada sai com `vIBSSN` 0,00 (é a soma, nada é presumido). O contador deve confirmar.
 
 ### Conferir com o contador (parte 3c4)
 - Decisão 1: CST e cClassTrib do IS ficam no produto, como texto de dígitos, sem tabela (não há tabela oficial do IS no repo).

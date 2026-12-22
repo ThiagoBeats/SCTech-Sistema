@@ -607,7 +607,7 @@ test('normalizar: dest e cIndOpCN', () => {
     const o = N.normalizar({ dest: { cCIBObra: ' ABC123456789 ', idAdicional: '529.982.247-25' }, cIndOpCN: ' 3 ' });
     assert.deepStrictEqual(o.dest, { cCIBObra: 'ABC123456789', idAdicional: CPF_OK4 });
     assert.strictEqual(o.cIndOpCN, '3');
-    assert.deepStrictEqual(N.vazia ? N.vazia().dest : N.padrao(emp('x', '0')).dest, vazioDest);
+    assert.deepStrictEqual(N.padrao(emp('x', '0')).dest, vazioDest);
     assert.strictEqual(N.padrao(emp('x', '0')).cIndOpCN, '');
 });
 
