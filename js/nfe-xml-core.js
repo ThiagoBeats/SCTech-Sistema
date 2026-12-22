@@ -15,6 +15,7 @@
     const NC = () => (typeof require === 'function' ? require('./nfe-calculo-core.js') : raiz.NfeCalculoCore);
     const NO = () => (typeof require === 'function' ? require('./nota-operacao-core.js') : raiz.NotaOperacaoCore);
     const NR = () => (typeof require === 'function' ? require('./nota-item-ref-core.js') : raiz.NotaItemRefCore);
+    const NIS = () => (typeof require === 'function' ? require('./nota-is-item-core.js') : raiz.NotaIsItemCore);
     const esc = s => II().esc(s);
     const txt = s => II().txt(s);
     const el = (n, v) => '<' + n + '>' + esc(v) + '</' + n + '>';
@@ -105,7 +106,7 @@
     // gTransfCred e gAjusteCompet tem <vIBS> e <vCBS> proprios, que o XSD nao leva a nenhum total: saem do <IBSCBS> antes da soma
     const SEM_TRANSF_AJUSTE = x => x.replace(/<gTransfCred>.*?<\/gTransfCred>/g, '').replace(/<gAjusteCompet>.*?<\/gAjusteCompet>/g, '');
     const DET_IBS = { vBCIBSCBS: 'vBC' };
-    function conferirTotais(dets, icmsTotXml, ibsTotXml) {
+    function conferirTotais(dets, icmsTotXml, ibsTotXml, isTotXml) {
         const cents = (xml, tg) => { const m = new RegExp('<' + tg + '>([0-9]+\\.[0-9]{2})</' + tg + '>').exec(xml); return m ? Math.round(Number(m[1]) * 100) : 0; };
         for (const [tagTot, grupo, tagDet] of CONFERE) {
             let soma = 0;
@@ -129,6 +130,13 @@
                 dets.forEach(d => { const g = /<IBSCBS>.*?<\/IBSCBS>/.exec(d); if (g) soma += dentro(SEM_TRANSF_AJUSTE(g[0])); });
                 if (dentro(ibsTotXml) !== soma) return 'vDevTrib (' + esc + ')';
             }
+        }
+        // ISTot x det (3c4): a soma dos <vIS> de cada <IS> do det confere com o <vIS> do <ISTot>
+        if (isTotXml !== undefined) {
+            const somaVis = xml => { let s = 0, x; const re = /<vIS>([0-9]+\.[0-9]{2})<\/vIS>/g; while ((x = re.exec(xml))) s += Math.round(Number(x[1]) * 100); return s; };
+            let soma = 0;
+            dets.forEach(d => { const g = /<IS>.*?<\/IS>/.exec(d); if (g) soma += somaVis(g[0]); });
+            if (somaVis(isTotXml) !== soma) return 'vIS';
         }
         return '';
     }
@@ -238,6 +246,7 @@
         const aliqEmpresaInvalida = FE.validarNfe(nfe, regime).some(m => /alíquota/.test(m));
         const itens = [];
         const linhasTot = [];
+        let temIs = false, somaIs = 0;   // Imposto Seletivo (3c4): ha IS em algum item e a soma dos vIS em centavos
         linhas.forEach((l, i) => {
             const p = l.produto, nIt = l.nItem || i + 1;   // numero do item da ORIGINAL na devolucao parcial
             const nome = p ? (t(p.descricao) || p.id) : 'item ' + (i + 1);
@@ -248,6 +257,9 @@
             else if (!/^[56]\d{3}$/.test(t(l.cfop))) add('Item ' + nIt + ': CFOP não definido.');
             if (l.detExport) NO().validarDetExport(l.detExport, { item: nIt }).forEach(add);
             if (opNota && (l.refItem || l.pagAntecipado)) NR().validar({ ref: l.refItem, pag: l.pagAntecipado }, { item: nIt, refItens: opNota.refItens === '1' }).forEach(add);
+            // Imposto Seletivo digitado (3c4): revalidado aqui, como o refItem; o numero do item e o da nota
+            let isErros = 0;
+            if (l.isItem) NIS().validar(l.isItem, { item: nIt, temIs: NIS().produtoTemIs(p) }).forEach(m => { isErros++; add(m); });
             // impostoDevol: so em nota de devolucao (finNFe 4); o IPI devolvido e o digitado, nunca calculado aqui
             let devolXml = '', vIPIDevol = 0;
             if (l.devolucao && typeof l.devolucao === 'object') {
@@ -273,10 +285,16 @@
                 if (calc.ibscbs) ibs = parte(I.ibsCbsXml(calc.ibscbs));
                 else if (!aliqEmpresaInvalida) add('Item ' + nIt + ': a nota do pedido veio sem o cálculo do IBS/CBS.');
             }
+            let isXml = '';
+            if (NIS().produtoTemIs(p)) {
+                const v = l.isItem && !isErros ? NIS().paraXml(l.isItem) : null;
+                isXml = I.isXml(t(p.cst_is), t(p.cclasstrib_is), v);
+                temIs = true; if (v) somaIs += v.v;
+            }
             const imposto = tag('imposto', parte(I.icmsXml(calc.icms)), calc.ipi ? parte(I.ipiXml(calc.ipi)) : '',
                 parte(I.pisCofinsXml('PIS', calc.pis)), calc.pisst ? parte(I.stXml('PISST', calc.pisst.valores)) : '',
                 parte(I.pisCofinsXml('COFINS', calc.cofins)), calc.cofinsst ? parte(I.stXml('COFINSST', calc.cofinsst.valores)) : '',
-                calc.ufdest ? parte(I.ufDestXml(calc.ufdest.valores)) : '', ibs);
+                calc.ufdest ? parte(I.ufDestXml(calc.ufdest.valores)) : '', isXml, ibs);
             const infAd = t(p.inf_ad_prod) ? el('infAdProd', txt(p.inf_ad_prod).slice(0, 500).trim()) : '';
             linhasTot.push({ valor: l.valor, desconto: l.desconto, frete: l.frete, seguro: l.seguro, outros: l.outros, calculo: calc, vIPIDevol });
             // 3c3: itens da nota original (so com refItens) e pagamento antecipado do item; a ordem e a do XSD (depois do infAdProd)
@@ -300,7 +318,8 @@
         const icmsTot = II().icmsTotXml(tt);
         icmsTot.erros.forEach(e => add(e.mensagem));
         const ibsTot = geraIbs ? II().ibsCbsTotXml(tt.ibscbs) : null;
-        { const falha = conferirTotais(itens, icmsTot.xml, ibsTot ? ibsTot.xml : undefined); if (falha) add('Erro interno: total da nota não confere com os itens (' + falha + ').'); }
+        const isTot = temIs ? II().isTotXml(somaIs) : '';
+        { const falha = conferirTotais(itens, icmsTot.xml, ibsTot ? ibsTot.xml : undefined, temIs ? isTot : undefined); if (falha) add('Erro interno: total da nota não confere com os itens (' + falha + ').'); }
         if (erros.length) return { ok: false, erros };
         const cUF = ibge.slice(0, 2);
         const ch = chave({ cUF, aamm: dhEmi.slice(2, 4) + dhEmi.slice(5, 7), cnpj, mod: '55', serie: serieN, nNF: numeroNf, tpEmis, cNF: cnf });
@@ -335,7 +354,7 @@
             t(dest.email) ? el('email', t(dest.email).slice(0, 60)) : '');
 
         const z = '0.00';
-        const total = tag('total', icmsTot.xml, ibsTot ? ibsTot.xml : '');
+        const total = tag('total', icmsTot.xml, isTot, ibsTot ? ibsTot.xml : '');
 
         const tPag = t(pag.tPag);
         const pagXml = tag('pag', tag('detPag', t(pag.indPag) !== '' && pag.indPag != null ? el('indPag', t(pag.indPag)) : '', el('tPag', tPag),

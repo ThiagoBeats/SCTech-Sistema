@@ -58,7 +58,7 @@ const DH = new Date('2026-12-17T13:00:00Z');   // 2026-12-17T09:58:00-03:00
 function gerar(emp, extra) {
     const dest = (extra && extra.destinatario) || DEST;
     const montagem = N.montar({ pedido: (extra && extra.pedido) || PEDIDO, empresa: emp, destinatario: dest, data: extra && extra.data,
-        operacao: extra && extra.operacao, cfops: extra && extra.cfops, detExport: extra && extra.detExport, ibsItem: extra && extra.ibsItem });
+        operacao: extra && extra.operacao, cfops: extra && extra.cfops, detExport: extra && extra.detExport, ibsItem: extra && extra.ibsItem, isItem: extra && extra.isItem });
     const r = X.montar(Object.assign({
         montagem, destinatario: dest, pedidoId: 7, empresa: emp, numero: 12, serie: 1, cnf: '40123456', dhEmi: DH, ambiente: 'homologacao',
         pagamento: { tPag: '01' }, frete: { modFrete: '9' }, versao: '1.0.0'
@@ -70,7 +70,7 @@ function gerar(emp, extra) {
 function chavesDeLinha(emp, extra) {
     const dest = (extra && extra.destinatario) || DEST;
     const montagem = N.montar({ pedido: (extra && extra.pedido) || PEDIDO, empresa: emp, destinatario: dest, data: extra && extra.data,
-        operacao: extra && extra.operacao, cfops: extra && extra.cfops });
+        operacao: extra && extra.operacao, cfops: extra && extra.cfops, isItem: extra && extra.isItem });
     return montagem.linhas.map(l => l.chave);
 }
 

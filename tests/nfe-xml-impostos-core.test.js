@@ -481,3 +481,25 @@ test('ibsCbsTotXml: gEstornoCred só com temEstorno, depois de gCBS', () => {
     assert.ok(!I.ibsCbsTotXml(tot).xml.includes('gEstornoCred'));
     assert.ok(!I.ibsCbsTotXml({}).xml.includes('gEstornoCred'));
 });
+
+// ---------- Imposto Seletivo (NF-e 3c4) ----------
+test('isXml: só com os códigos', () => {
+    assert.strictEqual(I.isXml('123', '654321', null), '<IS><CSTIS>123</CSTIS><cClassTribIS>654321</cClassTribIS></IS>');
+    assert.strictEqual(I.isXml('123', '654321'), '<IS><CSTIS>123</CSTIS><cClassTribIS>654321</cClassTribIS></IS>');
+});
+
+test('isXml: completo, na ordem do XSD', () => {
+    const x = I.isXml('123', '654321', { vBC: 10050, p: '7.5000', adRem: '2.2500', uTrib: 'kg', qTrib: '2.5000', v: 754 });
+    assert.strictEqual(x, '<IS><CSTIS>123</CSTIS><cClassTribIS>654321</cClassTribIS><vBCIS>100.50</vBCIS><pIS>7.5000</pIS><adRemIS>2.2500</adRemIS><uTrib>kg</uTrib><qTrib>2.5000</qTrib><vIS>7.54</vIS></IS>');
+});
+
+test('isXml: sem adRemIS e sem unidade as tags não saem', () => {
+    const x = I.isXml('123', '654321', { vBC: 0, p: '0.0000', v: 0 });
+    assert.strictEqual(x, '<IS><CSTIS>123</CSTIS><cClassTribIS>654321</cClassTribIS><vBCIS>0.00</vBCIS><pIS>0.0000</pIS><vIS>0.00</vIS></IS>');
+    assert.ok(!/adRemIS|uTrib|qTrib/.test(x));
+});
+
+test('isTotXml', () => {
+    assert.strictEqual(I.isTotXml(1734), '<ISTot><vIS>17.34</vIS></ISTot>');
+    assert.strictEqual(I.isTotXml(0), '<ISTot><vIS>0.00</vIS></ISTot>');
+});

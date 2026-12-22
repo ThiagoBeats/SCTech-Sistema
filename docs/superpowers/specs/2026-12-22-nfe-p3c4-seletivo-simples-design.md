@@ -79,6 +79,17 @@ percentual canônico, totais por escopo), `2026-12-22-nfe-p3c3-credito-debito-de
 - `cIndOpCN`: valor da tabela; com `tpNF` = 1, erro "Operação: contranota de produtor rural só vale em nota de entrada (tipo 0)".
 - Totais: `ISTot/vIS` e `IBSCBSTot/gTribSN` conferidos na `conferirTotais` (soma exata em centavos, como os outros).
 
+**Mensagens (texto fixo)**
+- `Imposto Seletivo: informe o CST e o cClassTrib do IS juntos` (produto fiscal, um dos dois sem o outro; o campo apontado é o que falta)
+- `Imposto Seletivo: o CST do IS deve ter 3 dígitos.` e `Imposto Seletivo: o cClassTrib do IS deve ter 6 dígitos.` (produto fiscal)
+- `Item <n>: este produto não tem Imposto Seletivo (CST e cClassTrib do IS no produto fiscal); apague os valores do Imposto Seletivo do item.` (valores digitados em item de produto sem IS)
+- `Item <n>: Imposto Seletivo: informe <rótulo>.` com os rótulos `a base de cálculo (vBCIS)`, `a alíquota em percentual (pIS)` e `o valor do Imposto Seletivo (vIS)` (algum valor digitado e falta um deles; nessa ordem)
+- `Item <n>: Imposto Seletivo: informe a unidade (uTrib) e a quantidade (qTrib) juntas, ou deixe as duas em branco.`
+- `Item <n>: Imposto Seletivo: <rótulo> deve ser um valor em reais, sem sinal, com até 13 inteiros e 2 casas decimais.` (`vBCIS`, `vIS`)
+- `Item <n>: Imposto Seletivo: <rótulo> deve ser um percentual de 0 a 999,9999, com até 3 inteiros e 4 decimais (vírgula ou ponto).` (`pIS` e `a alíquota por valor (adRemIS)`)
+- `Item <n>: Imposto Seletivo: a unidade (uTrib) deve ter de 1 a 6 caracteres, sem espaço no começo nem no fim.`
+- `Item <n>: Imposto Seletivo: a quantidade (qTrib) deve ser maior que zero, com até 11 inteiros e 4 casas decimais.`
+
 ## Emissão (ordem do XSD)
 
 - `emit`: … `CRT`, `tpRegimeIBSCBS`?, `ISUFEmit`?, `gIdentificacaoAdicional`?, `gContranotaPR`?.

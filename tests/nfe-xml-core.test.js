@@ -1792,3 +1792,100 @@ test('3c3 erros: tipo, indRefPerda, chaves e origem; nenhum XML', () => {
     assert.ok(e.erros.some(m => /NF-e original/.test(m)), JSON.stringify(e.erros));
     assert.ok(!e.xml);
 });
+
+// ---------- 3c4: Imposto Seletivo (IS no item, ISTot no total) ----------
+const IS_COD = { cst_is: '123', cclasstrib_is: '654321' };   // so formato, nao e recomendacao fiscal
+const empIs = (extra) => emp3c1('000', '000001', Object.assign({}, IS_COD, extra));
+const gIs = (v, emp) => { const e = emp || empIs(); return gerar(e, { isItem: paraTodas(e, v) }); };
+const IS_V = { vBCIS: '100', pIS: '7,5', vIS: '7,50' };
+const IS_TAGS = /<IS>|<ISTot>/;
+const unico = (xml, tg) => xml.match(new RegExp('<' + tg + '>.*?</' + tg + '>', 'g')) || [];
+
+test('IS: item com valores entre o ICMSUFDest e o IBSCBS', async () => {
+    const it = prod3c1('000', '000001', IS_COD);
+    it.icms_uf = { RJ: Object.assign({}, it.icms, { p_icms_uf_dest: '20', p_icms_inter: '12', difal_base: 'unica' }) };
+    const e = empresa('normal', it);
+    const RJ = Object.assign({}, DEST, { uf: 'RJ', ibge: '3304557' });
+    const g = gerar(e, { destinatario: RJ, isItem: paraTodas(e, IS_V) });
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros) + JSON.stringify(g.montagem.bloqueios));
+    const x = g.r.xml;
+    assert.ok(x.includes('</ICMSUFDest><IS><CSTIS>123</CSTIS><cClassTribIS>654321</cClassTribIS><vBCIS>100.00</vBCIS><pIS>7.5000</pIS><vIS>7.50</vIS></IS><IBSCBS>'), x);
+    await noXsd(x, g.r.chave);
+    const i = gIs(IS_V);
+    assert.strictEqual(i.r.ok, true, JSON.stringify(i.r.erros));
+    assert.ok(i.r.xml.includes('</COFINS><IS>') && i.r.xml.includes('</IS><IBSCBS>'), i.r.xml);
+    await noXsd(i.r.xml, i.r.chave);
+});
+
+test('IS: unidade, quantidade e alíquota por valor saem na ordem do XSD', async () => {
+    const g = gIs({ vBCIS: '100', pIS: '7,5', adRemIS: '2,25', uTrib: 'kg', qTrib: '2,5', vIS: '3' });
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros));
+    assert.ok(g.r.xml.includes('<vBCIS>100.00</vBCIS><pIS>7.5000</pIS><adRemIS>2.2500</adRemIS><uTrib>kg</uTrib><qTrib>2.5000</qTrib><vIS>3.00</vIS></IS>'), g.r.xml);
+    await noXsd(g.r.xml, g.r.chave);
+});
+
+test('IS: só os códigos quando nada foi digitado', async () => {
+    const g = gerar(empIs());
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros));
+    assert.ok(g.r.xml.includes('<IS><CSTIS>123</CSTIS><cClassTribIS>654321</cClassTribIS></IS>'), g.r.xml);
+    assert.ok(g.r.xml.includes('<ISTot><vIS>0.00</vIS></ISTot>'));
+    assert.strictEqual(unico(g.r.xml, 'IS').length, g.montagem.linhas.length);
+    await noXsd(g.r.xml, g.r.chave);
+});
+
+test('ISTot: soma dos itens entre ICMSTot e IBSCBSTot', async () => {
+    const e = empIs();
+    const ks = chavesDeLinha(e);
+    assert.ok(ks.length >= 2);
+    const sem = gerar(e).r;
+    const g = gerar(e, { isItem: { [ks[0]]: { vBCIS: '100', pIS: '1', vIS: '12,34' }, [ks[1]]: { vBCIS: '50', pIS: '2', vIS: '5' } } });
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros) + JSON.stringify(g.montagem.bloqueios));
+    assert.ok(g.r.xml.includes('</ICMSTot><ISTot><vIS>17.34</vIS></ISTot><IBSCBSTot>'), g.r.xml);
+    assert.strictEqual(val(g.r.xml, 'vNF'), val(sem.xml, 'vNF'));
+    await noXsd(g.r.xml, g.r.chave);
+});
+
+test('IS: Simples sem a opção também emite', async () => {
+    const e = empresa('simples', base(Object.assign({ cativ_sn: '01' }, IS_COD)));
+    const g = gerar(e, { isItem: paraTodas(e, IS_V) });
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros) + JSON.stringify(g.montagem.bloqueios));
+    assert.ok(!g.r.xml.includes('<IBSCBS>') && !g.r.xml.includes('<IBSCBSTot>'));
+    assert.ok(g.r.xml.includes('<IS>') && g.r.xml.includes('<ISTot>'));
+    await noXsd(g.r.xml, g.r.chave);
+});
+
+test('IS: produto sem IS com valores digitados', () => {
+    const e = emp000();
+    const g = gerar(e, { isItem: paraTodas(e, { vIS: '1' }) });
+    assert.strictEqual(g.r.ok, false);
+    const msg = 'Item 1: este produto não tem Imposto Seletivo (CST e cClassTrib do IS no produto fiscal); apague os valores do Imposto Seletivo do item.';
+    assert.ok(g.montagem.erros.includes(msg) || g.r.erros.includes(msg), JSON.stringify(g.montagem.erros) + JSON.stringify(g.r.erros));
+    assert.ok(!g.r.xml);
+});
+
+test('IS: valores incompletos viram erro e nenhum XML', () => {
+    const e = empIs();
+    const g = gerar(e, { isItem: paraTodas(e, { vBCIS: '100' }) });
+    assert.strictEqual(g.r.ok, false);
+    assert.ok(g.montagem.erros.concat(g.r.erros).includes('Item 1: Imposto Seletivo: informe a alíquota em percentual (pIS).'), JSON.stringify(g.montagem.erros) + JSON.stringify(g.r.erros));
+    assert.ok(!g.r.xml);
+});
+
+test('conferirTotais: ISTot adulterado devolve vIS', () => {
+    const det = '<det nItem="1"><imposto><IS><CSTIS>123</CSTIS><cClassTribIS>654321</cClassTribIS><vBCIS>1.00</vBCIS><pIS>1.0000</pIS><vIS>12.34</vIS></IS></imposto></det>'
+        + '<det nItem="2"><imposto><IS><CSTIS>123</CSTIS><cClassTribIS>654321</cClassTribIS></IS></imposto></det>';
+    assert.strictEqual(X.conferirTotais([det], '', undefined, '<ISTot><vIS>12.34</vIS></ISTot>'), '');
+    assert.strictEqual(X.conferirTotais([det], '', undefined, '<ISTot><vIS>12.35</vIS></ISTot>'), 'vIS');
+    assert.strictEqual(X.conferirTotais([det], '', undefined, '<ISTot><vIS>0.00</vIS></ISTot>'), 'vIS');
+});
+
+test('sem IS nenhuma tag nova', () => {
+    const e = emp000();
+    assert.ok(!IS_TAGS.test(gerar(e).r.xml));
+    const rs = [comOp(opVenda()), comOp(opDevol(), () => ({ cfop: '1202' })), comOp(opVenda({ finNFe: '2', nfref: [{ tipo: 'refNFe', chave: CH }] })),
+        comOp(opVenda({ finNFe: '3', nfref: [{ tipo: 'refNFe', chave: CH }] })), comOp(opCred(), (l, i) => aj3(i)), comOp(opDeb(), (l, i) => aj3(i))];
+    rs.forEach(r => { if (r.ok) assert.ok(!IS_TAGS.test(r.xml)); });
+    assert.ok(rs[0].ok);
+    // produto com IS cadastrado sem valores: so os codigos; sem o IS no produto, nada
+    assert.ok(IS_TAGS.test(gerar(empIs()).r.xml));
+});

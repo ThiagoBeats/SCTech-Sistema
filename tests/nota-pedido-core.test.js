@@ -979,3 +979,27 @@ test('devolucao: nota de credito e de debito', () => {
         assert.deepStrictEqual([r.ide, r.destinatario, r.itens, r.linhas], [c.ide, c.destinatario, c.itens, c.linhas]);
     }
 });
+
+// ---------- NF-e parte 3c4: isItem (Imposto Seletivo) ----------
+test('montar: isItem entra só nas linhas que o têm', () => {
+    const [k1, k2] = ks2();
+    const sem = N.montar({ pedido: ped2, empresa: empAv, destinatario: DEST });
+    const r = N.montar({ pedido: ped2, empresa: empAv, destinatario: DEST, isItem: { [k2]: { vBCIS: ' 100 ', pIS: '7,5', vIS: '7,50', lixo: 'x' }, [k1]: { vBCIS: '', pIS: ' ' }, fora: { vIS: '1' } } });
+    assert.ok(!('isItem' in r.linhas[0]));
+    assert.deepStrictEqual(r.linhas[1].isItem, { vBCIS: '100', pIS: '7,5', adRemIS: '', uTrib: '', qTrib: '', vIS: '7,50' });
+    assert.deepStrictEqual(sem.linhas.map(l => 'isItem' in l), [false, false]);
+    assert.deepStrictEqual(Object.keys(N.montar({ pedido: ped2, empresa: empAv, destinatario: DEST, isItem: {} }).linhas[0]), Object.keys(sem.linhas[0]));
+    assert.deepStrictEqual(Object.keys(r).sort(), Object.keys(sem).sort());
+});
+
+test('montar: erro do IS com o número do item', () => {
+    const [k1, k2] = ks2();
+    const orig = { xml_nfe: xmlItens([{ q: '10.0000', vUn: '50.0000000000', v: '500.00', d: '0.00' }, { q: '10.0000', vUn: '40.0000000000', v: '400.00', d: '0.00' }]), tentativa: { id: CH_ORIG } };
+    const dev = N.devolucao({ pedido: ped2, empresa: empAv, original: orig, tentativas: [], selecao: { [k2]: { quantidade: 3 } }, finNFe: '4' });
+    const m = N.montar({ pedido: ped2, empresa: empAv, destinatario: DEST, operacao: OP_VENDA({ finNFe: '4', tpNF: '0' }), devolucao: dev, isItem: { [k2]: { vIS: '1' } } });
+    const msg = 'Item 2: este produto não tem Imposto Seletivo (CST e cClassTrib do IS no produto fiscal); apague os valores do Imposto Seletivo do item.';
+    assert.ok(m.erros.includes(msg), m.erros.join('|'));
+    assert.ok(!m.erros.some(e => /^Item 1: .*Imposto Seletivo/.test(e)));
+    const v = N.montar({ pedido: ped2, empresa: empAv, destinatario: DEST, isItem: { [k1]: { vBCIS: '5' } } });
+    assert.ok(v.erros.includes(msg.replace('Item 2', 'Item 1')), v.erros.join('|'));
+});

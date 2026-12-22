@@ -124,6 +124,17 @@
         Object.keys(src).forEach(k => { const n = NR().normalizarPag(src[k]); if (n.length) out[k] = n; });
         return out;
     };
+    // 3c4: Imposto Seletivo por chave de linha; so as chaves com algum valor, ja normalizadas
+    const NIS = () => (typeof require === 'function' ? require('./nota-is-item-core.js') : raiz.NotaIsItemCore);
+    const isItemGuardado = d => {
+        const src = mapaDe(d && d.isItem), out = {};
+        Object.keys(src).forEach(k => { const n = NIS().normalizar(src[k]); if (!NIS().vazio(n)) out[k] = n; });
+        return out;
+    };
+    const guardaIs = (t, dados, reenvio) => {
+        const is = isItemGuardado(dados);
+        if (Object.keys(is).length) t.is_item = is; else if (reenvio) delete t.is_item;
+    };
     const guardaRefPag = (t, dados, reenvio) => {
         const ref = refItemGuardado(dados), pag = pagItemGuardado(dados);
         if (Object.keys(ref).length) t.ref_item = ref; else if (reenvio) delete t.ref_item;
@@ -150,6 +161,7 @@
             if (dados.ref_chave) t.ref_chave = String(dados.ref_chave);
             if (temIbsItem(dados)) t.ibs_item = ibsItemGuardado(dados);   // reforma por item: valores por chave de linha
             guardaRefPag(t, dados, false);
+            guardaIs(t, dados, false);
             if (temDetExport(dados)) t.det_export = JSON.parse(JSON.stringify(dados.detExport));   // exportacao: detExport por chave de linha
             if (Array.isArray(dados.itens_ref)) t.itens_ref = dados.itens_ref.map(Number);   // devolucao: numero do item da original de cada linha (na ordem dos det)
             ped.nfe_tentativas.push(t);
@@ -167,6 +179,7 @@
             if (temIbsItem(dados)) t.ibs_item = ibsItemGuardado(dados);
             else if (dados.operacao && typeof dados.operacao === 'object') delete t.ibs_item;   // idem: sem valores da reforma, nao guarda os antigos
             guardaRefPag(t, dados, !!(dados.operacao && typeof dados.operacao === 'object'));   // idem para o indRefPerda e o pagamento antecipado do item
+            guardaIs(t, dados, !!(dados.operacao && typeof dados.operacao === 'object'));   // idem para o Imposto Seletivo do item
             if (Array.isArray(dados.itens_ref)) t.itens_ref = dados.itens_ref.map(Number);
         }
         t.status = 'enviando'; t.atualizada_em = iso(agora); t.envios = (t.envios || 0) + 1; t.mensagem = ''; t.erros_xsd = [];

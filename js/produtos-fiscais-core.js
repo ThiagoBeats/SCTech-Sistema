@@ -31,7 +31,7 @@
         'ibscbs_cst', 'cclasstrib', 'cativ_sn', 'usa_produto'];
 
     // campos novos do item e dos blocos: entram na assinatura SO quando preenchidos (booleano so quando true), nesta ordem fixa
-    const CAMPOS_ITEM_NOVOS = ['gtin', 'gtin_trib', 'cbarra', 'fator_trib', 'nve', 'extipi', 'ind_escala', 'cnpj_fab', 'inf_ad_prod'];
+    const CAMPOS_ITEM_NOVOS = ['gtin', 'gtin_trib', 'cbarra', 'fator_trib', 'nve', 'extipi', 'ind_escala', 'cnpj_fab', 'inf_ad_prod', 'cst_is', 'cclasstrib_is'];
     const CAMPOS_BLOCO_EXTRA = ['cbenef', 'p_icms_uf_dest', 'p_fcp_uf_dest', 'p_icms_inter', 'difal_base'];
     const BLOCO_BOOL = ['ipi_na_base'];
     // campos do bloco que a assinatura antiga ja cobria (so no bloco interno)
@@ -432,6 +432,14 @@
 
     // IBS/CBS do produto (spec 2b, decisoes 17-26): o CST e o cClassTrib dizem quais grupos existem (gruposIbs); o resto e do contador
     const pctIbs = v => { const s = t(v).replace(',', '.'); return /^\d{1,3}(\.\d{1,4})?$/.test(s) && Number(s) <= 100; };
+    // Imposto Seletivo (3c4): CST e cClassTrib do IS vao juntos, so formato (nao ha tabela oficial no sistema)
+    function validarIs(i, add) {
+        const cs = t(i.cst_is), cc = t(i.cclasstrib_is);
+        if (cs === '' && cc === '') return;
+        if (cs === '' || cc === '') { add('conjunto_incompleto', cs === '' ? 'cst_is' : 'cclasstrib_is', 'Imposto Seletivo: informe o CST e o cClassTrib do IS juntos'); return; }
+        if (!/^\d{3}$/.test(cs)) add('formato', 'cst_is', 'Imposto Seletivo: o CST do IS deve ter 3 dígitos.');
+        if (!/^\d{6}$/.test(cc)) add('formato', 'cclasstrib_is', 'Imposto Seletivo: o cClassTrib do IS deve ter 6 dígitos.');
+    }
     function validarIbs(i, regime, c, add, vc) {
         const b = i.ibscbs, cp = b.cred_pres;
         const ic = b.cst, cc = b.cclasstrib;
@@ -632,6 +640,7 @@
         });
 
         validarIbs(i, regime, c, add, vc);
+        validarIs(i, add);
 
         // cAtivSN: o Simples Nacional (CRT 1 e 2) informa a atividade em cada item (NT 2026.005)
         if ((t(regime) === 'simples' || t(regime) === 'simples_excesso') && !naTabela(CATIV_SN, t(i.cativ_sn))) add('campo_obrigatorio', 'cativ_sn', 'Escolha o código de atividade do Simples Nacional (cAtivSN).');
