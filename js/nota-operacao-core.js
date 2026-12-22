@@ -25,7 +25,7 @@
         return ((tab && tab.itens) || []).map(i => i.codigo);
     }
 
-    const vazia = () => ({ finNFe: '1', tpNF: '1', natOp: '', indFinal: '1', indPres: '', indIEDest: '', dhSaiEnt: '', indIntermed: '', intermed: { cnpj: '', id: '' }, nfref: [], origem: null, exterior: { cPais: '', idEstrangeiro: '' }, exporta: { UFSaidaPais: '', xLocExporta: '', xLocDespacho: '' } });
+    const vazia = () => ({ finNFe: '1', tpNF: '1', natOp: '', indFinal: '1', indPres: '', indIEDest: '', dhSaiEnt: '', indIntermed: '', intermed: { cnpj: '', id: '' }, nfref: [], origem: null, exterior: { cPais: '', idEstrangeiro: '' }, exporta: { UFSaidaPais: '', xLocExporta: '', xLocDespacho: '' }, reforma: { cMunFGIBS: '', cIndOp: '' } });
 
     function padrao(empresa) {
         const nfe = FE.normalizarNfe(empresa && empresa.nfe);
@@ -61,13 +61,15 @@
         const og = x.origem && typeof x.origem === 'object' ? { chave: t(x.origem.chave), tentativa_id: t(x.origem.tentativa_id) } : null;
         const ex = x.exterior && typeof x.exterior === 'object' && !Array.isArray(x.exterior) ? x.exterior : {};
         const xp = x.exporta && typeof x.exporta === 'object' && !Array.isArray(x.exporta) ? x.exporta : {};
+        const rf = x.reforma && typeof x.reforma === 'object' && !Array.isArray(x.reforma) ? x.reforma : {};
         return {
             finNFe: t(x.finNFe), tpNF: t(x.tpNF), natOp: t(x.natOp), indFinal: t(x.indFinal), indPres: t(x.indPres),
             indIEDest: t(x.indIEDest), dhSaiEnt: t(x.dhSaiEnt), indIntermed: t(x.indIntermed),
             intermed: { cnpj: soDig(im.cnpj), id: t(im.id) },
             nfref, origem: og,
             exterior: { cPais: t(ex.cPais), idEstrangeiro: t(ex.idEstrangeiro) },
-            exporta: { UFSaidaPais: t(xp.UFSaidaPais), xLocExporta: t(xp.xLocExporta), xLocDespacho: t(xp.xLocDespacho) }
+            exporta: { UFSaidaPais: t(xp.UFSaidaPais), xLocExporta: t(xp.xLocExporta), xLocDespacho: t(xp.xLocDespacho) },
+            reforma: { cMunFGIBS: t(rf.cMunFGIBS), cIndOp: t(rf.cIndOp) }
         };
     }
 
@@ -338,6 +340,42 @@
         return erros;
     }
 
+    // reforma na nota (NF-e parte 3c2a): c = { idDest, exterior, data (AAAA-MM-DD), tabelas? }; vazios nunca dao erro
+    function validarReforma(opEntrada, ctx) {
+        const op = normalizar(opEntrada), c = ctx || {}, rf = op.reforma;
+        const P = 'Opera\u00e7\u00e3o: ';
+        const M = 'o munic\u00edpio do fato gerador do IBS/CBS (cMunFGIBS) ';
+        const erros = [];
+        if (rf.cMunFGIBS !== '') {
+            if (op.indPres !== '5') {
+                const d = itensDe('ind_pres', c).filter(i => i.codigo === '5')[0];
+                erros.push(P + M + 's\u00f3 se informa com a presen\u00e7a "5' + (d ? ' \u2014 ' + d.descricao : '') + '"; apague o munic\u00edpio ou mude a presen\u00e7a.');
+            }
+            if (!/^\d{7}$/.test(rf.cMunFGIBS)) erros.push(P + M + 'deve ter 7 d\u00edgitos.');
+            else if (!itensDe('municipios', c).some(i => i.codigo === rf.cMunFGIBS)) erros.push(P + 'o munic\u00edpio ' + rf.cMunFGIBS + ' do fato gerador do IBS/CBS (cMunFGIBS) n\u00e3o existe na tabela oficial do IBGE.');
+            if (c.exterior === true) erros.push(P + M + 'n\u00e3o vale para destinat\u00e1rio no exterior.');
+            if (t(c.idDest) === '2') erros.push(P + 'com ' + M + 'o endere\u00e7o do destinat\u00e1rio n\u00e3o sai no XML e a UF dele se perde; por isso s\u00f3 vale em opera\u00e7\u00e3o dentro do estado.');
+        }
+        if (rf.cIndOp !== '') {
+            if (!/^\d{6}$/.test(rf.cIndOp)) erros.push(P + 'o c\u00f3digo indicador do local da opera\u00e7\u00e3o (cIndOp) deve ter 6 d\u00edgitos.');
+            else {
+                const tabela = itensDe('cind_op', c);
+                if (tabela.length) {
+                    const itens = tabela.filter(i => i.codigo === rf.cIndOp);
+                    if (!itens.length) erros.push(P + 'o cIndOp ' + rf.cIndOp + ' n\u00e3o existe na tabela oficial.');
+                    else {
+                        const v = vigenciaDe(itens, t(c.data) || new Date().toISOString().slice(0, 10));
+                        if (v) erros.push(P + 'o cIndOp ' + rf.cIndOp + ' \u2014 ' + v.descricao + (v.futuro ? ' s\u00f3 vale a partir de ' : ' deixou de valer em ') + dataBR(v.data) + '.');
+                    }
+                }
+            }
+        }
+        return erros;
+    }
+
+    // com cMunFGIBS e presenca 5 o XML nao leva enderDest
+    const semEnderecoDest = opEntrada => { const op = normalizar(opEntrada); return op.reforma.cMunFGIBS !== '' && op.indPres === '5'; };
+
     function normalizarDetExport(lista) {
         return (Array.isArray(lista) ? lista : []).filter(r => r && typeof r === 'object' && !Array.isArray(r)).map(r => ({
             nDraw: t(r.nDraw), nRE: soDig(r.nRE), chNFe: t(r.chNFe).toUpperCase().replace(/[^0-9A-Z]/g, ''), qExport: t(r.qExport)
@@ -393,7 +431,7 @@
     // soma de "Total das autorizadas": devolucao (tpNF 0) sai; venda, complementar e ajuste (tpNF 1) entram
     const contaNoTotal = n => !n || String(n.tp_nf) !== '0';
 
-    const api = { UF_EXTERIOR, MUN_EXTERIOR, PAIS_BRASIL, MAX_DET_EXPORT, validarExterior, validarExporta, normalizarDetExport, qExportXml, validarDetExport, contaNoTotal, ehVenda, paraCalculo, chaveValida, validarNfref, validarCfop, padrao, padraoDeOrigem, normalizar, indIEDestPermitidos, indIEDestPadrao, validar, FINALIDADES_GERADAS, PRES_COM_INTERMED };
+    const api = { UF_EXTERIOR, MUN_EXTERIOR, PAIS_BRASIL, MAX_DET_EXPORT, validarExterior, validarExporta, validarReforma, semEnderecoDest, normalizarDetExport, qExportXml, validarDetExport, contaNoTotal, ehVenda, paraCalculo, chaveValida, validarNfref, validarCfop, padrao, padraoDeOrigem, normalizar, indIEDestPermitidos, indIEDestPadrao, validar, FINALIDADES_GERADAS, PRES_COM_INTERMED };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     raiz.NotaOperacaoCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);

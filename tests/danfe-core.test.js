@@ -495,3 +495,24 @@ test('exterior: idEstrangeiro, exporta e pais com < & saem escapados no DANFE', 
     assert.ok(h.includes('Pa&lt;is&gt; &amp; Co'));
     assert.ok(!h.includes('<12>') && !h.includes('<A>') && !h.includes('Pa<is>'));
 });
+
+test('DANFE: nota sem enderDest', () => {
+    const emp = empresa('simples', base());
+    const dest = { nome: 'Maria da Silva', doc: '529.982.247-25', ie: '', uf: 'SP' };
+    const operacao = { finNFe: '1', tpNF: '1', natOp: 'Venda a consumidor', indFinal: '1', indPres: '5', indIEDest: '9', reforma: { cMunFGIBS: '3550308' } };
+    const montagem = N.montar({ pedido: PEDIDO, empresa: emp, destinatario: dest, operacao });
+    const r = X.montar({ montagem, destinatario: dest, pedidoId: 7, empresa: emp, numero: 12, serie: 1, cnf: '40123456', dhEmi: DH, ambiente: 'homologacao',
+        pagamento: { tPag: '01' }, frete: { modFrete: '9' }, versao: '1.0.0', operacao });
+    assert.ok(r.ok, JSON.stringify(r.erros));
+    assert.ok(!/<enderDest>/.test(r.xml));
+    const sig = '<Signature xmlns="http://www.w3.org/2000/09/xmldsig#"><SignedInfo><Reference URI="#NFe' + r.chave + '"/></SignedInfo><SignatureValue>AAAA</SignatureValue></Signature>';
+    const prot = '<protNFe versao="4.00"><infProt><tpAmb>2</tpAmb><verAplic>X</verAplic><chNFe>' + r.chave + '</chNFe><dhRecbto>2026-12-17T10:00:05-03:00</dhRecbto>'
+        + '<nProt>135260000000001</nProt><digVal>abc=</digVal><cStat>100</cStat><xMotivo>Autorizado o uso da NF-e</xMotivo></infProt></protNFe>';
+    const xml = '<?xml version="1.0" encoding="UTF-8"?><nfeProc versao="4.00" xmlns="http://www.portalfiscal.inf.br/nfe">' + r.xml.replace('</infNFe></NFe>', '</infNFe>' + sig + '</NFe>') + prot + '</nfeProc>';
+    const d = D.lerNfeProc(xml);
+    assert.strictEqual(d.dest.doc, '52998224725');
+    assert.ok(d.dest.xNome);
+    assert.ok(!d.dest.xLgr && !d.dest.xMun, JSON.stringify(d.dest));
+    const h = D.danfeHtml(xml);
+    assert.ok(h.length > 0);
+});

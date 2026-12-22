@@ -808,3 +808,26 @@ test('calcularItem: repassa ibsItem e item ao IBS/CBS', () => {
         produto: prodItem({ ibscbs: { cst: '410', cclasstrib: '410030' } }), item: 7 });
     assert.ok(f.erros.every(e => e.codigo === 'ibs_item' && e.mensagem.startsWith('Item 7: ')));
 });
+
+// ---------------------------------------------------------------- 3c2a Task 2: IBS/CBS no Simples com a opcao pelo regime regular
+const MSG_SN_SEM_CST = 'IBS/CBS: informe o CST e o cClassTrib do IBS/CBS no produto (a empresa optou pelo regime regular do IBS/CBS no Simples Nacional, tpRegimeIBSCBS 1).';
+const calcReg = (regime, b) => C.calcularIbsCbs({ linha: { valor: 100000, quantidade: 1 }, produto: { ibscbs: b }, aliq: EMP, regime });
+
+test('calcularIbsCbs: Simples sem CST', () => {
+    const esperado = [{ codigo: 'campo_obrigatorio', campo: 'ibscbs.cst', mensagem: MSG_SN_SEM_CST }];
+    assert.deepStrictEqual(calcReg('simples', { cst: '', cclasstrib: '' }).erros, esperado);
+    assert.deepStrictEqual(calcReg('simples', { cst: '', cclasstrib: '000001' }).erros, esperado);
+    assert.deepStrictEqual(calcReg('simples_excesso', { cst: '000', cclasstrib: '' }).erros, esperado);
+    const hoje = 'IBS/CBS: informe o CST e o cClassTrib (obrigatórios no Regime Normal).';
+    assert.ok(calcReg('normal', { cst: '', cclasstrib: '' }).erros.some(e => e.mensagem === hoje));
+    assert.ok(ibsCalc({ cst: '', cclasstrib: '' }).erros.some(e => e.mensagem === hoje));
+    assert.ok(!calcReg('normal', { cst: '', cclasstrib: '' }).erros.some(e => e.mensagem === MSG_SN_SEM_CST));
+});
+
+test('calcularIbsCbs: Simples com CST', () => {
+    const sn = calcReg('simples', { cst: '000', cclasstrib: '000001' }), nm = calcReg('normal', { cst: '000', cclasstrib: '000001' });
+    assert.deepStrictEqual(sn.erros, []);
+    assert.ok(sn.grupo);
+    assert.deepStrictEqual(sn.grupo, nm.grupo);
+    assert.deepStrictEqual(sn.somas, nm.somas);
+});

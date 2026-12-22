@@ -135,32 +135,44 @@
         setv('nfe-modelo', n.modelo); setv('nfe-serie', n.serie); setv('nfe-proximo', n.proximo_numero);
         setv('nfe-ambiente', n.ambiente); setv('nfe-finalidade', n.finalidade); avisoFinalidade(); setv('nfe-natureza', n.natureza_operacao);
         const em = el('nfe-emite'); if (em) em.checked = n.emite === true;
-        setv('nfe-ind-pres', n.trib.ind_pres); setv('nfe-p-cbs', n.trib.p_cbs); setv('nfe-p-ibs-uf', n.trib.p_ibs_uf); setv('nfe-p-ibs-mun', n.trib.p_ibs_mun);
-        const al = el('nfe-trib-aliq'); if (al) al.style.display = regimeAtual() === 'normal' ? '' : 'none';
+        setv('nfe-ind-pres', n.trib.ind_pres); opcaoTpRegime(n.trib.tp_regime_ibscbs); setv('nfe-tp-regime-ibscbs', n.trib.tp_regime_ibscbs); setv('nfe-p-cbs', n.trib.p_cbs); setv('nfe-p-ibs-uf', n.trib.p_ibs_uf); setv('nfe-p-ibs-mun', n.trib.p_ibs_mun);
+        atualizarBlocoTrib();
         const m = el('fis-nfe-msg'); if (m) m.innerHTML = '';
         renderInutilizacoes();
         renderContingencia();
         renderTabelas();
     }
+    // valor gravado que nao esta na lista oficial (ex.: '5' a mao no storage) continua visivel, para a mensagem da validacao ter saida e nada ser apagado em silencio
+    function opcaoTpRegime(v) {
+        const s = el('nfe-tp-regime-ibscbs'); if (!s || v == null || v === '') return;
+        if (![...s.options].some(o => o.value === String(v))) { const o = document.createElement('option'); o.value = String(v); o.textContent = String(v); s.appendChild(o); }
+    }
     function avisoFinalidade() {
         const a = el('nfe-finalidade-aviso');
         if (a) a.textContent = FC.pendenciaFinalidadeEmpresa(val('nfe-finalidade'));
     }
-    const regimeAtual = () => String(FC.dadosFiscais(lerEmpresa()).regime || '');
-    // Configuracao tributaria: com "A empresa emite NF-e" ligada tudo e exigido (indPres; e, no Regime Normal, as aliquotas do IBS/CBS);
+    // regime em edicao: o escolhido na tela (mesmo antes de salvar) ou, sem escolha, o gravado
+    const regimeAtual = () => val('fis-regime') || String(FC.dadosFiscais(lerEmpresa()).regime || '');
+    // Mostra o que o nucleo decide: o grupo do tipo de regime (MEI so com valor, para o erro ter saida) e as aliquotas (geraIbsCbs). Nao mexe nos valores digitados.
+    function atualizarBlocoTrib() {
+        const rg = regimeAtual(), tp = val('nfe-tp-regime-ibscbs');
+        const g = el('nfe-tp-regime-grupo'); if (g) g.style.display = rg === 'mei' && tp === '' ? 'none' : '';
+        const al = el('nfe-trib-aliq'); if (al) al.style.display = FC.geraIbsCbs(rg, { trib: { tp_regime_ibscbs: tp } }) ? '' : 'none';
+    }
+    // Configuracao tributaria: com "A empresa emite NF-e" ligada tudo e exigido (indPres; e, quando FiscalEmpresaCore.geraIbsCbs (Regime Normal, ou Simples/excesso de sublimite com tpRegimeIBSCBS 1, nunca MEI), as aliquotas do IBS/CBS);
     // desligada, so o que foi preenchido e conferido (campo vazio nao reclama).
     function pendenciasTrib(n) {
         const p = FC.validarNfe(n, regimeAtual());
         const pf = FC.pendenciaFinalidadeEmpresa(n.finalidade);
         if (pf) p.push(pf);
         if (n.emite) return p;
-        const vazio = { indPres: !n.trib.ind_pres, CBS: !n.trib.p_cbs, 'IBS estadual': !n.trib.p_ibs_uf, 'IBS municipal': !n.trib.p_ibs_mun };
+        const vazio = { '(indPres)': !n.trib.ind_pres, 'alíquota do CBS ': !n.trib.p_cbs, 'alíquota do IBS estadual ': !n.trib.p_ibs_uf, 'alíquota do IBS municipal ': !n.trib.p_ibs_mun };
         return p.filter(t => !Object.keys(vazio).some(k => vazio[k] && t.indexOf(k) >= 0 && /^Configuração tributária/.test(t)));
     }
     function salvarNfe() {
         const n = FC.normalizarNfe({ serie: val('nfe-serie'), proximo_numero: val('nfe-proximo'), ambiente: val('nfe-ambiente'),
             finalidade: val('nfe-finalidade'), natureza_operacao: val('nfe-natureza'), emite: !!(el('nfe-emite') && el('nfe-emite').checked),
-            trib: { ind_pres: val('nfe-ind-pres'), p_cbs: val('nfe-p-cbs'), p_ibs_uf: val('nfe-p-ibs-uf'), p_ibs_mun: val('nfe-p-ibs-mun') },
+            trib: { ind_pres: val('nfe-ind-pres'), tp_regime_ibscbs: val('nfe-tp-regime-ibscbs'), p_cbs: val('nfe-p-cbs'), p_ibs_uf: val('nfe-p-ibs-uf'), p_ibs_mun: val('nfe-p-ibs-mun') },
             inutilizacoes: (lerEmpresa().nfe || {}).inutilizacoes,
             contingencia: (lerEmpresa().nfe || {}).contingencia });   // faixas inutilizadas e modo contingencia (SVC) nao saem do formulario: preservados
         const m = el('fis-nfe-msg');
@@ -485,6 +497,12 @@
         const fin = el('nfe-finalidade');
         if (fin) fin.innerHTML = FC.FINALIDADES.map(f => '<option value="' + esc(f.v) + '">' + esc(f.l) + '</option>').join('');
         if (fin) fin.addEventListener('change', avisoFinalidade);
+        const tpr = el('nfe-tp-regime-ibscbs');
+        if (tpr) {
+            tpr.innerHTML = '<option value="">Não informar</option>' + FC.TP_REGIME_IBSCBS().map(o => '<option value="' + esc(o.v) + '">' + esc(o.l) + '</option>').join('');
+            tpr.addEventListener('change', atualizarBlocoTrib);
+        }
+        sel.addEventListener('change', atualizarBlocoTrib);
         const ip = el('nfe-ind-pres');
         if (ip) ip.innerHTML = '<option value="">Escolha…</option>' + FC.IND_PRES.map(o => '<option value="' + esc(o.v) + '">' + esc(o.l) + '</option>').join('');
         const ufSel = el('fis-uf');

@@ -153,6 +153,7 @@
         const regime = dados.regime;
         const crt = FE.crtDoRegime(regime);
         const nfe = FE.normalizarNfe(emp.nfe);
+        const geraIbs = FE.geraIbsCbs(regime, nfe);
         const trib = nfe.trib;
         const erros = [];
         const add = x => { if (!erros.includes(x)) erros.push(x); };
@@ -222,6 +223,7 @@
             NO().validar(opNota, { ie: dest.ie, dhEmi, exterior }).forEach(add);
             NO().validarNfref(opNota.nfref, {}).forEach(add);
             NO().validarExporta(opNota, { idDest: ufEmp && ufDest ? op.idDest : '' }).forEach(add);
+            NO().validarReforma(opNota, { idDest: ufEmp && ufDest ? op.idDest : '', exterior, data: dataEmi }).forEach(add);
             if (opNota.tpNF === '0' && op.idDest === '2' && op.indFinal === '1' && op.indIEDest === '9') add('Devolução interestadual a consumidor final: o DIFAL da devolução ainda não é gerado pelo sistema; fale com o contador.');
         }
         const finNota = opNota ? opNota.finNFe : '1';
@@ -256,9 +258,9 @@
             const I = II();
             const parte = r => { (r.erros || []).forEach(e => add('Produto fiscal "' + nome + '": ' + e.mensagem)); return r.xml; };
             const prod = I.prodXml(l, p, calc, crt);
-            // IBS/CBS so no Regime Normal; sem calculo (empresa sem aliquota valida) a falha ja esta nos erros da empresa
+            // IBS/CBS conforme FiscalEmpresaCore.geraIbsCbs (Regime Normal, ou Simples/excesso de sublimite com tpRegimeIBSCBS 1; nunca MEI); sem calculo (empresa sem aliquota valida) a falha ja esta nos erros da empresa
             let ibs = '';
-            if (crt === 3) {
+            if (geraIbs) {
                 if (calc.ibscbs) ibs = parte(I.ibsCbsXml(calc.ibscbs));
                 else if (!aliqEmpresaInvalida) add('Item ' + nIt + ': a nota do pedido veio sem o cálculo do IBS/CBS.');
             }
@@ -284,7 +286,7 @@
         const vNF = tt.vNF;
         const icmsTot = II().icmsTotXml(tt);
         icmsTot.erros.forEach(e => add(e.mensagem));
-        const ibsTot = crt === 3 ? II().ibsCbsTotXml(tt.ibscbs) : null;
+        const ibsTot = geraIbs ? II().ibsCbsTotXml(tt.ibscbs) : null;
         { const falha = conferirTotais(itens, icmsTot.xml, ibsTot ? ibsTot.xml : undefined); if (falha) add('Erro interno: total da nota não confere com os itens (' + falha + ').'); }
         if (erros.length) return { ok: false, erros };
         const cUF = ibge.slice(0, 2);
@@ -300,21 +302,21 @@
         const natOp = opNota ? opNota.natOp : nfe.natureza_operacao;
         const ide = tag('ide', el('cUF', cUF), el('cNF', cnf), el('natOp', txt(natOp)), el('mod', '55'), el('serie', String(serieN)),
             el('nNF', String(numeroNf)), el('dhEmi', dhEmi), opNota && opNota.dhSaiEnt ? el('dhSaiEnt', dhSaida(opNota.dhSaiEnt)) : '',
-            el('tpNF', opNota ? opNota.tpNF : '1'), el('idDest', op.idDest), el('cMunFG', ibge),
+            el('tpNF', opNota ? opNota.tpNF : '1'), el('idDest', op.idDest), el('cMunFG', ibge), opNota && opNota.reforma.cMunFGIBS !== '' ? el('cMunFGIBS', opNota.reforma.cMunFGIBS) : '',
             el('tpImp', '1'), el('tpEmis', String(tpEmis)), el('cDV', cDV), el('tpAmb', homolog ? '2' : '1'), el('finNFe', finNota), el('indFinal', opNota ? opNota.indFinal : '1'),
             el('indPres', opNota ? opNota.indPres : trib.ind_pres), opNota && opNota.indIntermed !== '' ? el('indIntermed', opNota.indIntermed) : '',
-            el('procEmi', '0'), el('verProc', ('SCTech ' + t(arg.versao)).trim().slice(0, 20)),
+            opNota && opNota.reforma.cIndOp !== '' ? el('cIndOp', opNota.reforma.cIndOp) : '', el('procEmi', '0'), el('verProc', ('SCTech ' + t(arg.versao)).trim().slice(0, 20)),
             ct0 ? el('dhCont', dhCont) + el('xJust', xJust) : '', opNota ? opNota.nfref.map(nfrefXml).join('') : '');
 
         const emit = tag('emit', el('CNPJ', cnpj), el('xNome', txt(dados.razao_social).slice(0, 60).trim()),
             dados.nome_fantasia ? el('xFant', txt(dados.nome_fantasia).slice(0, 60).trim()) : '',
-            endereco('enderEmit', dados, ibge, ufEmp, dados.cep), el('IE', FE.normalizarDados(dados).inscricao_estadual), el('CRT', String(crt)));
+            endereco('enderEmit', dados, ibge, ufEmp, dados.cep), el('IE', FE.normalizarDados(dados).inscricao_estadual), el('CRT', String(crt)), nfe.trib.tp_regime_ibscbs !== '' ? el('tpRegimeIBSCBS', nfe.trib.tp_regime_ibscbs) : '');
 
         const indIE = op.indIEDest;
         const paisEx = exterior ? (() => { const c = opEx.exterior.cPais, it = tabela('paises').itens.find(i => i.codigo === c); return { cPais: c, xPais: it ? it.descricao : '' }; })() : null;
         const destXml = tag('dest', exterior ? el('idEstrangeiro', opEx.exterior.idEstrangeiro) : doc.length === 14 ? el('CNPJ', doc) : el('CPF', doc),
             el('xNome', homolog ? HOMOLOG_XNOME : txt(dest.nome).slice(0, 60).trim()),
-            endereco('enderDest', dest, exterior ? NO().MUN_EXTERIOR : dibge, ufDest, dest.cep, paisEx), el('indIEDest', indIE), indIE === '1' ? el('IE', ie) : '',
+            opNota && NO().semEnderecoDest(opNota) ? '' : endereco('enderDest', dest, exterior ? NO().MUN_EXTERIOR : dibge, ufDest, dest.cep, paisEx), el('indIEDest', indIE), indIE === '1' ? el('IE', ie) : '',
             t(dest.email) ? el('email', t(dest.email).slice(0, 60)) : '');
 
         const z = '0.00';

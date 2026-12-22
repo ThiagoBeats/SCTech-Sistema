@@ -1373,3 +1373,165 @@ test('reforma por item: contingência', async () => {
     assert.ok(g.r.xml.includes('<gEstornoCred>'));
     await noXsd(g.r.xml, g.r.chave);
 });
+
+// ---------- 3c2a Task 2: tpRegimeIBSCBS no emit e IBS/CBS no Simples com a opcao ----------
+const tribTp = tp => Object.assign({}, TRIB, { tp_regime_ibscbs: tp });
+const comTp = (emp, tp) => Object.assign({}, emp, { nfe: Object.assign({}, emp.nfe, { trib: tribTp(tp) }) });
+const sn1 = (item, extra) => comTp(empresa('simples', item || base(), extra), '1');
+const snBase = extra => base(Object.assign({ ibscbs_cst: '000', cclasstrib: '000001', ibscbs: { cst: '000', cclasstrib: '000001' } }, extra));
+
+test('emit: tpRegimeIBSCBS logo depois do CRT', async () => {
+    for (const tp of ['2', '3', '4']) {
+        const { r } = gerar(comTp(empresa('normal', normal3c1()), tp));
+        assert.strictEqual(r.ok, true, tp + ': ' + JSON.stringify(r.erros));
+        assert.ok(r.xml.includes('<CRT>3</CRT><tpRegimeIBSCBS>' + tp + '</tpRegimeIBSCBS></emit>'), tp);
+        await noXsd(r.xml, r.chave);
+    }
+});
+
+test('emit: sem tpRegimeIBSCBS a tag não sai', async () => {
+    for (const emp of [empresa('normal', normal3c1()), empresa('simples', base())]) {
+        const { r } = gerar(emp);
+        assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
+        assert.ok(!/tpRegimeIBSCBS/.test(r.xml));
+        await noXsd(r.xml, r.chave);
+    }
+});
+
+test('Simples com a opção: itens e total', async () => {
+    const { r } = gerar(sn1(snBase()));
+    assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
+    assert.ok(r.xml.includes('<CRT>1</CRT><tpRegimeIBSCBS>1</tpRegimeIBSCBS></emit>'));
+    assert.strictEqual((r.xml.match(/<IBSCBS>/g) || []).length, 2);
+    assert.strictEqual((r.xml.match(/<IBSCBSTot>/g) || []).length, 1);
+    const p = partesDoXml(r.xml);
+    assert.strictEqual(X.conferirTotais(p.dets, p.icms, p.ibs), '');
+    await noXsd(r.xml, r.chave);
+});
+
+test('Simples com a opção: DIFAL e contingência', async () => {
+    const i = snBase(); Object.assign(i.icms, { p_icms_uf_dest: '17', p_icms_inter: '12', difal_base: 'unica' });
+    const emp = sn1(i);
+    const SCd = Object.assign({}, DEST, { uf: 'SC', ibge: '4205407', cep: '88010-000', cidade: 'Florianopolis' });
+    const op = Object.assign({ finNFe: '1', tpNF: '1', natOp: 'Venda a consumidor', indFinal: '1', indPres: '1', indIEDest: '9' });
+    const g = gerar(emp, { destinatario: SCd, operacao: op });
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros));
+    assert.match(g.r.xml, /<ICMSUFDest>/);
+    assert.match(g.r.xml, /<IBSCBS>/);
+    await noXsd(g.r.xml, g.r.chave);
+    const c = gerar(sn1(snBase()), { contingencia: { tpEmis: 6, dhCont: DH, xJust: 'SEFAZ do estado fora do ar desde as 09h' } }).r;
+    assert.strictEqual(c.ok, true, JSON.stringify(c.erros));
+    assert.match(c.xml, /<IBSCBSTot>/);
+    await noXsd(c.xml, c.chave);
+});
+
+test('Simples com a opção: produto 811 usa os valores por item', async () => {
+    const emp = sn1(prod3c1('811', '811001', { icms_cod: '102', icms_aliq: '' }));
+    const g = gerar(emp, { ibsItem: paraTodas(emp, { ajuste: VALORES_3C1.ajuste }) });
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros));
+    assert.ok(g.r.xml.includes('<gAjusteCompet>'));
+    assert.ok(g.r.xml.includes('<competApur>2025-01</competApur>'));
+    assert.deepStrictEqual(todos(g.r.xml, 'vIBS').slice(0, 1).length, 1);
+    await noXsd(g.r.xml, g.r.chave);
+});
+
+test('Simples sem a opção continua sem IBS/CBS', async () => {
+    const { r } = gerar(empresa('simples', snBase()));
+    assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
+    assert.ok(!/<IBSCBS>/.test(r.xml) && !/<IBSCBSTot>/.test(r.xml));
+    await noXsd(r.xml, r.chave);
+});
+
+test('tpRegimeIBSCBS incompatível não gera XML', () => {
+    const n = gerar(comTp(empresa('normal', normal3c1()), '1')).r;
+    assert.strictEqual(n.ok, false);
+    assert.ok(n.erros.includes('Configuração tributária: o tpRegimeIBSCBS 1 é de contribuinte do Simples Nacional (CRT 1 ou 2), mas a empresa é Regime Normal (Lucro Presumido ou Real) (CRT 3); corrija em Configuração Fiscal.'), JSON.stringify(n.erros));
+    const m = gerar(comTp(empresa('mei', base()), '1')).r;
+    assert.strictEqual(m.ok, false);
+    assert.ok(m.erros.includes('Configuração tributária: o tpRegimeIBSCBS não vale para o MEI (CRT 4); deixe em branco em Configuração Fiscal.'), JSON.stringify(m.erros));
+});
+
+test('Simples com a opção sem alíquota da empresa', () => {
+    const emp = sn1(snBase());
+    emp.nfe.trib = { ind_pres: '1', tp_regime_ibscbs: '1' };
+    const { r } = gerar(emp);
+    assert.strictEqual(r.ok, false);
+    ['CBS', 'IBS estadual', 'IBS municipal'].forEach(nome =>
+        assert.ok(r.erros.some(m => m.includes('informe a alíquota do ' + nome + ' em %')), nome + ': ' + JSON.stringify(r.erros)));
+});
+
+test('Simples com a opção: item sem CST bloqueia', () => {
+    const emp = sn1(base({ ibscbs_cst: '', cclasstrib: '', ibscbs: { cst: '', cclasstrib: '' } }));
+    const { r } = gerar(emp);
+    assert.strictEqual(r.ok, false);
+    assert.ok(r.erros.includes('Produto fiscal "Cortina": IBS/CBS: informe o CST e o cClassTrib do IBS/CBS no produto (a empresa optou pelo regime regular do IBS/CBS no Simples Nacional, tpRegimeIBSCBS 1).'), JSON.stringify(r.erros));
+});
+
+// ---------- 3c2a: cMunFGIBS, cIndOp e destinatario sem endereco ----------
+const RF = (reforma, extra) => opVenda(Object.assign({ indPres: '5', reforma }, extra));
+const SEM_END = { nome: 'Maria da Silva', doc: '529.982.247-25', ie: '', uf: 'SP' };
+function comReforma(op, dest, extra) {
+    const emp = empresa('simples', base());
+    const d = dest || DEST;
+    const montagem = N.montar({ pedido: PEDIDO, empresa: emp, destinatario: d, operacao: op });
+    return X.montar(Object.assign({ montagem, destinatario: d, pedidoId: 7, empresa: emp, numero: 12, serie: 1, cnf: '40123456', dhEmi: DH, ambiente: 'homologacao',
+        pagamento: { tPag: '01' }, frete: { modFrete: '9' }, versao: '1.0.0', operacao: op }, extra));
+}
+
+test('ide: cMunFGIBS logo depois do cMunFG', async () => {
+    const r = comReforma(RF({ cMunFGIBS: '3550308' }));
+    assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
+    assert.match(ideDe(r.xml), /<cMunFG>3550308<\/cMunFG><cMunFGIBS>3550308<\/cMunFGIBS><tpImp>/);
+    await noXsd(r.xml, r.chave);
+});
+
+test('ide: cIndOp depois do indIntermed e antes do procEmi', async () => {
+    const r = comReforma(opVenda({ indPres: '2', indIntermed: '0', reforma: { cIndOp: '123456' } }));
+    assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
+    assert.match(ideDe(r.xml), /<indIntermed>0<\/indIntermed><cIndOp>123456<\/cIndOp><procEmi>0<\/procEmi>/);
+    await noXsd(r.xml, r.chave);
+    const s = comReforma(opVenda({ indPres: '1', reforma: { cIndOp: '123456' } }));
+    assert.strictEqual(s.ok, true, JSON.stringify(s.erros));
+    assert.match(ideDe(s.xml), /<indPres>1<\/indPres><cIndOp>123456<\/cIndOp><procEmi>0<\/procEmi>/);
+    await noXsd(s.xml, s.chave);
+});
+
+test('nota sem enderDest com cMunFGIBS', async () => {
+    const r = comReforma(RF({ cMunFGIBS: '3550308' }), SEM_END);
+    assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
+    assert.ok(!/<enderDest>/.test(r.xml));
+    assert.match(r.xml, /<indIEDest>9<\/indIEDest>/);
+    await noXsd(r.xml, r.chave);
+});
+
+test('cMunFGIBS com presença 1 não gera XML', () => {
+    const r = comReforma(opVenda({ indPres: '1', reforma: { cMunFGIBS: '3550308' } }), SEM_END);
+    assert.strictEqual(r.ok, false);
+    assert.ok(r.erros.some(m => /cMunFGIBS\) só se informa com a presença "5/.test(m)), JSON.stringify(r.erros));
+});
+
+test('cMunFGIBS interestadual não gera XML', () => {
+    const r = comReforma(RF({ cMunFGIBS: '3550308' }), Object.assign({}, SEM_END, { uf: 'RJ' }));
+    assert.strictEqual(r.ok, false);
+    assert.ok(r.erros.some(m => /só vale em operação dentro do estado/.test(m)), JSON.stringify(r.erros));
+});
+
+test('nota sem os campos novos tem enderDest e ide de hoje', () => {
+    const r = comOp(opVenda({ indPres: '5' }));
+    assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
+    assert.match(r.xml, /<enderDest>/);
+    assert.ok(!/<cMunFGIBS>|<cIndOp>/.test(r.xml));
+});
+
+test('cIndOp inválido não gera XML', () => {
+    const r = comReforma(opVenda({ reforma: { cIndOp: '12345' } }));
+    assert.strictEqual(r.ok, false);
+    assert.ok(r.erros.some(m => /cIndOp\) deve ter 6 dígitos/.test(m)), JSON.stringify(r.erros));
+});
+
+test('venda com cMunFGIBS em contingência', async () => {
+    const r = comReforma(RF({ cMunFGIBS: '3550308' }), SEM_END, { contingencia: { tpEmis: 6, dhCont: DH, xJust: 'SEFAZ do estado fora do ar desde as 09h' } });
+    assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
+    assert.match(r.xml, /<cMunFGIBS>3550308<\/cMunFGIBS>/);
+    await noXsd(r.xml, r.chave);
+});

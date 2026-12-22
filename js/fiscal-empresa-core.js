@@ -116,6 +116,16 @@
     // --- NF-e: dados da emissao ---
     // indPres: tabela oficial ind_pres (enumeracao do XSD, ide/indPres)
     const IND_PRES = lista('ind_pres');
+    // tpRegimeIBSCBS (emit): lista e descricoes vem do XSD (NfeGruposXsd); CRT_DO_TP_REGIME e o unico mapa escrito a mao (conferido com o XSD em teste).
+    const gruposXsd = () => (typeof require === 'function' ? (() => { try { return require('./nfe-grupos-xsd.js'); } catch (e) { return null; } })() : null) || raiz.NfeGruposXsd || { enums: {}, descricoes: {} };
+    const TP_REGIME_IBSCBS = () => { const g = gruposXsd(); return (g.enums.tpRegimeIBSCBS || []).map(v => ({ v, l: v + ' \u2014 ' + ((g.descricoes.tpRegimeIBSCBS || {})[v] || '') })); };
+    const CRT_DO_TP_REGIME = { '1': [1, 2], '2': [3], '3': [3], '4': [3] };
+    // Regra unica de quando a nota gera IBS/CBS: Regime Normal, ou Simples/excesso de sublimite com a opcao (tpRegimeIBSCBS 1). Nunca MEI.
+    function geraIbsCbs(regime, nfe) {
+        const r = t(regime);
+        if (r === 'normal') return true;
+        return (r === 'simples' || r === 'simples_excesso') && normalizarNfe(nfe).trib.tp_regime_ibscbs === '1';
+    }
     const TRIB_ALIQ = [['p_cbs', 'CBS'], ['p_ibs_uf', 'IBS estadual'], ['p_ibs_mun', 'IBS municipal']];
     function aliqIbsCbs(v) { const s = t(v).replace(',', '.'); return /^\d{1,3}(\.\d{1,4})?$/.test(s) && Number(s) <= 100; }
     function inteiro(v, padrao) {
@@ -175,11 +185,11 @@
             emite: x.emite === true,
             // configuracao tributaria (NF-e): sem valor sugerido; o contador informa
             trib: {
-                ind_pres: t(tr.ind_pres), p_cbs: t(tr.p_cbs), p_ibs_uf: t(tr.p_ibs_uf), p_ibs_mun: t(tr.p_ibs_mun)
+                ind_pres: t(tr.ind_pres), p_cbs: t(tr.p_cbs), p_ibs_uf: t(tr.p_ibs_uf), p_ibs_mun: t(tr.p_ibs_mun), tp_regime_ibscbs: t(tr.tp_regime_ibscbs)
             }
         }, inut.length ? { inutilizacoes: inut } : {}, cont ? { contingencia: cont } : {});
     }
-    // regime (opcional): com ele, exige a configuracao tributaria (indPres sempre; aliquotas do IBS/CBS no Regime Normal).
+    // regime (opcional): com ele, exige a configuracao tributaria (indPres sempre; aliquotas do IBS/CBS quando FiscalEmpresaCore.geraIbsCbs: Regime Normal, ou Simples/excesso de sublimite com tpRegimeIBSCBS 1, nunca MEI).
     function validarNfe(n, regime) {
         n = n && typeof n === 'object' ? n : {};
         const p = [];
@@ -189,7 +199,15 @@
         if (regime !== undefined) {
             const tr = n.trib && typeof n.trib === 'object' ? n.trib : {};
             if (!IND_PRES.some(o => o.v === t(tr.ind_pres))) p.push('Configuração tributária: escolha a presença do comprador (indPres).');
-            if (t(regime) === 'normal') {
+            const tp = t(tr.tp_regime_ibscbs), rg = t(regime);
+            const validos = gruposXsd().enums.tpRegimeIBSCBS || [];
+            if (tp !== '' && !validos.includes(tp)) p.push('Configuração tributária: o tipo de regime do IBS/CBS (tpRegimeIBSCBS) deve ser ' + validos.slice(0, -1).join(', ') + ' ou ' + validos[validos.length - 1] + ', ou ficar em branco.');
+            else if (tp !== '' && rg === 'mei') p.push('Configuração tributária: o tpRegimeIBSCBS não vale para o MEI (CRT 4); deixe em branco em Configuração Fiscal.');
+            else if (tp !== '' && CRT[rg] && !CRT_DO_TP_REGIME[tp].includes(CRT[rg])) {
+                const quem = CRT_DO_TP_REGIME[tp].includes(1) ? 'Simples Nacional (CRT 1 ou 2)' : 'Regime Normal (CRT 3)';
+                p.push('Configuração tributária: o tpRegimeIBSCBS ' + tp + ' é de contribuinte do ' + quem + ', mas a empresa é ' + REGIMES.find(x => x.v === rg).l + ' (CRT ' + CRT[rg] + '); corrija em Configuração Fiscal.');
+            }
+            if (geraIbsCbs(regime, n)) {
                 TRIB_ALIQ.forEach(([k, nome]) => {
                     if (!aliqIbsCbs(tr[k])) p.push('Configuração tributária: informe a alíquota do ' + nome + ' em % (0 a 100, até 4 casas).');
                 });
@@ -214,7 +232,7 @@
         return 'Configura\u00e7\u00e3o da NF-e: a finalidade padr\u00e3o da empresa s\u00f3 pode ser 1 \u2013 NF-e normal. Complementar, ajuste e devolu\u00e7\u00e3o s\u00e3o escolhidas em cada nota.';
     }
 
-    const api = { pendenciaFinalidade, pendenciaFinalidadeEmpresa, cnpjValido, REGIMES, FINALIDADES, IND_PRES, opSimplesDoRegime, regimeDoOpSimples, crtDoRegime, dadosFiscais, normalizarDados, validarDados, aplicarNaEmpresa, normalizarNfe, validarNfe, entrarContingencia, sairContingencia };
+    const api = { pendenciaFinalidade, pendenciaFinalidadeEmpresa, cnpjValido, REGIMES, FINALIDADES, IND_PRES, TP_REGIME_IBSCBS, CRT_DO_TP_REGIME, geraIbsCbs, opSimplesDoRegime, regimeDoOpSimples, crtDoRegime, dadosFiscais, normalizarDados, validarDados, aplicarNaEmpresa, normalizarNfe, validarNfe, entrarContingencia, sairContingencia };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     raiz.FiscalEmpresaCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);
