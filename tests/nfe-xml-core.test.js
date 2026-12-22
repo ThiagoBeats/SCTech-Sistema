@@ -2524,7 +2524,7 @@ const sha5 = x => crypto.createHash('sha256').update(x).digest('hex');
 const SEM_VITEM = xml => !/<vItem>|<vNFTot>/.test(xml);
 const semGIbs5 = dhEmi => gerar(empresa('normal', normal3c1({ ibscbs_cst: '410', cclasstrib: '410003' })), { dhEmi }).r;   // o dhEmi sai 2 minutos antes do Date
 
-test('regressão 5: nota sem gIBSCBS, XML idêntico (2026-12-31)', () => {
+test('pino 5: nota sem gIBSCBS, XML idêntico (2026-12-31)', () => {
     const r = semGIbs5(new Date('2027-01-01T03:01:00Z'));
     assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
     assert.ok(r.xml.includes('<dhEmi>2026-12-31T23:59:00-03:00</dhEmi>') && !/<gIBSCBS>/.test(r.xml));
@@ -2532,7 +2532,7 @@ test('regressão 5: nota sem gIBSCBS, XML idêntico (2026-12-31)', () => {
     assert.ok(SEM_VITEM(r.xml));
 });
 
-test('regressão 5: nota sem gIBSCBS, XML idêntico (2027-01-01)', () => {
+test('pino 5: nota sem gIBSCBS, XML idêntico (2027-01-01)', () => {
     const r = semGIbs5(new Date('2027-01-01T03:02:00Z'));
     assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
     assert.ok(r.xml.includes('<dhEmi>2027-01-01T00:00:00-03:00</dhEmi>') && !/<gIBSCBS>/.test(r.xml));
@@ -2540,7 +2540,7 @@ test('regressão 5: nota sem gIBSCBS, XML idêntico (2027-01-01)', () => {
     assert.ok(SEM_VITEM(r.xml));
 });
 
-test('regressão 5: nota sem gIBSCBS, XML idêntico (frete, desconto, IPI e ST)', () => {
+test('pino 5: nota sem gIBSCBS, XML idêntico (frete, desconto, IPI e ST)', () => {
     const emp = empresa('normal', normal3c1({ ibscbs_cst: '410', cclasstrib: '410003' }));
     const montagem = N.montar({ pedido: PED3, empresa: emp, destinatario: DEST, despesas: { vFrete: 100001, vSeg: 33333, vOutro: 1 } });
     const l = montagem.linhas[0];
