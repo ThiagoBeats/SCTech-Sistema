@@ -96,7 +96,7 @@
             transporta: { doc: CC.normalizar(t(tr.doc)), xNome: t(tr.xNome), IE: maius(t(tr.IE)), xEnder: t(tr.xEnder), xMun: t(tr.xMun), UF: maius(t(tr.UF)) },
             retTransp,
             veiculo: veicNorm(o.veiculo),
-            reboques: (Array.isArray(o.reboques) ? o.reboques : []).filter(objeto).map(veicNorm).filter(v => !veicVazio(v)),
+            reboques: (Array.isArray(o.reboques) ? o.reboques : []).map((r, i) => Object.assign(veicNorm(r), { pos: i + 1 })).filter(v => !veicVazio(v)),
             vagao: t(o.vagao), balsa: t(o.balsa),
             volumes,
             vFrete: reais(o.vFrete), vSeg: reais(o.vSeg), vOutro: reais(o.vOutro)
@@ -106,8 +106,15 @@
     const temTransporta = tr => ['doc', 'xNome', 'IE', 'xEnder', 'xMun', 'UF'].some(k => tr[k] !== '');
     const temRet = r => CAMPOS_RET.some(k => r[k] !== '');
 
-    // Formato apenas (as regras que dependem da operacao ficam para quem passa o ctx)
-    function validar(x) {
+    // CPF: igual (11 digitos); CNPJ: mesma raiz (8 primeiros), filial vale. Tipos diferentes nunca casam.
+    function mesmoDoc(a, b) {
+        const ta = CC.tipoDoc(a);
+        if (ta === '' || ta !== CC.tipoDoc(b)) return false;
+        return ta === 'cpf' ? CC.normalizar(a) === CC.normalizar(b) : CC.mesmaRaiz(a, b);
+    }
+
+    // Formato e, com ctx { idDest, tpNF, emitenteDoc, destinatarioDoc }, as regras cruzadas com a operacao
+    function validar(x, ctx) {
         const n = normalizar(x);
         const erros = [];
         const add = m => erros.push('Transporte: ' + m);
@@ -121,7 +128,7 @@
         const pt = 'transportadora: ';
         if (tr.doc !== '') {
             if (CC.tipoDoc(tr.doc) === 'cpf') { if (!FE().cpfValido(tr.doc)) add(pt + 'o CPF não é válido (rejeição 543).'); }
-            else if (!CC.valido(tr.doc)) add(pt + CC.MSG_INVALIDO);
+            else if (!CC.valido(tr.doc)) add(pt + CC.MSG_INVALIDO + ' (rejeição 542)');
         }
         if (tr.xNome !== '' && (tam(tr.xNome) < 2 || tam(tr.xNome) > 60)) add(pt + 'o nome deve ter de 2 a 60 caracteres.');
         if (tam(tr.xEnder) > 60) add(pt + 'o endereço deve ter até 60 caracteres.');
@@ -152,7 +159,7 @@
         };
         const temVeic = !veicVazio(n.veiculo);
         if (temVeic) veic('veículo', n.veiculo);
-        n.reboques.forEach((v, i) => veic('reboque ' + (i + 1), v));
+        n.reboques.forEach(v => veic('reboque ' + v.pos, v));   // numeracao da lista que o usuario ve (o reboque vazio some, a posicao fica)
         if (n.reboques.length > MAX_REBOQUES) add('no máximo ' + MAX_REBOQUES + ' reboques.');
         if (n.vagao !== '' && tam(n.vagao) > 20) add('vagão: deve ter de 1 a 20 caracteres.');
         if (n.balsa !== '' && tam(n.balsa) > 20) add('balsa: deve ter de 1 a 20 caracteres.');
@@ -169,6 +176,15 @@
             if (v.lacres.length > MAX_LACRES) add(pv + 'no máximo ' + MAX_LACRES + ' lacres.');
             v.lacres.forEach((l, j) => { if (tam(l) < 1 || tam(l) > 60) add(pv + 'o lacre ' + (j + 1) + ' deve ter de 1 a 60 caracteres.'); });
         });
+
+        // regras cruzadas com a operacao (so com ctx): 868 e 846/848
+        if (objeto(ctx)) {
+            if (t(ctx.idDest) === '2' && (temVeic || n.reboques.length > 0)) add('em operação interestadual não informe veículo nem reboque (rejeição 868); use o campo de observações se precisar da placa.');
+            const proprio = { '3': ['transporte próprio do remetente', 'remetente', '846'], '4': ['transporte próprio do destinatário', 'destinatário', '848'] }[n.modFrete];
+            const docOk = tr.doc !== '' && (CC.tipoDoc(tr.doc) === 'cpf' ? FE().cpfValido(tr.doc) : CC.valido(tr.doc));
+            if (proprio && docOk && !mesmoDoc(tr.doc, ctx.emitenteDoc) && !mesmoDoc(tr.doc, ctx.destinatarioDoc))
+                add('com a modalidade ' + n.modFrete + ' (' + proprio[0] + ') a transportadora deve ser o próprio ' + proprio[1] + ' (rejeição ' + proprio[2] + ').');
+        }
 
         // frete, seguro e outras despesas (cabecalho)
         if ([n.vFrete, n.vSeg, n.vOutro].some(v => v !== '' && centavos(v) === null))
@@ -202,7 +218,17 @@
         return tag('transp', partes.join(''));
     }
 
-    const api = { MAX_REBOQUES, MAX_VOLUMES, MAX_LACRES, normalizar, centavos, validar, paraXml };
+    // Avisos (nunca bloqueiam); despesas: { vFrete, vSeg, vOutro } em numero
+    function avisos(x, despesas) {
+        const n = normalizar(x);
+        const d = objeto(despesas) ? despesas : {};
+        const out = [];
+        if (n.modFrete === '9' && [d.vFrete, d.vSeg, d.vOutro].some(v => Number(v) > 0)) out.push('Transporte: há frete, seguro ou outras despesas com a modalidade 9 (sem ocorrência de transporte); confira a modalidade.');
+        if (n.reboques.length > 0 && veicVazio(n.veiculo)) out.push('Transporte: há reboque sem veículo; confira.');
+        return out;
+    }
+
+    const api = { MAX_REBOQUES, MAX_VOLUMES, MAX_LACRES, normalizar, centavos, validar, avisos, paraXml };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     raiz.NotaTransporteCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);

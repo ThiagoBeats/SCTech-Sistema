@@ -93,7 +93,7 @@ test('validar: 845', () => {
 
 test('validar: transportadora', () => {
     const tr = o => erros({ modFrete: '0', transporta: o });
-    const msgCnpj = P + 'transportadora: ' + CC.MSG_INVALIDO;
+    const msgCnpj = P + 'transportadora: ' + CC.MSG_INVALIDO + ' (rejeição 542)';
     assert.deepStrictEqual(tr({ doc: '00000000000000' }), [msgCnpj]);
     assert.deepStrictEqual(tr({ doc: '12ABC34501DE36' }), [msgCnpj]);
     assert.deepStrictEqual(tr({ doc: '12ABC34501DE35' }), []);
@@ -148,6 +148,10 @@ test('validar: veículo, vagão, balsa, reboques', () => {
     assert.strictEqual(v({ placa: 'ABC1234', RNTC: 'R'.repeat(21) }).length, 1);
     assert.deepStrictEqual(v({ placa: 'ABC1234', RNTC: 'R'.repeat(20) }), []);
     const reb = n => Array.from({ length: n }, () => ({ placa: 'ABC1234' }));
+    // reboque vazio no meio: a numeracao e a da lista que o usuario ve
+    assert.deepStrictEqual(erros({ modFrete: '0', veiculo: { placa: 'ABC1234' }, reboques: [{ placa: 'ABC1234' }, {}, { placa: 'XX' }] }),
+        [P + 'reboque 3: a placa deve ter 7 caracteres (ex.: ABC1D23 ou ABC1234), em maiúsculas e sem hífen.']);
+    assert.strictEqual(T.normalizar({ reboques: [{}, { placa: 'ABC1234' }] }).reboques.length, 1);
     assert.deepStrictEqual(erros({ modFrete: '0', veiculo: { placa: 'ABC1234' }, reboques: reb(5) }), []);
     assert.deepStrictEqual(erros({ modFrete: '0', veiculo: { placa: 'ABC1234' }, reboques: reb(6) }), [P + 'no máximo 5 reboques.']);
     const dois = P + 'informe só veículo (com reboques), ou vagão, ou balsa; não dois deles.';
@@ -255,4 +259,65 @@ test('paraXml: XSD (completo, vagão, balsa, 5 reboques e 5 volumes)', async () 
     await xsd({ modFrete: '1', veiculo: { placa: 'ABC1234' },
         reboques: Array.from({ length: 5 }, (_, i) => ({ placa: 'ABC123' + i, UF: 'SP', RNTC: 'R' + i })),
         volumes: Array.from({ length: 5 }, (_, i) => ({ qVol: String(i + 1), esp: 'Caixa', pesoL: '1,5', pesoB: '2' + i, lacres: ['A' + i] })) });
+});
+
+// ---------- Task 2: regras cruzadas com a operacao e avisos ----------
+const EMIT = '12.ABC.345/01DE-35';
+const DEST_CNPJ = '11.222.333/0001-81';
+const DEST_CPF = '529.982.247-25';
+const saida = (o) => Object.assign({ idDest: '1', tpNF: '1', emitenteDoc: EMIT, destinatarioDoc: DEST_CPF }, o);
+const comCtx = (f, c) => T.validar(f, c);
+const M868 = P + 'em operação interestadual não informe veículo nem reboque (rejeição 868); use o campo de observações se precisar da placa.';
+
+test('validar: 868', () => {
+    const v = { modFrete: '0', veiculo: { placa: 'ABC1234' } };
+    const r = { modFrete: '0', reboques: [{ placa: 'ABC1234' }] };
+    assert.deepStrictEqual(comCtx(v, saida({ idDest: '2' })), [M868]);
+    assert.deepStrictEqual(comCtx(r, saida({ idDest: '2' })), [M868]);
+    assert.deepStrictEqual(comCtx(v, saida({ idDest: '1' })), []);
+    assert.deepStrictEqual(comCtx(r, saida({ idDest: '3' })), []);
+    assert.deepStrictEqual(comCtx({ modFrete: '0', vagao: 'V1' }, saida({ idDest: '2' })), []);
+    assert.deepStrictEqual(comCtx({ modFrete: '0', balsa: 'B1' }, saida({ idDest: '2' })), []);
+    assert.deepStrictEqual(erros(v), []);   // sem ctx nada cruzado roda
+});
+
+[['3', 'transporte próprio do remetente', 'remetente', '846'], ['4', 'transporte próprio do destinatário', 'destinatário', '848']].forEach(([mod, txt, quem, rej]) => {
+    test('validar: ' + rej + ' (modalidade ' + mod + ')', () => {
+        const msg = P + 'com a modalidade ' + mod + ' (' + txt + ') a transportadora deve ser o próprio ' + quem + ' (rejeição ' + rej + ').';
+        const f = d => ({ modFrete: mod, transporta: { doc: d } });
+        assert.deepStrictEqual(comCtx(f('12abc34501de99'), saida()), [P + 'transportadora: ' + CC.MSG_INVALIDO + ' (rejeição 542)']);   // DV errado: so 542
+        assert.deepStrictEqual(comCtx(f('12ABC34501DE35'), saida()), []);
+        assert.deepStrictEqual(comCtx(f('12.ABC.345/0002-69'), saida({ emitenteDoc: '12ABC345000269' })), []);
+        assert.deepStrictEqual(comCtx(f('52998224725'), saida()), []);                              // igual ao destinatario CPF
+        assert.deepStrictEqual(comCtx(f('11222333000181'), saida({ destinatarioDoc: DEST_CNPJ })), []);
+        assert.deepStrictEqual(comCtx(f('45723174000110'), saida()), [msg]);                         // outro CNPJ
+        assert.deepStrictEqual(comCtx(f('11144477735'), saida()), [msg]);                            // outro CPF
+        assert.deepStrictEqual(comCtx(f('52998224725'), saida({ destinatarioDoc: '' })), [msg]);
+        assert.deepStrictEqual(comCtx({ modFrete: mod }, saida()), []);                             // sem documento
+        // entrada: o remetente e o destinatario da nota; a transportadora igual ao emitente passa
+        assert.deepStrictEqual(comCtx(f('12ABC34501DE35'), saida({ tpNF: '0', destinatarioDoc: DEST_CNPJ })), []);
+        assert.deepStrictEqual(comCtx(f('11222333000181'), saida({ tpNF: '0', destinatarioDoc: DEST_CNPJ })), []);
+        assert.deepStrictEqual(comCtx(f('45723174000110'), saida({ tpNF: '0', destinatarioDoc: DEST_CNPJ })), [msg]);
+    });
+});
+
+test('validar: 847/849 nao implementadas e CPF nao casa por raiz de CNPJ', () => {
+    ['0', '1', '2'].forEach(m => assert.deepStrictEqual(comCtx({ modFrete: m, transporta: { doc: '45723174000110' } }, saida()), [], m));
+    // CPF de 11 digitos nunca vale como raiz de CNPJ
+    assert.strictEqual(comCtx({ modFrete: '3', transporta: { doc: '52998224725' } }, saida({ emitenteDoc: '52998224000199', destinatarioDoc: '' })).length, 1);
+});
+
+test('avisos', () => {
+    const A = (f, d) => T.avisos(f, d);
+    const av9 = P + 'há frete, seguro ou outras despesas com a modalidade 9 (sem ocorrência de transporte); confira a modalidade.';
+    assert.deepStrictEqual(A({ modFrete: '9' }, { vFrete: 100, vSeg: 0, vOutro: 0 }), [av9]);
+    assert.deepStrictEqual(A({}, { vFrete: 0, vSeg: 5, vOutro: 0 }), [av9]);
+    assert.deepStrictEqual(A({ modFrete: '9' }, { vFrete: 0, vSeg: 0, vOutro: 1 }), [av9]);
+    assert.deepStrictEqual(A({ modFrete: '0' }, { vFrete: 100, vSeg: 5, vOutro: 1 }), []);
+    assert.deepStrictEqual(A({ modFrete: '9' }, { vFrete: 0, vSeg: 0, vOutro: 0 }), []);
+    assert.deepStrictEqual(A({ modFrete: '9' }), []);
+    assert.deepStrictEqual(A({ modFrete: '0', reboques: [{ placa: 'ABC1234' }] }), [P + 'há reboque sem veículo; confira.']);
+    assert.deepStrictEqual(A({ modFrete: '0', veiculo: { placa: 'ABC1234' }, reboques: [{ placa: 'ABC1234' }] }), []);
+    assert.deepStrictEqual(A(undefined), []);
+    assert.deepStrictEqual(A(completo(), { vFrete: 1, vSeg: 0, vOutro: 0 }), []);
 });
