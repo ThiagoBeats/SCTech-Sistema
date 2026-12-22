@@ -101,3 +101,16 @@ test('tipoDoc/mascaraDoc: 11 com letra, 12 e 13 digitos; normalizarChave com Id'
     assert.equal(C.normalizarChave('Id="NFe' + ch + '"'), ch);
     assert.equal(C.normalizarChave('nfe' + ch.toLowerCase()), ch);
 });
+
+test('normalizarChave: tira so separadores, nunca outro caractere', () => {
+    const ch = X.chave({ cUF: 35, aamm: '2612', cnpj: '12ABC34501DE35', mod: 55, serie: 1, nNF: 1, tpEmis: 1, cNF: '12345678' });
+    ['Ç', 'ß', 'ı', 'ﬁ'].forEach(c => {
+        const v = ch.slice(0, 10) + c + ch.slice(10);
+        assert.ok(!C.RE_CHAVE.test(C.normalizarChave(v)), c);
+        assert.ok(!C.RE_CHAVE.test(C.normalizarChave('NFe' + v)), c);
+    });
+    assert.equal(C.normalizarChave('Id="NFe' + ch + '"'), ch);
+    assert.equal(C.normalizarChave('nfe' + ch.toLowerCase()), ch);
+    assert.equal(C.normalizarChave(ch.match(/.{4}/g).join(' ')), ch);
+    assert.ok(C.RE_CHAVE.test(C.normalizarChave(ch.match(/.{4}/g).join(' '))));
+});

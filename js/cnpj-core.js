@@ -85,7 +85,8 @@
     }
 
     const RE_CHAVE = /^\d{6}[0-9A-Z]{12}\d{26}$/;
-    const normalizarChave = v => maiuscula(v).replace(/[^0-9A-Z]/g, '').replace(/^(ID)?NFE/, '');
+    // Tira so separadores (espaco . - / ") e o prefixo Id=/NFe; qualquer outro caractere fica e faz RE_CHAVE recusar.
+    const normalizarChave = v => maiuscula(v).replace(/^\s*(ID\s*=\s*)?"?\s*NFE/, '').replace(/[\s.\-\/"]/g, '');
 
     const api = { normalizar, dv, valido, mascara, mascaraParcial, tipoDoc, mascaraDoc, igual, mesmaRaiz, confere, RE_CHAVE, normalizarChave };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
