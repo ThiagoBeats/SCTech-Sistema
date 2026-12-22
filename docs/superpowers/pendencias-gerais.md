@@ -211,7 +211,7 @@ Dúvidas que ficaram da montagem do XML da NF-e (homologação). Nada abaixo foi
 - Monofasia (CST 620, gIBSCBSMono, inclusive 620003 e 620007, e o `gMono` do total em `IBSCBSTot`) e biodiesel seguem bloqueados com "ainda não é gerado", porque exigem o grupo `comb`. PERGUNTA AO DONO: o SCTech vende combustível? Sem o `comb` o 620 não sai; se a resposta for não, o bloqueio fica como está.
 - Parte 3c2: dividida. A 3c2a (`tpRegimeIBSCBS`, `cMunFGIBS`, `cIndOp` e IBS/CBS no Simples com a opção) está pronta; a 3c2b (`gALCZFMCBS`, `gDevTrib`, `gRedBC`, `indBemMovelUsado`, `indTransicao408`) está pronta, exceto a compra governamental (`gCompraGov`/`gTribCompraGov`), que virou a 3c2c (ver a seção da 3c2b).
 - Parte 3c3: pronta (ver a seção da 3c3).
-- Parte 3c4: pronta, exceto `vItem`/`vNFTot` (parte 5) e a compra governamental (3c2c).
+- Parte 3c4: pronta, exceto a compra governamental (3c2c). `vItem`/`vNFTot` foram feitos na parte 5 (opcionais; ver a seção da parte 5).
 - `IBSCBSTot` não tem total de transferência, ajuste e crédito da ZFM: o XSD não tem campo; só o estorno ganhou total (`gEstornoCred`).
 - `vDevTrib` do total é a soma dos itens por escopo (feito na 3c2b); sem devolução continua 0.
 - `dPerda` é opcional; a data só não pode ser posterior à da nota.
@@ -230,7 +230,7 @@ Dúvidas que ficaram da montagem do XML da NF-e (homologação). Nada abaixo foi
 
 ## NF-e completa, parte 3c2a (reforma na empresa e na operação) — menores deixados para depois
 - Parte 3c2b: pronta, exceto (a) compra governamental (3c2c, ver a seção da 3c2b), `ide/gCompraGov` e `gIBSCBS/gTribCompraGov` juntos (o XSD diz que o segundo acompanha o primeiro; pede seis valores por item e as chaves `refDFeAnt`); (b, pronto) `gALCZFMCBS` por item (ZFM/ALC; o significado de `tpALCZFMCBS` 1 e 2 e a origem de `pAliqEfetRegCBS`/`vTribRegCBS` são da NT/contador); (c, pronto) `gDevTrib` por item e `vDevTrib` do total (soma dos itens por escopo); (d, pronto) `gRedBC` com `indBemMovelUsado`; (e, pronto) `indTransicao408`.
-- Parte 3c3: pronta (ver a seção da 3c3). Parte 3c4: pronta, exceto `vItem`/`vNFTot` (parte 5) e a compra governamental (3c2c). Monofasia (CST 620) segue "ainda não é gerado".
+- Parte 3c3: pronta (ver a seção da 3c3). Parte 3c4: pronta, exceto a compra governamental (3c2c); `vItem`/`vNFTot` saíram na parte 5. Monofasia (CST 620) segue "ainda não é gerado".
 - Tabela do `cIndOp`: não existe no repo e o portal exige login, então o campo é texto livre e só confere os 6 dígitos do XSD. Para ter a validação pela tabela: baixar à mão, no Portal Nacional da NF-e > Documentos > Diversos (ou no anexo da NT 2025.002), a planilha do indicador do local da operação e colocá-la em `tools/tabelas-fiscais/fontes/` (`cindop-*.xlsx`); depois criar `gerar-cindop.js` no molde de `gerar-tpag.js` e a tabela `cind_op` (o código de validação já usa a tabela quando ela existir). As notas da NFS-e citam um "Anexo VII" do Comitê Gestor com `cIndOp`, sem confirmação de que seja a mesma tabela. PERGUNTA EM ABERTO: quem baixa o arquivo (o dono, ou o contador diz qual é a fonte certa).
 - Pendências do contador: a NT pode exigir `tpRegimeIBSCBS` sempre que a nota leva IBS/CBS (hoje é opcional, como no XSD; passa a obrigatório com uma linha em `validarNfe`); e os valores 2 e 3 (tp 2/3) no Regime Normal ("sem regime regular do IBS e da CBS" no XSD) hoje continuam gerando IBS/CBS nos itens.
 - `cMunFGIBS` é digitado a cada nota; não há tabela nem regra que diga o município sozinho (e o sistema não infere).
@@ -297,7 +297,6 @@ Dúvidas que ficaram da montagem do XML da NF-e (homologação). Nada abaixo foi
 - Pergunta 5 do spec: os clientes dão desconto ou abatimento depois da venda (o caso típico da nota de crédito 04)?
 
 ## NF-e completa, parte 3c4 (Imposto Seletivo, gTribSN e campos novos) — menores deixados para depois
-- `vItem`/`vNFTot`: ficam para a parte 5, porque a regra está na NT (o XSD só diz que a soma dos itens deve bater com o total, sem fórmula).
 - Reabrir/corrigir uma nota não restaura o `isItem`, como os outros mapas por item; o usuário preenche de novo.
 - DANFE sem o leiaute oficial da reforma: IBS, CBS e IS entram só como valores no bloco de totais, lidos do XML.
 - DANFE: nota do Regime Normal mostra IBS e CBS mesmo com 0,00 (o dono pode preferir esconder as linhas zeradas; é um ajuste pequeno).
@@ -308,14 +307,14 @@ Dúvidas que ficaram da montagem do XML da NF-e (homologação). Nada abaixo foi
 ### Conferir com o contador (parte 3c4)
 - Decisão 1: CST e cClassTrib do IS ficam no produto, como texto de dígitos, sem tabela (não há tabela oficial do IS no repo).
 - Decisão 2: o IS não depende da regra de IBS/CBS da empresa; sai sempre que o produto tem os códigos.
-- Decisão 3: o `vNF` não muda com IS nem com IBS/CBS; `vItem`/`vNFTot` ficam para a parte 5.
+- Decisão 3: o `vNF` não muda com IS nem com IBS/CBS; `vItem`/`vNFTot` foram para a parte 5 (opcionais).
 - Decisão 4: `gTribSN` é digitado e só vale em item que gera `IBSCBS`; o sistema não verifica o CRT.
 - Decisão 5: a contranota só vale em nota de entrada (`tpNF` 0), pela definição dos 5 valores.
 - Decisão 6: CIB-Obras/CNO e identificação adicional do destinatário são por nota, não do cadastro do cliente.
 - Decisão 7: o DANFE mostra IBS, CBS e IS no bloco de totais, só quando existem no XML.
 - Pergunta 1: algum produto de cortineiro tem Imposto Seletivo? Quais CST/cClassTrib do IS?
 - Pergunta 2: empresa do Simples: quando usar `gTribSN`? A empresa do Simples sem a opção pelo regime regular deve gerar `IBSCBS` com `gTribSN` (hoje a regra da 3c2a não gera)?
-- Pergunta 3: `vItem`/`vNFTot`: a nota precisa deles já? (A parte 5 traz a regra da NT.)
+- Pergunta 3: `vItem`/`vNFTot`: a nota precisa deles já? (Respondida na parte 5: ficam opcionais, ver a seção da parte 5.)
 
 ### Perguntas ao dono (parte 3c4)
 - Pergunta 4: algum cliente tem inscrição na Suframa, faz obra com CNO/CIB, ou compra de produtor rural?
@@ -373,6 +372,33 @@ Dúvidas que ficaram da montagem do XML da NF-e (homologação). Nada abaixo foi
 - Edição por item do rateio: o rateio roda antes de agrupar, então as edições são indexadas pela posição nas linhas de produto antes do agrupamento; a tabela "Ver por item" lista essas linhas.
 - Textos dos dois avisos (o spec não os fixa): "Transporte: há frete, seguro ou outras despesas com a modalidade 9 (sem ocorrência de transporte); confira a modalidade." e "Transporte: há reboque sem veículo; confira."
 - Município do retTransp (288): a existência é conferida em nfe-xml-core.js contra a tabela municipios; o núcleo só valida o formato (7 dígitos).
+
+## NF-e completa, parte 5 (validação cruzada, vItem e vNFTot) — menores deixados para depois
+- vItem e vNFTot são opcionais e desligados por padrão: o contador marca "Informar o valor total do item e da nota (vItem/vNFTot)" na configuração fiscal da empresa (`trib.informar_vitem`). Só saem com a opção ligada, com `gIBSCBS`, com `dhEmi` antes de 01/01/2027, sem item de importação e sem item com ICMS monofásico retido (`vICMSMonoReten` maior que 0). Sem isso o XML é idêntico ao de antes.
+- Mono: o `vNF` deste sistema não inclui o `vICMSMonoReten`. Até o contador responder, nota com mono não emite `vItem`/`vNFTot` e a conferência do total 610 é pulada para ela. O dono não tem cliente de combustível, então o custo é baixo.
+- Regras de nota complementar (Anexo I): nenhuma NF-e/NF referenciada (`refNFe`/`refNF`) e nenhuma `refNFeSig` dá 254; mais de uma (`refNFe` + `refNF`) dá 255. A `refNFeSig` só libera a 254 e a 864, nunca bloqueia (NÃO CONFIRMADO). A 316 confere só a `refNFe`. A `refCTe` liberar a 321 é NÃO CONFIRMADO.
+- Regra 864: nota com `indPres` 5 (presencial fora do estabelecimento) agora exige uma NF-e ou NF referenciada. Os e2e que usavam `indPres` 5 sem referência foram ajustados.
+
+### Decisão datada (parte 5)
+- 22/12/2026: emitir `vItem`/`vNFTot` pelo `dhEmi` antes de 2027, com a fórmula de 2026 e sob opção do contador; não emitir de 2027 em diante. **Decidir com o contador até 29/03/2027 (homologação) / 26/04/2027 (produção).**
+
+### Conferir com o contador (parte 5)
+- [ ] A opção de `vItem`/`vNFTot` deve ficar ligada em 2026? Hoje fica desligada (a nota passa sem o campo, que é opcional até as rejeições começarem).
+- [ ] O `vNF` deve incluir o `vICMSMonoReten` (NT 2023.001)? Hoje não inclui; enquanto não houver resposta, nota com mono não leva `vItem`/`vNFTot` e pula a conferência 610.
+- [ ] Fórmula de 2027 (possível dupla contagem de `vIBS`/`vCBS`/`vIS`).
+- [ ] Corte pelo `dhEmi` (31/12/2026 e 01/01/2027, fuso -03:00).
+- [ ] Nota com item de importação (hoje não emite `vItem`/`vNFTot`).
+- [ ] Finalidades 5 e 6.
+- [ ] Rejeição 869 com `vNFTot`.
+- [ ] NÃO CONFIRMADO: 321 com algum ou todos os itens na lista de CFOP; 794 redundante com a tabela `ind_pres`; 269 e 678; 805; limites por UF (417, 418, 628, 935); 1137, 1004, 865 e 866 com `vNFTot` (vigência 2027); CFOP × finalidade; CEST × NCM; cBenef por UF; cClassTrib × regime; `refNFeSig` (só libera 254 e 864); `refCTe` liberando a 321.
+- As sete Resoluções do plano (docs/superpowers/plans/2026-12-22-nfe-p5-validacao-cruzada.md) valem como decisões da parte 5; a regra de nota complementar seguiu o Anexo I oficial (254/255) em vez do texto do plano.
+
+### Menores deixados para depois (parte 5)
+- 321 conta `refCTe` (permissivo; comentário NÃO CONFIRMADO).
+- Sem testes no nível `montar` para `refNF` + `refNFe` dar 255 e para só `refNFeSig` (o núcleo cobre); asserção frouxa no caso "uma" da 254/255.
+- A guarda compara o `vItem` arredondado com o `vNF` cru (inalcançável); vários testes tiram o `vItem` esperado de `NfeCalculoCore.vItem` (circular, conferido contra o `vNF`); `empresa.html:445`: rótulo longo sem `nf-dica`.
+- Teste com `replace` só cosmético; o leitor de centavos `cs` devolve 0 em silêncio quando não é `N.NN`; `cs`/grupo repetem os centavos de `conferirTotais`.
+- `conferirVItem`: a soma com `vItem` parcial é inalcançável; apelido redundante `const fmt = fmtR` (`nfe-xml-core.js:47`).
 
 ## CNPJ alfanumérico — menores deixados para depois
 - NÃO CONFIRMADO (testar em homologação): a NFS-e Nacional aceitar CNPJ alfanumérico no leiaute e na `Id` da DPS (`DPS` + 42 caracteres). O servidor e o cliente agora aceitam a `Id` com letras (`DPS\d{8}[0-9A-Z]{14}\d{20}`) e o SEFIN falso troca as letras por 0 na chave falsa de 50 dígitos. Se a Receita aceitar letras na `Id` e na chave, revisar o link de consulta da NFS-e (`urlConsulta`, `dig(chave)`), que hoje descarta as letras.

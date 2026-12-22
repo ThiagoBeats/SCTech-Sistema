@@ -3336,6 +3336,25 @@ Transporte e despesas da NF-e (parte 4b):
     verificador da IE da transportadora por UF (só o formato); mudança nas bases de ICMS, IPI, ST, PIS/COFINS, DIFAL e IBS/CBS por
     causa do frete (pergunta aberta ao contador). Ver docs/superpowers/pendencias-gerais.md
 
+Validação cruzada, vItem e vNFTot da NF-e (parte 5):
+  - vItem e vNFTot (valor total do item e da nota): opcionais e DESLIGADOS por padrão. O contador marca "Informar o valor total do item e da
+    nota (vItem/vNFTot)" nas configurações fiscais da empresa (trib.informar_vitem). Só saem com a opção ligada, com IBS/CBS na nota, com
+    dhEmi antes de 01/01/2027 (fórmula de 2026), sem item de importação e sem item com ICMS monofásico retido (vICMSMonoReten maior que 0).
+    A partir de 2027 não saem. Com a opção desligada, ou fora dessas condições, o XML é idêntico ao de antes
+  - Monofásico: o vNF deste sistema não inclui o vICMSMonoReten. Enquanto o contador não responder (NT 2023.001), nota com mono não leva
+    vItem e a conferência do total 610 é pulada para ela
+  - Conferência dos totais contra o XML gerado (erro interno, não do usuário): 564, 537, 601 e 610; e do vItem e do vNFTot do próprio
+    sistema: 1105 e 1094
+  - Regras novas na prévia, com mensagem citando a rejeição oficial:
+    - Nota complementar (finNFe 2): sem nenhuma NF-e/NF referenciada, 254; com mais de uma (refNFe + refNF), 255. A refNFeSig só libera a
+      254 e a 864, nunca bloqueia (NÃO CONFIRMADO)
+    - 321 (nota de ajuste/devolução sem referência) com exceção de CFOP; a CT-e referenciada libera a 321 (NÃO CONFIRMADO)
+    - 864: nota com indPres 5 (presencial fora do estabelecimento) exige NF-e ou NF referenciada
+    - 794 e 316 (a 316 confere só a refNFe contra a chave da própria nota)
+  - Nota sem IBS/CBS fica idêntica à de antes
+  - NÃO existe: fórmula de 2027; 1137 e 1004 como bloqueio; 869 com vNFTot; limites por UF; 269 e 678; 805; CFOP × finalidade;
+    CEST × NCM; cBenef por UF; cClassTrib × regime. Ver docs/superpowers/pendencias-gerais.md
+
 Exterior na NF-e (parte 3b) — exportação e destinatário estrangeiro:
   - Cadastro de clientes: "País" (tabela oficial de países) e "Documento no exterior" (idEstrangeiro, de 5 a 20 caracteres), opcionais
   - Janela "Emitir nota fiscal": caixa "Destinatário no exterior". Ligada, mostra país e documento no exterior (preenchidos do
