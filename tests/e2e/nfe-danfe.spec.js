@@ -280,3 +280,60 @@ test('DANFE com chave com letras mostra a chave em grupos e as barras', async ({
     const modNum = Number(/viewBox="0 0 (\d+)/.exec(await page.locator('#doc-modal-paper').innerHTML())[1]);
     expect(modAlfa).toBeGreaterThan(modNum);
 });
+
+// ---------- parte 4b: transporte ----------
+function nfeProcTransp(numero, frete, qtItens) {
+    const montagem = N.montar({ pedido: PED, empresa: EMP, destinatario: DEST });
+    const r = X.montar({ montagem, destinatario: DEST, pedidoId: PED.id, empresa: EMP, numero, serie: 1, cnf: '40123456', dhEmi: new Date('2026-12-17T13:00:00Z'),
+        ambiente: 'homologacao', pagamento: { tPag: '01' }, frete, versao: '1.0.0' });
+    if (!r.ok) throw new Error(JSON.stringify(r.erros));
+    let corpo = r.xml;
+    if (qtItens) {
+        const det = /<det nItem="1">[\s\S]*?<\/det>/.exec(r.xml)[0];
+        corpo = r.xml.replace(/<det nItem=[\s\S]*<\/det>/, Array.from({ length: qtItens }, (_, i) => det.replace(/<cProd>[^<]*<\/cProd>/, '<cProd>L' + i + '</cProd>')).join(''));
+    }
+    const prot = '<protNFe versao="4.00"><infProt><tpAmb>2</tpAmb><verAplic>X</verAplic><chNFe>' + r.chave + '</chNFe><dhRecbto>2026-12-17T10:00:05-03:00</dhRecbto>'
+        + '<nProt>135260000000001</nProt><digVal>abc=</digVal><cStat>100</cStat><xMotivo>Autorizado o uso da NF-e</xMotivo></infProt></protNFe>';
+    return { chave: r.chave, xml: '<?xml version="1.0" encoding="UTF-8"?><nfeProc versao="4.00" xmlns="http://www.portalfiscal.inf.br/nfe">' + corpo + prot + '</nfeProc>' };
+}
+const FRETE_TRANSP = {
+    modFrete: '1', transporta: { doc: '12ABC34501DE35', xNome: 'Transportes Rapido', IE: '123456789', xEnder: 'Rua T, 9', xMun: 'Campinas', UF: 'SP' },
+    veiculo: { placa: 'ABC1D23', UF: 'SP', RNTC: '12345678' },
+    volumes: [{ qVol: '2', esp: 'CAIXA', pesoL: '10,500', pesoB: '12,000' }, { qVol: '3', esp: 'CAIXA', pesoL: '4,250', pesoB: '5,000' }]
+};
+
+test('DANFE mostra transportadora, placa e volumes somados', async ({ page }) => {
+    const t = nfeProcTransp(15, FRETE_TRANSP);
+    expect(t.xml).toContain('<veicTransp>');
+    await abrir(page, '/pedidos.html', [nota(5, 15, t.chave, t.xml)]);
+    await janelaNotas(page);
+    await page.locator('#nfse-hist .nfe-danfe').click();
+    const papel = page.locator('#doc-modal-paper');
+    await expect(papel).toBeVisible();
+    await expect(papel).toContainText('12.ABC.345/01DE-35');
+    await expect(papel).toContainText('Transportes Rapido');
+    await expect(papel).toContainText('ABC1D23');
+    await expect(papel).toContainText('12345678');
+    await expect(papel).toContainText('5 CAIXA');
+    await expect(papel).toContainText('Bruto 17,000 kg');
+    await expect(papel).toContainText('Líq. 14,750 kg');
+});
+
+test('DANFE: a reserva da linha da placa evita estouro de folha (medido no Chromium)', async ({ page }) => {
+    const DC = require(path.join(RAIZ, 'js/danfe-core.js'));
+    const A4_PX = 285 / 25.4 * 96;
+    const base = nfeProcTransp(16, FRETE_TRANSP, 1).xml;
+    const xmlDe = n => nfeProcTransp(16, FRETE_TRANSP, n).xml;
+    expect(base).toContain('<placa>ABC1D23</placa>');
+    const folhas = n => DC.folhasDoDanfe(DC.lerNfeProc(xmlDe(n))).length;
+    let medidas = 0;
+    for (let n = 20; n <= 125; n++) if (folhas(n + 1) > folhas(n)) {
+        await page.setContent('<!DOCTYPE html><html><body style="margin:0">' + DC.danfeHtml(xmlDe(n)) + '</body></html>');
+        const m = await page.evaluate(() => Array.from(document.querySelectorAll('.danfe-folha')).map(f => f.getBoundingClientRect().height));
+        expect(m.length).toBe(folhas(n));
+        expect(Math.max(...m) / 96 * 25.4, 'n=' + n).toBeLessThanOrEqual(285.1);
+        expect(A4_PX - m[m.length - 1], 'n=' + n).toBeGreaterThanOrEqual(0);
+        medidas++;
+    }
+    expect(medidas).toBeGreaterThan(0);
+});

@@ -101,3 +101,34 @@ test('consSitNFe valido passa e enviNFe com a NF-e dentro passa (lote de 1, indS
 test('esquema desconhecido rejeita', async () => {
     await assert.rejects(() => validar('<a/>', 'xyz'), /desconhecido/);
 });
+
+// ---------- NF-e 4b: transp completo (sonda do XSD, ponta a ponta com assinatura ficticia) ----------
+const NT = require('../js/nota-transporte-core.js');
+const elT = (n, v) => '<' + n + '>' + v + '</' + n + '>';
+const tagT = (n, ...f) => '<' + n + '>' + f.join('') + '</' + n + '>';
+const comTransp = frete => nfe().replace('<transp><modFrete>9</modFrete></transp>', () => NT.paraXml(frete, elT, tagT));
+const FRETE_SONDA = {
+    modFrete: '1',
+    transporta: { doc: '12ABC34501DE35', xNome: 'Transportes Rapidos Ltda', IE: 'ISENTO', xEnder: 'Rua do Frete, 10', xMun: 'Sao Paulo', UF: 'SP' },
+    retTransp: { vServ: '100,00', vBCRet: '100,00', pICMSRet: '12', vICMSRet: '12,00', CFOP: '5353', cMunFG: '3550308' },
+    veiculo: { placa: 'ABC1D23', UF: 'SP', RNTC: '12345678' },
+    reboques: [{ placa: 'DEF1234', UF: 'SP' }, { placa: 'GHI5J67' }],
+    volumes: [{ qVol: '3', esp: 'Caixa', marca: 'SCTech', nVol: '1-3', pesoL: '10,5', pesoB: '12', lacres: ['L001', 'L002'] }, { qVol: '1', pesoB: '2,250', lacres: ['L003'] }]
+};
+
+test('transp completo (CNPJ alfanumerico, retTransp, veiculo e 2 reboques, 2 volumes com lacres) passa no XSD oficial', async () => {
+    const xml = comTransp(FRETE_SONDA);
+    assert.ok(xml.includes('<CNPJ>12ABC34501DE35</CNPJ>') && xml.includes('<reboque><placa>GHI5J67</placa></reboque>'));
+    const r = await validar(xml, 'nfe');
+    assert.deepStrictEqual(r.erros, []);
+    assert.strictEqual(r.ok, true);
+});
+
+test('transp com vagao e com balsa passam no XSD; veiculo com vagao o XSD recusa (o nucleo ja barra antes)', async () => {
+    for (const f of [{ modFrete: '2', vagao: 'VG-1234' }, { modFrete: '2', balsa: 'BALSA 7' }, { modFrete: '0' }, { modFrete: '4', transporta: { doc: '52998224725' } }]) {
+        const r = await validar(comTransp(f), 'nfe');
+        assert.deepStrictEqual(r.erros, [], JSON.stringify(f));
+    }
+    const ruim = comTransp({ modFrete: '2', veiculo: { placa: 'ABC1234' } }).replace('</veicTransp>', '</veicTransp><vagao>VG-1</vagao>');
+    assert.strictEqual((await validar(ruim, 'nfe')).ok, false);
+});

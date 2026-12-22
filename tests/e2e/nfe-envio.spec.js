@@ -203,7 +203,7 @@ test('sem forma de pagamento a conferencia bloqueia; escolher libera; Frete come
     await abrirPedidos(page, EMPRESA());
     await conferencia(page);
     await expect(page.locator('#np-pag')).toContainText('Forma de pagamento');
-    await expect(page.locator('#np-pag')).toContainText('Frete');
+    await expect(page.locator('#np-transp')).toContainText('Modalidade do frete');
     await expect(page.locator('#np-modfrete option:checked')).toHaveText('9 — Sem Ocorrência de transporte');
     await expect(page.locator('#np-bloqueios')).toContainText('Forma de pagamento: escolha uma opção.');
     await expect(page.locator('#np-enviar-nfe')).toBeDisabled();

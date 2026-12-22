@@ -59,7 +59,43 @@ const NotaPedido = (() => {
     const dupEmBranco = d => String(d.dVenc).trim() === '' && String(d.vDup).trim() === '' && d.nDup === d.auto;
     const cobrancaDaTela = () => ({ fat: Object.assign({}, est.cobranca.fat),
         dup: est.cobranca.dup.filter(d => !dupEmBranco(d)).map(d => ({ nDup: d.nDup, dVenc: d.dVenc, vDup: d.vDup })) });
-    const freteDaTela = () => ({ modFrete: v('np-modfrete') || '9' });
+    // 4b: transporte e despesas. Texto cru em est.transp; quem valida e o NotaTransporteCore; as despesas vao ao rateio em centavos (montar de NotaPedidoCore).
+    const novoTransp = () => ({ modFrete: '9', vFrete: '', vSeg: '', vOutro: '', porItem: { frete: {}, seguro: {}, outros: {} },
+        transporta: { doc: '', xNome: '', IE: '', xEnder: '', xMun: '', UF: '' }, retTransp: { vServ: '', vBCRet: '', pICMSRet: '', vICMSRet: '', CFOP: '', cMunFG: '' },
+        tipoVeic: 'veiculo', veiculo: { placa: '', UF: '', RNTC: '' }, reboques: [], vagao: '', balsa: '', volumes: [], verItens: false });
+    const DESP = [['frete', 'vFrete', 'np-vfrete'], ['seguro', 'vSeg', 'np-vseg'], ['outros', 'vOutro', 'np-voutro']];
+    const MSG_VALOR_DESP = 'Frete, seguro ou outras despesas: o valor deve ser em reais, sem sinal, com até 13 inteiros e 2 casas.';
+    const MSG_DICA_PESO = 'Use vírgula para os decimais: 1234,500';
+    const fmtReais = c => Math.floor(c / 100) + ',' + String(c % 100).padStart(2, '0');
+    const copiaVol = x => Object.assign({}, x, { lacres: x.lacres.slice() });
+    function freteDaTela() {
+        const t = est.transp, ve = t.tipoVeic === 'veiculo';
+        return { modFrete: v('np-modfrete') || '9',
+            vFrete: est.acao ? '' : t.vFrete, vSeg: est.acao ? '' : t.vSeg, vOutro: est.acao ? '' : t.vOutro,
+            transporta: Object.assign({}, t.transporta), retTransp: Object.assign({}, t.retTransp),
+            veiculo: ve ? Object.assign({}, t.veiculo) : {}, reboques: ve ? t.reboques.map(r => Object.assign({}, r)) : [],
+            vagao: t.tipoVeic === 'vagao' ? t.vagao : '', balsa: t.tipoVeic === 'balsa' ? t.balsa : '', volumes: t.volumes.map(copiaVol) };
+    }
+    // cabecalho e edicoes por item em centavos (o nucleo da nota trata texto invalido como 0; quem avisa e errosDespesas)
+    function despesasDaTela() {
+        const r = { vFrete: 0, vSeg: 0, vOutro: 0, itens: {} };
+        if (est.acao) return r;
+        DESP.forEach(([campo, chave]) => {
+            const c = NotaTransporteCore.centavos(est.transp[chave]);
+            r[chave] = c === null ? 0 : c;
+            Object.keys(est.transp.porItem[campo]).forEach(pos => {
+                const x = NotaTransporteCore.centavos(est.transp.porItem[campo][pos]);
+                if (x !== null) (r.itens[pos] || (r.itens[pos] = {}))[campo] = x;
+            });
+        });
+        return r;
+    }
+    function errosDespesas() {
+        if (est.acao) return [];
+        const t = est.transp;
+        const ruim = DESP.some(([campo, chave]) => NotaTransporteCore.centavos(t[chave]) === null || Object.values(t.porItem[campo]).some(x => NotaTransporteCore.centavos(x) === null));
+        return ruim ? [MSG_VALOR_DESP] : [];
+    }
     const opcoes = (lista, atual, vazio) => (vazio ? '<option value="">' + esc(vazio) + '</option>' : '')
         + lista.map(o => '<option value="' + esc(o.v) + '"' + (o.v === atual ? ' selected' : '') + '>' + esc(o.l) + '</option>').join('');
     const selTab = (id, nome, atual, o) => {
@@ -109,7 +145,7 @@ const NotaPedido = (() => {
     }
     function montar(op, dev) {
         const ped = pedidoDe(est.pedidoId);
-        return NotaPedidoCore.montar({ pedido: ped, empresa: getEmpresa(), destinatario: destinatarioDaTela(), data: NotaPedidoCore.dataDaNota(), operacao: op, cfops: est.cfops, detExport: est.detExport, ibsItem: ibsItemPodado(), isItem: isItemPodado(), refItem: refItemPodado(), pagAntecipadoItem: pagItemPodado(), devolucao: dev || undefined });
+        return NotaPedidoCore.montar({ pedido: ped, empresa: getEmpresa(), destinatario: destinatarioDaTela(), data: NotaPedidoCore.dataDaNota(), operacao: op, cfops: est.cfops, detExport: est.detExport, ibsItem: ibsItemPodado(), isItem: isItemPodado(), refItem: refItemPodado(), pagAntecipadoItem: pagItemPodado(), despesas: despesasDaTela(), devolucao: dev || undefined });
     }
 
     // Confere o que a NF-e exigiria agora (XML de ensaio, nada e gravado nem enviado): devolve as pendencias.
@@ -131,8 +167,8 @@ const NotaPedido = (() => {
             const r = NfeXmlCore.montar({ montagem: m, operacao: op, empresa: emp, destinatario: destinatarioDaTela(), pedidoId: ped.id, numero, serie: nfe.serie,
                 cnf: NfeXmlCore.novoCnf(numero, 0.5), dhEmi: new Date(), ambiente: 'homologacao', pagamento: pagamentoDaTela(), cobranca: cobrancaDaTela(), frete: freteDaTela(), versao: NfeEnvio.VERSAO,
                 contingencia: contingenciaPrevia(emp) });
-            return r.ok ? [] : r.erros;
-        } catch (e) { return ['Não foi possível conferir a NF-e: ' + (e && e.message ? e.message : 'erro inesperado') + '.']; }
+            return r.ok ? { erros: [], avisos: r.avisos || [] } : { erros: r.erros, avisos: [] };
+        } catch (e) { return { erros: ['Não foi possível conferir a NF-e: ' + (e && e.message ? e.message : 'erro inesperado') + '.'], avisos: [] }; }
     }
 
     function resumo(div) {
@@ -147,6 +183,8 @@ const NotaPedido = (() => {
         return [['ICMS ST', T.vST], ['FCP', T.vFCP], ['FCP ST', T.vFCPST], ['ICMS desonerado', T.vICMSDeson], ['DIFAL destino', T.vICMSUFDest], ['FCP destino', T.vFCPUFDest], ['IBS', T.ibs], ['CBS', T.cbs]]
             .filter(x => Number(x[1]) > 0).map(x => ' · ' + x[0] + ' ' + brl(x[1])).join('');
     }
+    // frete, seguro e outras despesas (4b): so quando > 0
+    const despTotais = T => [['Frete', T.vFrete], ['Seguro', T.vSeg], ['Outras despesas', T.vOutro]].filter(x => Number(x[1]) > 0).map(x => ' · ' + x[0] + ' ' + brl(x[1])).join('');
     const SEM = '<span style="color:#8a8a8a">—</span>';
     // ICMS, IPI, PIS, COFINS e IBS/CBS de uma linha (o produto fiscal é o da venda)
     function celulasTributos(l) {
@@ -162,7 +200,7 @@ const NotaPedido = (() => {
         return `<td>${icms}</td><td>${ipi}</td><td>${pis}</td><td>${cof}</td><td>${ibs}</td>`;
     }
     const cfopInput = (i, val) => `<input type="text" id="np-cfop-${i}" value="${esc(val)}" maxlength="4" inputmode="numeric" aria-label="CFOP do item ${i + 1}" style="width:64px">`;
-    const totaisHtml = m => `<div class="ne-linha" id="np-totais"><span class="ne-k">Totais da NF-e</span><span class="ne-v">Valor ${brl(m.totais.valor)} · Desconto ${brl(m.totais.desconto)} · ICMS ${brl(m.totais.icms)} · IPI ${brl(m.totais.ipi)} · PIS ${brl(m.totais.pis)} · COFINS ${brl(m.totais.cofins)}${extrasTotais(m.totais)}</span></div>`;
+    const totaisHtml = m => `<div class="ne-linha" id="np-totais"><span class="ne-k">Totais da NF-e</span><span class="ne-v">Valor ${brl(m.totais.valor)} · Desconto ${brl(m.totais.desconto)}${despTotais(m.totais)} · ICMS ${brl(m.totais.icms)} · IPI ${brl(m.totais.ipi)} · PIS ${brl(m.totais.pis)} · COFINS ${brl(m.totais.cofins)}${extrasTotais(m.totais)}</span></div>`;
 
     // valores da reforma por item (3c1): texto cru em est.ibsItem[chave]; so as chaves com algum campo vao para a nota, o envio e a tentativa
     // chaves (opcional): so as das linhas da nota atual (linha desmarcada na devolucao nao fica na tentativa)
@@ -389,8 +427,10 @@ const NotaPedido = (() => {
         const m = montar(op, dev);
         const lista = [];
         const add = t => { if (!lista.includes(t)) lista.push(t); };
-        (m.linhas.length ? previa(m, ped, op) : []).forEach(add);
+        const pv = m.linhas.length ? previa(m, ped, op) : { erros: [], avisos: [] };
+        pv.erros.forEach(add);
         m.bloqueios.forEach(add);
+        errosDespesas().forEach(add);
         (m.erros || []).forEach(add);
         if (dev) dev.erros.forEach(add);
         if (m.linhas.length || est.acao) {   // o núcleo da operação: também aparece com a devolução ainda sem item escolhido
@@ -401,12 +441,15 @@ const NotaPedido = (() => {
         { const g = document.getElementById('np-op-cmunfgibs-grupo'); if (g) g.style.display = v('np-op-indpres') === '5' || v('np-op-cmunfgibs') !== '' ? '' : 'none'; }   // so mostra; quem valida e o nucleo
         { const g = document.getElementById('np-op-contranota-grupo'); if (g) g.style.display = v('np-op-tpnf') === '0' || v('np-op-cindopcn') !== '' ? '' : 'none'; }   // so mostra (tipo 0 ou valor ja escolhido); quem valida e o nucleo
         est.erros = lista;
+        est.avisos = pv.avisos;
         const bloq = lista.length
             ? `<div id="np-bloqueios" style="color:#F43927;font-size:13px;margin-top:8px"><strong>Antes de emitir a NF-e:</strong><ul class="nf-falta" id="np-erros">${lista.map(b => `<li>${esc(b)}</li>`).join('')}</ul></div>`
             : (m.linhas.length ? '<div id="np-bloqueios-ok" style="font-size:13px;margin-top:8px">✔ Nada bloqueia a NF-e.</div>' : '');
         // so redesenha quando o texto mudou: um campo da tabela que acabou de receber o foco nao pode ser trocado por causa do "change" do campo anterior
-        const html = (est.acao ? tabelaAcao(m, dev) : tabela(m)) + bloq;
+        const avisosHtml = est.avisos.length ? `<div id="np-avisos" style="color:#9a6200;font-size:13px;margin-top:8px"><strong>Avisos (não bloqueiam a NF-e):</strong><ul class="nf-falta" id="np-avisos-lista">${est.avisos.map(b => `<li>${esc(b)}</li>`).join('')}</ul></div>` : '';
+        const html = (est.acao ? tabelaAcao(m, dev) : tabela(m)) + bloq + avisosHtml;
         if (html !== est.htmlCorpo || !corpo.firstChild) { corpo.innerHTML = html; est.htmlCorpo = html; devolverFoco(foco); }
+        atualizarDespesas(m);
         atualizarEnvio(m);
     }
     function atualizarEnvio(m) {
@@ -433,7 +476,7 @@ const NotaPedido = (() => {
         bt.disabled = true;
         const opEnvio = lerOperacao(), devEnvio = devolucaoAtual();
         const chavesLinhas = montar(opEnvio, devEnvio).linhas.map(l => l.chave);   // só as linhas da nota atual (linha não escolhida não vai)
-        const dados = { destinatario: destinatarioDaTela(), pagamento: pagamentoDaTela(), cobranca: cobrancaDaTela(), frete: freteDaTela(), operacao: opEnvio, cfops: Object.assign({}, est.cfops), detExport: detExportPodado(), ibsItem: ibsItemPodado(chavesLinhas), isItem: isItemPodado(chavesLinhas), refItem: refItemPodado(chavesLinhas), pagAntecipadoItem: pagItemPodado(chavesLinhas),
+        const dados = { destinatario: destinatarioDaTela(), pagamento: pagamentoDaTela(), cobranca: cobrancaDaTela(), frete: freteDaTela(), operacao: opEnvio, cfops: Object.assign({}, est.cfops), detExport: detExportPodado(), ibsItem: ibsItemPodado(chavesLinhas), isItem: isItemPodado(chavesLinhas), refItem: refItemPodado(chavesLinhas), pagAntecipadoItem: pagItemPodado(chavesLinhas), despesas: despesasDaTela(),
             escopo: est.escopo, ref_chave: est.origem ? est.origem.chave : '', devolucao: devEnvio };
         const pedidoId = est.pedidoId;
         try { await NfeEnvio.emitir(pedidoId, dados, mostrarResultado); }
@@ -576,6 +619,157 @@ const NotaPedido = (() => {
         renderPag(); atualizar();
         const add = document.getElementById('np-op-pag-add'); if (add) add.focus();
     }
+    // 4b: seção "Transporte e despesas". Os blocos são fixos; só as listas (veículo, reboques, volumes, lacres) e a tabela por item são redesenhadas.
+    const campoTr = (id, rot, val, extra) => `<div class="form-group"><label for="${id}">${rot}</label><input type="text" id="${id}" value="${esc(val)}" autocomplete="off" ${extra || ''}></div>`;
+    const DET = 'style="margin-top:8px"', SUM = 'style="cursor:pointer;font-weight:600"';
+    function secaoTransporte(acao) {
+        const t = est.transp;
+        const desp = acao ? '' : `${campoTr('np-vfrete', 'Frete (R$)', t.vFrete, 'inputmode="decimal"')}${campoTr('np-vseg', 'Seguro (R$)', t.vSeg, 'inputmode="decimal"')}${campoTr('np-voutro', 'Outras despesas (R$)', t.vOutro, 'inputmode="decimal"')}
+            <div class="form-group" style="grid-column:1/-1"><button type="button" class="btn btn-outline btn-sm" id="np-ver-itens" aria-expanded="false" aria-controls="np-itens-desp" onclick="NotaPedido.verItens()">Ver por item</button>
+                <div id="np-soma-itens" role="status" style="font-size:12px;margin-top:4px"></div><div id="np-itens-desp" style="overflow-x:auto"></div></div>`;
+        const tr = t.transporta, rt = t.retTransp;
+        return `<h4 class="nf-sub">Transporte e despesas</h4><div class="nf-grade" id="np-transp">
+            <div class="form-group"><label for="np-modfrete">Modalidade do frete</label><select id="np-modfrete">${opcoes(NfeXmlCore.MOD_FRETE, '9')}</select></div>${desp}
+        </div>
+        <details id="np-tr-transportadora" ${DET}><summary ${SUM}>Transportadora (opcional)</summary><div class="nf-grade" style="margin-top:6px">
+            ${campoTr('np-tr-doc', 'CPF/CNPJ da transportadora', tr.doc, 'placeholder="CPF ou CNPJ" autocapitalize="characters" oninput="mascaraCnpjCpf(this)"')}${campoTr('np-tr-nome', 'Nome da transportadora', tr.xNome)}
+            ${campoTr('np-tr-ie', 'Inscrição estadual', tr.IE)}${campoTr('np-tr-ender', 'Endereço', tr.xEnder)}${campoTr('np-tr-mun', 'Município', tr.xMun)}${campoTr('np-tr-uf', 'UF', tr.UF, 'maxlength="2" autocapitalize="characters"')}
+        </div></details>
+        <details id="np-tr-retencao" ${DET}><summary ${SUM}>Retenção de ICMS do transporte (opcional)</summary><div class="nf-grade" style="margin-top:6px">
+            ${campoTr('np-rt-vserv', 'Valor do serviço (R$)', rt.vServ, 'inputmode="decimal"')}${campoTr('np-rt-vbc', 'Base de cálculo da retenção (R$)', rt.vBCRet, 'inputmode="decimal"')}
+            ${campoTr('np-rt-picms', 'Alíquota da retenção (%)', rt.pICMSRet, 'inputmode="decimal"')}${campoTr('np-rt-vicms', 'ICMS retido (R$)', rt.vICMSRet, 'inputmode="decimal"')}
+            ${campoTr('np-rt-cfop', 'CFOP do serviço', rt.CFOP, 'maxlength="4"')}${campoTr('np-rt-cmun', 'Município do fato gerador (código IBGE)', rt.cMunFG, 'maxlength="7"')}
+        </div></details>
+        <details id="np-tr-veiculo" ${DET}><summary ${SUM}>Veículo (opcional)</summary>
+            <div class="form-group" style="margin-top:6px"><label for="np-tipo-veic">Meio de transporte</label><select id="np-tipo-veic"><option value="veiculo">Veículo (com reboques)</option><option value="vagao">Vagão</option><option value="balsa">Balsa</option></select></div>
+            <div id="np-veic-corpo"></div>
+        </details>
+        <details id="np-tr-volumes" ${DET}><summary ${SUM}>Volumes (opcional)</summary>
+            <div id="np-vol-lista"></div>
+            <div style="margin-top:6px"><button type="button" class="btn btn-outline btn-sm" id="np-vol-add" onclick="NotaPedido.addVolume()">+ volume</button></div>
+        </details>`;
+    }
+    function renderVeiculo() {
+        const alvo = document.getElementById('np-veic-corpo');
+        if (!alvo || !est) return;
+        const t = est.transp;
+        if (t.tipoVeic === 'vagao') { alvo.innerHTML = campoTr('np-vagao', 'Identificação do vagão', t.vagao); return; }
+        if (t.tipoVeic === 'balsa') { alvo.innerHTML = campoTr('np-balsa', 'Identificação da balsa', t.balsa); return; }
+        const trio = (pre, o, rot) => `<div class="nf-grade">${campoTr(pre + '-placa', 'Placa' + rot, o.placa, 'autocapitalize="characters" maxlength="8"')}${campoTr(pre + '-uf', 'UF da placa' + rot, o.UF, 'maxlength="2" autocapitalize="characters"')}${campoTr(pre + '-rntc', 'RNTC (ANTT)' + rot, o.RNTC)}</div>`;
+        const mais = t.reboques.length < NotaTransporteCore.MAX_REBOQUES ? '<button type="button" class="btn btn-outline btn-sm" id="np-rb-add" onclick="NotaPedido.addReboque()">+ reboque</button>' : '';
+        alvo.innerHTML = trio('np-vc', t.veiculo, '') + t.reboques.map((r, i) => `<div class="np-rb-linha" style="border-top:1px dashed #ccc;padding-top:6px;margin-top:6px">${trio('np-rb-' + i, r, ' do reboque ' + (i + 1))}
+            <button type="button" class="btn btn-outline btn-sm" id="np-rb-${i}-rem" aria-label="Remover o reboque ${i + 1}" onclick="NotaPedido.remReboque(${i})">Remover</button></div>`).join('')
+            + `<div style="margin-top:6px">${mais}</div>`;
+    }
+    function renderVolumes() {
+        const alvo = document.getElementById('np-vol-lista');
+        if (!alvo || !est) return;
+        alvo.innerHTML = est.transp.volumes.map((x, i) => `<div class="np-vol-linha" style="border-top:1px dashed #ccc;padding-top:6px;margin-top:6px"><div class="nf-grade">
+            ${campoTr('np-vol-' + i + '-qvol', 'Quantidade de volumes (' + (i + 1) + ')', x.qVol, 'inputmode="numeric"')}${campoTr('np-vol-' + i + '-esp', 'Espécie (' + (i + 1) + ')', x.esp)}
+            ${campoTr('np-vol-' + i + '-marca', 'Marca (' + (i + 1) + ')', x.marca)}${campoTr('np-vol-' + i + '-nvol', 'Numeração (' + (i + 1) + ')', x.nVol)}
+            ${campoTr('np-vol-' + i + '-pesol', 'Peso líquido em kg (' + (i + 1) + ')', x.pesoL, 'inputmode="decimal"')}${campoTr('np-vol-' + i + '-pesob', 'Peso bruto em kg (' + (i + 1) + ')', x.pesoB, 'inputmode="decimal"')}
+            </div><div class="np-dica" id="np-vol-${i}-dica" style="font-size:11px;color:#6b6b6b">${MSG_DICA_PESO}</div>
+            ${x.lacres.map((l, j) => `<div style="display:flex;gap:8px;align-items:flex-end">${campoTr('np-vol-' + i + '-lacre-' + j, 'Lacre ' + (j + 1) + ' do volume ' + (i + 1), l)}
+                <button type="button" class="btn btn-outline btn-sm" id="np-vol-${i}-lacre-${j}-rem" aria-label="Remover o lacre ${j + 1} do volume ${i + 1}" onclick="NotaPedido.remLacre(${i}, ${j})" style="margin-bottom:12px">Remover</button></div>`).join('')}
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px"><button type="button" class="btn btn-outline btn-sm" id="np-vol-${i}-lacre-add" onclick="NotaPedido.addLacre(${i})">+ lacre</button>
+                <button type="button" class="btn btn-outline btn-sm" id="np-vol-${i}-rem" aria-label="Remover o volume ${i + 1}" onclick="NotaPedido.remVolume(${i})">Remover</button></div></div>`).join('');
+    }
+    const foca = id => { const e = document.getElementById(id); if (e) e.focus(); };
+    function addReboque() {
+        if (!est || est.transp.reboques.length >= NotaTransporteCore.MAX_REBOQUES) return;
+        est.transp.reboques.push({ placa: '', UF: '', RNTC: '' });
+        renderVeiculo(); atualizar(); foca('np-rb-' + (est.transp.reboques.length - 1) + '-placa');
+    }
+    function remReboque(i) {
+        if (!est || !est.transp.reboques[i]) return;
+        est.transp.reboques.splice(i, 1);
+        renderVeiculo(); atualizar(); foca('np-rb-add');
+    }
+    function addVolume() {
+        if (!est || est.transp.volumes.length >= NotaTransporteCore.MAX_VOLUMES) return;
+        est.transp.volumes.push({ qVol: '', esp: '', marca: '', nVol: '', pesoL: '', pesoB: '', lacres: [] });
+        renderVolumes(); atualizar(); foca('np-vol-' + (est.transp.volumes.length - 1) + '-qvol');
+    }
+    function remVolume(i) {
+        if (!est || !est.transp.volumes[i]) return;
+        est.transp.volumes.splice(i, 1);
+        renderVolumes(); atualizar(); foca('np-vol-add');
+    }
+    function addLacre(i) {
+        const x = est && est.transp.volumes[i];
+        if (!x || x.lacres.length >= NotaTransporteCore.MAX_LACRES) return;
+        x.lacres.push('');
+        renderVolumes(); atualizar(); foca('np-vol-' + i + '-lacre-' + (x.lacres.length - 1));
+    }
+    function remLacre(i, j) {
+        const x = est && est.transp.volumes[i];
+        if (!x || x.lacres[j] === undefined) return;
+        x.lacres.splice(j, 1);
+        renderVolumes(); atualizar(); foca('np-vol-' + i + '-lacre-add');
+    }
+    function verItens() {
+        if (!est) return;
+        est.transp.verItens = !est.transp.verItens;
+        atualizar();
+    }
+    // editar um item grava em porItem (todos os itens daquele campo ficam fixos) e o cabeçalho vira a soma dos itens
+    function editarItemDespesa(campo, pos, texto) {
+        const t = est.transp, linhas = (montar(lerOperacao(), devolucaoAtual()).divisao || { linhas: [] }).linhas;
+        if (pos >= linhas.length) return;
+        const po = t.porItem[campo];
+        linhas.forEach((l, j) => { if (po[j] === undefined) po[j] = fmtReais(Number(l[campo]) || 0); });
+        po[pos] = texto;
+        const d = DESP.find(x => x[0] === campo);
+        t[d[1]] = fmtReais(linhas.reduce((s, l, j) => s + (NotaTransporteCore.centavos(po[j]) || 0), 0));
+        const el = document.getElementById(d[2]); if (el) el.value = t[d[1]];
+    }
+    // soma dos itens e, se aberta, a tabela "por item" (valores digitados ficam como digitados; os demais vêm do rateio)
+    function atualizarDespesas(m) {
+        const soma = document.getElementById('np-soma-itens');
+        if (!soma || !est) return;
+        const d = m.despesas || { vFrete: 0, vSeg: 0, vOutro: 0 };
+        soma.textContent = 'Soma dos itens: Frete ' + brl(d.vFrete) + ' · Seguro ' + brl(d.vSeg) + ' · Outras despesas ' + brl(d.vOutro);
+        const bt = document.getElementById('np-ver-itens');
+        if (bt) bt.setAttribute('aria-expanded', est.transp.verItens ? 'true' : 'false');
+        const linhas = est.transp.verItens && m.divisao ? m.divisao.linhas : [];
+        const cel = (campo, i, l) => { const x = est.transp.porItem[campo][i]; return `<td><input type="text" id="np-di-${campo}-${i}" value="${esc(x !== undefined ? x : fmtReais(Number(l[campo]) || 0))}" inputmode="decimal" autocomplete="off" aria-label="${campo === 'frete' ? 'Frete' : campo === 'seguro' ? 'Seguro' : 'Outras despesas'} do item ${i + 1} (R$)" style="width:90px"></td>`; };
+        const html = linhas.length ? `<table class="np-tabela" id="np-itens-desp-tab" style="font-size:12px;border-collapse:collapse;margin-top:6px"><thead><tr><th>Item</th><th>Descrição</th><th>Valor</th><th>Frete (R$)</th><th>Seguro (R$)</th><th>Outras despesas (R$)</th></tr></thead><tbody>${linhas.map((l, i) => `<tr class="np-linha-desp"><td>${i + 1}</td><td>${esc(l.descricao)}</td><td>${brl(l.valor)}</td>${cel('frete', i, l)}${cel('seguro', i, l)}${cel('outros', i, l)}</tr>`).join('')}</tbody></table>` : '';
+        const alvo = document.getElementById('np-itens-desp');
+        if (alvo && html !== est.htmlItensDesp) { const foco = guardarFoco(alvo); alvo.innerHTML = html; est.htmlItensDesp = html; devolverFoco(foco); }
+    }
+    // placa em maiúscula (só ASCII) e sem hífen nem espaço, sem pular o cursor
+    function limparPlaca(el) {
+        const novo = el.value.replace(/[\s-]/g, '').replace(/[a-z]/g, c => c.toUpperCase());
+        if (novo === el.value) return;
+        const ini = el.selectionStart;
+        const removidos = ini == null ? 0 : el.value.slice(0, ini).length - el.value.slice(0, ini).replace(/[\s-]/g, '').length;
+        el.value = novo;
+        if (ini != null && document.activeElement === el) el.setSelectionRange(ini - removidos, ini - removidos);
+    }
+    // um campo do transporte mudou: guarda no estado (true = era um campo do transporte)
+    function guardarTransp(e) {
+        const id = e.target.id || '', val = e.target.value, t = est.transp;
+        let m = /^np-(vfrete|vseg|voutro)$/.exec(id);
+        if (m) { const d = DESP.find(x => x[2] === id); t[d[1]] = val; t.porItem[d[0]] = {}; return true; }   // editar o cabeçalho redistribui e descarta as edições por item
+        m = /^np-di-(frete|seguro|outros)-(\d+)$/.exec(id);
+        if (m) { editarItemDespesa(m[1], Number(m[2]), val); return true; }
+        m = /^np-tr-(doc|nome|ie|ender|mun|uf)$/.exec(id);
+        if (m) { t.transporta[{ doc: 'doc', nome: 'xNome', ie: 'IE', ender: 'xEnder', mun: 'xMun', uf: 'UF' }[m[1]]] = val; return true; }
+        m = /^np-rt-(vserv|vbc|picms|vicms|cfop|cmun)$/.exec(id);
+        if (m) { t.retTransp[{ vserv: 'vServ', vbc: 'vBCRet', picms: 'pICMSRet', vicms: 'vICMSRet', cfop: 'CFOP', cmun: 'cMunFG' }[m[1]]] = val; return true; }
+        if (id === 'np-tipo-veic') { t.tipoVeic = val; renderVeiculo(); return true; }
+        if (id === 'np-vagao') { t.vagao = val; return true; }
+        if (id === 'np-balsa') { t.balsa = val; return true; }
+        m = /^np-vc-(placa|uf|rntc)$/.exec(id);
+        if (m) { if (m[1] === 'placa') limparPlaca(e.target); t.veiculo[{ placa: 'placa', uf: 'UF', rntc: 'RNTC' }[m[1]]] = e.target.value; return true; }
+        m = /^np-rb-(\d+)-(placa|uf|rntc)$/.exec(id);
+        if (m) { const r = t.reboques[Number(m[1])]; if (r) { if (m[2] === 'placa') limparPlaca(e.target); r[{ placa: 'placa', uf: 'UF', rntc: 'RNTC' }[m[2]]] = e.target.value; } return true; }
+        m = /^np-vol-(\d+)-(qvol|esp|marca|nvol|pesol|pesob)$/.exec(id);
+        if (m) { const x = t.volumes[Number(m[1])]; if (x) x[{ qvol: 'qVol', esp: 'esp', marca: 'marca', nvol: 'nVol', pesol: 'pesoL', pesob: 'pesoB' }[m[2]]] = val; return true; }
+        m = /^np-vol-(\d+)-lacre-(\d+)$/.exec(id);
+        if (m) { const x = t.volumes[Number(m[1])]; if (x && x.lacres[Number(m[2])] !== undefined) x.lacres[Number(m[2])] = val; return true; }
+        return false;
+    }
     // formas de pagamento (est.pagLinhas): redesenhadas só quando a estrutura muda
     function linhaPagHtml(l, i, n) {
         const id = k => fpId(i, k);
@@ -669,6 +863,7 @@ const NotaPedido = (() => {
     // um campo da tela mudou: guarda no estado o que a tabela redesenhada precisa lembrar
     function guardarCampo(e) {
         const id = e.target.id || '';
+        if (guardarTransp(e)) return false;
         let m = /^np-cfop-(\d+)$/.exec(id);
         if (m) { const ch = est.chaves && est.chaves[Number(m[1])]; if (ch !== undefined) est.cfops[ch] = e.target.value; return false; }
         m = /^np-exp-(\d+)-(\d+)-(ndraw|nre|chnfe|qexport)$/.exec(id);
@@ -762,7 +957,7 @@ const NotaPedido = (() => {
         let op0 = NotaOperacaoCore.padrao(emp);
         let tom = FiscalCore.dadosNotaDoPedido({ pedido: ped, cliente: clienteDe(ped), empresa: emp, tipo: 'nfe' }).tomador;
         let ie0 = '';
-        est = { pedidoId: ped.id, acao: '', fin: '1', escopo: 'venda', origem: null, original: null, nfref: [], cfops: {}, detExport: {}, ibsItem: {}, isItem: {}, isAberto: {}, expAberto: {}, outrosAberto: {}, dev: {}, chaves: [], pagAntecipado: [], refItem: {}, pagItem: {}, pagAberto: {}, pagLinhas: [novaLinhaPag()], troco: '', cobranca: { fat: { nFat: '', vOrig: '', vDesc: '', vLiq: '' }, dup: [] } };
+        est = { pedidoId: ped.id, acao: '', fin: '1', escopo: 'venda', origem: null, original: null, nfref: [], cfops: {}, detExport: {}, ibsItem: {}, isItem: {}, isAberto: {}, expAberto: {}, outrosAberto: {}, dev: {}, chaves: [], pagAntecipado: [], refItem: {}, pagItem: {}, pagAberto: {}, pagLinhas: [novaLinhaPag()], troco: '', cobranca: { fat: { nFat: '', vOrig: '', vDesc: '', vLiq: '' }, dup: [] }, transp: novoTransp(), htmlItensDesp: '', avisos: [] };
         if (acao) {
             const orig = NfeEnvioCore.tentativas(ped).find(t => t.id === opcoesAbrir.tentativaId);
             if (!orig || orig.status !== 'autorizada' || NfeEnvioCore.escopoDe(orig) !== 'venda') { showAlert('Esta ação só vale para uma NF-e de venda autorizada do pedido.', '⚠️'); est = null; return; }
@@ -798,11 +993,10 @@ const NotaPedido = (() => {
                 ${campo('complemento', 'Complemento', tom.complemento, ro)}${campo('bairro', 'Bairro', tom.bairro, ro)}${campo('cidade', 'Cidade', tom.cidade, ro)}
                 ${acao ? campo('uf', 'UF', tom.uf, ro) : '<div class="form-group" id="np-d-uf-sel"></div><div class="form-group" id="np-d-mun-sel"></div>'}${campo('ibge', 'Código IBGE da cidade ' + (acao ? '' : '<span class="info-tag">vem do CEP</span>'), acao ? tom.ibge : '', 'inputmode="numeric" maxlength="7" ' + ro)}
             </div>` : ''}
-            ${temProd ? `<h4 class="nf-sub">Forma de pagamento e frete</h4><div class="nf-grade" id="np-pag">
+            ${temProd ? `<h4 class="nf-sub">Forma de pagamento</h4><div class="nf-grade" id="np-pag">
                 <div id="np-pag-lista" style="grid-column:1/-1"></div>
                 <div class="form-group" style="grid-column:1/-1"><button type="button" class="btn btn-outline btn-sm" id="np-fp-add" onclick="NotaPedido.addForma()">+ forma de pagamento</button></div>
                 <div class="form-group"><label for="np-troco">Troco (opcional)</label><input type="text" id="np-troco" inputmode="decimal" autocomplete="off"></div>
-                <div class="form-group"><label for="np-modfrete">Frete</label><select id="np-modfrete">${opcoes(NfeXmlCore.MOD_FRETE, '9')}</select></div>
             </div>
             <details id="np-cobr" style="margin-top:8px"><summary style="cursor:pointer;font-weight:600">Cobrança (fatura e duplicatas) (opcional)</summary>
                 <div class="nf-grade" style="margin-top:6px">
@@ -817,7 +1011,7 @@ const NotaPedido = (() => {
                     <button type="button" class="btn btn-outline btn-sm" id="np-cobr-trazer" onclick="NotaPedido.trazerParcelas()">Trazer as parcelas do Financeiro</button>
                 </div>
                 <div id="np-cobr-aviso" role="status" style="font-size:13px;margin-top:6px"></div>
-            </details>` : ''}
+            </details>${secaoTransporte(acao)}` : ''}
             <div id="np-nfe-corpo"></div>
             <div id="np-faixa-contingencia" role="status" style="display:none;margin-top:8px;padding:6px 10px;border-radius:6px;background:#fff3cd;color:#7a5200;font-weight:700;font-size:13px"></div>
             <div class="nf-rodape" style="margin-top:8px">
@@ -858,6 +1052,8 @@ const NotaPedido = (() => {
             renderPag();
             renderFormas();
             renderDups();
+            renderVeiculo();
+            renderVolumes();
         }
         atualizar();
         if (NfeEnvioCore.tentativas(ped).some(t => NfeEnvioCore.escopoDe(t) === est.escopo)) mostrarSituacaoDoPedido(ped);
@@ -922,7 +1118,7 @@ const NotaPedido = (() => {
         NfseEmissao.abrir(id);
     }
 
-    return { abrir, atualizar, abrirNfse, enviar, addNfref, remNfref, addExp, remExp, addPag, remPag, addForma, remForma, addDup, remDup, trazerParcelas, addPagItem, remPagItem, contingenciaDaEmpresa, contingenciaPrevia };
+    return { abrir, atualizar, abrirNfse, enviar, addNfref, remNfref, addExp, remExp, addPag, remPag, addForma, remForma, addDup, remDup, trazerParcelas, addPagItem, remPagItem, addReboque, remReboque, addVolume, remVolume, addLacre, remLacre, verItens, contingenciaDaEmpresa, contingenciaPrevia };
 })();
 
 // ---------- Envio da NF-e a SEFAZ (homologacao) ----------
@@ -1032,7 +1228,7 @@ const NfeEnvio = (() => {
     function montarXml(ped, emp, dados, o) {
         const dh = o.dhEmi || new Date();   // uma so dhEmi: a do XML e a data do calculo
         const m = NotaPedidoCore.montar({ pedido: ped, empresa: emp, destinatario: dados.destinatario, data: NotaPedidoCore.dataDaNota(dh),
-            operacao: dados.operacao, cfops: dados.cfops, detExport: dados.detExport, ibsItem: dados.ibsItem, isItem: dados.isItem, refItem: dados.refItem, pagAntecipadoItem: dados.pagAntecipadoItem, devolucao: dados.devolucao });
+            operacao: dados.operacao, cfops: dados.cfops, detExport: dados.detExport, ibsItem: dados.ibsItem, isItem: dados.isItem, refItem: dados.refItem, pagAntecipadoItem: dados.pagAntecipadoItem, despesas: dados.despesas, devolucao: dados.devolucao });
         return NfeXmlCore.montar({ montagem: m, operacao: dados.operacao, empresa: emp, destinatario: dados.destinatario, pedidoId: ped.id, numero: o.numero, serie: o.serie, cnf: o.cnf,
             dhEmi: dh, ambiente: AMBIENTE, pagamento: dados.pagamento, cobranca: dados.cobranca, frete: dados.frete, versao: VERSAO, contingencia: o.contingencia });
     }
@@ -1089,7 +1285,7 @@ const NfeEnvio = (() => {
             if (!reusar) { try { localStorage.setItem('sc_empresa', empTexto || '{}'); } catch (e) { /* melhor esforco */ } }
         };
         const t = NfeEnvioCore.iniciar(ped, { chave: r.chave, numero, serie: nfe.serie, cnf, ambiente: AMBIENTE, tpEmis,
-            escopo: dados && dados.escopo, pagamento: dados && dados.pagamento, cobranca: dados && dados.cobranca, operacao: dados && dados.operacao, detExport: dados && dados.detExport, ibsItem: dados && dados.ibsItem, isItem: dados && dados.isItem, refItem: dados && dados.refItem, pagAntecipadoItem: dados && dados.pagAntecipadoItem, ref_chave: dados && dados.ref_chave,
+            escopo: dados && dados.escopo, pagamento: dados && dados.pagamento, cobranca: dados && dados.cobranca, frete: dados && dados.frete, operacao: dados && dados.operacao, detExport: dados && dados.detExport, ibsItem: dados && dados.ibsItem, isItem: dados && dados.isItem, refItem: dados && dados.refItem, pagAntecipadoItem: dados && dados.pagAntecipadoItem, ref_chave: dados && dados.ref_chave,
             itens_ref: dados && dados.devolucao && Array.isArray(dados.devolucao.linhas) ? dados.devolucao.linhas.map(l => l.nItem) : undefined }, Date.now());
         if (!t) return { erro: ['Esta NF-e já está concluída ou bloqueada neste pedido. Atualize a tela. Nada foi enviado.'], outra: true };
         t.xml_nfe = r.xml; t.v_nf = vNfDe(r.xml);

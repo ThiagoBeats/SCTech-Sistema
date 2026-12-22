@@ -16,7 +16,7 @@ const CNPJ = /cnpj|idadic|id-adicional|interm/i;
 
 // ids conhecidos de campo de CNPJ: cada um existe na fonte e nao pede teclado numerico
 const IDS = ['cpm-cnpj', 'pf-ipi-cnpj_prod', 'pf-cnpj-fab', 'emp-cnpj', 'fis-cnpj', 'forn-cnpj', 'pc-busca-cnpj', 'nfe-id-adicional', 'np-op-idadic',
-    'np-fp-0-cnpjpag', 'np-fp-0-cnpjcard', 'np-fp-0-cnpjreceb'];
+    'np-fp-0-cnpjpag', 'np-fp-0-cnpjcard', 'np-fp-0-cnpjreceb', 'np-tr-doc'];
 
 test('nenhuma tag <input> de CNPJ (id, name, label ou classe com cnpj) tem inputmode="numeric", em html e em js', () => {
     const ruins = [];

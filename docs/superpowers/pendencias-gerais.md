@@ -41,7 +41,7 @@ Pendências pequenas fora do Financeiro, para revisar quando o usuário pedir.
 
 ## NF-e: perguntas para o contador
 Dúvidas que ficaram da montagem do XML da NF-e (homologação). Nada abaixo foi "decidido" pelo sistema além do que o XSD oficial exige.
-- [ ] Base de cálculo do IBS/CBS: o sistema usa valor dos produtos − desconto (sem deduzir ICMS/PIS/COFINS e sem frete/IPI). Conferir a regra de 2026.
+- [ ] Base de cálculo do IBS/CBS: o sistema usa valor dos produtos − desconto (sem deduzir ICMS/PIS/COFINS e sem frete/IPI). Conferir a regra de 2026. Ver também a pergunta da parte 4b (frete, seguro e outras despesas em cada base): esta linha diz "sem frete" e o cálculo (nfe-calculo-core.js, perto da linha 583) precisa ser reconciliado com a resposta do contador.
 - [ ] IBS/CBS suportado só com CST 000/010/011 (com o grupo gIBSCBS) e 400/410 (sem grupo). CSTs 200–222 (redução), 510/515 (diferimento), 550, 620 (monofasia) e 8xx viram erro até o contador dizer quais a loja usa; 010/011 podem exigir campos que o XSD não cobra.
 - [ ] Simples/MEI: confirmar se o cAtivSN é exigido no MEI e se a NT 2026.005 pede o grupo gTribSN na loja (hoje não é emitido; 3c4: digitado, só em item que gera IBS/CBS). O tpRegimeIBSCBS também não é emitido (só vale para Simples com opção pelo regime regular).
 - [ ] Emitente com inscrição estadual "ISENTO" passa no XSD, mas a SEFAZ pode rejeitar (cadastro). Só dá para saber no teste em homologação.
@@ -58,7 +58,6 @@ Dúvidas que ficaram da montagem do XML da NF-e (homologação). Nada abaixo foi
 - Menores: protNFe com prefixo no nfeProc; erro de verificação TLS conta como nao_enviada; SEM_CONTATO sem hasOwnProperty; filtro por texto em pendenciasTrib; tentativas antigas sem dh_emi recusam reenvio na virada do mês.
 
 ## NF-e: DANFE (menores)
-- Volumes do transportador: o DANFE lê só o primeiro grupo <vol>; nota com vários volumes mostraria só o primeiro (o SCTech hoje não emite <vol>, só importa para XML de fora).
 - Duplicatas (<cobr>) não são impressas; XML com prefixo de namespace (ns:) não abre o DANFE.
 - Descrição só com letras largas (W/M) pode passar da folha; texto de dados adicionais gigante pode passar da folha extra.
 - Conferir a impressão do DANFE no Firefox/Edge (calibrado no Chromium; usa :has()).
@@ -323,7 +322,6 @@ Dúvidas que ficaram da montagem do XML da NF-e (homologação). Nada abaixo foi
   - **Resposta do dono (22/12/2026):** nenhum cliente tem inscrição na Suframa, faz obra com CNO/CIB, compra de produtor rural nem vende combustível. Os campos ficam (leiaute completo), sem trabalho a mais. A **monofasia** (CST 620, grupo de combustível) sai do roteiro até algum cliente precisar. No DANFE, as linhas de IBS/CBS zeradas **continuam aparecendo** (o dono não quer escondê-las).
 
 ## NF-e completa, parte 4a (pagamento e cobrança) — menores deixados para depois
-- Transporte, frete, seguro e outras despesas: parte 4b.
 - Reabrir/corrigir uma nota não restaura o pagamento e a cobrança digitados, como os outros mapas; o usuário preenche de novo.
 - DANFE: o bloco Fatura/Duplicatas fica na última folha, antes de "Dados adicionais". O leiaute oficial o põe antes dos totais; ajustar se o contador exigir.
 - O número da fatura (`nFat`) é digitado pelo usuário; o sistema não o sugere.
@@ -354,6 +352,27 @@ Dúvidas que ficaram da montagem do XML da NF-e (homologação). Nada abaixo foi
 
 ### Respondida pelo dono (parte 4a)
 - Pergunta 3: os clientes recebem em cartão com maquininha separada (POS), em 22/12/2026. Tipo de integração 2 (não integrado), sem TEF nesta parte; o sistema não pré-escolhe o tipo.
+
+## NF-e completa, parte 4b (transporte e despesas) — menores deixados para depois
+- Rateio de frete, seguro e outras despesas por item e transporte (transportadora, veículo, reboques, vagão ou balsa, volumes e lacres) já existem na tela da nota, no XML e no DANFE. O DANFE agora soma vários volumes (quantidades e pesos); espécie, marca e numeração ficam em branco quando diferem entre os volumes. Não achamos regra oficial para isso.
+- Ainda não existe cadastro de transportadoras (futuro, opcional) nem frete no pedido (futuro).
+- Reabrir/corrigir uma nota não restaura o transporte nem o rateio digitados (junto da linha sobre pagamento e cobrança da parte 4a); o usuário preenche de novo.
+- Devolução não devolve frete, seguro nem outras despesas, e também não avisa. Os campos de despesas ficam escondidos em nota de devolução, complementar e de ajuste. Nota complementar com frete não é suportada.
+- Pesos: "1.234" sem vírgula é lido como 1,234 kg (ponto é decimal quando não há vírgula). A tela mostra uma dica.
+- Rejeição 288: se a tabela de municípios não carregar, a conferência do município do retTransp é pulada em silêncio.
+- Os avisos de transporte só aparecem quando a prévia não tem erros.
+
+### Conferir com o contador (parte 4b)
+- [ ] Pergunta: o frete, o seguro e as outras despesas integram cada base (ICMS, IPI, ST, PIS/COFINS, DIFAL, IBS/CBS)? NÃO CONFIRMADO. Hoje as bases não mudaram nesta parte. Reconciliar com a linha da base de IBS/CBS ("sem frete") acima.
+- [ ] Rejeições 846 e 848 (regra aplicada pelo texto oficial, que prevalece sobre o spec): na saída, a 846 compara o documento da transportadora com o do emitente e a 848 com o do destinatário. Na entrada, a 846 compara com o do destinatário. A 848 em nota de entrada o texto oficial só diz "idem": hoje é só aviso, nunca bloqueio. NÃO CONFIRMADO: perguntar ao contador.
+- [ ] NÃO CONFIRMADO (só aviso ou nada, nunca bloqueio): frete, seguro ou outras despesas com modalidade 9 (aviso na tela); UF obrigatória junto da placa (o XSD deixa opcional); 868 observação 1 (interna com município diferente) e 868 com vagão ou balsa; existência do município do retTransp em tabela de transporte e texto exato da 288 (722/288); 1157 (modalidade 1 com data de previsão de entrega, o sistema não emite dPrevEntrega); 847 e 849 (inversas de 846/848, "implementação futura"); modalidade 0, 1 ou 2 sem transportadora (o leiaute permite); 846/848 com UF EX (sem isenção documentada, aplica igual); pesoL maior que pesoB (só o XSD).
+- [ ] Rejeição 544 (IE da transportadora × UF): o núcleo confere só o formato (ISENTO ou 2 a 14 dígitos); o dígito verificador por UF não é conferido (o repositório não tem validador de IE por UF e não se presume algoritmo).
+
+### Decisões do plano (parte 4b)
+- Zeros à esquerda em pesos e valores: normalizar tira os zeros (012,500 vira 12.500) em vez de rejeitar; 0,0005 (mais de 3 casas) é erro. Sem vírgula, o ponto é decimal (12.5 = 12,5); com vírgula, os pontos são milhar (1.234,567 = 1234.567).
+- Edição por item do rateio: o rateio roda antes de agrupar, então as edições são indexadas pela posição nas linhas de produto antes do agrupamento; a tabela "Ver por item" lista essas linhas.
+- Textos dos dois avisos (o spec não os fixa): "Transporte: há frete, seguro ou outras despesas com a modalidade 9 (sem ocorrência de transporte); confira a modalidade." e "Transporte: há reboque sem veículo; confira."
+- Município do retTransp (288): a existência é conferida em nfe-xml-core.js contra a tabela municipios; o núcleo só valida o formato (7 dígitos).
 
 ## CNPJ alfanumérico — menores deixados para depois
 - NÃO CONFIRMADO (testar em homologação): a NFS-e Nacional aceitar CNPJ alfanumérico no leiaute e na `Id` da DPS (`DPS` + 42 caracteres). O servidor e o cliente agora aceitam a `Id` com letras (`DPS\d{8}[0-9A-Z]{14}\d{20}`) e o SEFIN falso troca as letras por 0 na chave falsa de 50 dígitos. Se a Receita aceitar letras na `Id` e na chave, revisar o link de consulta da NFS-e (`urlConsulta`, `dig(chave)`), que hoje descarta as letras.
