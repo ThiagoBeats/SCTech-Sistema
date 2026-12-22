@@ -2892,3 +2892,71 @@ test('conferirNota: monofásico retido (vICMSMonoReten) pula só a 610 (pendênc
     assert.deepStrictEqual(X.conferirNota(sd, st), []);
     assert.strictEqual(X.conferirNota(sd, st.replace(/<vNF>[^<]*/, '<vNF>1.00')).length, 1);
 });
+
+// ---------- p5 Task 7: conferirVItem (1105 e 1094) ----------
+const sufixo7 = '). Erro interno do sistema; avise o suporte.';
+const m1105 = (n, x, y) => 'Item ' + n + ': o valor total do item (vItem, R$ ' + x + ') difere da soma dos valores que o compõem (R$ ' + y + ') (rejeição 1105' + sufixo7;
+const m1094 = (x, y) => 'Total da nota: vNFTot (R$ ' + x + ') difere da soma dos vItem (R$ ' + y + ') (rejeição 1094' + sufixo7;
+const conf7 = xml => X.conferirVItem(detsDe(xml), totalDe(xml));
+const mexe7 = (xml, n, novo) => { let k = 0; return xml.replace(/<vItem>[0-9.]+<\/vItem>/g, m => (++k === n ? '<vItem>' + novo + '</vItem>' : m)); };
+
+test('conferirVItem: nota íntegra devolve nenhuma mensagem', () => {
+    const notas = [
+        nota5({ pedido: PED3 }),
+        nota5({ pedido: PED3, despesas: { vFrete: 100001, vSeg: 33333, vOutro: 1 },
+            prodExtra: () => ({ icms: { cod: '10', mod_bc: '3', p_icms: '18', mod_bc_st: '4', p_mva_st: '40', p_icms_st: '18', p_fcp_st: '2' }, ipi: { usa: true, cst: '50', enq: '999', tipo: 'aliq', aliq: '10' } }) }),
+        nota5({ operacao: opCred(), aj: (l, i) => aj3(i), despesas: { vFrete: 1000, vSeg: 200, vOutro: 30 } }),
+        nota5({ pedido: PED1, aj: l => ({ desconto: l.valor }) }),
+        nota5({ operacao: opDevol(), aj: () => ({ cfop: '1202', devolucao: { pDevol: '40.00', vIPIDevol: 1000 } }), pedido: PED1 })
+    ];
+    ['0', '1'].forEach(ind => {
+        notas.push(nota5({ prodExtra: () => ({ pis: { cst: '04', st: { usa: true, tipo: 'aliq', aliq: '1.65', ind_soma: ind } }, cofins: { cst: '04', st: { usa: true, tipo: 'aliq', aliq: '7.6', ind_soma: ind } } }) }));
+        notas.push(nota5({ prodExtra: () => ({ icms: { cod: '40', p_des: '12', mot_des: '7', base_des: 'operacao', formula_des: 'fora', ind_deduz_des: ind } }) }));
+    });
+    const amb50 = Array.from({ length: 50 }, (_, i) => amb('A' + i, 100.03 + i * 0.07));
+    const somaAmb = Math.round(amb50.reduce((a, x) => a + x.tecidos[0].total_material, 0) * 100) / 100;
+    notas.push(nota5({ pedido: { id: 7, valor: Math.round((somaAmb - 123.45) * 100) / 100, maoObra: 0, desconto_valor: 123.45, ambientes: amb50 }, despesas: { vFrete: 10001, vSeg: 3333, vOutro: 7 } }));
+    notas.forEach((g, i) => {
+        assert.strictEqual(g.r.ok, true, i + JSON.stringify(g.r.erros));
+        assert.ok(!SEM_VITEM(g.r.xml), 'nota ' + i + ' sem vItem');
+        assert.deepStrictEqual(conf7(g.r.xml), [], 'nota ' + i);
+    });
+});
+
+test('conferirVItem: 1105 com a mensagem exata, só nos itens adulterados e em ordem', () => {
+    const g = nota5({ pedido: PED3 });
+    const vi = todos(g.r.xml, 'vItem');
+    assert.ok(vi.length >= 3);
+    const mudado = f2(cent5(vi[1]) + 1);
+    const um = mexe7(g.r.xml, 2, mudado);
+    // o vNFTot nao foi mexido: a soma dos vItem passa a diferir dele (1094) alem da 1105 do item 2
+    const soma = vi.reduce((a, x) => a + cent5(x), 0);
+    assert.deepStrictEqual(conf7(um), [m1105(2, mudado.replace('.', ','), vi[1].replace('.', ',')), m1094(f2(soma).replace('.', ','), f2(soma + 1).replace('.', ','))]);
+    const dois = mexe7(mexe7(g.r.xml, 3, f2(cent5(vi[2]) + 5)), 1, f2(cent5(vi[0]) + 2));
+    const msgs = conf7(dois).filter(m => /1105/.test(m));
+    assert.deepStrictEqual(msgs, [m1105(1, f2(cent5(vi[0]) + 2).replace('.', ','), vi[0].replace('.', ',')), m1105(3, f2(cent5(vi[2]) + 5).replace('.', ','), vi[2].replace('.', ','))]);
+});
+
+test('conferirVItem: 1094 com o vNFTot do total +0,01', () => {
+    const g = nota5({ pedido: PED3 });
+    const t = val(totalDe(g.r.xml), 'vNFTot');
+    const xml = g.r.xml.replace('<vNFTot>' + t + '</vNFTot>', '<vNFTot>' + f2(cent5(t) + 1) + '</vNFTot>');
+    assert.deepStrictEqual(conf7(xml), [m1094(f2(cent5(t) + 1).replace('.', ','), t.replace('.', ','))]);
+});
+
+test('conferirVItem: sem vItem nem vNFTot devolve nenhuma mensagem', () => {
+    assert.deepStrictEqual(conf7(nota5({ informar: false }).r.xml), []);
+    assert.deepStrictEqual(conf7(semGIbs5(new Date('2026-12-17T13:00:00Z')).xml), []);
+    const g27 = nota5({ dhEmi: new Date('2027-01-01T00:02:00-03:00') });
+    assert.strictEqual(g27.r.ok, true, JSON.stringify(g27.r.erros));
+    assert.ok(/<gIBSCBS>/.test(g27.r.xml) && SEM_VITEM(g27.r.xml));
+    assert.deepStrictEqual(conf7(g27.r.xml), []);
+    const emp = empresa('normal', normal3c1({ icms_exterior: { cod: '41' } }));
+    emp.nfe.trib = Object.assign({}, emp.nfe.trib, { informar_vitem: '1' });
+    const chaves = chavesDeLinha5(emp);
+    const imp = gerar(emp, { pedido: PED_X2, destinatario: DEST_X, operacao: opDevol({ exterior: { cPais: paisX.codigo, idEstrangeiro: 'AB12345' } }), cfops: { [chaves[0]]: '3102', [chaves[1]]: cfopX('3') } });
+    assert.strictEqual(imp.r.ok, true, JSON.stringify(imp.r.erros));
+    assert.ok(SEM_VITEM(imp.r.xml));
+    assert.deepStrictEqual(conf7(imp.r.xml), []);
+    assert.deepStrictEqual(X.conferirVItem([], ''), []);
+});

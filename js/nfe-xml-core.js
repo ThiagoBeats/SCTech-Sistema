@@ -110,18 +110,30 @@
     const DET_IBS = { vBCIBSCBS: 'vBC' };
     // Rejeicoes 564 (vProd), 537 (vDesc), 601 (vII) e 610 (vNF) contra o XML ja gerado: le de cada det os valores que o leiaute manda somar
     // e compara com o ICMSTot. Devolve as mensagens (vazio = confere). Os termos que o ICMSTot traz saem dele; os condicionais, dos det.
+    // Leitores de centavos do XML ja gerado: cs le o primeiro <tg>0.00</tg> do trecho (0 se nao houver); grupo devolve o primeiro <g>...</g>.
+    const cs = (xml, tg) => { const m = new RegExp('<' + tg + '>([0-9]+\\.[0-9]{2})</' + tg + '>').exec(xml); return m ? Math.round(Number(m[1]) * 100) : 0; };
+    const grupo = (d, g) => { const m = new RegExp('<' + g + '>.*?</' + g + '>').exec(d); return m ? m[0] : ''; };
+    const fmtR = c => 'R$ ' + (c / 100).toFixed(2).replace('.', ',');
+    // Parcelas do leiaute lidas do proprio det (centavos), em comum com a 1105: os termos condicionais (vICMSDeson com indDeduzDeson=1,
+    // PISST/COFINSST com indSoma=1) ja vem filtrados; "deson", "pisSt" e "cofSt" sao os valores que entram na soma.
+    function parcelasDet(d) {
+        const prod = grupo(d, 'prod'), icms = grupo(d, 'ICMS'), pst = grupo(d, 'PISST'), cst = grupo(d, 'COFINSST');
+        return {
+            vProd: cs(prod, 'vProd'), vDesc: cs(prod, 'vDesc'), vFrete: cs(prod, 'vFrete'), vSeg: cs(prod, 'vSeg'), vOutro: cs(prod, 'vOutro'),
+            vII: cs(grupo(d, 'II'), 'vII'), vICMSST: cs(icms, 'vICMSST'), vFCPST: cs(icms, 'vFCPST'), vICMSMonoReten: cs(icms, 'vICMSMonoReten'),
+            vIPI: cs(grupo(d, 'IPI'), 'vIPI'), vIPIDevol: cs(grupo(d, 'impostoDevol'), 'vIPIDevol'),
+            deson: icms.includes('<indDeduzDeson>1</indDeduzDeson>') ? cs(icms, 'vICMSDeson') : 0,
+            pisSt: pst.includes('<indSomaPISST>1</indSomaPISST>') ? cs(pst, 'vPIS') : 0,
+            cofSt: cst.includes('<indSomaCOFINSST>1</indSomaCOFINSST>') ? cs(cst, 'vCOFINS') : 0
+        };
+    }
     function conferirNota(dets, icmsTotXml) {
-        const cs = (xml, tg) => { const m = new RegExp('<' + tg + '>([0-9]+\\.[0-9]{2})</' + tg + '>').exec(xml); return m ? Math.round(Number(m[1]) * 100) : 0; };
-        const grupo = (d, g) => { const m = new RegExp('<' + g + '>.*?</' + g + '>').exec(d); return m ? m[0] : ''; };
-        const fmt = c => 'R$ ' + (c / 100).toFixed(2).replace('.', ',');
+        const fmt = fmtR;
         let sProd = 0, sDesc = 0, sII = 0, sDeson = 0, sPisSt = 0, sCofSt = 0, temMonoReten = false;
         dets.forEach(d => {
-            sProd += cs(grupo(d, 'prod'), 'vProd'); sDesc += cs(grupo(d, 'prod'), 'vDesc'); sII += cs(grupo(d, 'II'), 'vII');
-            const icms = grupo(d, 'ICMS');
-            if (icms.includes('<indDeduzDeson>1</indDeduzDeson>')) sDeson += cs(icms, 'vICMSDeson');
-            if (cs(icms, 'vICMSMonoReten') > 0) temMonoReten = true;
-            const pst = grupo(d, 'PISST'); if (pst.includes('<indSomaPISST>1</indSomaPISST>')) sPisSt += cs(pst, 'vPIS');
-            const cst = grupo(d, 'COFINSST'); if (cst.includes('<indSomaCOFINSST>1</indSomaCOFINSST>')) sCofSt += cs(cst, 'vCOFINS');
+            const p = parcelasDet(d);
+            sProd += p.vProd; sDesc += p.vDesc; sII += p.vII; sDeson += p.deson; sPisSt += p.pisSt; sCofSt += p.cofSt;
+            if (p.vICMSMonoReten > 0) temMonoReten = true;
         });
         const fim = ' (rejeição ';
         const sufixo = '). Erro interno do sistema; avise o suporte.';
@@ -139,8 +151,26 @@
         }
         return out;
     }
+    // 1105 (vItem de cada det = soma das parcelas do proprio det) e 1094 (vNFTot = soma exata dos vItem). Sem vItem e sem vNFTot: nada a conferir.
+    function conferirVItem(dets, totalXml) {
+        const out = [], sufixo = '). Erro interno do sistema; avise o suporte.';
+        let somaVItem = 0;
+        (dets || []).forEach((d, i) => {
+            const m = /<vItem>([0-9]+\.[0-9]{2})<\/vItem>/.exec(d);
+            if (!m) return;
+            const vi = Math.round(Number(m[1]) * 100); somaVItem += vi;
+            const p = parcelasDet(d);
+            const esperado = p.vProd - p.vDesc - p.deson + p.vICMSST + p.vFCPST + p.vICMSMonoReten + p.vFrete + p.vSeg + p.vOutro + p.vII + p.vIPI + p.vIPIDevol + p.pisSt + p.cofSt;
+            if (vi !== esperado) { const n = /<det nItem="(\d+)"/.exec(d); out.push('Item ' + (n ? n[1] : i + 1) + ': o valor total do item (vItem, ' + fmtR(vi) + ') difere da soma dos valores que o compõem (' + fmtR(esperado) + ') (rejeição 1105' + sufixo); }
+        });
+        if (/<vNFTot>/.test(totalXml || '')) {
+            const t = cs(totalXml, 'vNFTot');
+            if (t !== somaVItem) out.push('Total da nota: vNFTot (' + fmtR(t) + ') difere da soma dos vItem (' + fmtR(somaVItem) + ') (rejeição 1094' + sufixo);
+        }
+        return out;
+    }
     function conferirTotais(dets, icmsTotXml, ibsTotXml, isTotXml) {
-        const cents = (xml, tg) => { const m = new RegExp('<' + tg + '>([0-9]+\\.[0-9]{2})</' + tg + '>').exec(xml); return m ? Math.round(Number(m[1]) * 100) : 0; };
+        const cents = cs;
         for (const [tagTot, grupo, tagDet] of CONFERE) {
             let soma = 0;
             dets.forEach(d => {
@@ -380,6 +410,7 @@
             if (soma !== vNF) add('Erro interno: a soma dos vItem (R$ ' + dec2(soma).replace('.', ',') + ') não confere com o valor total da nota (R$ ' + dec2(vNF).replace('.', ',') + ').');
             else { cents.forEach((c, i) => { itens[i] = detXml(partesDet[i], i + 1, el('vItem', dec2(c))); }); vNFTotXml = el('vNFTot', dec2(soma)); }
         }
+        conferirVItem(itens, vNFTotXml).forEach(add);
         if (erros.length) return { ok: false, erros };
         const cUF = ibge.slice(0, 2);
         const ch = chave({ cUF, aamm: dhEmi.slice(2, 4) + dhEmi.slice(5, 7), cnpj, mod: '55', serie: serieN, nNF: numeroNf, tpEmis, cNF: cnf });
@@ -449,7 +480,7 @@
         return avisos.length ? { ok: true, xml, chave: ch, avisos } : { ok: true, xml, chave: ch };
     }
 
-    const api = { dv, chave, novoCnf, dataHora, montar, conferirTotais, conferirNota, tipoSvc, TPEMIS_SVC, TPAG, MOD_FRETE, IND_PRES, HOMOLOG_XNOME, esc, txt };
+    const api = { dv, chave, novoCnf, dataHora, montar, conferirTotais, conferirNota, conferirVItem, tipoSvc, TPEMIS_SVC, TPAG, MOD_FRETE, IND_PRES, HOMOLOG_XNOME, esc, txt };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     raiz.NfeXmlCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);
