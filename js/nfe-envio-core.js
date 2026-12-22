@@ -143,6 +143,12 @@
         const c = dados && dados.cobranca !== undefined ? NCb().normalizar(dados.cobranca) : null;
         if (c && !NCb().vazia(c)) t.cobranca = c; else if (reenvio) delete t.cobranca;
     };
+    // 4b: transporte normalizado (modalidade, transportadora, veiculo, volumes...); so se vier um objeto; tentativa antiga sem ele segue valendo (so modFrete)
+    const NTr = () => (typeof require === 'function' ? require('./nota-transporte-core.js') : raiz.NotaTransporteCore);
+    const temFrete = d => !!d && !!d.frete && typeof d.frete === 'object' && !Array.isArray(d.frete);
+    const guardaFrete = (t, dados, reenvio) => {
+        if (temFrete(dados)) t.frete = NTr().normalizar(dados.frete); else if (reenvio) delete t.frete;
+    };
     const guardaIs = (t, dados, reenvio) => {
         const is = isItemGuardado(dados);
         if (Object.keys(is).length) t.is_item = is; else if (reenvio) delete t.is_item;
@@ -175,6 +181,7 @@
             guardaRefPag(t, dados, false);
             guardaIs(t, dados, false);
             guardaPagamento(t, dados, false);
+            guardaFrete(t, dados, false);
             guardaCobranca(t, dados, false);
             if (temDetExport(dados)) t.det_export = JSON.parse(JSON.stringify(dados.detExport));   // exportacao: detExport por chave de linha
             if (Array.isArray(dados.itens_ref)) t.itens_ref = dados.itens_ref.map(Number);   // devolucao: numero do item da original de cada linha (na ordem dos det)
@@ -195,6 +202,7 @@
             guardaRefPag(t, dados, !!(dados.operacao && typeof dados.operacao === 'object'));   // idem para o indRefPerda e o pagamento antecipado do item
             guardaIs(t, dados, !!(dados.operacao && typeof dados.operacao === 'object'));   // idem para o Imposto Seletivo do item
             guardaPagamento(t, dados, !!(dados.operacao && typeof dados.operacao === 'object'));   // idem para o pagamento
+            guardaFrete(t, dados, !!(dados.operacao && typeof dados.operacao === 'object'));   // idem para o transporte
             guardaCobranca(t, dados, !!(dados.operacao && typeof dados.operacao === 'object'));   // idem para a cobranca
             if (Array.isArray(dados.itens_ref)) t.itens_ref = dados.itens_ref.map(Number);
         }

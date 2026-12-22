@@ -693,3 +693,51 @@ test('iniciar: reenvio completo sem cobranca apaga a antiga', () => {
     E.iniciar(ped, dados(70, { operacao: op }));
     assert.ok(!('cobranca' in t));
 });
+
+// ---------- NF-e 4b: transporte na tentativa ----------
+test('iniciar: guarda o frete normalizado (CNPJ maiusculo, placa sem hifen); sem frete a tentativa nao ganha a chave', () => {
+    const t = E.iniciar({}, dados(60, { frete: { modFrete: '1', transporta: { doc: '12abc34501de35', xNome: ' Transp ' }, veiculo: { placa: 'abc-1d23', UF: 'sp' }, volumes: [{ qVol: '2', lacres: [' L1 '] }] } }));
+    assert.strictEqual(t.frete.modFrete, '1');
+    assert.strictEqual(t.frete.transporta.doc, '12ABC34501DE35');
+    assert.strictEqual(t.frete.transporta.xNome, 'Transp');
+    assert.strictEqual(t.frete.veiculo.placa, 'ABC1D23');
+    assert.deepStrictEqual(t.frete.volumes[0].lacres, ['L1']);
+    assert.ok(!('frete' in E.iniciar({}, dados(61, {}))));
+    assert.ok(!('frete' in E.iniciar({}, dados(62, { frete: 'x' }))));
+    assert.ok(!('frete' in E.iniciar({}, dados(63, { frete: [] }))));
+});
+
+test('iniciar: reenvio completo sem frete apaga o antigo; sem operacao mantem; com novo troca', () => {
+    const ped = {};
+    const op = { finNFe: '1', tpNF: '1' };
+    const t = E.iniciar(ped, dados(64, { operacao: op, frete: { modFrete: '3' } }));
+    assert.strictEqual(t.frete.modFrete, '3');
+    t.status = 'rejeitada';
+    E.iniciar(ped, dados(64, {}));
+    assert.strictEqual(t.frete.modFrete, '3');
+    t.status = 'rejeitada';
+    E.iniciar(ped, dados(64, { operacao: op, frete: { modFrete: '0' } }));
+    assert.strictEqual(t.frete.modFrete, '0');
+    t.status = 'rejeitada';
+    E.iniciar(ped, dados(64, { operacao: op }));
+    assert.ok(!('frete' in t));
+});
+
+test('reenvio de tentativa antiga (frete so com modFrete, sem transporta) monta o XML so com modFrete', async () => {
+    const { gerar, empresa, base, noXsd } = require('./nfe-xsd-ajuda.js');
+    const antiga = { id: String(65).padStart(44, '0'), numero: 65, serie: '1', cnf: '12345678', ambiente: 'homologacao', status: 'rejeitada', envios: 1, erros_xsd: [], historico: [], frete: { modFrete: '2' } };
+    const ped = { nfe_tentativas: [antiga] };
+    const t = E.iniciar(ped, dados(65, {}));   // reenvio sem dados novos de transporte: a tentativa antiga continua como estava
+    assert.deepStrictEqual(t.frete, { modFrete: '2' });
+    const r = gerar(empresa('simples', base()), { frete: t.frete }).r;
+    assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
+    assert.ok(r.xml.includes('<transp><modFrete>2</modFrete></transp>'));
+    assert.ok(!/<transporta>|<retTransp>|<veicTransp>|<vol>/.test(r.xml));
+    await noXsd(r.xml, r.chave);
+    // normalizar o que ja foi guardado devolve o mesmo (reenvio idempotente) e o XML sai igual
+    const NTc = require('../js/nota-transporte-core.js');
+    const r2 = gerar(empresa('simples', base()), { frete: NTc.normalizar({ modFrete: '2' }) }).r;
+    assert.strictEqual(r2.xml, r.xml);
+    // tentativa sem a chave frete (anterior a tudo): XML com modFrete 9
+    assert.ok(gerar(empresa('simples', base()), { frete: undefined }).r.xml.includes('<transp><modFrete>9</modFrete></transp>'));
+});

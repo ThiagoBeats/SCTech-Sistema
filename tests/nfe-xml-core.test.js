@@ -2330,3 +2330,191 @@ test('CNPJ do emitente: so maiuscula ASCII (ß nao vira SS e passa como CNPJ)', 
     assert.ok(g.r.erros.includes('CNPJ do emitente inválido.'), JSON.stringify(g.r.erros));
     assert.throws(() => X.chave({ cUF: '35', aamm: '2612', cnpj: 'ßABC34501DE35', mod: 55, serie: 1, nNF: 1, tpEmis: 1, cNF: '12345678' }));
 });
+
+// ---------- NF-e 4b: transp completo, validacao cruzada com a operacao e totais ----------
+const crypto = require('node:crypto');
+const NT4 = require('../js/nota-transporte-core.js');
+const FRETE_COMPLETO = {
+    modFrete: '1',
+    transporta: { doc: '12abc34501de35', xNome: 'Transportes Rápidos Ltda', IE: 'isento', xEnder: 'Rua do Frete, 10', xMun: 'São Paulo', UF: 'sp' },
+    retTransp: { vServ: '100,00', vBCRet: '100,00', pICMSRet: '12', vICMSRet: '12,00', CFOP: '5353', cMunFG: '3550308' },
+    veiculo: { placa: 'abc-1d23', UF: 'sp', RNTC: '12345678' },
+    reboques: [{ placa: 'DEF1234', UF: 'SP' }, { placa: 'GHI5J67', UF: 'RJ', RNTC: 'R2' }],
+    volumes: [{ qVol: '3', esp: 'Caixa', marca: 'SCTech', nVol: '1-3', pesoL: '10,5', pesoB: '12', lacres: ['L001', 'L002'] }, { qVol: '1', esp: 'Rolo', pesoB: '2,250', lacres: ['L003'] }]
+};
+const PED3 = Object.assign({}, PEDIDO, { ambientes: [amb('Sala', 1000), amb('Quarto', 3000), amb('Copa', 777)] });
+// nota inteira com o frete do teste e as despesas do cabecalho rateadas (centavos), como o envio faz
+function gerarT(frete, despesas, op) {
+    const emp = empresa('simples', base());
+    const montagem = N.montar({ pedido: PED3, empresa: emp, destinatario: (op && op.dest) || DEST, despesas });
+    return { montagem, r: X.montar({ montagem, destinatario: (op && op.dest) || DEST, pedidoId: 7, empresa: emp, numero: 12, serie: 1, cnf: '40123456', dhEmi: DH,
+        ambiente: 'homologacao', pagamento: { tPag: '01' }, frete, versao: '1.0.0' }) };
+}
+const DEST_RJ = Object.assign({}, DEST, { uf: 'RJ', ibge: '3304557' });
+const centDe = s => Number(s.replace('.', ''));
+const FRETE_TOT = { vFrete: 100001, vSeg: 33333, vOutro: 1 };
+
+test('transp só modFrete: XML idêntico ao de antes (sha256 fixado antes da mudança)', () => {
+    const sha = x => crypto.createHash('sha256').update(x).digest('hex');
+    const r = gerar(empresa('simples', base())).r;
+    assert.strictEqual(sha(r.xml), 'd162f2d583c1349491aa3e9d5efe20bce6c0d4719bda66143e5b079544d81b3b');
+    assert.ok(r.xml.includes('<transp><modFrete>9</modFrete></transp>'));
+    assert.ok(!('avisos' in r));
+});
+
+test('transp: frete e modFrete antigo continuam emitindo só modFrete', async () => {
+    const a = gerar(empresa('simples', base()), { frete: { modFrete: '0' } }).r;
+    assert.strictEqual(a.ok, true, JSON.stringify(a.erros));
+    assert.ok(a.xml.includes('<transp><modFrete>0</modFrete></transp>'));
+    await noXsd(a.xml, a.chave);
+    const b = gerar(empresa('simples', base()), { frete: undefined }).r;
+    assert.ok(b.xml.includes('<transp><modFrete>9</modFrete></transp>'));
+    const c = gerarT({ modFrete: '2', transporta: { xNome: '' } }).r;   // objeto antigo sem transporta de verdade
+    assert.ok(c.xml.includes('<transp><modFrete>2</modFrete></transp>'));
+});
+
+test('transp: nota completa no XSD, com frete rateado e totais conferidos (535/536/604/610)', async () => {
+    const { r } = gerarT(FRETE_COMPLETO, FRETE_TOT);
+    assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
+    const tr = r.xml.slice(r.xml.indexOf('<transp>'), r.xml.indexOf('</transp>') + 9);
+    assert.ok(tr.includes('<transporta><CNPJ>12ABC34501DE35</CNPJ><xNome>Transportes Rápidos Ltda</xNome><IE>ISENTO</IE>'));
+    assert.ok(tr.includes('<retTransp><vServ>100.00</vServ><vBCRet>100.00</vBCRet><pICMSRet>12</pICMSRet><vICMSRet>12.00</vICMSRet><CFOP>5353</CFOP><cMunFG>3550308</cMunFG></retTransp>'));
+    assert.ok(tr.includes('<veicTransp><placa>ABC1D23</placa><UF>SP</UF><RNTC>12345678</RNTC></veicTransp><reboque><placa>DEF1234</placa><UF>SP</UF></reboque><reboque><placa>GHI5J67</placa><UF>RJ</UF><RNTC>R2</RNTC></reboque>'));
+    assert.ok(tr.includes('<vol><qVol>3</qVol><esp>Caixa</esp><marca>SCTech</marca><nVol>1-3</nVol><pesoL>10.500</pesoL><pesoB>12.000</pesoB><lacres><nLacre>L001</nLacre></lacres><lacres><nLacre>L002</nLacre></lacres></vol>'));
+    assert.ok(tr.includes('<vol><qVol>1</qVol><esp>Rolo</esp><pesoB>2.250</pesoB><lacres><nLacre>L003</nLacre></lacres></vol>'));
+    const dets = r.xml.split('<det ').slice(1);
+    assert.strictEqual(dets.length, 3);
+    const prod = d => d.slice(d.indexOf('<prod>'), d.indexOf('</prod>'));
+    const soma = tg => dets.reduce((s, d) => s + centDe(val(prod(d), tg) || '0.00'), 0);
+    const tot = r.xml.slice(r.xml.indexOf('<ICMSTot>'), r.xml.indexOf('</ICMSTot>'));
+    assert.deepStrictEqual([soma('vFrete'), soma('vSeg'), soma('vOutro')], [100001, 33333, 1]);
+    assert.strictEqual(centDe(val(tot, 'vFrete')), 100001);   // 535
+    assert.strictEqual(centDe(val(tot, 'vSeg')), 33333);      // 536
+    assert.strictEqual(centDe(val(tot, 'vOutro')), 1);        // 604
+    // so o item que recebeu valor tem a tag: 1 centavo de outras despesas vai para um unico item
+    assert.strictEqual(dets.filter(d => prod(d).includes('<vOutro>')).length, 1);
+    assert.strictEqual(dets.filter(d => prod(d).includes('<vFrete>')).length, 3);
+    // 610: vNF = vProd - vDesc - vICMSDeson + vST + vFCPST + vFrete + vSeg + vOutro + vII + vIPI + vIPIDevol (+ PISST/COFINSST)
+    const c = tg => centDe(val(tot, tg) || '0.00');
+    assert.strictEqual(c('vNF'), c('vProd') - c('vDesc') - c('vICMSDeson') + c('vST') + c('vFCPST') + c('vFrete') + c('vSeg') + c('vOutro') + c('vII') + c('vIPI') + c('vIPIDevol') + c('vPISST') + c('vCOFINSST'));
+    assert.strictEqual(c('vNF'), c('vProd') - c('vDesc') + 100001 + 33333 + 1);
+    await noXsd(r.xml, r.chave);
+});
+
+test('transp: vagão e balsa completos no XSD; vagão com veículo é recusado', async () => {
+    const v = gerarT({ modFrete: '2', transporta: { doc: '52998224725', xNome: 'Ferrovia SA' }, vagao: 'VG-1234' }).r;
+    assert.strictEqual(v.ok, true, JSON.stringify(v.erros));
+    assert.ok(v.xml.includes('<transporta><CPF>52998224725</CPF><xNome>Ferrovia SA</xNome></transporta><vagao>VG-1234</vagao>'));
+    await noXsd(v.xml, v.chave);
+    const b = gerarT({ modFrete: '2', balsa: 'BALSA 7', volumes: [{ qVol: '2' }] }).r;
+    assert.strictEqual(b.ok, true, JSON.stringify(b.erros));
+    assert.ok(b.xml.includes('<balsa>BALSA 7</balsa><vol><qVol>2</qVol></vol>'));
+    await noXsd(b.xml, b.chave);
+    const e = gerarT({ modFrete: '2', vagao: 'VG-1', veiculo: { placa: 'ABC1234' } }).r;
+    assert.strictEqual(e.ok, false);
+    assert.ok(e.erros.includes('Transporte: informe só veículo (com reboques), ou vagão, ou balsa; não dois deles.'), JSON.stringify(e.erros));
+});
+
+test('transp: 845 e 868 cruzam com a modalidade e a operação', async () => {
+    const e845 = gerarT({ modFrete: '9', transporta: { xNome: 'Alguém' } }).r;
+    assert.strictEqual(e845.ok, false);
+    assert.ok(e845.erros.some(m => m.includes('(rejeição 845)')), JSON.stringify(e845.erros));
+    const inter = gerarT({ modFrete: '1', veiculo: { placa: 'ABC1234' } }, undefined, { dest: DEST_RJ }).r;
+    assert.strictEqual(inter.ok, false);
+    assert.ok(inter.erros.some(m => m.includes('(rejeição 868)')), JSON.stringify(inter.erros));
+    const interReb = gerarT({ modFrete: '1', reboques: [{ placa: 'ABC1234' }] }, undefined, { dest: DEST_RJ }).r;
+    assert.ok(interReb.erros.some(m => m.includes('(rejeição 868)')), JSON.stringify(interReb.erros));
+    const interna = gerarT({ modFrete: '1', veiculo: { placa: 'ABC1234' } }).r;
+    assert.strictEqual(interna.ok, true, JSON.stringify(interna.erros));
+    await noXsd(interna.xml, interna.chave);
+    // interestadual sem placa passa (so os campos de veiculo sao proibidos)
+    const semPlaca = gerarT({ modFrete: '1', volumes: [{ qVol: '1' }] }, undefined, { dest: DEST_RJ }).r;
+    assert.ok(!semPlaca.erros || !semPlaca.erros.some(m => m.includes('868')), JSON.stringify(semPlaca.erros));
+});
+
+test('transp: 846 e 848 comparam com o emitente e o destinatário da operação (saída) e rodam pelo caminho do XML', async () => {
+    const EMIT = '11222333000181', OUTRO = '11444777000161';
+    // modalidade 3: o emitente; filial (mesma raiz) vale
+    const ok3 = gerarT({ modFrete: '3', transporta: { doc: EMIT, xNome: 'Próprio' } }).r;
+    assert.strictEqual(ok3.ok, true, JSON.stringify(ok3.erros));
+    await noXsd(ok3.xml, ok3.chave);
+    const mau3 = gerarT({ modFrete: '3', transporta: { doc: OUTRO, xNome: 'Outro' } }).r;
+    assert.strictEqual(mau3.ok, false);
+    assert.ok(mau3.erros.some(m => m.includes('(rejeição 846)')), JSON.stringify(mau3.erros));
+    assert.strictEqual(gerarT({ modFrete: '3', transporta: { xNome: 'Sem documento' } }).r.ok, true);
+    // modalidade 4: o destinatario (CPF da DEST)
+    const ok4 = gerarT({ modFrete: '4', transporta: { doc: '529.982.247-25' } }).r;
+    assert.strictEqual(ok4.ok, true, JSON.stringify(ok4.erros));
+    const mau4 = gerarT({ modFrete: '4', transporta: { doc: OUTRO } }).r;
+    assert.ok(mau4.erros.some(m => m.includes('(rejeição 848)')), JSON.stringify(mau4.erros));
+    // um CNPJ nunca casa com o CPF do destinatario, e o emitente nunca vale na 848
+    assert.ok(gerarT({ modFrete: '4', transporta: { doc: EMIT } }).r.erros.some(m => m.includes('(rejeição 848)')));
+});
+
+test('transp: em nota de entrada a 846 compara com o destinatário e a 848 só avisa', async () => {
+    const entrada = (frete, destinatario) => {
+        const emp = empresa('simples', base());
+        const d = destinatario || DEST;
+        const montagem = N.montar({ pedido: PEDIDO, empresa: emp, destinatario: d, operacao: opDevol() });
+        montagem.linhas = montagem.linhas.map(l => { const n = Object.assign({}, l, { cfop: '1202' }); n.calculo = NCc.calcularItem({ linha: n, produto: n.produto, regime: 'simples', op: montagem.operacao, ufDest: 'SP', aliqIbs: TRIB }); return n; });
+        return X.montar({ montagem, destinatario: d, pedidoId: 7, empresa: emp, numero: 12, serie: 1, cnf: '40123456', dhEmi: DH, ambiente: 'homologacao', pagamento: { tPag: '90' }, frete, versao: '1.0.0', operacao: opDevol() });
+    };
+    // 846 na entrada: o remetente e o destinatario (CPF da DEST), nao o emitente
+    const ok3 = entrada({ modFrete: '3', transporta: { doc: '52998224725' } });
+    assert.strictEqual(ok3.ok, true, JSON.stringify(ok3.erros));
+    await noXsd(ok3.xml, ok3.chave);
+    const mau3 = entrada({ modFrete: '3', transporta: { doc: '11222333000181' } });
+    assert.strictEqual(mau3.ok, false);
+    assert.ok(mau3.erros.some(m => m.includes('(rejeição 846)')), JSON.stringify(mau3.erros));
+    // 848 na entrada: nunca bloqueia; so o aviso
+    const a4 = entrada({ modFrete: '4', transporta: { doc: '11444777000161' } });
+    assert.strictEqual(a4.ok, true, JSON.stringify(a4.erros));
+    assert.ok(Array.isArray(a4.avisos) && a4.avisos.some(m => m.includes('modalidade 4 em nota de entrada')), JSON.stringify(a4.avisos));
+    await noXsd(a4.xml, a4.chave);
+    // na saida a 848 bloqueia e nao ha aviso de entrada
+    const s4 = gerarT({ modFrete: '4', transporta: { doc: '11444777000161' } }).r;
+    assert.ok(s4.erros.some(m => m.includes('(rejeição 848)')));
+    // avisos: modalidade 9 com frete
+    const av = gerarT({ modFrete: '9' }, { vFrete: 500 }).r;
+    assert.strictEqual(av.ok, true, JSON.stringify(av.erros));
+    assert.ok(av.avisos.some(m => m.includes('modalidade 9')), JSON.stringify(av.avisos));
+});
+
+test('transp: retTransp com município inexistente (rejeição 288) e município real passa', () => {
+    const rt = cMunFG => ({ modFrete: '1', retTransp: Object.assign({}, FRETE_COMPLETO.retTransp, { cMunFG }) });
+    const mau = gerarT(rt('0000000')).r;
+    assert.strictEqual(mau.ok, false);
+    assert.ok(mau.erros.some(m => m.includes('(rejeição 288)') && m.includes('0000000')), JSON.stringify(mau.erros));
+    assert.strictEqual(gerarT(rt('3550308')).r.ok, true);
+    // formato errado: so a mensagem de formato do nucleo (7 algarismos), sem a da tabela
+    const fmt = gerarT(rt('123')).r;
+    assert.strictEqual(fmt.erros.filter(m => m.includes('288')).length, 1);
+});
+
+test('transp: erros do núcleo entram em erros e o total do cabeçalho tem de ser a soma dos itens (535/536/604)', () => {
+    const r = gerarT({ modFrete: '1', veiculo: { placa: 'X' }, volumes: [{ qVol: 'abc' }] }).r;
+    assert.strictEqual(r.ok, false);
+    assert.ok(r.erros.some(m => m.startsWith('Transporte: veículo: a placa')), JSON.stringify(r.erros));
+    assert.ok(r.erros.includes('Transporte: volume 1: a quantidade deve ter só algarismos (até 15).'));
+    assert.ok(!r.erros.includes('Transporte: escolha a modalidade do frete.'));
+    // modalidade invalida: so a mensagem de sempre
+    const m = gerarT({ modFrete: '7' }).r;
+    assert.deepStrictEqual(m.erros.filter(x => /modalidade|Frete:/.test(x)), ['Frete: escolha uma opção.']);
+    // cabecalho informado, itens sem rateio
+    const d = gerarT({ modFrete: '1', vFrete: '10,00', vSeg: '1,00' }).r;
+    assert.strictEqual(d.ok, false);
+    assert.ok(d.erros.includes('Frete: a soma dos itens (R$ 0,00) deve ser igual ao total de frete (R$ 10,00) (rejeições 535/536/604).'), JSON.stringify(d.erros));
+    assert.ok(d.erros.some(x => x.includes('total de seguro (R$ 1,00)')));
+    // cabecalho igual a soma dos itens passa
+    const ok = gerarT({ modFrete: '1', vFrete: '1000,01', vSeg: '333,33', vOutro: '0,01' }, FRETE_TOT).r;
+    assert.strictEqual(ok.ok, true, JSON.stringify(ok.erros));
+    // cabecalho fora do formato: mensagem do nucleo
+    assert.ok(gerarT({ modFrete: '1', vFrete: 'abc' }).r.erros.includes('Frete, seguro ou outras despesas: o valor deve ser em reais, sem sinal, com até 13 inteiros e 2 casas.'));
+});
+
+test('transp: o XML da nota é o do núcleo (paraXml) com o mesmo normalizar', () => {
+    const { r } = gerarT(FRETE_COMPLETO, FRETE_TOT);
+    const el = (n, v) => '<' + n + '>' + v + '</' + n + '>';
+    const tag = (n, ...f) => '<' + n + '>' + f.join('') + '</' + n + '>';
+    assert.ok(r.xml.includes(NT4.paraXml(FRETE_COMPLETO, (n, v) => el(n, v.replace(/&/g, '&amp;')), tag)));
+});

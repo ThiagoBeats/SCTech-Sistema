@@ -19,6 +19,7 @@
     const NIS = () => (typeof require === 'function' ? require('./nota-is-item-core.js') : raiz.NotaIsItemCore);
     const PG = () => (typeof require === 'function' ? require('./nota-pagamento-core.js') : raiz.NotaPagamentoCore);
     const CB = () => (typeof require === 'function' ? require('./nota-cobranca-core.js') : raiz.NotaCobrancaCore);
+    const NT = () => (typeof require === 'function' ? require('./nota-transporte-core.js') : raiz.NotaTransporteCore);
     const esc = s => II().esc(s);
     const txt = s => II().txt(s);
     const el = (n, v) => '<' + n + '>' + esc(v) + '</' + n + '>';
@@ -156,7 +157,7 @@
     const dhSaida = s => (s.length === 16 ? s + ':00' : s) + '-03:00';
 
     // arg: { montagem (resultado de NotaPedidoCore.montar), destinatario, pedidoId, empresa, numero, serie, cnf, dhEmi (Date ou texto),
-    //        ambiente ('homologacao'|'producao'), pagamento: { tPag, indPag, xPag }, frete: { modFrete }, versao,
+    //        ambiente ('homologacao'|'producao'), pagamento: { tPag, indPag, xPag }, frete: Frete de NotaTransporteCore (o { modFrete } antigo vale), versao,
     //        operacao?: op normalizado de NotaOperacaoCore (natOp, finNFe, tpNF, indFinal, indPres, indIEDest, dhSaiEnt, indIntermed, intermed, nfref); sem ele, a venda de sempre
     //        linhas[i].devolucao?: { pDevol, vIPIDevol (centavos) } -> impostoDevol (so finNFe 4)
     //        contingencia?: { tpEmis: 6|7, dhCont (Date ou texto), xJust } -> tpEmis na chave e no ide + dhCont/xJust apos verProc; sem ela, tpEmis 1 }
@@ -239,6 +240,14 @@
             NO().validarReforma(opNota, { idDest: ufEmp && ufDest ? op.idDest : '', exterior, data: dataEmi }).forEach(add);
             if (opNota.tpNF === '0' && op.idDest === '2' && op.indFinal === '1' && op.indIEDest === '9') add('Devolução interestadual a consumidor final: o DIFAL da devolução ainda não é gerado pelo sistema; fale com o contador.');
         }
+        // transporte (4b): formato e regras cruzadas com a operacao (868, 846, 848); a modalidade segue na checagem de cima (vigencia na data)
+        const frete = NT().normalizar(arg.frete);
+        const ctxTransp = { idDest: ufEmp && ufDest ? op.idDest : '', tpNF: opNota ? opNota.tpNF : '1', emitenteDoc: cnpj, destinatarioDoc: CC.normalizar(dest.doc) };
+        NT().validar(frete, ctxTransp).filter(m => m !== 'Transporte: escolha a modalidade do frete.').forEach(add);
+        if (/^[0-9]{7}$/.test(frete.retTransp.cMunFG)) {
+            const mun = tabela('municipios').itens;
+            if (mun.length && !mun.some(i => i.codigo === frete.retTransp.cMunFG)) add('Transporte: retenção de ICMS: o município ' + frete.retTransp.cMunFG + ' não existe na tabela oficial do IBGE (rejeição 288).');
+        }
         const finNota = opNota ? opNota.finNFe : '1';
         const aliqEmpresaInvalida = FE.validarNfe(nfe, regime).some(m => /alíquota/.test(m));
         const itens = [];
@@ -312,6 +321,11 @@
         // totais: somados dos MESMOS calculos que geraram os det (o det e o total nunca divergem)
         const tt = NC().totais(linhasTot);
         const vNF = tt.vNF;
+        // frete, seguro e outras despesas do cabecalho tem de ser a soma dos itens (535, 536, 604); o vNF (610) vem da formula oficial dos mesmos itens
+        [['vFrete', 'frete'], ['vSeg', 'seguro'], ['vOutro', 'outras despesas']].forEach(([k, nome]) => {
+            const c = NT().centavos(frete[k]);
+            if (c !== null && frete[k] !== '' && c !== tt[k]) add('Frete: a soma dos itens (R$ ' + dec2(tt[k]).replace('.', ',') + ') deve ser igual ao total de ' + nome + ' (R$ ' + dec2(c).replace('.', ',') + ') (rejeições 535/536/604).');
+        });
         PG().validarTotais(pag, { vNF, finNFe: finPag, dataEmi }).forEach(add);
         const icmsTot = II().icmsTotXml(tt);
         icmsTot.erros.forEach(e => add(e.mensagem));
@@ -380,8 +394,9 @@
         const exportaXml = xp && (xp.UFSaidaPais || xp.xLocExporta || xp.xLocDespacho)
             ? tag('exporta', el('UFSaidaPais', xp.UFSaidaPais), el('xLocExporta', txt(xp.xLocExporta)), xp.xLocDespacho ? el('xLocDespacho', txt(xp.xLocDespacho)) : '') : '';
         const xml = '<NFe xmlns="' + NS + '"><infNFe Id="NFe' + ch + '" versao="4.00">' + ide + emit + destXml + itens.join('') + total
-            + tag('transp', el('modFrete', modFrete)) + cobrXml + pagXml + infIntermed + infAdic + exportaXml + '</infNFe></NFe>';
-        return { ok: true, xml, chave: ch };
+            + NT().paraXml(frete, el, tag) + cobrXml + pagXml + infIntermed + infAdic + exportaXml + '</infNFe></NFe>';
+        const avisos = NT().avisos(frete, { vFrete: dec2(tt.vFrete), vSeg: dec2(tt.vSeg), vOutro: dec2(tt.vOutro) }, ctxTransp);
+        return avisos.length ? { ok: true, xml, chave: ch, avisos } : { ok: true, xml, chave: ch };
     }
 
     const api = { dv, chave, novoCnf, dataHora, montar, conferirTotais, tipoSvc, TPEMIS_SVC, TPAG, MOD_FRETE, IND_PRES, HOMOLOG_XNOME, esc, txt };
