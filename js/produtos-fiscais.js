@@ -260,8 +260,7 @@
     }
 
     // ---------- IBS/CBS ----------
-    const REGIMES_SEM_IBS = ['mei', 'simples', 'simples_excesso'];
-    const AVISO_SN = 'No Simples Nacional e no MEI o IBS/CBS ainda não sai na nota. Os campos podem ficar preenchidos para quando sair.';
+    const AVISO_SN = 'Com o regime e o tpRegimeIBSCBS atuais da empresa o IBS/CBS não sai na nota (Simples Nacional sem a opção pelo regime regular, ou MEI). Os campos podem ficar preenchidos para quando sair.';
     const obterTab = (nome, cod) => (TC && cod !== '' ? TC.obter(nome, cod) : null);
     const sim = v => !!(TC && TC.indAtivo(v));
     // texto fixo do leiaute para xDecPag (valor do enum do no na arvore do IBSCBS)
@@ -280,7 +279,7 @@
         const b = i.ibscbs, cp = b.cred_pres;
         const G = PC.gruposIbs(b.cst, b.cclasstrib);
         let h = '<h4 class="pf-sec">IBS/CBS (Reforma Tributária)</h4>';
-        if (REGIMES_SEM_IBS.includes(regime())) h += '<div class="nf-dica" id="pf-ibs-aviso-sn">' + esc(AVISO_SN) + '</div>';
+        if (!FC.geraIbsCbs(regime(), FC.normalizarNfe(lerEmpresa().nfe))) h += '<div class="nf-dica" id="pf-ibs-aviso-sn">' + esc(AVISO_SN) + '</div>';
         h += '<div class="form-row">' + sfCampo('pf-ibs-cst', 'cst_ibscbs', 'CST do IBS/CBS (3 dígitos)', b.cst)
             + (seletores.push(specCclass(b.cst, b.cclasstrib)), '<div class="form-group" id="pf-cclasstrib-box"></div>') + '</div>'
             + '<div class="nf-dica">Se preencher um, precisa dos dois.</div>';

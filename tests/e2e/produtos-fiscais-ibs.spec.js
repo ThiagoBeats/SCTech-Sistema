@@ -98,7 +98,24 @@ test('ibs: trocar CST de 510 para 000 apaga o diferimento da assinatura', async 
 
 test('ibs: Simples mostra o aviso e normal não', async ({ page }) => {
     await abrir(page, { regime: 'simples' });
-    await expect(page.locator('#pf-ibs-aviso-sn')).toHaveText('No Simples Nacional e no MEI o IBS/CBS ainda não sai na nota. Os campos podem ficar preenchidos para quando sair.');
+    await expect(page.locator('#pf-ibs-aviso-sn')).toHaveText('Com o regime e o tpRegimeIBSCBS atuais da empresa o IBS/CBS não sai na nota (Simples Nacional sem a opção pelo regime regular, ou MEI). Os campos podem ficar preenchidos para quando sair.');
+});
+test('produto fiscal: aviso do IBS/CBS conforme a empresa', async ({ page }) => {
+    const nfe = tp => ({ nfe: { modelo: '55', serie: 1, proximo_numero: 1, ambiente: 'homologacao', finalidade: '1', natureza_operacao: 'Venda de mercadoria', trib: { tp_regime_ibscbs: tp } } });
+    await abrir(page, { regime: 'simples', ...nfe('') });
+    await expect(page.locator('#pf-ibs-aviso-sn')).toHaveText('Com o regime e o tpRegimeIBSCBS atuais da empresa o IBS/CBS não sai na nota (Simples Nacional sem a opção pelo regime regular, ou MEI). Os campos podem ficar preenchidos para quando sair.');
+    await page.goto(BASE + '/empresa.html#fiscal');
+    await page.evaluate(() => { const e = JSON.parse(localStorage.getItem('sc_empresa')); e.regime = 'mei'; localStorage.setItem('sc_empresa', JSON.stringify(e)); });
+    await page.reload();
+    await page.locator('#fis-abrir-nfe').click();
+    await page.locator('#nfe-gerenciar-produtos').click();
+    await page.locator('#pf-lista tbody tr', { has: page.locator('strong', { hasText: /^Cortina sob medida$/ }) }).getByRole('button', { name: 'Editar' }).click();
+    await expect(page.locator('#pf-ibs-cst-busca')).toBeVisible();
+    await expect(page.locator('#pf-ibs-aviso-sn')).toHaveText('Com o regime e o tpRegimeIBSCBS atuais da empresa o IBS/CBS não sai na nota (Simples Nacional sem a opção pelo regime regular, ou MEI). Os campos podem ficar preenchidos para quando sair.');
+});
+test('produto fiscal: Simples com a opção 1 não mostra o aviso', async ({ page }) => {
+    await abrir(page, { regime: 'simples', nfe: { modelo: '55', serie: 1, proximo_numero: 1, ambiente: 'homologacao', finalidade: '1', natureza_operacao: 'Venda de mercadoria', trib: { tp_regime_ibscbs: '1' } } });
+    await expect(page.locator('#pf-ibs-aviso-sn')).toHaveCount(0);
 });
 test('ibs: regime normal não mostra o aviso do Simples', async ({ page }) => {
     await abrir(page);
