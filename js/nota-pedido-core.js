@@ -268,7 +268,7 @@
             const nomeAmb = amb ? (t(amb.amb) || 'ambiente ' + (l.ambienteIdx + 1)) : '';
             let calculo = null;
             const ibsItem = NI().normalizar(Object.prototype.hasOwnProperty.call(ibsItens, l.chave) ? ibsItens[l.chave] : undefined);
-            if (produto && !geraIbs && !NI().vazio(ibsItem)) add('Item ' + (l.nItem || i + 1) + ': esta empresa não gera IBS/CBS na NF-e com este regime e este tpRegimeIBSCBS; apague os valores da reforma deste item.');
+            if (produto && !geraIbs && NI().temGrupoReforma(ibsItem)) add('Item ' + (l.nItem || i + 1) + ': esta empresa não gera IBS/CBS na NF-e com este regime e este tpRegimeIBSCBS; apague os valores da reforma deste item.');
             if (!produto) {
                 if (amb && amb.produto_tipo === 'persiana') {
                     const modelo = t(amb.persiana && amb.persiana.modelo);

@@ -162,6 +162,32 @@ const NotaPedido = (() => {
         { g: 'ajuste', p: 'aj', t: 'Ajuste de competência (gAjusteCompet)', c: [['comp', 'competApur', 'Competência (competApur), AAAA-MM'], ['vibs', 'vIBS', 'IBS do ajuste (vIBS)'], ['vcbs', 'vCBS', 'CBS do ajuste (vCBS)']] },
         { g: 'zfm', p: 'zfm', t: 'Crédito presumido do IBS na ZFM (gCredPresIBSZFM)', c: [['comp', 'competApur', 'Competência (competApur), AAAA-MM'], ['v', 'vCredPres', 'Crédito presumido (vCredPresIBSZFM)']] }
     ];
+    // 3c2b: grupos opcionais da reforma por item; mapa id -> (grupo, campo) do estado cru (est.ibsItem[chave][grupo][campo])
+    const IBS_OUTROS = {
+        'duf-p': ['devUF', 'pDevTrib'], 'duf-v': ['devUF', 'vDevTrib'], 'dmun-p': ['devMun', 'pDevTrib'], 'dmun-v': ['devMun', 'vDevTrib'], 'dcbs-p': ['devCBS', 'pDevTrib'], 'dcbs-v': ['devCBS', 'vDevTrib'],
+        'red-vibs': ['redBC', 'vRedBCIBS'], 'red-vcbs': ['redBC', 'vRedBCCBS'],
+        'zfmcbs-tp': ['zfmCBS', 'tpALCZFMCBS'], 'zfmcbs-proc': ['zfmCBS', 'nProcSuframa'], 'zfmcbs-p': ['zfmCBS', 'pAliqEfetRegCBS'], 'zfmcbs-v': ['zfmCBS', 'vTribRegCBS'],
+        'bem': ['bemUsado', 'indBemMovelUsado'], 'trans': ['transicao', 'indTransicao408']
+    };
+    const GRUPOS_OUTROS = ['devUF', 'devMun', 'devCBS', 'redBC', 'zfmCBS', 'bemUsado', 'transicao'];
+    function blocoOutros(i, l, cru, n) {
+        const val = (g, c) => { const src = cru[g] && typeof cru[g] === 'object' ? cru[g] : {}; return src[c] == null ? '' : String(src[c]); };
+        const campo = (s, rot, dica) => {
+            const id = 'np-ibs-' + i + '-' + s, [g, c] = IBS_OUTROS[s];
+            return `<div class="form-group"><label for="${id}">${esc(rot)}</label><input type="text" id="${id}" value="${esc(val(g, c))}" inputmode="decimal" autocomplete="off"></div>`;
+        };
+        const dev = (p, nome, titulo) => `<div class="np-ibs-grupo" style="border-top:1px dashed #ccc;padding-top:6px;margin-top:6px"><strong>${esc(titulo)}</strong><div class="nf-grade">${campo(p + '-p', 'Percentual devolvido (pDevTrib), opcional')}${campo(p + '-v', 'Valor devolvido (vDevTrib)')}</div></div>`;
+        const xsd = typeof NfeGruposXsd !== 'undefined' ? NfeGruposXsd : { enums: {}, descricoes: {} };
+        const opcoes = (nome, atual, comTexto) => '<option value=""' + (atual === '' ? ' selected' : '') + '>Não informar</option>'
+            + (xsd.enums[nome] || []).map(v => '<option value="' + esc(v) + '"' + (atual === v ? ' selected' : '') + '>' + esc(comTexto ? v + ' — ' + ((xsd.descricoes[nome] || {})[v] || '') : v) + '</option>').join('');
+        const sel = (s, rot, nome, comTexto) => { const id = 'np-ibs-' + i + '-' + s, [g, c] = IBS_OUTROS[s]; return `<div class="form-group"><label for="${id}">${esc(rot)}</label><select id="${id}">${opcoes(nome, val(g, c), comTexto)}</select></div>`; };
+        const aberto = GRUPOS_OUTROS.some(g => NotaIbsItemCore.grupoPreenchido(n, g)) || est.outrosAberto[l.chave];
+        const corpo = '<p style="margin:6px 0">Devolução de tributo (cashback, LC 214 art. 118) — não é a nota de devolução de mercadoria</p>'
+            + dev('duf', 'IBS estadual', 'Devolução de tributo do IBS estadual (gDevTrib)') + dev('dmun', 'IBS municipal', 'Devolução de tributo do IBS municipal (gDevTrib)') + dev('dcbs', 'CBS', 'Devolução de tributo da CBS (gDevTrib)')
+            + `<div class="np-ibs-grupo" style="border-top:1px dashed #ccc;padding-top:6px;margin-top:6px"><strong>Bem móvel usado e redução da base (gRedBC)</strong><div class="nf-grade">${sel('bem', 'Indicador de bem móvel usado (indBemMovelUsado)', 'indBemMovelUsado', true)}${campo('red-vibs', 'Redução da base do IBS (vRedBCIBS)')}${campo('red-vcbs', 'Redução da base da CBS (vRedBCCBS)')}</div></div>`
+            + `<div class="np-ibs-grupo" style="border-top:1px dashed #ccc;padding-top:6px;margin-top:6px"><strong>CBS: art. 408 e ZFM/ALC (gALCZFMCBS)</strong><div class="nf-grade"><div class="form-group"><label for="np-ibs-${i}-trans"><input type="checkbox" id="np-ibs-${i}-trans"${val('transicao', 'indTransicao408') !== '' ? ' checked' : ''}> CBS: fornecimento do art. 408 (indTransicao408)</label></div>${sel('zfmcbs-tp', 'Tipo de aplicação da alíquota zero da CBS (tpALCZFMCBS)', 'tpALCZFMCBS', false)}${campo('zfmcbs-proc', 'Processo na Suframa (nProcSuframa), opcional')}${campo('zfmcbs-p', 'Alíquota efetiva sem a redução (pAliqEfetRegCBS)')}${campo('zfmcbs-v', 'Valor sem a redução (vTribRegCBS)')}</div></div>`;
+        return `<details id="np-ibs-${i}-outros" data-chave="${esc(l.chave)}"${aberto ? ' open' : ''}><summary>Outros grupos da reforma (opcional)</summary>${corpo}</details>`;
+    }
     // area "Reforma (IBS/CBS)" de um item: aparece quando o nucleo diz que o item pede algum grupo (calculo.ibscbs.pede) ou quando a linha tem valores digitados
     function areaReforma(i, l) {
         if (!l) return '<td class="np-ibs-cel"></td>';
@@ -169,7 +195,8 @@ const NotaPedido = (() => {
         const cru = est.ibsItem[l.chave] || {};
         const n = NotaIbsItemCore.normalizar(cru);
         const grupos = IBS_GRUPOS.filter(x => pede.includes(x.g) || NotaIbsItemCore.grupoPreenchido(n, x.g));
-        if (!grupos.length) return '<td class="np-ibs-cel"></td>';
+        const outros = l.produto || GRUPOS_OUTROS.some(g => NotaIbsItemCore.grupoPreenchido(n, g)) ? blocoOutros(i, l, cru, n) : '';   // sem produto fiscal o bloco so aparece se ja ha dado digitado
+        if (!grupos.length) return '<td class="np-ibs-cel">' + outros + '</td>';
         const corpo = grupos.map(x => {
             const src = cru[x.g] && typeof cru[x.g] === 'object' ? cru[x.g] : {};
             const campos = x.c.map(([s, campo, rot]) => {
@@ -178,7 +205,7 @@ const NotaPedido = (() => {
             }).join('');
             return `<div class="np-ibs-grupo" style="border-top:1px dashed #ccc;padding-top:6px;margin-top:6px"><strong>${esc(x.t)}</strong><div class="nf-grade">${campos}</div></div>`;
         }).join('');
-        return `<td class="np-ibs-cel"><details id="np-ibs-${i}" data-chave="${esc(l.chave)}" open><summary>Reforma (IBS/CBS)</summary>${corpo}</details></td>`;
+        return `<td class="np-ibs-cel"><details id="np-ibs-${i}" data-chave="${esc(l.chave)}" open><summary>Reforma (IBS/CBS)</summary>${corpo}</details>${outros}</td>`;
     }
 
     // area "Exportacao" (detExport) de um item: texto cru em est.detExport[chave]; quem normaliza e valida e o nucleo
@@ -456,6 +483,17 @@ const NotaPedido = (() => {
             }
             return false;
         }
+        m = /^np-ibs-(\d+)-(duf|dmun|dcbs|red|zfmcbs)-(p|v|vibs|vcbs|tp|proc)$/.exec(id) || /^np-ibs-(\d+)-(bem|trans)$/.exec(id);
+        if (m) {
+            const ch = est.chaves && est.chaves[Number(m[1])];
+            const alvo = IBS_OUTROS[id.replace(/^np-ibs-\d+-/, '')];
+            if (ch !== undefined && alvo) {
+                const reg = est.ibsItem[ch] || (est.ibsItem[ch] = {});
+                const grp = reg[alvo[0]] && typeof reg[alvo[0]] === 'object' ? reg[alvo[0]] : (reg[alvo[0]] = {});
+                grp[alvo[1]] = e.target.type === 'checkbox' ? (e.target.checked ? '1' : '') : e.target.value;
+            }
+            return false;
+        }
         m = /^np-dev-(sel|qtd|valor|ipi|p)-(\d+)$/.exec(id);
         if (m) {
             const ch = est.chaves && est.chaves[Number(m[2])];
@@ -491,7 +529,7 @@ const NotaPedido = (() => {
         let op0 = NotaOperacaoCore.padrao(emp);
         let tom = FiscalCore.dadosNotaDoPedido({ pedido: ped, cliente: clienteDe(ped), empresa: emp, tipo: 'nfe' }).tomador;
         let ie0 = '';
-        est = { pedidoId: ped.id, acao: '', fin: '1', escopo: 'venda', origem: null, original: null, nfref: [], cfops: {}, detExport: {}, ibsItem: {}, expAberto: {}, dev: {}, chaves: [] };
+        est = { pedidoId: ped.id, acao: '', fin: '1', escopo: 'venda', origem: null, original: null, nfref: [], cfops: {}, detExport: {}, ibsItem: {}, expAberto: {}, outrosAberto: {}, dev: {}, chaves: [] };
         if (acao) {
             const orig = NfeEnvioCore.tentativas(ped).find(t => t.id === opcoesAbrir.tentativaId);
             if (!orig || orig.status !== 'autorizada' || NfeEnvioCore.escopoDe(orig) !== 'venda') { showAlert('Esta ação só vale para uma NF-e de venda autorizada do pedido.', '⚠️'); est = null; return; }
@@ -557,6 +595,7 @@ const NotaPedido = (() => {
             atualizar();
         };
         o.addEventListener('toggle', e => { const d = e.target; if (d && d.dataset && d.dataset.chave !== undefined && /^np-exp-/.test(d.id || '')) est.expAberto[d.dataset.chave] = d.open; }, true);
+        o.addEventListener('toggle', e => { const d = e.target; if (d && d.dataset && d.dataset.chave !== undefined && /^np-ibs-\d+-outros$/.test(d.id || '')) { const n = NotaIbsItemCore.normalizar(est.ibsItem[d.dataset.chave] || {}); est.outrosAberto[d.dataset.chave] = d.open && !GRUPOS_OUTROS.some(g => NotaIbsItemCore.grupoPreenchido(n, g)); } }, true);   // so guarda a abertura feita pelo usuario; a abertura por haver dados nao fica gravada
         o.addEventListener('input', aoMudar);
         o.addEventListener('change', aoMudar);
         if (temProd) {

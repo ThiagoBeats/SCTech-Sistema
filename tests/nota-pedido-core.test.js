@@ -790,7 +790,9 @@ test('montar: ibsItem por chave vai para a linha', () => {
     const r = m3c1(emp, { ibsItem: { [chaves[0]]: aj, [chaves[1]]: aj } });
     assert.deepStrictEqual(r.bloqueios, []);
     assert.deepStrictEqual(r.linhas[0].ibsItem, { estorno: { vIBS: '', vCBS: '', dPerda: '' }, transf: { competApur: '', vIBS: '', vCBS: '' },
-        ajuste: { competApur: '2026-12', vIBS: '1,50', vCBS: '2' }, zfm: { competApur: '', vCredPres: '' } });
+        ajuste: { competApur: '2026-12', vIBS: '1,50', vCBS: '2' }, zfm: { competApur: '', vCredPres: '' },
+        devUF: { pDevTrib: '', vDevTrib: '' }, devMun: { pDevTrib: '', vDevTrib: '' }, devCBS: { pDevTrib: '', vDevTrib: '' }, redBC: { vRedBCIBS: '', vRedBCCBS: '' },
+        zfmCBS: { tpALCZFMCBS: '', nProcSuframa: '', pAliqEfetRegCBS: '', vTribRegCBS: '' }, bemUsado: { indBemMovelUsado: '' }, transicao: { indTransicao408: '' } });
     assert.deepStrictEqual([r.linhas[0].calculo.ibscbs.ajuste.vIBS, r.linhas[0].calculo.ibscbs.ajuste.vCBS], [150, 200]);
 });
 
@@ -916,4 +918,16 @@ test('devolução de nota sem endereço', () => {
     assert.strictEqual(d.destinatario.cidade, '');
     const m = N.montar({ pedido: pedAv, empresa: empAv, destinatario: d.destinatario, operacao: OP_DEV(), cfops: { [chaveAv]: '1202' }, devolucao: d });
     assert.ok(m.bloqueios.includes('Destinatário: informe a rua.'), m.bloqueios.join('|'));
+});
+
+// ---------- 3c2b Task 3: bemUsado em empresa sem IBS/CBS ----------
+test('montar: bemUsado em empresa sem IBS/CBS', () => {
+    const it = () => prod3c1('000', '000001', { icms_cod: '102', icms_aliq: '' });
+    const sem = empSn('simples', it(), TRIB_3C1);
+    const ch = m3c1(sem).linhas.map(l => l.chave);
+    const so = m3c1(sem, { ibsItem: { [ch[0]]: { bemUsado: { indBemMovelUsado: '2' } } } });
+    assert.ok(!so.bloqueios.some(m => /não gera IBS\/CBS/.test(m)), so.bloqueios.join('|'));
+    assert.strictEqual(so.linhas[0].calculo.prod.indBemMovelUsado, '2');
+    const dev = m3c1(sem, { ibsItem: { [ch[0]]: { bemUsado: { indBemMovelUsado: '2' }, devUF: { vDevTrib: '1' } } } });
+    assert.deepStrictEqual(dev.bloqueios.filter(m => /não gera IBS\/CBS/.test(m)), [MSG_SEM_GERA(1)]);
 });

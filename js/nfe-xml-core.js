@@ -121,6 +121,13 @@
                 dets.forEach(d => { const g = /<IBSCBS>.*?<\/IBSCBS>/.exec(d); if (g) soma += somaTags(SEM_TRANSF_AJUSTE(g[0]), DET_IBS[tagTot] || tagTot); });
                 if (somaTags(ibsTotXml, tagTot) !== soma) return tagTot;
             }
+            // vDevTrib existe nos tres escopos (gIBSUF, gIBSMun, gCBS): cada um confere com o do mesmo escopo, nunca os tres juntos
+            for (const esc of ['gIBSUF', 'gIBSMun', 'gCBS']) {
+                const dentro = xml => { const m = new RegExp('<' + esc + '>.*?</' + esc + '>').exec(xml); return m ? somaTags(m[0], 'vDevTrib') : 0; };
+                let soma = 0;
+                dets.forEach(d => { const g = /<IBSCBS>.*?<\/IBSCBS>/.exec(d); if (g) soma += dentro(SEM_TRANSF_AJUSTE(g[0])); });
+                if (dentro(ibsTotXml) !== soma) return 'vDevTrib (' + esc + ')';
+            }
         }
         return '';
     }

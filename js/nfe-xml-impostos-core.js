@@ -150,7 +150,7 @@
     // l: linha da nota (valor, desconto, frete, seguro, outros em centavos; quantidade; cfop; descricao); p: produto fiscal;
     // calculo: resultado de NfeCalculoCore.calcularItem (qTrib, prod.cBenef, prod.gCred); crt: 1|2|3.
     // Ordem do XSD: cProd, cEAN, cBarra?, xProd, NCM, NVE*, [CEST, indEscala?, CNPJFab?], cBenef?, gCred*, EXTIPI?, CFOP, uCom, qCom, vUnCom,
-    // vProd, cEANTrib, uTrib, qTrib, vUnTrib, vFrete?, vSeg?, vDesc?, vOutro?, indTot, cAtivSN?
+    // vProd, cEANTrib, uTrib, qTrib, vUnTrib, vFrete?, vSeg?, vDesc?, vOutro?, indTot, indBemMovelUsado?, cAtivSN?
     function prodXml(l, p, calculo, crt) {
         const c = calculo || {};
         const q = Number(l.quantidade) || 0;
@@ -175,7 +175,7 @@
             + el('CFOP', l.cfop) + el('uCom', un) + el('qCom', q.toFixed(4)) + el('vUnCom', vUnCom) + el('vProd', dec2(l.valor))
             + el('cEANTrib', eanTrib) + el('uTrib', unT) + el('qTrib', qt.toFixed(4)) + el('vUnTrib', vUnTrib)
             + din('vFrete', l.frete) + din('vSeg', l.seguro) + din('vDesc', l.desconto) + din('vOutro', l.outros)
-            + el('indTot', '1') + (crt !== 3 && t(p.cativ_sn) ? el('cAtivSN', p.cativ_sn) : '') + detExp + '</prod>';
+            + el('indTot', '1') + (t(pr.indBemMovelUsado) ? el('indBemMovelUsado', t(pr.indBemMovelUsado)) : '') + (crt !== 3 && t(p.cativ_sn) ? el('cAtivSN', p.cativ_sn) : '') + detExp + '</prod>';
     }
 
     // ---------- total/ICMSTot ----------
@@ -223,16 +223,21 @@
     function ibsCbsXml(calc) {
         const c = calc || {};
         if (c.erros && c.erros.length) return { xml: '', erros: c.erros };
-        const trib = (x, tagP, tagV) => {
+        const trib = (x, tagP, tagV, dev) => {
             const o = {}; o[tagP] = x.p;
             if (x.dif) o.gDif = { pDif: x.dif.p, vDif: x.dif.v };
+            if (dev) o.gDevTrib = { pDevTrib: dev.p, vDevTrib: dev.v };
             if (x.red) o.gRed = { pRedAliq: x.red.pRed, pAliqEfet: x.red.pEfet };
             o[tagV] = x.v; return o;
         };
         const val = { CST: c.cst, cClassTrib: c.cclasstrib, indDoacao: c.indDoacao };
         const g = c.grupo;
         if (g) {
-            val.gIBSCBS = { vBC: g.vBC, gIBSUF: trib(g.uf, 'pIBSUF', 'vIBSUF'), gIBSMun: trib(g.mun, 'pIBSMun', 'vIBSMun'), vIBS: g.vIBS, gCBS: trib(g.cbs, 'pCBS', 'vCBS') };
+            const dv = c.devTrib || {};
+            const cbs = trib(g.cbs, 'pCBS', 'vCBS', dv.cbs);
+            if (c.transicao408) cbs.indTransicao408 = '1';
+            if (c.zfmCBS) cbs.gALCZFMCBS = { tpALCZFMCBS: c.zfmCBS.tp, nProcSuframa: c.zfmCBS.nProc, pAliqEfetRegCBS: c.zfmCBS.pAliqEf, vTribRegCBS: c.zfmCBS.vTrib };
+            val.gIBSCBS = { vBC: g.vBC, gRedBC: c.redBC, gIBSUF: trib(g.uf, 'pIBSUF', 'vIBSUF', dv.uf), gIBSMun: trib(g.mun, 'pIBSMun', 'vIBSMun', dv.mun), vIBS: g.vIBS, gCBS: cbs };
             if (g.regular) {
                 const r = g.regular;
                 val.gIBSCBS.gTribRegular = { CSTReg: r.cst, cClassTribReg: r.cclasstrib, pAliqEfetRegIBSUF: r.pUF, vTribRegIBSUF: r.vUF,
@@ -258,9 +263,9 @@
         const T = tot || {};
         const n = k => Number(T[k]) || 0;
         const val = { vBCIBSCBS: n('vBCIBSCBS'),
-            gIBS: { gIBSUF: { vDif: n('vDifUF'), vDevTrib: 0, vIBSUF: n('vIBSUF') }, gIBSMun: { vDif: n('vDifMun'), vDevTrib: 0, vIBSMun: n('vIBSMun') },
+            gIBS: { gIBSUF: { vDif: n('vDifUF'), vDevTrib: n('vDevTribUF'), vIBSUF: n('vIBSUF') }, gIBSMun: { vDif: n('vDifMun'), vDevTrib: n('vDevTribMun'), vIBSMun: n('vIBSMun') },
                 vIBS: n('vIBS'), vCredPres: n('vCredPresIBS'), vCredPresCondSus: n('vCredPresCondSusIBS') },
-            gCBS: { vDif: n('vDifCBS'), vDevTrib: 0, vCBS: n('vCBS'), vCredPres: n('vCredPresCBS'), vCredPresCondSus: n('vCredPresCondSusCBS') },
+            gCBS: { vDif: n('vDifCBS'), vDevTrib: n('vDevTribCBS'), vCBS: n('vCBS'), vCredPres: n('vCredPresCBS'), vCredPresCondSus: n('vCredPresCondSusCBS') },
             gEstornoCred: T.temEstorno ? { vIBSEstCred: n('vIBSEstCred'), vCBSEstCred: n('vCBSEstCred') } : undefined };
         return { xml: arvoreXml(G().arvore('IBSCBSTot'), val) };
     }

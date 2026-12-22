@@ -210,11 +210,11 @@ Dúvidas que ficaram da montagem do XML da NF-e (homologação). Nada abaixo foi
 
 ## NF-e completa, parte 3c1 (reforma por item) — menores deixados para depois
 - Monofasia (CST 620, gIBSCBSMono, inclusive 620003 e 620007, e o `gMono` do total em `IBSCBSTot`) e biodiesel seguem bloqueados com "ainda não é gerado", porque exigem o grupo `comb`. PERGUNTA AO DONO: o SCTech vende combustível? Sem o `comb` o 620 não sai; se a resposta for não, o bloqueio fica como está.
-- Parte 3c2: dividida. A 3c2a (`tpRegimeIBSCBS`, `cMunFGIBS`, `cIndOp` e IBS/CBS no Simples com a opção) está pronta; a 3c2b (`gCompraGov`/`gTribCompraGov`, `gALCZFMCBS`, `gDevTrib`, `gRedBC`, `indBemMovelUsado` dentro do gRedBC, `indTransicao408`) está pendente (ver a seção da 3c2a).
+- Parte 3c2: dividida. A 3c2a (`tpRegimeIBSCBS`, `cMunFGIBS`, `cIndOp` e IBS/CBS no Simples com a opção) está pronta; a 3c2b (`gALCZFMCBS`, `gDevTrib`, `gRedBC`, `indBemMovelUsado`, `indTransicao408`) está pronta, exceto a compra governamental (`gCompraGov`/`gTribCompraGov`), que virou a 3c2c (ver a seção da 3c2b).
 - Parte 3c3: `finNFe` 5 e 6, `tpNFCredito`/`tpNFDebito`, `DFeReferenciado` e `gPagAntecipado`.
 - Parte 3c4: IS (imposto seletivo), `gTribSN`, `vNFTot`, `ISUFEmit`, `gIdentificacaoAdicional`, `gContranotaPR`, `vItem`, DANFE com IBS/CBS e o resto do leiaute da reforma.
 - `IBSCBSTot` não tem total de transferência, ajuste e crédito da ZFM: o XSD não tem campo; só o estorno ganhou total (`gEstornoCred`).
-- `vDevTrib` do total segue 0 fixo (equivale à soma real porque `gDevTrib` não é gerado); muda na 3c2b.
+- `vDevTrib` do total é a soma dos itens por escopo (feito na 3c2b); sem devolução continua 0.
 - `dPerda` é opcional; a data só não pode ser posterior à da nota.
 - `tpCredPresIBSZFM` 0 ("sem crédito presumido") aceita valor diferente de zero, e o valor do crédito não é conferido contra a classificação.
 - Reimportar a tabela oficial (`npm run tabelas-fiscais`) se a NT passar a ligar um grupo por outra coluna que não as flags de hoje.
@@ -230,7 +230,7 @@ Dúvidas que ficaram da montagem do XML da NF-e (homologação). Nada abaixo foi
 - Decisão 7: `tpCredPresIBSZFM` 0 aceita valor diferente de zero e o crédito não é conferido contra a classificação.
 
 ## NF-e completa, parte 3c2a (reforma na empresa e na operação) — menores deixados para depois
-- Parte 3c2b, nesta ordem: (a) compra governamental, `ide/gCompraGov` e `gIBSCBS/gTribCompraGov` juntos (o XSD diz que o segundo acompanha o primeiro; pede seis valores por item e as chaves `refDFeAnt`); (b) `gALCZFMCBS` por item (ZFM/ALC; o significado de `tpALCZFMCBS` 1 e 2 e a origem de `pAliqEfetRegCBS`/`vTribRegCBS` são da NT/contador); (c) `gDevTrib` por item e `vDevTrib` do total (hoje 0 fixo; passa a somar os itens); (d) `gRedBC` com `indBemMovelUsado` (hoje o CST 222 está bloqueado, decisão 18 da 2b); (e) `indTransicao408`.
+- Parte 3c2b: pronta, exceto (a) compra governamental (3c2c, ver a seção da 3c2b), `ide/gCompraGov` e `gIBSCBS/gTribCompraGov` juntos (o XSD diz que o segundo acompanha o primeiro; pede seis valores por item e as chaves `refDFeAnt`); (b, pronto) `gALCZFMCBS` por item (ZFM/ALC; o significado de `tpALCZFMCBS` 1 e 2 e a origem de `pAliqEfetRegCBS`/`vTribRegCBS` são da NT/contador); (c, pronto) `gDevTrib` por item e `vDevTrib` do total (soma dos itens por escopo); (d, pronto) `gRedBC` com `indBemMovelUsado`; (e, pronto) `indTransicao408`.
 - Parte 3c3 (`finNFe` 5 e 6, `tpNFCredito`, `tpNFDebito`, `DFeReferenciado`, `gPagAntecipado`) e parte 3c4 (IS/ISTot, `gTribSN` — o IBS/CBS do Simples SEM a opção pelo regime regular —, `vNFTot`, `ISUFEmit`, `gIdentificacaoAdicional`, `gContranotaPR`, `vItem`, DANFE com IBS/CBS). Monofasia (CST 620) segue "ainda não é gerado".
 - Tabela do `cIndOp`: não existe no repo e o portal exige login, então o campo é texto livre e só confere os 6 dígitos do XSD. Para ter a validação pela tabela: baixar à mão, no Portal Nacional da NF-e > Documentos > Diversos (ou no anexo da NT 2025.002), a planilha do indicador do local da operação e colocá-la em `tools/tabelas-fiscais/fontes/` (`cindop-*.xlsx`); depois criar `gerar-cindop.js` no molde de `gerar-tpag.js` e a tabela `cind_op` (o código de validação já usa a tabela quando ela existir). As notas da NFS-e citam um "Anexo VII" do Comitê Gestor com `cIndOp`, sem confirmação de que seja a mesma tabela. PERGUNTA EM ABERTO: quem baixa o arquivo (o dono, ou o contador diz qual é a fonte certa).
 - Pendências do contador: a NT pode exigir `tpRegimeIBSCBS` sempre que a nota leva IBS/CBS (hoje é opcional, como no XSD; passa a obrigatório com uma linha em `validarNfe`); e os valores 2 e 3 (tp 2/3) no Regime Normal ("sem regime regular do IBS e da CBS" no XSD) hoje continuam gerando IBS/CBS nos itens.
@@ -251,4 +251,22 @@ Dúvidas que ficaram da montagem do XML da NF-e (homologação). Nada abaixo foi
 
 ### Perguntas ao dono (parte 3c2a)
 - O cliente vende fora do estabelecimento (presença 5) sem o endereço do comprador? Se não, o `cMunFGIBS` pode ficar de fora na prática.
-- Compra governamental e ZFM/ALC entram na 3c2b ou ficam de fora? Se o SCTech não vende para órgão público nem para a ZFM/ALC, esses grupos nunca serão usados.
+- Compra governamental e ZFM/ALC entram na 3c2b ou ficam de fora? (ZFM/ALC entrou na 3c2b; compra governamental foi para a 3c2c, à espera desta resposta.) Se o SCTech não vende para órgão público nem para a ZFM/ALC, esses grupos nunca serão usados.
+
+## NF-e completa, parte 3c2b (grupos opcionais da reforma no item) — menores deixados para depois
+- 3c2c, compra governamental: `gCompraGov` no `ide` e `gTribCompraGov` no item, juntos. Espera a pergunta 7 da 3c2a ao dono (o SCTech vende para órgão público?) e a regra do `pRedutor` pelo contador. `gTribCompraGov` continua em `EXCLUIR_RTC`.
+
+### Conferir com o contador (parte 3c2b)
+- Decisão 1: a compra governamental ficou para a 3c2c.
+- Decisão 2: nenhum grupo novo é escolhido pelo sistema (não há marcador oficial nas tabelas); quem preenche é o usuário, orientado pelo contador. O `ind_RedutorBC` do CST 222 deve obrigar o `gRedBC`?
+- Decisão 3: nada é calculado; `vDevTrib`, `vRedBC*` e `vTribRegCBS` são digitados e o `vBC`, o `vIBS` e o `vCBS` seguem os do cálculo de hoje. A devolução ou a redução devem mudar `vBC`/`vIBS`/`vCBS`?
+- Decisão 4: `gRedBC` só com `indBemMovelUsado` 2 ou 3, como diz a documentação do XSD.
+- Decisão 5: os grupos novos só valem no ramo `gIBSCBS` do item (o XSD os põe dentro dele).
+- Decisão 6: o `vDevTrib` do total é a soma dos itens por escopo; sem nenhum, continua 0.
+- Pergunta 1: quando a devolução de tributo (cashback) se aplica a um cortineiro, e ela muda o valor do IBS/CBS do item ou só informa?
+- Pergunta 2: redução da base do bem móvel usado: o `vBC` do item já deve vir reduzido? Quem calcula `vRedBCIBS`/`vRedBCCBS`?
+- Pergunta 3: art. 408 (`indTransicao408`): em que caso o fornecimento do cortineiro se enquadra?
+- Pergunta 4: ZFM/ALC (`gALCZFMCBS`): algum cliente vende com fornecedor e destinatário nessas áreas? O que significam `tpALCZFMCBS` 1 e 2 (o XSD não diz)?
+
+### Pergunta ao dono (parte 3c2b)
+- A pergunta 5 do spec (compra governamental entra?) é a mesma pergunta 7 da 3c2a e decide a 3c2c.

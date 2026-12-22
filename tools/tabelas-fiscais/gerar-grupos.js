@@ -19,7 +19,7 @@ const GRUPOS = [
 ];
 
 // Subarvores do IBS/CBS que a NF-e deste projeto ainda nao emite (ficam para as proximas partes). So podem ser opcionais no XSD.
-const EXCLUIR_RTC = ['gIBSCBSMono', 'gTribSN', 'gRedBC', 'gDevTrib', 'indTransicao408', 'gALCZFMCBS', 'gTribCompraGov', 'gMono'];
+const EXCLUIR_RTC = ['gIBSCBSMono', 'gTribSN', 'gTribCompraGov', 'gMono'];
 // Arvores: { nome: [tipo complexo | elemento] }
 const ARVORES = { IBSCBS: { tipo: 'TTribNFe' }, IBSCBSTot: { elemento: 'IBSCBSTot' } };
 
@@ -206,6 +206,9 @@ function extrair(xsdTextos) {
         motDesICMSST: valoresUnicos(ctx, ctx.arvore, 'motDesICMSST'),
         indDeduzDeson: valoresUnicos(ctx, ctx.arvore, 'indDeduzDeson'),
         tpRegimeIBSCBS: valoresUnicos(ctx, ctx.arvore, 'tpRegimeIBSCBS'),
+        tpALCZFMCBS: valoresUnicos(ctx, ctx.arvore, 'tpALCZFMCBS'),
+        indBemMovelUsado: valoresUnicos(ctx, ctx.arvore, 'indBemMovelUsado'),
+        indTransicao408: valoresUnicos(ctx, ctx.arvore, 'indTransicao408'),
         pICMSInter: valoresUnicos(ctx, ctx.arvore, 'pICMSInter'),
         indSomaPISST: valoresUnicos(ctx, ctx.arvore, 'indSomaPISST'),
         indEscala: valoresUnicos(ctx, ctx.arvore, 'indEscala'),
@@ -220,7 +223,7 @@ function extrair(xsdTextos) {
 function descricoes(xsdTextos) {
     const ctx = xsd.montarContexto(xsdTextos);
     const saida = {};
-    for (const nome of ['indDeduzDeson', 'motRedAdRem', 'tpRegimeIBSCBS']) {
+    for (const nome of ['indDeduzDeson', 'motRedAdRem', 'tpRegimeIBSCBS', 'indBemMovelUsado']) {
         const el = Array.from(xsd.percorrer(ctx.arvore)).find(n => n.tag === 'xs:element' && n.attrs.name === nome);
         const { valores, docs } = xsd.enumeracoes(ctx, el);
         saida[nome] = {};
