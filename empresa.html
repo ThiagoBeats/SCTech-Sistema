@@ -69,7 +69,7 @@
             <div class="grid" style="margin-bottom:0">
                 <div class="form-group">
                     <label>CNPJ <span class="info-tag">preenche o resto sozinho</span></label>
-                    <input type="text" id="emp-cnpj" placeholder="00.000.000/0000-00" maxlength="18"
+                    <input type="text" id="emp-cnpj" placeholder="00.000.000/0000-00" maxlength="18" autocapitalize="characters" spellcheck="false"
                            oninput="empresaCnpjMudou(this)">
                     <div id="emp-cnpj-status" style="font-size:12px;margin-top:4px;min-height:16px"></div>
                 </div>
@@ -139,7 +139,7 @@
             <div class="grid" style="margin-bottom:0">
                 <div class="form-group">
                     <label for="fis-cnpj">CNPJ <span class="info-tag">preenche o resto sozinho</span></label>
-                    <input type="text" id="fis-cnpj" placeholder="00.000.000/0000-00" maxlength="18" oninput="FiscalEmpresa.cnpjMudou(this)">
+                    <input type="text" id="fis-cnpj" placeholder="00.000.000/0000-00" maxlength="18" autocapitalize="characters" spellcheck="false" oninput="FiscalEmpresa.cnpjMudou(this)">
                     <div id="fis-cnpj-status" style="font-size:12px;margin-top:4px;min-height:16px"></div>
                 </div>
             </div>
@@ -454,7 +454,7 @@
             </div>
             <div class="form-row">
                 <div class="form-group"><label for="nfe-isuf-emit">Inscrição Suframa do emitente (ISUFEmit)</label><input type="text" id="nfe-isuf-emit" inputmode="numeric" autocomplete="off"></div>
-                <div class="form-group"><label for="nfe-id-adicional">Identificação adicional do emitente (CPF ou CNPJ)</label><input type="text" id="nfe-id-adicional" inputmode="numeric" autocomplete="off"></div>
+                <div class="form-group"><label for="nfe-id-adicional">Identificação adicional do emitente (CPF ou CNPJ)</label><input type="text" id="nfe-id-adicional" autocapitalize="characters" oninput="mascaraMaiuscula(this)" autocomplete="off"></div>
             </div>
             <div id="fis-nfe-msg"></div>
             <div style="display:flex;gap:10px;align-items:center;margin-top:10px">

@@ -18073,7 +18073,7 @@ function abrirModalContaPagar(modo, manterAnexoPendente) {
                 </div>
                 <div class="form-group">
                     <label>CNPJ/CPF do Fornecedor <span class="info-tag">opcional</span></label>
-                    <input type="text" id="cpm-cnpj" placeholder="CNPJ ou CPF" maxlength="18" oninput="mascaraCnpjCpf(this); onCnpjContaPagarInput();">
+                    <input type="text" id="cpm-cnpj" placeholder="CNPJ ou CPF" maxlength="18" autocapitalize="characters" spellcheck="false" oninput="mascaraCnpjCpf(this); onCnpjContaPagarInput();">
                     <div id="cpm-cnpj-status" style="font-size:11px;margin-top:3px;min-height:14px"></div>
                 </div>
                 <div class="form-group">

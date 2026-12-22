@@ -16,8 +16,8 @@
         inscricao_estadual: 'fis-ie', inscricao_municipal: 'fis-im', regime: 'fis-regime' };
 
     function mascaraCnpj(d) {
-        const x = String(d || '').replace(/\D/g, '');
-        return x.length === 14 ? x.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5') : String(d || '');
+        const CC = raiz.CnpjCore;
+        return CC.normalizar(d).length === 14 ? CC.mascara(d) : String(d || '');   // numerico ou com letras; fora de 14 caracteres fica como veio
     }
 
     function lerForm() {
@@ -447,9 +447,13 @@
     let _consultado = '';
     async function cnpjMudou(campo) {
         if (typeof mascaraCNPJ === 'function') mascaraCNPJ(campo);
-        const dig = campo.value.replace(/\D/g, '');
+        const dig = raiz.CnpjCore.normalizar(campo.value);
         const st = el('fis-cnpj-status');
-        if (dig.length !== 14) { _consultado = ''; if (st) st.innerHTML = ''; return; }
+        if (!raiz.CnpjCore.valido(dig)) {
+            _consultado = '';
+            if (st) st.innerHTML = dig.length === 14 ? '<span style="color:#F43927">⚠️ CNPJ inválido — confira os caracteres.</span>' : '';
+            return;
+        }
         if (dig === _consultado) return;
         _consultado = dig;
         if (st) st.innerHTML = '<span style="color:#8F8F8F">⏳ Consultando...</span>';

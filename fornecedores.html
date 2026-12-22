@@ -33,7 +33,7 @@
                 <div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-bottom:16px">
                     <div class="form-group" style="width:220px;margin-bottom:0">
                         <label>CNPJ <span style="color:#F43927">*</span></label>
-                        <input type="text" id="forn-cnpj" placeholder="00.000.000/0000-00" maxlength="18" oninput="mascaraCNPJ(this)">
+                        <input type="text" id="forn-cnpj" placeholder="00.000.000/0000-00" maxlength="18" autocapitalize="characters" spellcheck="false" oninput="mascaraCNPJ(this)">
                     </div>
                     <button class="btn" id="forn-btn-buscar-cnpj" onclick="buscarCNPJ()" style="margin-bottom:0">🔍 Buscar CNPJ</button>
                     <span id="forn-cnpj-status" style="font-size:13px;align-self:center"></span>
@@ -169,7 +169,7 @@
                 <div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-bottom:12px">
                     <div class="form-group" style="width:220px;margin-bottom:0">
                         <label>CNPJ <span class="info-tag">busca e é preenchido</span></label>
-                        <input type="text" id="pc-busca-cnpj" placeholder="00.000.000/0000-00" maxlength="18"
+                        <input type="text" id="pc-busca-cnpj" placeholder="00.000.000/0000-00" maxlength="18" autocapitalize="characters" spellcheck="false"
                                oninput="mascaraCNPJ(this);filtrarFornecedorPorCNPJ(this.value)">
                     </div>
                     <div class="form-group" style="flex:1;min-width:220px;margin-bottom:0">

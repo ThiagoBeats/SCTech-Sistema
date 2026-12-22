@@ -475,7 +475,7 @@ const NotaPedido = (() => {
             ${ehCD ? '<div class="form-group"><label for="np-op-refitens" style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="np-op-refitens" style="width:auto"> Referenciar cada item ao item da nota original (DFeReferenciado)</label></div>' : ''}
             <div class="nf-grade" id="np-op-intermed-bloco" style="display:none">
                 <div class="form-group"><label for="np-op-intermed">Intermediador</label>${selTab('np-op-intermed', 'ind_intermed', op.indIntermed, { vazio: 'Escolha…' })}</div>
-                <div class="form-group" id="np-op-intermed-dados" style="display:none"><label for="np-op-intermed-cnpj">CNPJ do intermediador</label><input type="text" id="np-op-intermed-cnpj" value="${esc(op.intermed.cnpj)}" inputmode="numeric"></div>
+                <div class="form-group" id="np-op-intermed-dados" style="display:none"><label for="np-op-intermed-cnpj">CNPJ do intermediador</label><input type="text" id="np-op-intermed-cnpj" value="${esc(op.intermed.cnpj)}" autocapitalize="characters" oninput="mascaraMaiuscula(this)"></div>
                 <div class="form-group" id="np-op-intermed-dados2" style="display:none"><label for="np-op-intermed-id">Identificador cadastrado no intermediador</label><input type="text" id="np-op-intermed-id" value="${esc(op.intermed.id)}"></div>
             </div>
             <div class="nf-grade" id="np-op-exporta" style="display:none">
@@ -487,7 +487,7 @@ const NotaPedido = (() => {
                 <summary style="cursor:pointer;font-weight:600">Destinatário: obra e identificação adicional (opcional)</summary>
                 <div class="nf-grade">
                     <div class="form-group"><label for="np-op-cibobra">Destinatário: CIB-Obras/CNO</label><input type="text" id="np-op-cibobra" maxlength="12" autocomplete="off" value="${esc(op.dest.cCIBObra)}"></div>
-                    <div class="form-group"><label for="np-op-idadic">Destinatário: identificação adicional (CPF ou CNPJ)</label><input type="text" id="np-op-idadic" inputmode="numeric" autocomplete="off" value="${esc(op.dest.idAdicional)}"></div>
+                    <div class="form-group"><label for="np-op-idadic">Destinatário: identificação adicional (CPF ou CNPJ)</label><input type="text" id="np-op-idadic" autocapitalize="characters" oninput="mascaraMaiuscula(this)" autocomplete="off" value="${esc(op.dest.idAdicional)}"></div>
                 </div>
             </details>
             <div id="np-op-contranota-grupo" style="margin-top:8px;display:${op.tpNF === '0' || op.cIndOpCN !== '' ? '' : 'none'}">
@@ -546,7 +546,7 @@ const NotaPedido = (() => {
                 let h;
                 if (ctl === 'uf') h = `<select id="${pre}${k.toLowerCase()}"${dis}>${opcoes(tabela_('uf').map(u => ({ v: u.ibge, l: u.codigo })), val, 'Escolha…')}</select>`;
                 else if (Array.isArray(ctl)) h = `<select id="${pre}${k.toLowerCase()}"${dis}>${opcoes(ctl.map(c => ({ v: c, l: c })), val, 'Escolha…')}</select>`;
-                else h = `<input type="text" id="${pre}${k.toLowerCase()}" value="${esc(val)}"${trava ? ' readonly' : ''}>`;
+                else h = `<input type="text" id="${pre}${k.toLowerCase()}" value="${esc(val)}"${k === 'cnpj' ? ' autocapitalize="characters" oninput="mascaraMaiuscula(this)"' : ''}${trava ? ' readonly' : ''}>`;
                 return `<div class="form-group"><label for="${pre}${k.toLowerCase()}">${esc(rot)}</label>${h}</div>`;
             }).join('');
             return `<div class="np-nfref-linha" data-i="${i}" style="border-top:1px dashed #ccc;padding-top:6px;margin-top:6px">
@@ -594,13 +594,13 @@ const NotaPedido = (() => {
             <details id="np-fp-${i}-mais" style="margin-top:4px"${tem || l.aberto ? ' open' : ''}><summary style="cursor:pointer">Mais detalhes (opcional)</summary>
                 <div class="nf-grade" style="margin-top:4px">
                     <div class="form-group"><label for="${id('dpag')}">Data do pagamento</label><input type="date" id="${id('dpag')}" value="${esc(l.dPag)}"></div>
-                    ${inp('cnpjpag', 'CNPJ de quem pagou', l.CNPJPag, 'inputmode="numeric"')}${inp('ufpag', 'UF de quem pagou', l.UFPag, 'maxlength="2"')}
+                    ${inp('cnpjpag', 'CNPJ de quem pagou', l.CNPJPag, 'autocapitalize="characters" oninput="mascaraMaiuscula(this)"')}${inp('ufpag', 'UF de quem pagou', l.UFPag, 'maxlength="2"')}
                 </div>
                 <div class="nf-grade" id="np-fp-${i}-cartao" style="margin-top:4px;display:${NotaPagamentoCore.CARTAO_TPAG.includes(l.tPag) || NotaPagamentoCore.temCard(l) ? '' : 'none'}">
                     <div class="form-group"><label for="${id('tpintegra')}">Integração do cartão</label>${selT('tpintegra', 'tp_integra', c.tpIntegra, 'Não informar')}</div>
-                    ${inp('cnpjcard', 'CNPJ da credenciadora', c.CNPJ, 'inputmode="numeric"')}
+                    ${inp('cnpjcard', 'CNPJ da credenciadora', c.CNPJ, 'autocapitalize="characters" oninput="mascaraMaiuscula(this)"')}
                     <div class="form-group"><label for="${id('tband')}">Bandeira</label>${selT('tband', 'tband', c.tBand, 'Não informar')}</div>
-                    ${inp('caut', 'Autorização', c.cAut)}${inp('cnpjreceb', 'CNPJ do recebedor', c.CNPJReceb, 'inputmode="numeric"')}${inp('idterm', 'Terminal', c.idTermPag)}
+                    ${inp('caut', 'Autorização', c.cAut)}${inp('cnpjreceb', 'CNPJ do recebedor', c.CNPJReceb, 'autocapitalize="characters" oninput="mascaraMaiuscula(this)"')}${inp('idterm', 'Terminal', c.idTermPag)}
                 </div>
             </details>
             ${n > 1 ? `<button type="button" class="btn btn-outline btn-sm" id="np-fp-${i}-rem" aria-label="Remover a forma de pagamento ${i + 1}" onclick="NotaPedido.remForma(${i})">Remover</button>` : ''}
@@ -793,7 +793,7 @@ const NotaPedido = (() => {
                 <div class="form-group" style="grid-column:1/-1"><label for="np-d-exterior" style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="np-d-exterior" style="width:auto" ${exterior0 ? 'checked' : ''} ${acao ? 'disabled' : ''}> Destinatário no exterior</label></div>
                 <div class="form-group" id="np-d-pais-grupo"><label for="np-d-pais">País</label>${selTab('np-d-pais', 'paises', exterior0 ? pais0 : '', { vazio: 'Escolha o país…', desabilitado: !!acao })}</div>
                 <div class="form-group" id="np-d-idestrangeiro-grupo"><label for="np-d-idestrangeiro">Documento no exterior (opcional)</label><input type="text" id="np-d-idestrangeiro" maxlength="20" value="${esc(exterior0 ? idEst0 : '')}" ${ro}></div>
-                ${campo('nome', 'Nome', tom.nome, ro)}${campo('doc', 'CPF/CNPJ', tom.doc, ro)}${campo('ie', 'Inscrição estadual (opcional)', ie0, ro)}
+                ${campo('nome', 'Nome', tom.nome, ro)}${campo('doc', 'CPF/CNPJ', tom.doc, 'autocapitalize="characters" oninput="mascaraMaiuscula(this)" ' + ro)}${campo('ie', 'Inscrição estadual (opcional)', ie0, ro)}
                 ${campo('cep', 'CEP', tom.cep, 'inputmode="numeric" maxlength="9" ' + ro)}${campo('rua', 'Rua', tom.rua, ro)}${campo('numero', 'Número', tom.numero, ro)}
                 ${campo('complemento', 'Complemento', tom.complemento, ro)}${campo('bairro', 'Bairro', tom.bairro, ro)}${campo('cidade', 'Cidade', tom.cidade, ro)}
                 ${acao ? campo('uf', 'UF', tom.uf, ro) : '<div class="form-group" id="np-d-uf-sel"></div><div class="form-group" id="np-d-mun-sel"></div>'}${campo('ibge', 'Código IBGE da cidade ' + (acao ? '' : '<span class="info-tag">vem do CEP</span>'), acao ? tom.ibge : '', 'inputmode="numeric" maxlength="7" ' + ro)}

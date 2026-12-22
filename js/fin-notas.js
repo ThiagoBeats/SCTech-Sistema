@@ -246,7 +246,7 @@ function emitirNotaPedido(pedidoId) {
         </div>
         <h4 class="nf-sub">Tomador</h4>
         <div class="nf-grade">
-            ${campo('nf-tom-nome', 'Nome', t.nome)}${campo('nf-tom-doc', 'CPF/CNPJ', t.doc)}
+            ${campo('nf-tom-nome', 'Nome', t.nome)}${campo('nf-tom-doc', 'CPF/CNPJ', t.doc, 'autocapitalize="characters" oninput="mascaraMaiuscula(this)"')}
             ${campo('nf-tom-rua', 'Rua', t.rua || t.endereco)}${campo('nf-tom-numero', 'Número', t.numero)}
             ${campo('nf-tom-complemento', 'Complemento', t.complemento)}${campo('nf-tom-bairro', 'Bairro', t.bairro)}
             ${campo('nf-tom-cidade', 'Cidade', t.cidade)}

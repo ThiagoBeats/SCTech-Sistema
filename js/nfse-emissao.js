@@ -173,7 +173,7 @@ const NfseEmissao = (() => {
             </div>
             <h4 class="nf-sub">Tomador (só para esta nota)</h4>
             <div class="nf-grade">
-                ${campo('ne-tom-nome', 'Nome', tom.nome)}${campo('ne-tom-doc', 'CPF/CNPJ', tom.doc)}
+                ${campo('ne-tom-nome', 'Nome', tom.nome)}${campo('ne-tom-doc', 'CPF/CNPJ', tom.doc, 'autocapitalize="characters" oninput="mascaraMaiuscula(this)"')}
                 ${campo('ne-tom-email', 'E-mail', tom.email)}
                 <div class="form-group"><label for="ne-tom-cep">CEP</label>
                     <div class="campo-com-botao"><input type="text" id="ne-tom-cep" inputmode="numeric" autocomplete="off" placeholder="00000-000" value="${esc(tom.cep ? EnderecoCore.mascaraCep(tom.cep) : '')}"><button type="button" class="btn btn-outline" id="ne-tom-buscar-cep" style="display:none" onclick="buscarEnderecoCep('ne-tom')">Buscar endereço</button></div>
