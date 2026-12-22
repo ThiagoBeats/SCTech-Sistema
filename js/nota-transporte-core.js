@@ -180,9 +180,13 @@
         // regras cruzadas com a operacao (so com ctx): 868 e 846/848
         if (objeto(ctx)) {
             if (t(ctx.idDest) === '2' && (temVeic || n.reboques.length > 0)) add('em operação interestadual não informe veículo nem reboque (rejeição 868); use o campo de observações se precisar da placa.');
-            const proprio = { '3': ['transporte próprio do remetente', 'remetente', '846'], '4': ['transporte próprio do destinatário', 'destinatário', '848'] }[n.modFrete];
+            // 846 (modalidade 3): saida = emitente, entrada = destinatario (o remetente e o E02); 848 (modalidade 4): saida = destinatario;
+            // entrada: texto oficial ambiguo, so aviso (avisos). tpNF fora de 0 e 1: nada.
+            const tp = t(ctx.tpNF);
+            const proprio = { '3': ['transporte próprio do remetente', 'remetente', '846', tp === '1' ? ctx.emitenteDoc : tp === '0' ? ctx.destinatarioDoc : null],
+                '4': ['transporte próprio do destinatário', 'destinatário', '848', tp === '1' ? ctx.destinatarioDoc : null] }[n.modFrete];
             const docOk = tr.doc !== '' && (CC.tipoDoc(tr.doc) === 'cpf' ? FE().cpfValido(tr.doc) : CC.valido(tr.doc));
-            if (proprio && docOk && !mesmoDoc(tr.doc, ctx.emitenteDoc) && !mesmoDoc(tr.doc, ctx.destinatarioDoc))
+            if (proprio && proprio[3] !== null && docOk && !mesmoDoc(tr.doc, proprio[3]))
                 add('com a modalidade ' + n.modFrete + ' (' + proprio[0] + ') a transportadora deve ser o próprio ' + proprio[1] + ' (rejeição ' + proprio[2] + ').');
         }
 
@@ -219,12 +223,14 @@
     }
 
     // Avisos (nunca bloqueiam); despesas: { vFrete, vSeg, vOutro } em numero
-    function avisos(x, despesas) {
+    function avisos(x, despesas, ctx) {
         const n = normalizar(x);
         const d = objeto(despesas) ? despesas : {};
         const out = [];
-        if (n.modFrete === '9' && [d.vFrete, d.vSeg, d.vOutro].some(v => Number(v) > 0)) out.push('Transporte: há frete, seguro ou outras despesas com a modalidade 9 (sem ocorrência de transporte); confira a modalidade.');
+        if (n.modFrete === '9' && [d.vFrete, d.vSeg, d.vOutro].some(v => { const n2 = numero(v); return !!n2 && /[1-9]/.test(n2.int + n2.dec); })) out.push('Transporte: há frete, seguro ou outras despesas com a modalidade 9 (sem ocorrência de transporte); confira a modalidade.');
         if (n.reboques.length > 0 && veicVazio(n.veiculo)) out.push('Transporte: há reboque sem veículo; confira.');
+        if (n.modFrete === '4' && n.transporta.doc !== '' && objeto(ctx) && t(ctx.tpNF) === '0')
+            out.push('Transporte: com a modalidade 4 em nota de entrada, a transportadora deve ser a empresa que recebe a mercadoria (o emitente da nota); a regra oficial não detalha este caso (não confirmado, não bloqueia).');
         return out;
     }
 

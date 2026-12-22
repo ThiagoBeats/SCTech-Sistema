@@ -87,8 +87,12 @@ Confirmadas (Anexo I 7.00 e NTs):
 - **868**: operação interestadual (`idDest` = 2) com `veicTransp` ou `reboque`.
 - **542** CNPJ inválido (zeros/DV, via `CnpjCore`); **543** CPF inválido.
 - **559** IE sem UF; **544** IE (≠ `ISENTO`) inválida para a UF da transportadora.
-- **846** modFrete 3 e **848** modFrete 4: com documento da transportadora informado, o CNPJ base (8 primeiros, via `CnpjCore`) ou o CPF deve ser igual ao
-  do remetente (saída: emitente; entrada: destinatário) ou ao do destinatário. Sem documento da transportadora, não se aplicam.
+- **846** modFrete 3: com documento da transportadora informado, o CNPJ base (8 primeiros, via `CnpjCore`) ou o CPF deve ser igual ao do remetente:
+  saída (`tpNF` 1) = **emitente**; entrada (`tpNF` 0) = **destinatário** (o remetente é o E02 numa nota de entrada). Senão, bloqueia citando a 846.
+- **848** modFrete 4: saída (`tpNF` 1): o documento deve ser igual ao do **destinatário**; senão, bloqueia citando a 848. Entrada: o texto oficial só diz "idem"
+  e é ambíguo; **não bloqueia**, só avisa que a transportadora deve ser a empresa que recebe a mercadoria (o emitente da nota) (NÃO CONFIRMADO).
+- `tpNF` diferente de 0 e 1: 846/848 não rodam. Sem documento da transportadora, não se aplicam. Documento do emitente/destinatário vazio com documento da
+  transportadora informado: bloqueia.
 - **535 / 536 / 604 / 610**: total = soma dos itens e `vNF` pela fórmula oficial (garantido pelo rateio exato e conferido em teste).
 - **722 / 288** (`retTransp`): CFOP no padrão do XSD (`[1,2,3,5,6,7]` + 3 dígitos) e município IBGE; a existência do CFOP na tabela de transporte só entra
   se a tabela estiver nas tabelas fiscais, senão vai para NÃO CONFIRMADO.
@@ -139,6 +143,7 @@ Começam com `Transporte: `. `<i>` é a posição (de 1). O erro de CNPJ usa `Cn
 - Existência do CFOP do `retTransp` em tabela de transporte (722/288) e o texto exato da 288.
 - modFrete 0, 1 ou 2 sem `transporta`: o layout permite; mantido opcional.
 - Regra 846/848 com UF `EX`: sem isenção documentada; aplica-se igual.
+- Regra 848 em nota de entrada (`tpNF` 0): o texto oficial é só "idem"; só aviso, nunca bloqueio.
 
 ## Emissão (ordem do XSD)
 

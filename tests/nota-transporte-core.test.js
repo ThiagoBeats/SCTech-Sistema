@@ -281,23 +281,45 @@ test('validar: 868', () => {
     assert.deepStrictEqual(erros(v), []);   // sem ctx nada cruzado roda
 });
 
-[['3', 'transporte próprio do remetente', 'remetente', '846'], ['4', 'transporte próprio do destinatário', 'destinatário', '848']].forEach(([mod, txt, quem, rej]) => {
-    test('validar: ' + rej + ' (modalidade ' + mod + ')', () => {
-        const msg = P + 'com a modalidade ' + mod + ' (' + txt + ') a transportadora deve ser o próprio ' + quem + ' (rejeição ' + rej + ').';
-        const f = d => ({ modFrete: mod, transporta: { doc: d } });
-        assert.deepStrictEqual(comCtx(f('12abc34501de99'), saida()), [P + 'transportadora: ' + CC.MSG_INVALIDO + ' (rejeição 542)']);   // DV errado: so 542
-        assert.deepStrictEqual(comCtx(f('12ABC34501DE35'), saida()), []);
-        assert.deepStrictEqual(comCtx(f('12.ABC.345/0002-69'), saida({ emitenteDoc: '12ABC345000269' })), []);
-        assert.deepStrictEqual(comCtx(f('52998224725'), saida()), []);                              // igual ao destinatario CPF
-        assert.deepStrictEqual(comCtx(f('11222333000181'), saida({ destinatarioDoc: DEST_CNPJ })), []);
-        assert.deepStrictEqual(comCtx(f('45723174000110'), saida()), [msg]);                         // outro CNPJ
-        assert.deepStrictEqual(comCtx(f('11144477735'), saida()), [msg]);                            // outro CPF
-        assert.deepStrictEqual(comCtx(f('52998224725'), saida({ destinatarioDoc: '' })), [msg]);
-        assert.deepStrictEqual(comCtx({ modFrete: mod }, saida()), []);                             // sem documento
-        // entrada: o remetente e o destinatario da nota; a transportadora igual ao emitente passa
-        assert.deepStrictEqual(comCtx(f('12ABC34501DE35'), saida({ tpNF: '0', destinatarioDoc: DEST_CNPJ })), []);
-        assert.deepStrictEqual(comCtx(f('11222333000181'), saida({ tpNF: '0', destinatarioDoc: DEST_CNPJ })), []);
-        assert.deepStrictEqual(comCtx(f('45723174000110'), saida({ tpNF: '0', destinatarioDoc: DEST_CNPJ })), [msg]);
+const msg846 = P + 'com a modalidade 3 (transporte próprio do remetente) a transportadora deve ser o próprio remetente (rejeição 846).';
+const msg848 = P + 'com a modalidade 4 (transporte próprio do destinatário) a transportadora deve ser o próprio destinatário (rejeição 848).';
+const f3 = d => ({ modFrete: '3', transporta: { doc: d } });
+const f4 = d => ({ modFrete: '4', transporta: { doc: d } });
+const ENTRADA = { tpNF: '0', emitenteDoc: EMIT, destinatarioDoc: DEST_CNPJ };
+
+test('validar: 846 (modalidade 3, saída: o emitente)', () => {
+    assert.deepStrictEqual(comCtx(f3('12abc34501de99'), saida()), [P + 'transportadora: ' + CC.MSG_INVALIDO + ' (rejeição 542)']);   // DV errado: so 542
+    assert.deepStrictEqual(comCtx(f3('12ABC34501DE35'), saida()), []);
+    assert.deepStrictEqual(comCtx(f3('12.ABC.345/0002-69'), saida({ emitenteDoc: '12ABC345000269' })), []);   // filial: mesma raiz
+    assert.deepStrictEqual(comCtx(f3('52998224725'), saida()), [msg846]);                  // igual ao destinatario: bloqueia
+    assert.deepStrictEqual(comCtx(f3('45723174000110'), saida()), [msg846]);               // outro CNPJ
+    assert.deepStrictEqual(comCtx(f3('52998224725'), saida({ emitenteDoc: DEST_CPF })), []);   // CPF igual ao emitente
+    assert.deepStrictEqual(comCtx(f3('11144477735'), saida({ emitenteDoc: DEST_CPF })), [msg846]);
+    assert.deepStrictEqual(comCtx(f3('12ABC34501DE35'), saida({ emitenteDoc: '' })), [msg846]);   // emitente sem documento: bloqueia
+    assert.deepStrictEqual(comCtx({ modFrete: '3' }, saida()), []);                        // sem documento da transportadora
+});
+
+test('validar: 848 (modalidade 4, saída: o destinatário)', () => {
+    assert.deepStrictEqual(comCtx(f4('52998224725'), saida()), []);
+    assert.deepStrictEqual(comCtx(f4('11222333000181'), saida({ destinatarioDoc: DEST_CNPJ })), []);
+    assert.deepStrictEqual(comCtx(f4('11222333000199'), saida({ destinatarioDoc: DEST_CNPJ })), [P + 'transportadora: ' + CC.MSG_INVALIDO + ' (rejeição 542)']);
+    assert.deepStrictEqual(comCtx(f4('12ABC34501DE35'), saida()), [msg848]);               // igual ao emitente: bloqueia
+    assert.deepStrictEqual(comCtx(f4('45723174000110'), saida()), [msg848]);
+    assert.deepStrictEqual(comCtx(f4('52998224725'), saida({ destinatarioDoc: '' })), [msg848]);
+    assert.deepStrictEqual(comCtx({ modFrete: '4' }, saida()), []);
+});
+
+test('validar: entrada (846 contra o destinatário; 848 não bloqueia)', () => {
+    assert.deepStrictEqual(comCtx(f3('11222333000181'), ENTRADA), []);
+    assert.deepStrictEqual(comCtx(f3('12ABC34501DE35'), ENTRADA), [msg846]);               // emitente: nao e o remetente numa entrada
+    assert.deepStrictEqual(comCtx(f3('45723174000110'), ENTRADA), [msg846]);
+    ['12ABC34501DE35', '11222333000181', '45723174000110'].forEach(d => assert.deepStrictEqual(comCtx(f4(d), ENTRADA), [], d));
+});
+
+test('validar: tpNF fora de 0 e 1 não roda 846/848', () => {
+    ['', undefined, '2', 'x'].forEach(tp => {
+        assert.deepStrictEqual(comCtx(f3('45723174000110'), saida({ tpNF: tp })), [], String(tp));
+        assert.deepStrictEqual(comCtx(f4('45723174000110'), saida({ tpNF: tp })), [], String(tp));
     });
 });
 
@@ -308,7 +330,7 @@ test('validar: 847/849 nao implementadas e CPF nao casa por raiz de CNPJ', () =>
 });
 
 test('avisos', () => {
-    const A = (f, d) => T.avisos(f, d);
+    const A = (f, d, c) => T.avisos(f, d, c);
     const av9 = P + 'há frete, seguro ou outras despesas com a modalidade 9 (sem ocorrência de transporte); confira a modalidade.';
     assert.deepStrictEqual(A({ modFrete: '9' }, { vFrete: 100, vSeg: 0, vOutro: 0 }), [av9]);
     assert.deepStrictEqual(A({}, { vFrete: 0, vSeg: 5, vOutro: 0 }), [av9]);
@@ -318,6 +340,14 @@ test('avisos', () => {
     assert.deepStrictEqual(A({ modFrete: '9' }), []);
     assert.deepStrictEqual(A({ modFrete: '0', reboques: [{ placa: 'ABC1234' }] }), [P + 'há reboque sem veículo; confira.']);
     assert.deepStrictEqual(A({ modFrete: '0', veiculo: { placa: 'ABC1234' }, reboques: [{ placa: 'ABC1234' }] }), []);
+    assert.deepStrictEqual(A({ modFrete: '9' }, { vFrete: '1,5', vSeg: '0', vOutro: '' }), [av9]);   // texto com virgula, como o normalizar
+    assert.deepStrictEqual(A({ modFrete: '9' }, { vFrete: '0,00', vSeg: 'abc' }), []);
+    // 848 na entrada: so aviso (NAO CONFIRMADO)
+    const av848 = P + 'com a modalidade 4 em nota de entrada, a transportadora deve ser a empresa que recebe a mercadoria (o emitente da nota); a regra oficial não detalha este caso (não confirmado, não bloqueia).';
+    assert.deepStrictEqual(A({ modFrete: '4', transporta: { doc: '12ABC34501DE35' } }, undefined, { tpNF: '0' }), [av848]);
+    assert.deepStrictEqual(A({ modFrete: '4', transporta: { doc: '12ABC34501DE35' } }, undefined, { tpNF: '1' }), []);
+    assert.deepStrictEqual(A({ modFrete: '4' }, undefined, { tpNF: '0' }), []);
+    assert.deepStrictEqual(A({ modFrete: '3', transporta: { doc: '12ABC34501DE35' } }, undefined, { tpNF: '0' }), []);
     assert.deepStrictEqual(A(undefined), []);
     assert.deepStrictEqual(A(completo(), { vFrete: 1, vSeg: 0, vOutro: 0 }), []);
 });
