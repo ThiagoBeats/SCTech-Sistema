@@ -14,7 +14,9 @@
         mod_frete: 'Modalidade do frete', tpag: 'Meio de pagamento', uf: 'UF', municipios: 'Municípios IBGE', paises: 'Países',
         cst_ibscbs: 'CST IBS/CBS', cclasstrib: 'cClassTrib', ccredpres: 'cCredPres',
         tp_nf: 'Tipo do documento (entrada/saída)', id_dest: 'Local de destino da operação', ind_final: 'Consumidor final',
-        ind_iedest: 'Indicador da IE do destinatário', ind_intermed: 'Intermediador da transação'
+        ind_iedest: 'Indicador da IE do destinatário', ind_intermed: 'Intermediador da transação',
+        tp_nf_credito: 'Tipo da nota de crédito', tp_nf_debito: 'Tipo da nota de débito',
+        ind_ref_perda: 'Tributo a estornar do item referenciado'
     };
     const NAO_NUMERICAS = { uf: true };
     const DIAS_ANTIGA = 90;
