@@ -3007,8 +3007,9 @@ Configuração Fiscal (aba "🧾 Configuração Fiscal" de Configurar Empresa, a
     * Base de cálculo = valor da operação (produtos - desconto + frete + seguro + outros)
     * Regime Normal: CST e cClassTrib do IBS/CBS são exigidos no produto (sem eles fica "⚠ Pendente"). Simples Nacional e MEI: a tela
       avisa que o IBS/CBS ainda não sai na nota
-    * Ainda não gerados (o produto fica "⚠ Pendente" com o aviso "ainda não é gerado"): CST 620 (monofasia), 800, 810 e 811, e os cClassTrib
-      que pedem estorno de crédito, monofasia ou biodiesel (200054, 410026, 410030 e 620001 a 620006); fale com o contador
+    * Ainda não gerados (o produto fica "⚠ Pendente" com o aviso "ainda não é gerado"): CST 620 (monofasia) e os cClassTrib de monofasia
+      ou biodiesel (620001 a 620006); fale com o contador. CST 800, 810 e 811 e os cClassTrib de estorno de crédito passaram a ser
+      gerados na parte 3c1 (ver "Reforma tributária por item na NF-e (parte 3c1)")
   - IBSCBSTot com as somas reais dos itens (IBS, CBS, diferimento, crédito presumido e condição suspensiva), com trava de coerência;
     a tela da nota mostra IBS e CBS nos totais quando maiores que zero. O valor da nota (vNF) não muda
   - NENHUM código ou alíquota vem preenchido. Situações: "⚠ Pendente" (falta ou formato errado, a lista aparece
@@ -3152,6 +3153,32 @@ Operação da nota da NF-e (parte 3a) — janela "Emitir nota fiscal" do pedido:
   - DANFE: imprime as notas referenciadas em "Informações complementares", lendo o XML; o XML em si não ganha texto
   - Nota sem pedido (avulsa) fica fora por decisão do dono, por enquanto. Reforma tributária (3c), frete e pagamento
     (parte 4) e regras cruzadas (parte 5) ficam para as próximas partes
+
+Reforma tributária por item na NF-e (parte 3c1) — grupos de estorno, transferência, ajuste e crédito presumido da ZFM:
+  - Quais grupos o item pede vem SÓ das flags oficiais das tabelas do CST e do cClassTrib (nunca de lista escrita à mão):
+    estorno de crédito (gEstornoCred, flag do cClassTrib: 200054, 410026, 410030), transferência de crédito (gTransfCred, CST 800),
+    ajuste de competência (gAjusteCompet, CST 811) e crédito presumido do IBS na ZFM (gCredPresIBSZFM, CST 810). Se a NT passar a ligar
+    um grupo por outra coluna, reimporta-se a tabela; o código não muda
+  - Estes CST/cClassTrib deixaram de ser "ainda não é gerado", na validação do produto e na nota. Seguem bloqueados só a monofasia
+    (CST 620) e o biodiesel, que exigem o grupo comb
+  - Produto fiscal: quando o CST pede o crédito da ZFM, aparece o bloco "Crédito presumido do IBS na ZFM" com a classificação
+    (tpCredPresIBSZFM, opções 0 a 4 com o rótulo oficial do leiaute). É o código que o contador define uma vez por produto; sem a flag
+    o campo é limpo. Produto já conferido continua conferido (a assinatura só muda quando a classificação é preenchida)
+  - Linha da nota (e da devolução): área "Reforma (IBS/CBS)", sempre aberta, só quando o item pede o grupo ou já tem valor digitado
+    (assim o valor sobrando pode ser apagado). Campos por grupo: estorno (vIBS, vCBS e data da perda, opcional), transferência e ajuste
+    (competência AAAA-MM, vIBS e vCBS) e crédito da ZFM (competência e valor do crédito presumido)
+  - Os valores são SEMPRE digitados por item, em reais (vírgula ou ponto, sem milhar, até 13 inteiros e 2 casas), validados pelos
+    tipos do XSD e guardados em centavos; o SCTech nunca calcula nenhum deles. A data da perda não pode ser posterior à data da nota.
+    Item que não pede o grupo mas tem valor digitado dá erro. Dois itens do mesmo produto podem ter valores diferentes
+  - XML: os grupos saem na ordem do XSD dentro do IBSCBS do item. O total IBSCBSTot ganha o gEstornoCred somando o estorno dos itens
+    (vIBSEstCred e vCBSEstCred); a conferência item x total continua exata e ignora os valores de transferência e ajuste (o XSD não tem
+    campo de total para eles nem para o crédito da ZFM)
+  - Tentativa de envio: grava ibs_item (os valores digitados por linha, só das linhas com algum campo), como o detExport. Sem esses
+    grupos o XML é idêntico ao de antes (teste de regressão)
+  - NÃO existe: monofasia/CST 620 (precisa do grupo comb) e o gMono do total (IBSCBSTot/gMono); as partes 3c2 (tpRegimeIBSCBS,
+    cMunFGIBS, cIndOp, compra governamental, gALCZFMCBS, gDevTrib, gRedBC, indBemMovelUsado, indTransicao408, IBS/CBS no Simples/MEI),
+    3c3 (finNFe 5 e 6, tpNFCredito/tpNFDebito, DFeReferenciado, gPagAntecipado) e 3c4 (IS, gTribSN, vNFTot, ISUFEmit,
+    gIdentificacaoAdicional, gContranotaPR, vItem, DANFE com IBS/CBS e o resto); cálculo de qualquer um dos valores
 
 Exterior na NF-e (parte 3b) — exportação e destinatário estrangeiro:
   - Cadastro de clientes: "País" (tabela oficial de países) e "Documento no exterior" (idEstrangeiro, de 5 a 20 caracteres), opcionais

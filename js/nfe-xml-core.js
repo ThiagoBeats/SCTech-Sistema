@@ -100,7 +100,9 @@
         ['vICMSMono', 'ICMS', 'vICMSMono'], ['vICMSMonoReten', 'ICMS', 'vICMSMonoReten'], ['vICMSMonoRet', 'ICMS', 'vICMSMonoRet']];
     // qBCMono, qBCMonoReten e qBCMonoRet ficam fora da guarda: no det sao TDec_1104v (4 casas) e no total TDec_1302 (2 casas), entao nao ha soma exata a comparar.
     // IBSCBSTot x det: [tag do total, tags do det somadas], escopo <IBSCBS> do det e <IBSCBSTot> do total (a soma pega todas as ocorrencias)
-    const CONFERE_IBS = ['vBCIBSCBS', 'vIBSUF', 'vIBSMun', 'vIBS', 'vCBS', 'vDif', 'vCredPres', 'vCredPresCondSus'];
+    const CONFERE_IBS = ['vBCIBSCBS', 'vIBSUF', 'vIBSMun', 'vIBS', 'vCBS', 'vDif', 'vCredPres', 'vCredPresCondSus', 'vIBSEstCred', 'vCBSEstCred'];
+    // gTransfCred e gAjusteCompet tem <vIBS> e <vCBS> proprios, que o XSD nao leva a nenhum total: saem do <IBSCBS> antes da soma
+    const SEM_TRANSF_AJUSTE = x => x.replace(/<gTransfCred>.*?<\/gTransfCred>/g, '').replace(/<gAjusteCompet>.*?<\/gAjusteCompet>/g, '');
     const DET_IBS = { vBCIBSCBS: 'vBC' };
     function conferirTotais(dets, icmsTotXml, ibsTotXml) {
         const cents = (xml, tg) => { const m = new RegExp('<' + tg + '>([0-9]+\\.[0-9]{2})</' + tg + '>').exec(xml); return m ? Math.round(Number(m[1]) * 100) : 0; };
@@ -116,7 +118,7 @@
             const somaTags = (xml, tg) => { let s = 0, x; const re = new RegExp('<' + tg + '>([0-9]+\\.[0-9]{2})</' + tg + '>', 'g'); while ((x = re.exec(xml))) s += Math.round(Number(x[1]) * 100); return s; };
             for (const tagTot of CONFERE_IBS) {
                 let soma = 0;
-                dets.forEach(d => { const g = /<IBSCBS>.*?<\/IBSCBS>/.exec(d); if (g) soma += somaTags(g[0], DET_IBS[tagTot] || tagTot); });
+                dets.forEach(d => { const g = /<IBSCBS>.*?<\/IBSCBS>/.exec(d); if (g) soma += somaTags(SEM_TRANSF_AJUSTE(g[0]), DET_IBS[tagTot] || tagTot); });
                 if (somaTags(ibsTotXml, tagTot) !== soma) return tagTot;
             }
         }
@@ -246,8 +248,9 @@
             // calculo do item: vem de NotaPedidoCore.montar (l.calculo); aqui nada e recalculado. A IE invalida do destinatario e avisada uma vez, abaixo.
             const calc = l.calculo;
             if (!calc) { add('Item ' + nIt + ': a nota do pedido veio sem o cálculo dos impostos.'); return; }
-            const errosItem = (calc.erros || []).filter(e => e.codigo !== 'ie_invalida').map(e => e.mensagem);
-            if (errosItem.length) { errosItem.forEach(m => add('Produto fiscal "' + nome + '": ' + m)); return; }
+            const errosItem = (calc.erros || []).filter(e => e.codigo !== 'ie_invalida');
+            // os erros dos valores da reforma por item (ibs_item) ja trazem o numero do item: entram como estao
+            if (errosItem.length) { errosItem.forEach(e => add(e.codigo === 'ibs_item' ? e.mensagem : 'Produto fiscal "' + nome + '": ' + e.mensagem)); return; }
             // guarda: o DIFAL do item (ICMSUFDest) tem de bater com a operacao do cabecalho (idDest, indFinal, indIEDest, tpNF); so depois dos erros do proprio calculo
             if (opDiverge || !!calc.ufdest !== NC().exigeDifal(op)) { add(MSG_DIFAL(nIt)); return; }
             const I = II();

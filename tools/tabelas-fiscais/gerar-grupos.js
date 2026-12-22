@@ -18,9 +18,8 @@ const GRUPOS = [
     'ICMSUFDest', 'ICMSTot'
 ];
 
-// Subarvores do IBS/CBS que a parte 2b nao emite (ficam para a parte 3). So podem ser opcionais no XSD.
-const EXCLUIR_RTC = ['gIBSCBSMono', 'gTransfCred', 'gAjusteCompet', 'gTribSN', 'gEstornoCred', 'gCredPresIBSZFM', 'gRedBC', 'gDevTrib',
-    'indTransicao408', 'gALCZFMCBS', 'gTribCompraGov', 'gMono'];
+// Subarvores do IBS/CBS que a NF-e deste projeto ainda nao emite (ficam para as proximas partes). So podem ser opcionais no XSD.
+const EXCLUIR_RTC = ['gIBSCBSMono', 'gTribSN', 'gRedBC', 'gDevTrib', 'indTransicao408', 'gALCZFMCBS', 'gTribCompraGov', 'gMono'];
 // Arvores: { nome: [tipo complexo | elemento] }
 const ARVORES = { IBSCBS: { tipo: 'TTribNFe' }, IBSCBSTot: { elemento: 'IBSCBSTot' } };
 
@@ -229,6 +228,16 @@ function descricoes(xsdTextos) {
             if (!d) throw new Error('Descricao oficial ausente: ' + nome + ' ' + v);
             saida[nome][v] = d;
         }
+    }
+    // tpCredPresIBSZFM: a lista "0 - texto;" esta na segunda documentacao do elemento que a traz
+    const zfm = Array.from(xsd.percorrer(ctx.arvore)).filter(n => n.tag === 'xs:element' && n.attrs.name === 'tpCredPresIBSZFM' && xsd.documentacoes(n).length > 1);
+    if (zfm.length !== 1) throw new Error('tpCredPresIBSZFM: esperado 1 elemento com a lista de valores no XSD, achei ' + zfm.length);
+    const { valores } = xsd.enumeracoes(ctx, zfm[0]);
+    saida.tpCredPresIBSZFM = {};
+    for (const v of valores) {
+        const d = xsd.descricaoDe(v, xsd.documentacoes(zfm[0]));
+        if (!d) throw new Error('Descricao oficial ausente: tpCredPresIBSZFM ' + v);
+        saida.tpCredPresIBSZFM[v] = d;
     }
     return saida;
 }

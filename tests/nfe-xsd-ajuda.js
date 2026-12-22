@@ -58,12 +58,20 @@ const DH = new Date('2026-12-17T13:00:00Z');   // 2026-12-17T09:58:00-03:00
 function gerar(emp, extra) {
     const dest = (extra && extra.destinatario) || DEST;
     const montagem = N.montar({ pedido: (extra && extra.pedido) || PEDIDO, empresa: emp, destinatario: dest, data: extra && extra.data,
-        operacao: extra && extra.operacao, cfops: extra && extra.cfops, detExport: extra && extra.detExport });
+        operacao: extra && extra.operacao, cfops: extra && extra.cfops, detExport: extra && extra.detExport, ibsItem: extra && extra.ibsItem });
     const r = X.montar(Object.assign({
         montagem, destinatario: dest, pedidoId: 7, empresa: emp, numero: 12, serie: 1, cnf: '40123456', dhEmi: DH, ambiente: 'homologacao',
         pagamento: { tPag: '01' }, frete: { modFrete: '9' }, versao: '1.0.0'
     }, extra));
     return { montagem, r };
+}
+
+// chaves de linha da nota (monta sem ibsItem): para o teste indicar os valores de cada item
+function chavesDeLinha(emp, extra) {
+    const dest = (extra && extra.destinatario) || DEST;
+    const montagem = N.montar({ pedido: (extra && extra.pedido) || PEDIDO, empresa: emp, destinatario: dest, data: extra && extra.data,
+        operacao: extra && extra.operacao, cfops: extra && extra.cfops });
+    return montagem.linhas.map(l => l.chave);
 }
 
 // Nota completa e valida (montada pelo codigo atual) com o <ICMS> do item trocado pelo XML informado.
@@ -76,4 +84,4 @@ function notaComIcms(icmsXml, itemOverrides) {
     return { xml, chave: g.r.chave };
 }
 
-module.exports = { comAssinatura, noXsd, base, estadoCom, TRIB, empresa, DEST, amb, PEDIDO, DH, gerar, notaComIcms };
+module.exports = { comAssinatura, noXsd, base, estadoCom, TRIB, empresa, DEST, amb, PEDIDO, DH, gerar, chavesDeLinha, notaComIcms };

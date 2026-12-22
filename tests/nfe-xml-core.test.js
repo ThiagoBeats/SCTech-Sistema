@@ -1190,3 +1190,186 @@ test('exterior: UF diferente de EX com pais e idEstrangeiro devolve o erro e nao
     assert.ok(r.erros.includes('Destinatário: país e documento no exterior só valem com o destinatário no exterior.'), JSON.stringify(r.erros));
     assert.ok(!('xml' in r));
 });
+
+// ---------- regressao 3c1: sem os grupos novos o XML e o mesmo byte a byte (gerado com o codigo de ANTES da 3c1, parametros fixos) ----------
+const XML_ANTES_3C1 = {
+    normalInterna: "<NFe xmlns=\"http://www.portalfiscal.inf.br/nfe\"><infNFe Id=\"NFe35261211222333000181550010000000121401234560\" versao=\"4.00\"><ide><cUF>35</cUF><cNF>40123456</cNF><natOp>Venda de mercadoria</natOp><mod>55</mod><serie>1</serie><nNF>12</nNF><dhEmi>2026-12-17T09:58:00-03:00</dhEmi><tpNF>1</tpNF><idDest>1</idDest><cMunFG>3550308</cMunFG><tpImp>1</tpImp><tpEmis>1</tpEmis><cDV>0</cDV><tpAmb>2</tpAmb><finNFe>1</finNFe><indFinal>1</indFinal><indPres>1</indPres><procEmi>0</procEmi><verProc>SCTech 1.0.0</verProc></ide><emit><CNPJ>11222333000181</CNPJ><xNome>Cortinas LTDA</xNome><xFant>Cortinas</xFant><enderEmit><xLgr>Rua A</xLgr><nro>10</nro><xBairro>Centro</xBairro><cMun>3550308</cMun><xMun>Sao Paulo</xMun><UF>SP</UF><CEP>01001000</CEP></enderEmit><IE>123456789012</IE><CRT>3</CRT></emit><dest><CPF>52998224725</CPF><xNome>NF-E EMITIDA EM AMBIENTE DE HOMOLOGACAO - SEM VALOR FISCAL</xNome><enderDest><xLgr>Rua B</xLgr><nro>5</nro><xBairro>Centro</xBairro><cMun>3550308</cMun><xMun>Sao Paulo</xMun><UF>SP</UF><CEP>01001000</CEP></enderDest><indIEDest>9</indIEDest></dest><det nItem=\"1\"><prod><cProd>cortina</cProd><cEAN>SEM GTIN</cEAN><xProd>Cortina - Sala - 2,00 × 2,50 m</xProd><NCM>63039200</NCM><CFOP>5102</CFOP><uCom>UN</uCom><qCom>1.0000</qCom><vUnCom>1100.0000000000</vUnCom><vProd>1100.00</vProd><cEANTrib>SEM GTIN</cEANTrib><uTrib>UN</uTrib><qTrib>1.0000</qTrib><vUnTrib>1100.0000000000</vUnTrib><vDesc>110.00</vDesc><indTot>1</indTot></prod><imposto><ICMS><ICMS00><orig>0</orig><CST>00</CST><modBC>3</modBC><vBC>990.00</vBC><pICMS>18.0000</pICMS><vICMS>178.20</vICMS></ICMS00></ICMS><PIS><PISOutr><CST>49</CST><vBC>990.00</vBC><pPIS>0.0000</pPIS><vPIS>0.00</vPIS></PISOutr></PIS><COFINS><COFINSOutr><CST>49</CST><vBC>990.00</vBC><pCOFINS>0.0000</pCOFINS><vCOFINS>0.00</vCOFINS></COFINSOutr></COFINS><IBSCBS><CST>000</CST><cClassTrib>000001</cClassTrib><gIBSCBS><vBC>990.00</vBC><gIBSUF><pIBSUF>0.1000</pIBSUF><vIBSUF>0.99</vIBSUF></gIBSUF><gIBSMun><pIBSMun>0.0000</pIBSMun><vIBSMun>0.00</vIBSMun></gIBSMun><vIBS>0.99</vIBS><gCBS><pCBS>0.9000</pCBS><vCBS>8.91</vCBS></gCBS></gIBSCBS></IBSCBS></imposto></det><det nItem=\"2\"><prod><cProd>cortina</cProd><cEAN>SEM GTIN</cEAN><xProd>Cortina - Quarto - 2,00 × 2,50 m</xProd><NCM>63039200</NCM><CFOP>5102</CFOP><uCom>UN</uCom><qCom>1.0000</qCom><vUnCom>3300.0000000000</vUnCom><vProd>3300.00</vProd><cEANTrib>SEM GTIN</cEANTrib><uTrib>UN</uTrib><qTrib>1.0000</qTrib><vUnTrib>3300.0000000000</vUnTrib><vDesc>330.00</vDesc><indTot>1</indTot></prod><imposto><ICMS><ICMS00><orig>0</orig><CST>00</CST><modBC>3</modBC><vBC>2970.00</vBC><pICMS>18.0000</pICMS><vICMS>534.60</vICMS></ICMS00></ICMS><PIS><PISOutr><CST>49</CST><vBC>2970.00</vBC><pPIS>0.0000</pPIS><vPIS>0.00</vPIS></PISOutr></PIS><COFINS><COFINSOutr><CST>49</CST><vBC>2970.00</vBC><pCOFINS>0.0000</pCOFINS><vCOFINS>0.00</vCOFINS></COFINSOutr></COFINS><IBSCBS><CST>000</CST><cClassTrib>000001</cClassTrib><gIBSCBS><vBC>2970.00</vBC><gIBSUF><pIBSUF>0.1000</pIBSUF><vIBSUF>2.97</vIBSUF></gIBSUF><gIBSMun><pIBSMun>0.0000</pIBSMun><vIBSMun>0.00</vIBSMun></gIBSMun><vIBS>2.97</vIBS><gCBS><pCBS>0.9000</pCBS><vCBS>26.73</vCBS></gCBS></gIBSCBS></IBSCBS></imposto></det><total><ICMSTot><vBC>3960.00</vBC><vICMS>712.80</vICMS><vICMSDeson>0.00</vICMSDeson><vFCP>0.00</vFCP><vBCST>0.00</vBCST><vST>0.00</vST><vFCPST>0.00</vFCPST><vFCPSTRet>0.00</vFCPSTRet><vProd>4400.00</vProd><vFrete>0.00</vFrete><vSeg>0.00</vSeg><vDesc>440.00</vDesc><vII>0.00</vII><vIPI>0.00</vIPI><vIPIDevol>0.00</vIPIDevol><vPIS>0.00</vPIS><vCOFINS>0.00</vCOFINS><vOutro>0.00</vOutro><vNF>3960.00</vNF></ICMSTot><IBSCBSTot><vBCIBSCBS>3960.00</vBCIBSCBS><gIBS><gIBSUF><vDif>0.00</vDif><vDevTrib>0.00</vDevTrib><vIBSUF>3.96</vIBSUF></gIBSUF><gIBSMun><vDif>0.00</vDif><vDevTrib>0.00</vDevTrib><vIBSMun>0.00</vIBSMun></gIBSMun><vIBS>3.96</vIBS><vCredPres>0.00</vCredPres><vCredPresCondSus>0.00</vCredPresCondSus></gIBS><gCBS><vDif>0.00</vDif><vDevTrib>0.00</vDevTrib><vCBS>35.64</vCBS><vCredPres>0.00</vCredPres><vCredPresCondSus>0.00</vCredPresCondSus></gCBS></IBSCBSTot></total><transp><modFrete>9</modFrete></transp><pag><detPag><tPag>01</tPag><vPag>3960.00</vPag></detPag></pag><infAdic><infCpl>Pedido #7</infCpl></infAdic></infNFe></NFe>",
+    normalInterestadual: "<NFe xmlns=\"http://www.portalfiscal.inf.br/nfe\"><infNFe Id=\"NFe35261211222333000181550010000000121401234560\" versao=\"4.00\"><ide><cUF>35</cUF><cNF>40123456</cNF><natOp>Venda de mercadoria</natOp><mod>55</mod><serie>1</serie><nNF>12</nNF><dhEmi>2026-12-17T09:58:00-03:00</dhEmi><tpNF>1</tpNF><idDest>2</idDest><cMunFG>3550308</cMunFG><tpImp>1</tpImp><tpEmis>1</tpEmis><cDV>0</cDV><tpAmb>2</tpAmb><finNFe>1</finNFe><indFinal>1</indFinal><indPres>1</indPres><procEmi>0</procEmi><verProc>SCTech 1.0.0</verProc></ide><emit><CNPJ>11222333000181</CNPJ><xNome>Cortinas LTDA</xNome><xFant>Cortinas</xFant><enderEmit><xLgr>Rua A</xLgr><nro>10</nro><xBairro>Centro</xBairro><cMun>3550308</cMun><xMun>Sao Paulo</xMun><UF>SP</UF><CEP>01001000</CEP></enderEmit><IE>123456789012</IE><CRT>3</CRT></emit><dest><CPF>52998224725</CPF><xNome>NF-E EMITIDA EM AMBIENTE DE HOMOLOGACAO - SEM VALOR FISCAL</xNome><enderDest><xLgr>Rua B</xLgr><nro>5</nro><xBairro>Centro</xBairro><cMun>3304557</cMun><xMun>Sao Paulo</xMun><UF>RJ</UF><CEP>01001000</CEP></enderDest><indIEDest>9</indIEDest></dest><det nItem=\"1\"><prod><cProd>cortina</cProd><cEAN>SEM GTIN</cEAN><xProd>Cortina - Sala - 2,00 × 2,50 m</xProd><NCM>63039200</NCM><CFOP>6102</CFOP><uCom>UN</uCom><qCom>1.0000</qCom><vUnCom>1100.0000000000</vUnCom><vProd>1100.00</vProd><cEANTrib>SEM GTIN</cEANTrib><uTrib>UN</uTrib><qTrib>1.0000</qTrib><vUnTrib>1100.0000000000</vUnTrib><vDesc>110.00</vDesc><indTot>1</indTot></prod><imposto><ICMS><ICMS00><orig>0</orig><CST>00</CST><modBC>3</modBC><vBC>990.00</vBC><pICMS>18.0000</pICMS><vICMS>178.20</vICMS></ICMS00></ICMS><PIS><PISOutr><CST>49</CST><vBC>990.00</vBC><pPIS>0.0000</pPIS><vPIS>0.00</vPIS></PISOutr></PIS><COFINS><COFINSOutr><CST>49</CST><vBC>990.00</vBC><pCOFINS>0.0000</pCOFINS><vCOFINS>0.00</vCOFINS></COFINSOutr></COFINS><ICMSUFDest><vBCUFDest>990.00</vBCUFDest><pICMSUFDest>20.0000</pICMSUFDest><pICMSInter>12.00</pICMSInter><pICMSInterPart>100.0000</pICMSInterPart><vICMSUFDest>79.20</vICMSUFDest><vICMSUFRemet>0.00</vICMSUFRemet></ICMSUFDest><IBSCBS><CST>410</CST><cClassTrib>410003</cClassTrib><indDoacao>1</indDoacao></IBSCBS></imposto></det><det nItem=\"2\"><prod><cProd>cortina</cProd><cEAN>SEM GTIN</cEAN><xProd>Cortina - Quarto - 2,00 × 2,50 m</xProd><NCM>63039200</NCM><CFOP>6102</CFOP><uCom>UN</uCom><qCom>1.0000</qCom><vUnCom>3300.0000000000</vUnCom><vProd>3300.00</vProd><cEANTrib>SEM GTIN</cEANTrib><uTrib>UN</uTrib><qTrib>1.0000</qTrib><vUnTrib>3300.0000000000</vUnTrib><vDesc>330.00</vDesc><indTot>1</indTot></prod><imposto><ICMS><ICMS00><orig>0</orig><CST>00</CST><modBC>3</modBC><vBC>2970.00</vBC><pICMS>18.0000</pICMS><vICMS>534.60</vICMS></ICMS00></ICMS><PIS><PISOutr><CST>49</CST><vBC>2970.00</vBC><pPIS>0.0000</pPIS><vPIS>0.00</vPIS></PISOutr></PIS><COFINS><COFINSOutr><CST>49</CST><vBC>2970.00</vBC><pCOFINS>0.0000</pCOFINS><vCOFINS>0.00</vCOFINS></COFINSOutr></COFINS><ICMSUFDest><vBCUFDest>2970.00</vBCUFDest><pICMSUFDest>20.0000</pICMSUFDest><pICMSInter>12.00</pICMSInter><pICMSInterPart>100.0000</pICMSInterPart><vICMSUFDest>237.60</vICMSUFDest><vICMSUFRemet>0.00</vICMSUFRemet></ICMSUFDest><IBSCBS><CST>410</CST><cClassTrib>410003</cClassTrib><indDoacao>1</indDoacao></IBSCBS></imposto></det><total><ICMSTot><vBC>3960.00</vBC><vICMS>712.80</vICMS><vICMSDeson>0.00</vICMSDeson><vFCPUFDest>0.00</vFCPUFDest><vICMSUFDest>316.80</vICMSUFDest><vICMSUFRemet>0.00</vICMSUFRemet><vFCP>0.00</vFCP><vBCST>0.00</vBCST><vST>0.00</vST><vFCPST>0.00</vFCPST><vFCPSTRet>0.00</vFCPSTRet><vProd>4400.00</vProd><vFrete>0.00</vFrete><vSeg>0.00</vSeg><vDesc>440.00</vDesc><vII>0.00</vII><vIPI>0.00</vIPI><vIPIDevol>0.00</vIPIDevol><vPIS>0.00</vPIS><vCOFINS>0.00</vCOFINS><vOutro>0.00</vOutro><vNF>3960.00</vNF></ICMSTot><IBSCBSTot><vBCIBSCBS>0.00</vBCIBSCBS><gIBS><gIBSUF><vDif>0.00</vDif><vDevTrib>0.00</vDevTrib><vIBSUF>0.00</vIBSUF></gIBSUF><gIBSMun><vDif>0.00</vDif><vDevTrib>0.00</vDevTrib><vIBSMun>0.00</vIBSMun></gIBSMun><vIBS>0.00</vIBS><vCredPres>0.00</vCredPres><vCredPresCondSus>0.00</vCredPresCondSus></gIBS><gCBS><vDif>0.00</vDif><vDevTrib>0.00</vDevTrib><vCBS>0.00</vCBS><vCredPres>0.00</vCredPres><vCredPresCondSus>0.00</vCredPresCondSus></gCBS></IBSCBSTot></total><transp><modFrete>9</modFrete></transp><pag><detPag><tPag>01</tPag><vPag>3960.00</vPag></detPag></pag><infAdic><infCpl>Pedido #7</infCpl></infAdic></infNFe></NFe>",
+    normalConting: "<NFe xmlns=\"http://www.portalfiscal.inf.br/nfe\"><infNFe Id=\"NFe35261211222333000181550010000000126401234561\" versao=\"4.00\"><ide><cUF>35</cUF><cNF>40123456</cNF><natOp>Venda de mercadoria</natOp><mod>55</mod><serie>1</serie><nNF>12</nNF><dhEmi>2026-12-17T09:58:00-03:00</dhEmi><tpNF>1</tpNF><idDest>1</idDest><cMunFG>3550308</cMunFG><tpImp>1</tpImp><tpEmis>6</tpEmis><cDV>1</cDV><tpAmb>2</tpAmb><finNFe>1</finNFe><indFinal>1</indFinal><indPres>1</indPres><procEmi>0</procEmi><verProc>SCTech 1.0.0</verProc><dhCont>2026-12-17T09:58:00-03:00</dhCont><xJust>SEFAZ do estado fora do ar desde as 09h</xJust></ide><emit><CNPJ>11222333000181</CNPJ><xNome>Cortinas LTDA</xNome><xFant>Cortinas</xFant><enderEmit><xLgr>Rua A</xLgr><nro>10</nro><xBairro>Centro</xBairro><cMun>3550308</cMun><xMun>Sao Paulo</xMun><UF>SP</UF><CEP>01001000</CEP></enderEmit><IE>123456789012</IE><CRT>3</CRT></emit><dest><CPF>52998224725</CPF><xNome>NF-E EMITIDA EM AMBIENTE DE HOMOLOGACAO - SEM VALOR FISCAL</xNome><enderDest><xLgr>Rua B</xLgr><nro>5</nro><xBairro>Centro</xBairro><cMun>3550308</cMun><xMun>Sao Paulo</xMun><UF>SP</UF><CEP>01001000</CEP></enderDest><indIEDest>9</indIEDest></dest><det nItem=\"1\"><prod><cProd>cortina</cProd><cEAN>SEM GTIN</cEAN><xProd>Cortina - Sala - 2,00 × 2,50 m</xProd><NCM>63039200</NCM><CFOP>5102</CFOP><uCom>UN</uCom><qCom>1.0000</qCom><vUnCom>1100.0000000000</vUnCom><vProd>1100.00</vProd><cEANTrib>SEM GTIN</cEANTrib><uTrib>UN</uTrib><qTrib>1.0000</qTrib><vUnTrib>1100.0000000000</vUnTrib><vDesc>110.00</vDesc><indTot>1</indTot></prod><imposto><ICMS><ICMS00><orig>0</orig><CST>00</CST><modBC>3</modBC><vBC>990.00</vBC><pICMS>18.0000</pICMS><vICMS>178.20</vICMS></ICMS00></ICMS><PIS><PISOutr><CST>49</CST><vBC>990.00</vBC><pPIS>0.0000</pPIS><vPIS>0.00</vPIS></PISOutr></PIS><COFINS><COFINSOutr><CST>49</CST><vBC>990.00</vBC><pCOFINS>0.0000</pCOFINS><vCOFINS>0.00</vCOFINS></COFINSOutr></COFINS><IBSCBS><CST>000</CST><cClassTrib>000001</cClassTrib><gIBSCBS><vBC>990.00</vBC><gIBSUF><pIBSUF>0.1000</pIBSUF><vIBSUF>0.99</vIBSUF></gIBSUF><gIBSMun><pIBSMun>0.0000</pIBSMun><vIBSMun>0.00</vIBSMun></gIBSMun><vIBS>0.99</vIBS><gCBS><pCBS>0.9000</pCBS><vCBS>8.91</vCBS></gCBS></gIBSCBS></IBSCBS></imposto></det><det nItem=\"2\"><prod><cProd>cortina</cProd><cEAN>SEM GTIN</cEAN><xProd>Cortina - Quarto - 2,00 × 2,50 m</xProd><NCM>63039200</NCM><CFOP>5102</CFOP><uCom>UN</uCom><qCom>1.0000</qCom><vUnCom>3300.0000000000</vUnCom><vProd>3300.00</vProd><cEANTrib>SEM GTIN</cEANTrib><uTrib>UN</uTrib><qTrib>1.0000</qTrib><vUnTrib>3300.0000000000</vUnTrib><vDesc>330.00</vDesc><indTot>1</indTot></prod><imposto><ICMS><ICMS00><orig>0</orig><CST>00</CST><modBC>3</modBC><vBC>2970.00</vBC><pICMS>18.0000</pICMS><vICMS>534.60</vICMS></ICMS00></ICMS><PIS><PISOutr><CST>49</CST><vBC>2970.00</vBC><pPIS>0.0000</pPIS><vPIS>0.00</vPIS></PISOutr></PIS><COFINS><COFINSOutr><CST>49</CST><vBC>2970.00</vBC><pCOFINS>0.0000</pCOFINS><vCOFINS>0.00</vCOFINS></COFINSOutr></COFINS><IBSCBS><CST>000</CST><cClassTrib>000001</cClassTrib><gIBSCBS><vBC>2970.00</vBC><gIBSUF><pIBSUF>0.1000</pIBSUF><vIBSUF>2.97</vIBSUF></gIBSUF><gIBSMun><pIBSMun>0.0000</pIBSMun><vIBSMun>0.00</vIBSMun></gIBSMun><vIBS>2.97</vIBS><gCBS><pCBS>0.9000</pCBS><vCBS>26.73</vCBS></gCBS></gIBSCBS></IBSCBS></imposto></det><total><ICMSTot><vBC>3960.00</vBC><vICMS>712.80</vICMS><vICMSDeson>0.00</vICMSDeson><vFCP>0.00</vFCP><vBCST>0.00</vBCST><vST>0.00</vST><vFCPST>0.00</vFCPST><vFCPSTRet>0.00</vFCPSTRet><vProd>4400.00</vProd><vFrete>0.00</vFrete><vSeg>0.00</vSeg><vDesc>440.00</vDesc><vII>0.00</vII><vIPI>0.00</vIPI><vIPIDevol>0.00</vIPIDevol><vPIS>0.00</vPIS><vCOFINS>0.00</vCOFINS><vOutro>0.00</vOutro><vNF>3960.00</vNF></ICMSTot><IBSCBSTot><vBCIBSCBS>3960.00</vBCIBSCBS><gIBS><gIBSUF><vDif>0.00</vDif><vDevTrib>0.00</vDevTrib><vIBSUF>3.96</vIBSUF></gIBSUF><gIBSMun><vDif>0.00</vDif><vDevTrib>0.00</vDevTrib><vIBSMun>0.00</vIBSMun></gIBSMun><vIBS>3.96</vIBS><vCredPres>0.00</vCredPres><vCredPresCondSus>0.00</vCredPresCondSus></gIBS><gCBS><vDif>0.00</vDif><vDevTrib>0.00</vDevTrib><vCBS>35.64</vCBS><vCredPres>0.00</vCredPres><vCredPresCondSus>0.00</vCredPresCondSus></gCBS></IBSCBSTot></total><transp><modFrete>9</modFrete></transp><pag><detPag><tPag>01</tPag><vPag>3960.00</vPag></detPag></pag><infAdic><infCpl>Pedido #7</infCpl></infAdic></infNFe></NFe>",
+    simples: "<NFe xmlns=\"http://www.portalfiscal.inf.br/nfe\"><infNFe Id=\"NFe35261211222333000181550010000000121401234560\" versao=\"4.00\"><ide><cUF>35</cUF><cNF>40123456</cNF><natOp>Venda de mercadoria</natOp><mod>55</mod><serie>1</serie><nNF>12</nNF><dhEmi>2026-12-17T09:58:00-03:00</dhEmi><tpNF>1</tpNF><idDest>1</idDest><cMunFG>3550308</cMunFG><tpImp>1</tpImp><tpEmis>1</tpEmis><cDV>0</cDV><tpAmb>2</tpAmb><finNFe>1</finNFe><indFinal>1</indFinal><indPres>1</indPres><procEmi>0</procEmi><verProc>SCTech 1.0.0</verProc></ide><emit><CNPJ>11222333000181</CNPJ><xNome>Cortinas LTDA</xNome><xFant>Cortinas</xFant><enderEmit><xLgr>Rua A</xLgr><nro>10</nro><xBairro>Centro</xBairro><cMun>3550308</cMun><xMun>Sao Paulo</xMun><UF>SP</UF><CEP>01001000</CEP></enderEmit><IE>123456789012</IE><CRT>1</CRT></emit><dest><CPF>52998224725</CPF><xNome>NF-E EMITIDA EM AMBIENTE DE HOMOLOGACAO - SEM VALOR FISCAL</xNome><enderDest><xLgr>Rua B</xLgr><nro>5</nro><xBairro>Centro</xBairro><cMun>3550308</cMun><xMun>Sao Paulo</xMun><UF>SP</UF><CEP>01001000</CEP></enderDest><indIEDest>9</indIEDest></dest><det nItem=\"1\"><prod><cProd>cortina</cProd><cEAN>SEM GTIN</cEAN><xProd>Cortina - Sala - 2,00 × 2,50 m</xProd><NCM>63039200</NCM><CFOP>5102</CFOP><uCom>UN</uCom><qCom>1.0000</qCom><vUnCom>1100.0000000000</vUnCom><vProd>1100.00</vProd><cEANTrib>SEM GTIN</cEANTrib><uTrib>UN</uTrib><qTrib>1.0000</qTrib><vUnTrib>1100.0000000000</vUnTrib><vDesc>110.00</vDesc><indTot>1</indTot><cAtivSN>01</cAtivSN></prod><imposto><ICMS><ICMSSN102><orig>0</orig><CSOSN>102</CSOSN></ICMSSN102></ICMS><PIS><PISOutr><CST>49</CST><vBC>990.00</vBC><pPIS>0.0000</pPIS><vPIS>0.00</vPIS></PISOutr></PIS><COFINS><COFINSOutr><CST>49</CST><vBC>990.00</vBC><pCOFINS>0.0000</pCOFINS><vCOFINS>0.00</vCOFINS></COFINSOutr></COFINS></imposto></det><det nItem=\"2\"><prod><cProd>cortina</cProd><cEAN>SEM GTIN</cEAN><xProd>Cortina - Quarto - 2,00 × 2,50 m</xProd><NCM>63039200</NCM><CFOP>5102</CFOP><uCom>UN</uCom><qCom>1.0000</qCom><vUnCom>3300.0000000000</vUnCom><vProd>3300.00</vProd><cEANTrib>SEM GTIN</cEANTrib><uTrib>UN</uTrib><qTrib>1.0000</qTrib><vUnTrib>3300.0000000000</vUnTrib><vDesc>330.00</vDesc><indTot>1</indTot><cAtivSN>01</cAtivSN></prod><imposto><ICMS><ICMSSN102><orig>0</orig><CSOSN>102</CSOSN></ICMSSN102></ICMS><PIS><PISOutr><CST>49</CST><vBC>2970.00</vBC><pPIS>0.0000</pPIS><vPIS>0.00</vPIS></PISOutr></PIS><COFINS><COFINSOutr><CST>49</CST><vBC>2970.00</vBC><pCOFINS>0.0000</pCOFINS><vCOFINS>0.00</vCOFINS></COFINSOutr></COFINS></imposto></det><total><ICMSTot><vBC>0.00</vBC><vICMS>0.00</vICMS><vICMSDeson>0.00</vICMSDeson><vFCP>0.00</vFCP><vBCST>0.00</vBCST><vST>0.00</vST><vFCPST>0.00</vFCPST><vFCPSTRet>0.00</vFCPSTRet><vProd>4400.00</vProd><vFrete>0.00</vFrete><vSeg>0.00</vSeg><vDesc>440.00</vDesc><vII>0.00</vII><vIPI>0.00</vIPI><vIPIDevol>0.00</vIPIDevol><vPIS>0.00</vPIS><vCOFINS>0.00</vCOFINS><vOutro>0.00</vOutro><vNF>3960.00</vNF></ICMSTot></total><transp><modFrete>9</modFrete></transp><pag><detPag><tPag>01</tPag><vPag>3960.00</vPag></detPag></pag><infAdic><infCpl>Pedido #7</infCpl></infAdic></infNFe></NFe>",
+};
+const normal3c1 = extra => base(Object.assign({ icms_cod: '00', icms_aliq: '18' }, extra));
+
+test('regressão 3c1: sem grupos novos o XML é igual ao de antes', async () => {
+    const RJ = Object.assign({}, DEST, { uf: 'RJ', ibge: '3304557' });
+    const casos = {};
+    casos.normalInterna = gerar(empresa('normal', normal3c1())).r;
+    const it410 = normal3c1({ ibscbs_cst: '410', cclasstrib: '410003' });
+    it410.icms_uf = { RJ: Object.assign({}, it410.icms, { p_icms_uf_dest: '20', p_icms_inter: '12', difal_base: 'unica' }) };
+    casos.normalInterestadual = gerar(empresa('normal', it410), { destinatario: RJ }).r;
+    casos.normalConting = gerar(empresa('normal', normal3c1()), { contingencia: { tpEmis: 6, dhCont: DH, xJust: 'SEFAZ do estado fora do ar desde as 09h' } }).r;
+    casos.simples = gerar(empresa('simples', base())).r;
+    for (const k of Object.keys(XML_ANTES_3C1)) {
+        assert.strictEqual(casos[k].ok, true, k + ': ' + JSON.stringify(casos[k].erros));
+        assert.strictEqual(casos[k].xml, XML_ANTES_3C1[k], k);
+        await noXsd(casos[k].xml, casos[k].chave);
+    }
+    assert.ok(XML_ANTES_3C1.normalInterestadual.includes('<ICMSUFDest>'));
+    assert.ok(!/<gIBSCBS>/.test(XML_ANTES_3C1.normalInterestadual) && /<IBSCBS>/.test(XML_ANTES_3C1.normalInterestadual));
+    assert.ok(!XML_ANTES_3C1.simples.includes('<IBSCBS>'));
+});
+
+// ---------- 3c1: grupos da reforma por item (estorno, transferencia, ajuste e credito da ZFM) ----------
+const { chavesDeLinha } = require('./nfe-xsd-ajuda.js');
+const prod3c1 = (cst, cc, extra) => base(Object.assign({ icms_cod: '00', icms_aliq: '18', ibscbs_cst: cst, cclasstrib: cc,
+    ibscbs: Object.assign({ cst, cclasstrib: cc }, cst === '810' ? { zfm_tp: '1' } : {}) }, extra));
+const VALORES_3C1 = { estorno: { vIBS: '1,50', vCBS: '0,50', dPerda: '2026-12-01' }, transf: { competApur: '2026-11', vIBS: '3,05', vCBS: '4' },
+    ajuste: { competApur: '2025-01', vIBS: '1', vCBS: '2,5' }, zfm: { competApur: '2026-12', vCredPres: '50' } };
+// os valores validos que o item pede, lidos das flags da tabela (nunca por codigo escrito no teste)
+const valoresDoItem = (cst, cc) => { const G = P.gruposIbs(cst, cc); const v = {};
+    if (G.estornoCred) v.estorno = VALORES_3C1.estorno; if (G.transfCred) v.transf = VALORES_3C1.transf;
+    if (G.ajusteCompet) v.ajuste = VALORES_3C1.ajuste; if (G.credPresZfm) v.zfm = VALORES_3C1.zfm; return v; };
+const emp3c1 = (cst, cc, extra) => empresa('normal', prod3c1(cst, cc, extra));
+const paraTodas = (emp, v) => { const o = {}; chavesDeLinha(emp).forEach(k => { o[k] = v; }); return o; };
+const partesDoXml = xml => ({ dets: xml.match(/<det .*?<\/det>/g) || [], icms: (/<ICMSTot>.*?<\/ICMSTot>/.exec(xml) || [''])[0], ibs: (/<IBSCBSTot>.*?<\/IBSCBSTot>/.exec(xml) || [''])[0] });
+const TAGS_3C1 = { estorno: 'gEstornoCred', transf: 'gTransfCred', ajuste: 'gAjusteCompet', zfm: 'gCredPresIBSZFM' };
+
+test('reforma por item: tabela inteira (nove cClassTrib que ligam um grupo)', async () => {
+    const TCm = require('../js/tabelas-fiscais-core.js');
+    const linhas = require('../js/tabelas-fiscais/cclasstrib.js').itens.filter(x => TCm.indAtivo(x.ind_nfe) && (x.ind_gEstornoCred === '1' || ['800', '810', '811'].includes(x.cst)));
+    assert.strictEqual(linhas.length, 9);
+    for (const x of linhas) {
+        const emp = emp3c1(x.cst, x.codigo, x.ind_doacao === '2' ? { ibscbs: { cst: x.cst, cclasstrib: x.codigo, ind_doacao: true } } : undefined);
+        const v = valoresDoItem(x.cst, x.codigo);
+        assert.ok(Object.keys(v).length >= 1, x.codigo);
+        const g = gerar(emp, { ibsItem: paraTodas(emp, v) });
+        assert.strictEqual(g.r.ok, true, x.codigo + ': ' + JSON.stringify(g.r.erros));
+        await noXsd(g.r.xml, g.r.chave);
+        Object.keys(TAGS_3C1).forEach(k => assert.strictEqual(g.r.xml.includes('<' + TAGS_3C1[k] + '>'), !!v[k], x.codigo + ' ' + k));
+        const p = partesDoXml(g.r.xml);
+        assert.strictEqual(p.ibs.includes('<gEstornoCred>'), !!v.estorno, x.codigo);
+        assert.strictEqual(X.conferirTotais(p.dets, p.icms, p.ibs), '', x.codigo);
+        if (v.zfm) assert.ok(g.r.xml.includes('<tpCredPresIBSZFM>1</tpCredPresIBSZFM>'));
+    }
+});
+
+test('reforma por item: estorno com e sem dPerda', async () => {
+    const emp = emp3c1('410', '410030');
+    const com = gerar(emp, { ibsItem: paraTodas(emp, { estorno: { vIBS: '1,50', vCBS: '0,50', dPerda: '2026-12-01' } }) }).r;
+    assert.strictEqual(com.ok, true, JSON.stringify(com.erros));
+    assert.ok(com.xml.includes('<gEstornoCred><vIBSEstCred>1.50</vIBSEstCred><vCBSEstCred>0.50</vCBSEstCred><dPerda>2026-12-01</dPerda></gEstornoCred>'));
+    await noXsd(com.xml, com.chave);
+    const sem = gerar(emp, { ibsItem: paraTodas(emp, { estorno: { vIBS: '0', vCBS: '0,00' } }) }).r;
+    assert.strictEqual(sem.ok, true, JSON.stringify(sem.erros));
+    assert.ok(sem.xml.includes('<gEstornoCred><vIBSEstCred>0.00</vIBSEstCred><vCBSEstCred>0.00</vCBSEstCred></gEstornoCred>'));
+    assert.ok(!sem.xml.includes('<dPerda>'));
+    assert.ok(sem.xml.includes('</gCBS><gEstornoCred><vIBSEstCred>0.00</vIBSEstCred><vCBSEstCred>0.00</vCBSEstCred></gEstornoCred></IBSCBSTot>'));
+    await noXsd(sem.xml, sem.chave);
+});
+
+test('reforma por item: valor máximo (13 inteiros e 2 casas)', async () => {
+    const emp = emp3c1('811', '811001');
+    const g = gerar(emp, { ibsItem: paraTodas(emp, { ajuste: { competApur: '2026-12', vIBS: '9999999999999,99', vCBS: '1' } }) });
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros));
+    assert.ok(g.r.xml.includes('<vIBS>9999999999999.99</vIBS>'));
+    await noXsd(g.r.xml, g.r.chave);
+    const p = partesDoXml(g.r.xml);
+    assert.strictEqual(X.conferirTotais(p.dets, p.icms, p.ibs), '');
+});
+
+test('reforma por item: dois itens do mesmo produto têm valores independentes', async () => {
+    const emp = emp3c1('410', '410030');
+    const [k1, k2] = chavesDeLinha(emp);
+    const g = gerar(emp, { ibsItem: { [k1]: { estorno: { vIBS: '0', vCBS: '0' } }, [k2]: { estorno: { vIBS: '10,00', vCBS: '5' } } } });
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros));
+    assert.deepStrictEqual(todos(g.r.xml, 'vIBSEstCred'), ['0.00', '10.00', '10.00']);
+    assert.deepStrictEqual(todos(g.r.xml, 'vCBSEstCred'), ['0.00', '5.00', '5.00']);
+    const p = partesDoXml(g.r.xml);
+    assert.strictEqual(X.conferirTotais(p.dets, p.icms, p.ibs), '');
+    await noXsd(g.r.xml, g.r.chave);
+});
+
+test('reforma por item: nota mista 000 + 811 (o vIBS do ajuste não soma no total)', async () => {
+    const cortina = prod3c1('000', '000001');
+    const aj = prod3c1('811', '811001', { id: 'pers:ROMANA', tipo: 'persiana', chave: 'ROMANA', nome: 'Persiana Romana', descricao: 'Persiana Romana' });
+    const emp = empresa('normal', cortina);
+    emp.produtos_fiscais = estadoCom('normal', cortina, aj);
+    const ped = { id: 9, valor: 4000, maoObra: 0, desconto_valor: 0, ambientes: [amb('Sala', 1000),
+        { amb: 'Quarto', produto_tipo: 'persiana', persiana: { modelo: 'Romana', largura: 1, altura: 1, quantidade: 1 }, tecidos: [{ total_material: 3000 }] }], itens: [] };
+    const [, k2] = chavesDeLinha(emp, { pedido: ped });
+    const g = gerar(emp, { pedido: ped, pedidoId: 9, ibsItem: { [k2]: { ajuste: { competApur: '2026-12', vIBS: '777,77', vCBS: '888,88' } } } });
+    assert.deepStrictEqual(g.montagem.bloqueios, []);
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros));
+    const p = partesDoXml(g.r.xml);
+    assert.strictEqual(p.dets.length, 2);
+    assert.ok(p.dets[0].includes('<gIBSCBS>') && !p.dets[0].includes('gAjusteCompet'));
+    assert.ok(p.dets[1].includes('<gAjusteCompet>') && !p.dets[1].includes('<gIBSCBS>'));
+    assert.ok(!p.ibs.includes('gEstornoCred'));
+    assert.ok(!p.ibs.includes('777.77') && !p.ibs.includes('888.88'));
+    // o vIBS/vCBS do total e so o do gIBSCBS do item 000
+    assert.strictEqual(val(p.ibs, 'vIBS'), val(p.dets[0], 'vIBS'));
+    assert.strictEqual(X.conferirTotais(p.dets, p.icms, p.ibs), '');
+    await noXsd(g.r.xml, g.r.chave);
+});
+
+test('reforma por item: 410026 leva indDoacao e estorno', async () => {
+    const emp = emp3c1('410', '410026');
+    const g = gerar(emp, { ibsItem: paraTodas(emp, { estorno: { vIBS: '2', vCBS: '1' } }) });
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros));
+    assert.ok(g.r.xml.includes('<indDoacao>1</indDoacao><gEstornoCred>'));
+    await noXsd(g.r.xml, g.r.chave);
+});
+
+test('conferirTotais: ignora vIBS/vCBS de gTransfCred e gAjusteCompet', () => {
+    const det = (miolo) => '<det nItem="1"><imposto><IBSCBS><CST>000</CST><cClassTrib>000001</cClassTrib>' + miolo + '</IBSCBS></imposto></det>';
+    const gIbs = '<gIBSCBS><vBC>0.00</vBC><gIBSUF><vIBSUF>1.00</vIBSUF></gIBSUF><gIBSMun><vIBSMun>0.00</vIBSMun></gIBSMun><vIBS>1.00</vIBS><gCBS><vCBS>2.00</vCBS></gCBS></gIBSCBS>';
+    const tot = '<IBSCBSTot><vBCIBSCBS>0.00</vBCIBSCBS><vIBSUF>1.00</vIBSUF><vIBSMun>0.00</vIBSMun><vIBS>1.00</vIBS><vCBS>2.00</vCBS></IBSCBSTot>';
+    const dets = [det(gIbs), det('<gAjusteCompet><competApur>2026-12</competApur><vIBS>5.00</vIBS><vCBS>6.00</vCBS></gAjusteCompet>'),
+        det('<gTransfCred><competApur>2026-12</competApur><vIBS>7.00</vIBS><vCBS>8.00</vCBS></gTransfCred>')];
+    assert.strictEqual(X.conferirTotais(dets, '', tot), '');
+    // o escopo continua exato: o total que nao bate com o gIBSCBS ainda e acusado
+    assert.strictEqual(X.conferirTotais(dets, '', tot.replace('<vIBS>1.00</vIBS>', '<vIBS>13.00</vIBS>')), 'vIBS');
+    assert.strictEqual(X.conferirTotais(dets, '', tot.replace('<vCBS>2.00</vCBS>', '<vCBS>16.00</vCBS>')), 'vCBS');
+});
+
+test('conferirTotais: estorno do det x total', () => {
+    const det = '<det nItem="1"><imposto><IBSCBS><CST>410</CST><cClassTrib>410030</cClassTrib><gEstornoCred><vIBSEstCred>1.00</vIBSEstCred><vCBSEstCred>2.00</vCBSEstCred></gEstornoCred></IBSCBS></imposto></det>';
+    const tot = (a, b) => '<IBSCBSTot><vBCIBSCBS>0.00</vBCIBSCBS><gEstornoCred><vIBSEstCred>' + a + '</vIBSEstCred><vCBSEstCred>' + b + '</vCBSEstCred></gEstornoCred></IBSCBSTot>';
+    assert.strictEqual(X.conferirTotais([det], '', tot('1.00', '2.00')), '');
+    assert.strictEqual(X.conferirTotais([det], '', tot('1.01', '2.00')), 'vIBSEstCred');
+    assert.strictEqual(X.conferirTotais([det], '', tot('1.00', '3.00')), 'vCBSEstCred');
+});
+
+test('reforma por item: sem valores devolve os erros do spec e não gera XML', () => {
+    const emp = emp3c1('811', '811001');
+    const r = gerar(emp, { ibsItem: {} }).r;
+    assert.strictEqual(r.ok, false);
+    assert.ok(!('xml' in r));
+    const esperado = [1, 2].flatMap(n => ['a competência da apuração (competApur)', 'o valor do IBS do ajuste (vIBS)', 'o valor da CBS do ajuste (vCBS)']
+        .map(c => 'Item ' + n + ': ajuste de competência (gAjusteCompet), exigido pelo CST 811: informe ' + c + '.'));
+    assert.deepStrictEqual(r.erros, esperado);
+    assert.ok(r.erros.every(m => !m.includes('Produto fiscal')));
+});
+
+test('reforma por item: valor em item que não pede o grupo bloqueia', () => {
+    const emp = emp3c1('000', '000001');
+    const r = gerar(emp, { ibsItem: paraTodas(emp, { estorno: { vIBS: '1', vCBS: '1' } }) }).r;
+    assert.strictEqual(r.ok, false);
+    assert.ok(r.erros.includes('Item 1: estorno de crédito (gEstornoCred): este item não pede este grupo (CST 000, cClassTrib 000001); apague os valores.'), JSON.stringify(r.erros));
+});
+
+test('reforma por item: Simples não exige nem emite', () => {
+    const emp = empresa('simples', base({ ibscbs_cst: '811', cclasstrib: '811001', ibscbs: { cst: '811', cclasstrib: '811001' } }));
+    const g = gerar(emp);
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros));
+    assert.ok(!g.r.xml.includes('IBSCBS'));
+});
+
+test('reforma por item: contingência', async () => {
+    const emp = emp3c1('410', '410030');
+    const g = gerar(emp, { ibsItem: paraTodas(emp, { estorno: { vIBS: '1', vCBS: '2' } }), contingencia: { tpEmis: 6, dhCont: DH, xJust: 'SEFAZ do estado fora do ar desde as 09h' } });
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros));
+    assert.strictEqual(val(g.r.xml, 'tpEmis'), '6');
+    assert.ok(g.r.xml.includes('<gEstornoCred>'));
+    await noXsd(g.r.xml, g.r.chave);
+});

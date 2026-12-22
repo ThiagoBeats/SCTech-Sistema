@@ -760,3 +760,75 @@ test('montar: com o exterior o CFOP nao e sugerido (fica vazio) e o digitado e m
     // no Brasil a sugestao continua
     assert.strictEqual(N.montar({ pedido: pedAv, empresa: empAv, destinatario: DEST, operacao: OP_VENDA() }).linhas[0].cfop, '5102');
 });
+
+// ---------- reforma por item (NF-e parte 3c1): ibsItem por chave de linha ----------
+const TRIB_3C1 = { ind_pres: '1', p_cbs: '0,9', p_ibs_uf: '0,1', p_ibs_mun: '0' };
+const prod3c1 = (cst, cc, extra) => base(Object.assign({ icms_cod: '00', icms_aliq: '18', ibscbs_cst: cst, cclasstrib: cc,
+    ibscbs: Object.assign({ cst, cclasstrib: cc }, cst === '810' ? { zfm_tp: '1' } : {}) }, extra));
+const emp3c1 = (regime, item) => {
+    const todos = { itens: [P.normalizarItem(item)] };
+    const itens = todos.itens.map(i => P.conferir(i, 'teste', new Date('2026-12-17T10:00:00Z'), todos, regime, { data: '2026-12-17' }));
+    return Object.assign({}, EMPRESA, { regime, nfe: { natureza_operacao: 'Venda', emite: true, trib: TRIB_3C1 }, produtos_fiscais: { itens } });
+};
+const m3c1 = (emp, extra) => N.montar(Object.assign({ pedido: PEDIDO, empresa: emp, destinatario: DEST, data: '2026-12-17' }, extra));
+const MSG_AJUSTE = n => ['a competência da apuração (competApur)', 'o valor do IBS do ajuste (vIBS)', 'o valor da CBS do ajuste (vCBS)']
+    .map(c => 'Item ' + n + ': ajuste de competência (gAjusteCompet), exigido pelo CST 811: informe ' + c + '.');
+
+test('montar: 811 sem valores bloqueia com a mensagem do spec (sem prefixo de produto), um item e outro', () => {
+    const r = m3c1(emp3c1('normal', prod3c1('811', '811001')));
+    const esperadas = MSG_AJUSTE(1).concat(MSG_AJUSTE(2));
+    assert.deepStrictEqual(r.bloqueios.filter(m => /gAjusteCompet/.test(m)), esperadas);
+    assert.ok(!r.bloqueios.some(m => /undefined/.test(m)));
+    assert.ok(!r.bloqueios.some(m => /Produto fiscal ".*gAjusteCompet/.test(m)));
+    assert.ok(!r.linhas[0].calculo.erros.length || r.linhas[0].calculo.erros.every(e => e.codigo === 'ibs_item'));
+});
+
+test('montar: ibsItem por chave vai para a linha', () => {
+    const emp = emp3c1('normal', prod3c1('811', '811001'));
+    const chaves = m3c1(emp).linhas.map(l => l.chave);
+    const aj = { ajuste: { competApur: '2026-12', vIBS: '1,50', vCBS: '2' } };
+    const r = m3c1(emp, { ibsItem: { [chaves[0]]: aj, [chaves[1]]: aj } });
+    assert.deepStrictEqual(r.bloqueios, []);
+    assert.deepStrictEqual(r.linhas[0].ibsItem, { estorno: { vIBS: '', vCBS: '', dPerda: '' }, transf: { competApur: '', vIBS: '', vCBS: '' },
+        ajuste: { competApur: '2026-12', vIBS: '1,50', vCBS: '2' }, zfm: { competApur: '', vCredPres: '' } });
+    assert.deepStrictEqual([r.linhas[0].calculo.ibscbs.ajuste.vIBS, r.linhas[0].calculo.ibscbs.ajuste.vCBS], [150, 200]);
+});
+
+test('montar: valor sobrando em produto comum', () => {
+    const emp = emp3c1('normal', prod3c1('000', '000001'));
+    const chaves = m3c1(emp).linhas.map(l => l.chave);
+    const r = m3c1(emp, { ibsItem: { [chaves[0]]: { estorno: { vIBS: '1', vCBS: '1' } } } });
+    assert.deepStrictEqual(r.bloqueios, ['Item 1: estorno de crédito (gEstornoCred): este item não pede este grupo (CST 000, cClassTrib 000001); apague os valores.']);
+});
+
+test('montar: chave de outra linha não vaza', () => {
+    const emp = emp3c1('normal', prod3c1('000', '000001'));
+    const sem = m3c1(emp);
+    const com = m3c1(emp, { ibsItem: { 'chave-que-nao-existe': { estorno: { vIBS: '1', vCBS: '1' } } } });
+    assert.deepStrictEqual(com.bloqueios, sem.bloqueios);
+    assert.deepStrictEqual(com.linhas.map(l => 'ibsItem' in l), sem.linhas.map(() => false));
+});
+
+test('montar: dPerda posterior à data da nota', () => {
+    const emp = emp3c1('normal', prod3c1('410', '410030'));
+    const chaves = m3c1(emp).linhas.map(l => l.chave);
+    const ok = { estorno: { vIBS: '1', vCBS: '1', dPerda: '2026-12-17' } };
+    assert.deepStrictEqual(m3c1(emp, { ibsItem: { [chaves[0]]: ok, [chaves[1]]: ok } }).bloqueios, []);
+    const r = m3c1(emp, { ibsItem: { [chaves[0]]: { estorno: { vIBS: '1', vCBS: '1', dPerda: '2026-12-18' } }, [chaves[1]]: ok } });
+    assert.strictEqual(r.bloqueios.length, 1);
+    assert.ok(r.bloqueios[0].startsWith('Item 1: '));
+    assert.ok(/dPerda|perda/.test(r.bloqueios[0]));
+});
+
+test('montar: sem ibsItem é igual a hoje (linhas não ganham chave)', () => {
+    const emp = emp3c1('normal', prod3c1('000', '000001'));
+    const a = m3c1(emp), b = m3c1(emp, { ibsItem: {} }), c = m3c1(emp, { ibsItem: null });
+    assert.deepStrictEqual(b, a);
+    assert.deepStrictEqual(c, a);
+    a.linhas.forEach(l => assert.ok(!('ibsItem' in l)));
+});
+
+test('montar: Simples não exige valores da reforma', () => {
+    const r = m3c1(emp3c1('simples', prod3c1('811', '811001', { icms_cod: '102', icms_aliq: '' })));
+    assert.ok(!r.bloqueios.some(m => /gAjusteCompet|gEstornoCred|gTransfCred|gCredPres/.test(m)));
+});

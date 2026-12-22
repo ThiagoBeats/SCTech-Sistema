@@ -494,3 +494,49 @@ test('iniciar: detExport so com listas vazias ou registros em branco nao grava e
     E.iniciar(ped, dados(13, { operacao: { finNFe: '1', tpNF: '1' }, detExport: vazio }));
     assert.ok(!('det_export' in t2));
 });
+
+const NI = require('../js/nota-ibs-item-core.js');
+const IBS_1 = { 'k': { estorno: { vIBS: '1,50', vCBS: '', dPerda: '' }, transf: { competApur: '', vIBS: '', vCBS: '' } } };
+const IBS_2 = { 'k': { estorno: { vIBS: '2,50', vCBS: '', dPerda: '' }, transf: { competApur: '', vIBS: '', vCBS: '' } } };
+const IBS_VAZIO = { 'k': { estorno: { vIBS: '', vCBS: ' ', dPerda: '' }, transf: { competApur: '', vIBS: '', vCBS: '' } }, 'j': null };
+
+test('iniciar grava ibs_item (cópia profunda) e no reenvio da mesma chave grava o novo', () => {
+    const ped = {};
+    const t = E.iniciar(ped, dados(20, { ibsItem: IBS_1 }));
+    assert.deepStrictEqual(t.ibs_item, { k: NI.normalizar(IBS_1.k) });
+    IBS_1.k.estorno.vIBS = 'mudou';
+    assert.strictEqual(t.ibs_item.k.estorno.vIBS, '1,50');
+    IBS_1.k.estorno.vIBS = '1,50';
+    t.status = 'rejeitada';
+    E.iniciar(ped, dados(20, { operacao: { finNFe: '1', tpNF: '1' }, ibsItem: IBS_2 }));
+    assert.deepStrictEqual(t.ibs_item, { k: NI.normalizar(IBS_2.k) });
+});
+
+test('iniciar sem ibsItem não cria o campo', () => {
+    const t = E.iniciar({}, dados(21, { operacao: { finNFe: '1', tpNF: '1' } }));
+    assert.ok(!('ibs_item' in t));
+    assert.ok(!('ibs_item' in E.iniciar({}, dados(22, { ibsItem: {} }))));
+});
+
+test('iniciar: ibsItem só de campos vazios não grava', () => {
+    assert.ok(!('ibs_item' in E.iniciar({}, dados(23, { ibsItem: IBS_VAZIO }))));
+});
+
+test('iniciar: reenvio sem ibsItem apaga o antigo (só com operacao)', () => {
+    const ped = {};
+    const t = E.iniciar(ped, dados(24, { operacao: { finNFe: '1', tpNF: '1' }, ibsItem: IBS_1 }));
+    assert.ok('ibs_item' in t);
+    t.status = 'rejeitada';
+    E.iniciar(ped, dados(24, {}));   // sem operacao: mantem
+    assert.deepStrictEqual(t.ibs_item, { k: NI.normalizar(IBS_1.k) });
+    t.status = 'rejeitada';
+    E.iniciar(ped, dados(24, { operacao: { finNFe: '1', tpNF: '1' }, ibsItem: IBS_VAZIO }));
+    assert.ok(!('ibs_item' in t));
+});
+
+test('iniciar: ibs_item guarda só as chaves com dados, já normalizadas (uma vazia some, outra com dados fica)', () => {
+    const t = E.iniciar({}, dados(25, { ibsItem: { vazia: { estorno: { vIBS: ' ', vCBS: '', dPerda: '' } }, cheia: { ajuste: { competApur: ' 2026-11 ', vIBS: '100,00', vCBS: '0' } }, lixo: 7 } }));
+    assert.deepStrictEqual(Object.keys(t.ibs_item), ['cheia']);
+    assert.strictEqual(t.ibs_item.cheia.ajuste.competApur, '2026-11');
+    assert.deepStrictEqual(t.ibs_item.cheia, NI.normalizar({ ajuste: { competApur: '2026-11', vIBS: '100,00', vCBS: '0' } }));
+});

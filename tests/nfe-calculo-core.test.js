@@ -687,3 +687,124 @@ test('calcularItem: idDest 1 e 2 ignoram icms_exterior', () => {
     const inter = { idDest: '2', indFinal: '1', indIEDest: '1' };
     assert.deepStrictEqual(item(prodItem({ icms_exterior: { cod: '41' } }), { op: inter }), item(prodItem(), { op: inter }));
 });
+
+// ---------------------------------------------------------------- NF-e 3c1: grupos da reforma por item (estorno, transferencia, ajuste, credito da ZFM)
+const DATA_3C1 = '2026-12-17';
+const ibsItemCalc = (b, ibsItem, extra) => C.calcularIbsCbs(Object.assign({ linha: { valor: 100000, quantidade: 1 }, produto: { ibscbs: b }, aliq: EMP, data: DATA_3C1, ibsItem, item: 1 }, extra || {}));
+const ibsItemOk = (b, ibsItem, extra) => { const r = ibsItemCalc(b, ibsItem, extra); assert.deepStrictEqual(r.erros, []); return r; };
+const NIC = require('../js/nota-ibs-item-core.js');
+
+test('calcularIbsCbs: estorno 410030', () => {
+    const r = ibsItemOk({ cst: '410', cclasstrib: '410030' }, { estorno: { vIBS: '10,50', vCBS: '2', dPerda: '2026-12-01' } });
+    assert.deepStrictEqual(r.pede, ['estorno']);
+    assert.deepStrictEqual(r.estorno, { vIBS: 1050, vCBS: 200, dPerda: '2026-12-01' });
+    assert.strictEqual(r.grupo, null);
+    assert.strictEqual(r.somas.vIBSEstCred, 1050);
+    assert.strictEqual(r.somas.vCBSEstCred, 200);
+    assert.strictEqual(r.somas.vBCIBSCBS, 0);
+});
+
+test('calcularIbsCbs: estorno sem dPerda não leva a chave', () => {
+    const r = ibsItemOk({ cst: '410', cclasstrib: '410030' }, { estorno: { vIBS: '0', vCBS: '0,00' } });
+    assert.deepStrictEqual(r.estorno, { vIBS: 0, vCBS: 0 });
+    assert.ok(!('dPerda' in r.estorno));
+});
+
+test('calcularIbsCbs: 200054 tem grupo e estorno', () => {
+    const r = ibsItemOk({ cst: '200', cclasstrib: '200054' }, { estorno: { vIBS: '1', vCBS: '2' } });
+    assert.ok(r.grupo);
+    assert.deepStrictEqual(r.pede, ['estorno']);
+    assert.deepStrictEqual(r.estorno, { vIBS: 100, vCBS: 200 });
+    assert.strictEqual(r.somas.vIBSEstCred, 100);
+    assert.ok(r.somas.vBCIBSCBS > 0);
+});
+
+test('calcularIbsCbs: 800001 e 811001 (transferência e ajuste em centavos, sem gIBSCBS)', () => {
+    const t = ibsItemOk({ cst: '800', cclasstrib: '800001' }, { transf: { competApur: '2026-11', vIBS: '3,05', vCBS: '4' } });
+    assert.deepStrictEqual(t.pede, ['transf']);
+    assert.deepStrictEqual(t.transf, { competApur: '2026-11', vIBS: 305, vCBS: 400 });
+    assert.strictEqual(t.grupo, null);
+    assert.strictEqual(t.somas.vBCIBSCBS, 0);
+    assert.strictEqual(t.somas.vIBS, 0);
+    const a = ibsItemOk({ cst: '811', cclasstrib: '811001' }, { ajuste: { competApur: '2025-01', vIBS: '0,10', vCBS: '1234,56' } });
+    assert.deepStrictEqual(a.pede, ['ajuste']);
+    assert.deepStrictEqual(a.ajuste, { competApur: '2025-01', vIBS: 10, vCBS: 123456 });
+    assert.strictEqual(a.grupo, null);
+    assert.strictEqual(a.somas.vBCIBSCBS, 0);
+    assert.strictEqual(a.somas.vCBS, 0);
+});
+
+test('calcularIbsCbs: 810001 (crédito presumido da ZFM)', () => {
+    const r = ibsItemOk({ cst: '810', cclasstrib: '810001', zfm_tp: '1' }, { zfm: { competApur: '2026-12', vCredPres: '50' } });
+    assert.deepStrictEqual(r.pede, ['zfm']);
+    assert.deepStrictEqual(r.zfm, { competApur: '2026-12', tp: '1', vCredPres: 5000 });
+    assert.strictEqual(r.grupo, null);
+});
+
+test('calcularIbsCbs: sem ibsItem dá a mensagem exata do spec e nenhum grupo', () => {
+    const r = ibsItemCalc({ cst: '811', cclasstrib: '811001' }, undefined, { item: 2 });
+    assert.deepStrictEqual(r.erros.map(e => e.codigo), ['ibs_item', 'ibs_item', 'ibs_item']);
+    assert.deepStrictEqual(r.erros.map(e => e.mensagem), [
+        'Item 2: ajuste de competência (gAjusteCompet), exigido pelo CST 811: informe a competência da apuração (competApur).',
+        'Item 2: ajuste de competência (gAjusteCompet), exigido pelo CST 811: informe o valor do IBS do ajuste (vIBS).',
+        'Item 2: ajuste de competência (gAjusteCompet), exigido pelo CST 811: informe o valor da CBS do ajuste (vCBS).'
+    ]);
+    assert.ok(!('ajuste' in r));
+    assert.strictEqual(r.grupo, null);
+    const e = ibsItemCalc({ cst: '410', cclasstrib: '410030' }, undefined, { item: 3 });
+    assert.deepStrictEqual(e.erros.map(x => x.mensagem), [
+        'Item 3: estorno de crédito (gEstornoCred), exigido pelo cClassTrib 410030: informe o valor do IBS estornado (vIBSEstCred).',
+        'Item 3: estorno de crédito (gEstornoCred), exigido pelo cClassTrib 410030: informe o valor da CBS estornada (vCBSEstCred).'
+    ]);
+    assert.ok(!('estorno' in e));
+});
+
+test('calcularIbsCbs: item sem flag com valor digitado dá "não pede este grupo"', () => {
+    const r = ibsItemCalc({ cst: '000', cclasstrib: '000001' }, { estorno: { vIBS: '1' } }, { item: 4 });
+    assert.deepStrictEqual(r.erros.map(e => [e.codigo, e.mensagem]), [['ibs_item', 'Item 4: estorno de crédito (gEstornoCred): este item não pede este grupo (CST 000, cClassTrib 000001); apague os valores.']]);
+    assert.ok(!('estorno' in r));
+    assert.ok(!('pede' in r));
+});
+
+test('calcularIbsCbs: valor inválido e dPerda depois da nota viram erro do item', () => {
+    const r = ibsItemCalc({ cst: '410', cclasstrib: '410030' }, { estorno: { vIBS: '1,234', vCBS: '2', dPerda: '2026-12-18' } }, { item: 1 });
+    assert.deepStrictEqual(r.erros.map(e => e.codigo), ['ibs_item', 'ibs_item']);
+    assert.ok(r.erros[0].mensagem.includes('vIBSEstCred'));
+    assert.ok(r.erros[1].mensagem.includes('não pode ser posterior à data da nota (17/12/2026)'));
+});
+
+test('calcularIbsCbs: sem flags e sem ibsItem igual a hoje', () => {
+    const b = { cst: '000', cclasstrib: '000001' };
+    const hoje = ibsOk(b);
+    assert.deepStrictEqual(Object.keys(hoje).sort(), ['cclasstrib', 'cst', 'erros', 'grupo', 'somas']);
+    const nova = ibsItemOk(b, undefined);
+    assert.deepStrictEqual(nova, hoje);
+    assert.deepStrictEqual(ibsItemOk(b, NIC.normalizar({})), hoje);
+    assert.strictEqual(hoje.somas.vIBSEstCred, 0);
+    assert.strictEqual(hoje.somas.vCBSEstCred, 0);
+});
+
+test('totais: soma estorno e temEstorno', () => {
+    const mk = (b, ibsItem) => ({ valor: 100000, calculo: { somas: {}, ibscbs: ibsItemOk(b, ibsItem) } });
+    const A = mk({ cst: '410', cclasstrib: '410030' }, { estorno: { vIBS: '0', vCBS: '0' } });
+    const B = mk({ cst: '410', cclasstrib: '410030' }, { estorno: { vIBS: '10', vCBS: '5' } });
+    const t = C.totais([A, B]);
+    assert.strictEqual(t.ibscbs.vIBSEstCred, 1000);
+    assert.strictEqual(t.ibscbs.vCBSEstCred, 500);
+    assert.strictEqual(t.ibscbs.temEstorno, true);
+    const sem = C.totais([mk({ cst: '000', cclasstrib: '000001' }, undefined)]);
+    assert.strictEqual(sem.ibscbs.temEstorno, false);
+    assert.strictEqual(sem.ibscbs.vIBSEstCred, 0);
+    assert.strictEqual(C.totais([]).ibscbs.temEstorno, false);
+});
+
+test('calcularItem: repassa ibsItem e item ao IBS/CBS', () => {
+    const r = C.calcularItem({ linha: { valor: 100000, quantidade: 1 }, regime: 'normal', op: OPI, ufDest: 'SP', aliqIbs: EMP, data: DATA_3C1,
+        produto: prodItem({ ibscbs: { cst: '410', cclasstrib: '410030' } }),
+        ibsItem: { estorno: { vIBS: '1', vCBS: '1' } }, item: 7 });
+    assert.deepStrictEqual(r.erros, []);
+    assert.strictEqual(r.ibscbs.somas.vIBSEstCred, 100);
+    const f = C.calcularItem({ linha: { valor: 100000, quantidade: 1 }, regime: 'normal', op: OPI, ufDest: 'SP', aliqIbs: EMP, data: DATA_3C1,
+        produto: prodItem({ ibscbs: { cst: '410', cclasstrib: '410030' } }), item: 7 });
+    assert.ok(f.erros.every(e => e.codigo === 'ibs_item' && e.mensagem.startsWith('Item 7: ')));
+});

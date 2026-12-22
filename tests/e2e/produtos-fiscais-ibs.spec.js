@@ -136,3 +136,51 @@ test('ibs: crédito presumido mostra os percentuais e a declaração do código 
     await page.locator('#pf-ibs-cp-dec').check();
     await expect(page.locator('#pf-pendencias')).not.toContainText('crédito presumido');
 });
+
+
+test('produto fiscal: CST 810 mostra a classificação da ZFM com os rótulos oficiais', async ({ page }) => {
+    await abrir(page);
+    await escolherFiscal(page, 'pf-ibs-cst', '000');
+    await escolherFiscal(page, 'pf-cclasstrib', '000001');
+    await expect(page.locator('#pf-det-ibs-zfm')).toHaveCount(0);
+    await escolherFiscal(page, 'pf-ibs-cst', '810');
+    await escolherFiscal(page, 'pf-cclasstrib', '810001');
+    await expect(page.locator('#pf-det-ibs-zfm')).toBeVisible();
+    await expect(page.locator('#pf-ibs-zfm-tp option')).toHaveCount(6);   // Escolha… + as 5 do XSD
+    await expect(page.locator('#pf-ibs-zfm-tp option')).toContainText(['Escolha…', '0 — Sem crédito presumido', '1 — Bens de consumo final (55%)', '2 — Bens de capital (75%)',
+        '3 — Bens intermediários (90,25%)', '4 — Bens de informática e outros definidos em legislação (100%)']);
+});
+
+test('produto fiscal: 810 sem classificação não fica conferido', async ({ page }) => {
+    await abrir(page);
+    await escolherFiscal(page, 'pf-ibs-cst', '810');
+    await escolherFiscal(page, 'pf-cclasstrib', '810001');
+    await expect(page.locator('#pf-pendencias')).toContainText('IBS/CBS: informe a classificação do crédito presumido da ZFM (tpCredPresIBSZFM: 0, 1, 2, 3 ou 4).');
+    await expect(page.locator('#pf-conferido')).toHaveCount(0);
+    await page.locator('#pf-ibs-zfm-tp').selectOption('1');
+    await expect(page.locator('#pf-pendencias')).not.toContainText('tpCredPresIBSZFM');
+    await page.locator('#pf-salvar').click();
+    expect((await salvo(page)).itens.find(i => i.id === 'cortina').ibscbs.zfm_tp).toBe('1');
+    await page.reload();
+    await page.locator('#fis-abrir-nfe').click();
+    await page.locator('#nfe-gerenciar-produtos').click();
+    await page.locator('#pf-lista tbody tr', { has: page.locator('strong', { hasText: /^Cortina sob medida$/ }) }).getByRole('button', { name: 'Editar' }).click();
+    await expect(page.locator('#pf-ibs-zfm-tp')).toHaveValue('1');
+});
+
+test('produto fiscal: 811 e 410030 não mostram "ainda não é gerado"', async ({ page }) => {
+    await abrir(page);
+    await escolherFiscal(page, 'pf-ibs-cst', '811');
+    await escolherFiscal(page, 'pf-cclasstrib', '811001');
+    await expect(page.locator('#pf-ibs-nao-gerado')).toHaveCount(0);
+    await escolherFiscal(page, 'pf-ibs-cst', '410');
+    await escolherFiscal(page, 'pf-cclasstrib', '410030');
+    await expect(page.locator('#pf-ibs-nao-gerado')).toHaveCount(0);
+});
+
+test('produto fiscal: 620 continua não gerado', async ({ page }) => {
+    await abrir(page);
+    await escolherFiscal(page, 'pf-ibs-cst', '620');
+    await escolherFiscal(page, 'pf-cclasstrib', '620001');
+    await expect(page.locator('#pf-ibs-nao-gerado')).toHaveText('O CST 620 do IBS/CBS ainda não é gerado no XML da NF-e; fale com o contador.');
+});

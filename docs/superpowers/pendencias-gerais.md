@@ -118,8 +118,8 @@ Dúvidas que ficaram da montagem do XML da NF-e (homologação). Nada abaixo foi
 ## NF-e completa, parte 2b (menores)
 - Seção do IBS/CBS com campo obrigatório vazio reabre a cada nova montagem da tela, mesmo se o contador fechar.
 - A mensagem de alíquota fora da faixa fala "até 4 casas", mas mais casas ainda não são recusadas nessa conferência.
-- Monofásico (CST 620, gIBSCBSMono) não é gerado: todos os cClassTrib 620 são de combustíveis, que exigem o grupo comb (fora do projeto). Escolher 620 dá "ainda não é gerado" (decisão 17).
-- Também "ainda não é gerado": CST 800 (transferência de crédito), 810 (crédito presumido IBS ZFM) e 811 (ajustes de competência), que têm cClassTrib na NF-e, e os cClassTrib com estorno de crédito (gEstornoCred: 200054, 410026, 410030), monofasia ou biodiesel (620001 a 620006), pela decisão 30. Quando o 620 entrar, as classes de alíquota uniforme setorial (620001 a 620006) não usam as alíquotas da empresa.
+- Monofásico (CST 620, gIBSCBSMono) não é gerado: todos os cClassTrib 620 são de combustíveis, que exigem o grupo comb (fora do projeto). Escolher 620 dá "ainda não é gerado" (decisão 17). Continua pendente depois da 3c1 (ver a seção da parte 3c1).
+- Resolvido na 3c1: CST 800, 810 e 811 e os cClassTrib com estorno de crédito (200054, 410026, 410030) agora são gerados. Seguem "ainda não gerados" só o CST 620 e os cClassTrib de monofasia ou biodiesel (620001 a 620006), pela decisão 30. Quando o 620 entrar, as classes de alíquota uniforme setorial (620001 a 620006) não usam as alíquotas da empresa.
 - Redutor de base (gRedBC, CST 222) não é oferecido: nenhum cClassTrib do CST 222 vale na NF-e (decisão 18). Se a tabela mudar, voltar a oferecer.
 - DANFE sem IBS/CBS: aguarda modelo oficial; só a tela da nota mostra IBS e CBS (decisão 28).
 - tpRegimeIBSCBS (grupo emit, depois do CRT) não é gerado; é da operação, parte 3 (decisão 29).
@@ -207,3 +207,24 @@ Dúvidas que ficaram da montagem do XML da NF-e (homologação). Nada abaixo foi
 - Decisão 17: DIFAL bloqueado com tpNF 0.
 - Decisão 18: tributação dos itens da devolução = a do produto fiscal.
 - Decisão 21: DANFE imprime as notas referenciadas em "Informações complementares" (o infCpl do XML não muda).
+
+## NF-e completa, parte 3c1 (reforma por item) — menores deixados para depois
+- Monofasia (CST 620, gIBSCBSMono, inclusive 620003 e 620007, e o `gMono` do total em `IBSCBSTot`) e biodiesel seguem bloqueados com "ainda não é gerado", porque exigem o grupo `comb`. PERGUNTA AO DONO: o SCTech vende combustível? Sem o `comb` o 620 não sai; se a resposta for não, o bloqueio fica como está.
+- Parte 3c2: `tpRegimeIBSCBS` (grupo emit), `cMunFGIBS`, `cIndOp`, `gCompraGov`/`gTribCompraGov`, `gALCZFMCBS`, `gDevTrib`, `gRedBC`, `indBemMovelUsado` (dentro do gRedBC), `indTransicao408` e IBS/CBS no Simples/MEI.
+- Parte 3c3: `finNFe` 5 e 6, `tpNFCredito`/`tpNFDebito`, `DFeReferenciado` e `gPagAntecipado`.
+- Parte 3c4: IS (imposto seletivo), `gTribSN`, `vNFTot`, `ISUFEmit`, `gIdentificacaoAdicional`, `gContranotaPR`, `vItem`, DANFE com IBS/CBS e o resto do leiaute da reforma.
+- `IBSCBSTot` não tem total de transferência, ajuste e crédito da ZFM: o XSD não tem campo; só o estorno ganhou total (`gEstornoCred`).
+- `vDevTrib` do total segue 0 fixo (equivale à soma real porque `gDevTrib` não é gerado); muda na 3c2.
+- `dPerda` é opcional; a data só não pode ser posterior à da nota.
+- `tpCredPresIBSZFM` 0 ("sem crédito presumido") aceita valor diferente de zero, e o valor do crédito não é conferido contra a classificação.
+- Reimportar a tabela oficial (`npm run tabelas-fiscais`) se a NT passar a ligar um grupo por outra coluna que não as flags de hoje.
+- Valor digitado num item em que nenhum cálculo de IBS/CBS roda (Simples/MEI, empresa sem alíquotas, produto sem CST) é mantido em silêncio: não dá erro, não entra no XML, mas fica em `ibs_item` da tentativa. Só se alcança com estado velho (por exemplo, trocar o regime com a janela aberta). Quando a 3c2 decidir o IBS/CBS no Simples, conferir a sobra em `montar` para qualquer linha com valores e sem grupo pedido.
+- Numeração em devolução parcial: as mensagens de `ibs_item` dizem "Item n" com o número do item da nota original (como manda o spec), enquanto as demais mensagens do XML usam a posição do `det`. Com seleção parcial os dois números podem diferir na mesma lista; se confundir, acrescentar a descrição do item à mensagem.
+
+### Conferir com o contador (parte 3c1)
+- Decisão 1: escopo da 3c1 (estorno com total, transferência, ajuste e crédito da ZFM); monofasia e biodiesel de fora.
+- Decisão 2: o grupo do item vem só das flags oficiais (`ind_gEstornoCred`, `ind_gTransfCred`, `ind_gAjusteCompet`, `ind_gCredPresIBSZFM`); a do crédito da ZFM está no CST, embora o XSD cite o cClassTrib.
+- Decisão 3: valores digitados por item, nunca calculados; a classificação da ZFM (`tpCredPresIBSZFM`) é do produto fiscal. Pode variar por venda do mesmo produto? Hoje exigiria outro produto fiscal.
+- Decisão 5: o `IBSCBSTot` não reflete transferência nem ajuste (os valores deles não entram em nenhum total).
+- Decisão 6: `dPerda` opcional e não posterior à data da nota; é obrigatória no 410030 (perecimento)?
+- Decisão 7: `tpCredPresIBSZFM` 0 aceita valor diferente de zero e o crédito não é conferido contra a classificação.

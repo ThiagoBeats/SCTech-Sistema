@@ -428,3 +428,56 @@ test('prodXml: normaliza o detExport cru (nunca emite o texto de entrada)', () =
     assert.ok(x.endsWith('<detExport><nDraw>7</nDraw><exportInd><nRE>123</nRE><chNFe>' + 'A'.repeat(44) + '</chNFe><qExport>1.5000</qExport></exportInd></detExport><detExport></detExport></prod>'), x);
     assert.strictEqual((x.match(/<detExport>/g) || []).length, 2);
 });
+
+// ---------- NF-e 3c1: grupos da reforma por item no <IBSCBS> e o total <gEstornoCred> ----------
+const EMP3C1 = { p_ibs_uf: '0,1', p_ibs_mun: '0', p_cbs: '0,9' };
+const ibsXml3c1 = (b, ibsItem) => {
+    const c = C.calcularIbsCbs({ linha: { valor: 100000, quantidade: 1 }, produto: { ibscbs: b }, aliq: EMP3C1, data: '2026-12-17', ibsItem, item: 1 });
+    assert.deepStrictEqual(c.erros, []);
+    const r = I.ibsCbsXml(c);
+    assert.deepStrictEqual(r.erros, []);
+    return r.xml;
+};
+const pos = (xml, tg) => { const i = xml.indexOf('<' + tg + '>'); assert.ok(i >= 0, tg + ' ausente em ' + xml); return i; };
+
+test('ibsCbsXml: ordem do XSD com estorno, transferência, ajuste e crédito da ZFM', () => {
+    // 200054: gIBSCBS, gEstornoCred, gCredPresOper? (a tabela nao liga o credito presumido aqui; a ordem e a do XSD)
+    const e = ibsXml3c1({ cst: '200', cclasstrib: '200054' }, { estorno: { vIBS: '1,50', vCBS: '2', dPerda: '2026-12-01' } });
+    assert.ok(pos(e, 'gIBSCBS') < pos(e, 'gEstornoCred'));
+    assert.ok(e.includes('<gEstornoCred><vIBSEstCred>1.50</vIBSEstCred><vCBSEstCred>2.00</vCBSEstCred><dPerda>2026-12-01</dPerda></gEstornoCred>'), e);
+    // o credito presumido de operacao vem depois do estorno (ordem do XSD) quando os dois existem no mesmo calculo
+    const com = I.ibsCbsXml({ cst: '000', cclasstrib: '000003', grupo: null, erros: [], estorno: { vIBS: 100, vCBS: 200 },
+        credPres: { vBC: 100000, cod: '1', xDecPag: 'x', ibs: { p: 1, v: 10, condSus: false } } }).xml;
+    assert.ok(pos(com, 'gEstornoCred') < pos(com, 'gCredPresOper'), com);
+    const d = ibsXml3c1({ cst: '410', cclasstrib: '410026' }, { estorno: { vIBS: '0', vCBS: '0' } });
+    assert.ok(pos(d, 'indDoacao') < pos(d, 'gEstornoCred'));
+    const t = ibsXml3c1({ cst: '800', cclasstrib: '800001' }, { transf: { competApur: '2026-11', vIBS: '3,05', vCBS: '4' } });
+    assert.strictEqual(t, '<IBSCBS><CST>800</CST><cClassTrib>800001</cClassTrib><gTransfCred><competApur>2026-11</competApur><vIBS>3.05</vIBS><vCBS>4.00</vCBS></gTransfCred></IBSCBS>');
+    const a = ibsXml3c1({ cst: '811', cclasstrib: '811001' }, { ajuste: { competApur: '2025-01', vIBS: '1', vCBS: '2' } });
+    assert.strictEqual(a, '<IBSCBS><CST>811</CST><cClassTrib>811001</cClassTrib><gAjusteCompet><competApur>2025-01</competApur><vIBS>1.00</vIBS><vCBS>2.00</vCBS></gAjusteCompet></IBSCBS>');
+    const z = ibsXml3c1({ cst: '810', cclasstrib: '810001', zfm_tp: '1' }, { zfm: { competApur: '2026-12', vCredPres: '50' } });
+    assert.strictEqual(z, '<IBSCBS><CST>810</CST><cClassTrib>810001</cClassTrib><gCredPresIBSZFM><competApur>2026-12</competApur><tpCredPresIBSZFM>1</tpCredPresIBSZFM><vCredPresIBSZFM>50.00</vCredPresIBSZFM></gCredPresIBSZFM></IBSCBS>');
+});
+
+test('ibsCbsXml: 0 sai 0.00 e dPerda ausente não sai', () => {
+    const x = ibsXml3c1({ cst: '410', cclasstrib: '410030' }, { estorno: { vIBS: '0', vCBS: '0,00' } });
+    assert.strictEqual(x, '<IBSCBS><CST>410</CST><cClassTrib>410030</cClassTrib><gEstornoCred><vIBSEstCred>0.00</vIBSEstCred><vCBSEstCred>0.00</vCBSEstCred></gEstornoCred></IBSCBS>');
+    assert.ok(!x.includes('dPerda'));
+    assert.ok(ibsXml3c1({ cst: '800', cclasstrib: '800001' }, { transf: { competApur: '2026-01', vIBS: '0', vCBS: '0' } }).includes('<vIBS>0.00</vIBS><vCBS>0.00</vCBS>'));
+});
+
+test('ibsCbsXml: sem os grupos novos o XML é o de antes', () => {
+    assert.strictEqual(ibsXml3c1({ cst: '410', cclasstrib: '410001' }), '<IBSCBS><CST>410</CST><cClassTrib>410001</cClassTrib></IBSCBS>');
+});
+
+test('ibsCbsTotXml: gEstornoCred só com temEstorno, depois de gCBS', () => {
+    const tot = { vBCIBSCBS: 0, vIBSEstCred: 1000, vCBSEstCred: 500 };
+    const com = I.ibsCbsTotXml(Object.assign({ temEstorno: true }, tot)).xml;
+    assert.ok(com.includes('</gCBS><gEstornoCred><vIBSEstCred>10.00</vIBSEstCred><vCBSEstCred>5.00</vCBSEstCred></gEstornoCred></IBSCBSTot>'), com);
+    const zero = I.ibsCbsTotXml({ temEstorno: true }).xml;
+    assert.ok(zero.includes('<gEstornoCred><vIBSEstCred>0.00</vIBSEstCred><vCBSEstCred>0.00</vCBSEstCred></gEstornoCred>'), zero);
+    const sem = I.ibsCbsTotXml(Object.assign({ temEstorno: false }, tot)).xml;
+    assert.ok(!sem.includes('gEstornoCred'));
+    assert.ok(!I.ibsCbsTotXml(tot).xml.includes('gEstornoCred'));
+    assert.ok(!I.ibsCbsTotXml({}).xml.includes('gEstornoCred'));
+});
