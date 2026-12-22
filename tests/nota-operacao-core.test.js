@@ -594,3 +594,51 @@ test('contaNoTotal: credito e debito ficam fora', () => {
     assert.strictEqual(N.ehVenda({ finalidade: '5' }), false);
     assert.strictEqual(N.ehVenda({}), true);
 });
+
+// ---------- 3c4 Task 4: destinatário (CIB-Obras, identificação adicional) e contranota ----------
+const CPF_OK4 = '52998224725';
+const vazioDest = { cCIBObra: '', idAdicional: '' };
+
+test('normalizar: dest e cIndOpCN', () => {
+    [undefined, {}, 'lixo', { dest: 'x', cIndOpCN: {} }, { dest: [] }, { dest: { cCIBObra: {}, idAdicional: [] } }].forEach(x => {
+        const o = N.normalizar(x);
+        assert.deepStrictEqual(o.dest, vazioDest); assert.strictEqual(o.cIndOpCN, '');
+    });
+    const o = N.normalizar({ dest: { cCIBObra: ' ABC123456789 ', idAdicional: '529.982.247-25' }, cIndOpCN: ' 3 ' });
+    assert.deepStrictEqual(o.dest, { cCIBObra: 'ABC123456789', idAdicional: CPF_OK4 });
+    assert.strictEqual(o.cIndOpCN, '3');
+    assert.deepStrictEqual(N.vazia ? N.vazia().dest : N.padrao(emp('x', '0')).dest, vazioDest);
+    assert.strictEqual(N.padrao(emp('x', '0')).cIndOpCN, '');
+});
+
+const devol = extra => Object.assign(venda({ finNFe: '4', tpNF: '0', indPres: '0', nfref: [{ tipo: 'refNFe', chave: CHAVE }] }), extra);
+
+test('validar: cIndOpCN', () => {
+    ['1', '2', '3', '4', '5'].forEach(v => assert.deepStrictEqual(N.validar(devol({ cIndOpCN: v }), ctx()), [], v));
+    tem(N.validar(venda({ cIndOpCN: '3' }), ctx()), 'Operação: contranota de produtor rural só vale em nota de entrada (tipo 0)');
+    tem(N.validar(devol({ cIndOpCN: '9' }), ctx()), 'Operação: o tipo de contranota de produtor rural 9 não existe na tabela oficial.');
+    assert.deepStrictEqual(N.validar(devol(), ctx()), []);
+    // venda com tpNF 0 segue com a mensagem de hoje
+    const v0 = N.validar(venda({ tpNF: '0', cIndOpCN: '3' }), ctx());
+    tem(v0, 'Operação: nota de entrada (tpNF 0) só vale para devolução.');
+});
+
+test('validar: cCIBObra', () => {
+    const m = 'Destinatário: o código do CIB-Obras ou número do CNO (cCIBObra) deve ter exatamente 12 caracteres.';
+    const e = v => N.validar(venda({ dest: { cCIBObra: v, idAdicional: '' } }), ctx());
+    tem(e('12345678901'), m); tem(e('1234567890123'), m); tem(e(' 1234567890  '), m);
+    assert.deepStrictEqual(e('123456789012'), []);
+    assert.deepStrictEqual(e('ABC 12345678'), []);
+    assert.deepStrictEqual(e(''), []);
+});
+
+test('validar: identificação adicional do destinatário', () => {
+    const p = 'Destinatário: identificação adicional: ';
+    const e = v => N.validar(venda({ dest: { cCIBObra: '', idAdicional: v } }), ctx());
+    tem(e('123456789012'), p + 'informe um CPF (11 dígitos) ou um CNPJ (14 dígitos).');
+    tem(e('52998224726'), p + 'o CPF não é válido.');
+    tem(e('11222333000182'), p + 'o CNPJ não é válido.');
+    assert.deepStrictEqual(e(CPF_OK4), []);
+    assert.deepStrictEqual(e('11222333000181'), []);
+    assert.deepStrictEqual(e('529.982.247-25'), []);
+});

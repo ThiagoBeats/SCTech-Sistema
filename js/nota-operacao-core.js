@@ -25,7 +25,7 @@
         return ((tab && tab.itens) || []).map(i => i.codigo);
     }
 
-    const vazia = () => ({ finNFe: '1', tpNF: '1', natOp: '', indFinal: '1', indPres: '', indIEDest: '', dhSaiEnt: '', indIntermed: '', intermed: { cnpj: '', id: '' }, tpNFCredito: '', tpNFDebito: '', refItens: '', pagAntecipado: [], nfref: [], origem: null, exterior: { cPais: '', idEstrangeiro: '' }, exporta: { UFSaidaPais: '', xLocExporta: '', xLocDespacho: '' }, reforma: { cMunFGIBS: '', cIndOp: '' } });
+    const vazia = () => ({ finNFe: '1', tpNF: '1', natOp: '', indFinal: '1', indPres: '', indIEDest: '', dhSaiEnt: '', indIntermed: '', intermed: { cnpj: '', id: '' }, tpNFCredito: '', tpNFDebito: '', refItens: '', pagAntecipado: [], nfref: [], origem: null, exterior: { cPais: '', idEstrangeiro: '' }, exporta: { UFSaidaPais: '', xLocExporta: '', xLocDespacho: '' }, reforma: { cMunFGIBS: '', cIndOp: '' }, dest: { cCIBObra: '', idAdicional: '' }, cIndOpCN: '' });
 
     function padrao(empresa) {
         const nfe = FE.normalizarNfe(empresa && empresa.nfe);
@@ -65,6 +65,7 @@
         const ex = x.exterior && typeof x.exterior === 'object' && !Array.isArray(x.exterior) ? x.exterior : {};
         const xp = x.exporta && typeof x.exporta === 'object' && !Array.isArray(x.exporta) ? x.exporta : {};
         const rf = x.reforma && typeof x.reforma === 'object' && !Array.isArray(x.reforma) ? x.reforma : {};
+        const dt = x.dest && typeof x.dest === 'object' && !Array.isArray(x.dest) ? x.dest : {};
         return {
             finNFe: t(x.finNFe), tpNF: t(x.tpNF), natOp: t(x.natOp), indFinal: t(x.indFinal), indPres: t(x.indPres),
             indIEDest: t(x.indIEDest), dhSaiEnt: t(x.dhSaiEnt), indIntermed: t(x.indIntermed),
@@ -75,7 +76,8 @@
             nfref, origem: og,
             exterior: { cPais: t(ex.cPais), idEstrangeiro: t(ex.idEstrangeiro) },
             exporta: { UFSaidaPais: t(xp.UFSaidaPais), xLocExporta: t(xp.xLocExporta), xLocDespacho: t(xp.xLocDespacho) },
-            reforma: { cMunFGIBS: t(rf.cMunFGIBS), cIndOp: t(rf.cIndOp) }
+            reforma: { cMunFGIBS: t(rf.cMunFGIBS), cIndOp: t(rf.cIndOp) },
+            dest: { cCIBObra: t(dt.cCIBObra), idAdicional: soDig(dt.idAdicional) }, cIndOpCN: t(x.cIndOpCN)
         };
     }
 
@@ -190,6 +192,14 @@
 
         // pagamento antecipado (qualquer finalidade)
         validarChavesPag(op.pagAntecipado, 'Pagamento antecipado: ', c).forEach(add);
+
+        // 3c4: contranota de produtor rural (so nota de entrada), CIB-Obras/CNO e identificacao adicional do destinatario
+        if (op.cIndOpCN !== '') {
+            if (!codigos('ind_op_cn', c).includes(op.cIndOpCN)) add('Opera\u00e7\u00e3o: o tipo de contranota de produtor rural ' + op.cIndOpCN + ' n\u00e3o existe na tabela oficial.');
+            if (op.tpNF !== '0') add('Opera\u00e7\u00e3o: contranota de produtor rural s\u00f3 vale em nota de entrada (tipo 0)');
+        }
+        if (op.dest.cCIBObra !== '' && !/^[!-\u00ff ]{12}$/.test(op.dest.cCIBObra)) add('Destinat\u00e1rio: o c\u00f3digo do CIB-Obras ou n\u00famero do CNO (cCIBObra) deve ter exatamente 12 caracteres.');
+        { const ea = FE.erroIdAdicional(op.dest.idAdicional, 'Destinat\u00e1rio: identifica\u00e7\u00e3o adicional: '); if (ea) add(ea); }
 
         return erros;
     }

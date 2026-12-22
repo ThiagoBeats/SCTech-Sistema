@@ -93,6 +93,10 @@ percentual canônico, totais por escopo), `2026-12-22-nfe-p3c3-credito-debito-de
 - `Item <n>: a composição do Simples Nacional (gTribSN): informe o percentual da CBS (pCBSSN).` e `... informe o valor da CBS (vCBSSN).`
 - `Item <n>: a composição do Simples Nacional (gTribSN): informe o percentual (pIBSSN) e o valor (vIBSSN) do IBS juntos, ou deixe os dois em branco.`
 - `Item <n>: a composição do Simples Nacional (gTribSN): <rótulo> deve ser um valor em reais, sem sinal, com até 13 inteiros e 2 casas decimais.` (`o valor do IBS (vIBSSN)`, `o valor da CBS (vCBSSN)`) e `... <rótulo> deve ser um percentual de 0 a 999,9999, com até 3 inteiros e 4 decimais (vírgula ou ponto).` (`o percentual do IBS (pIBSSN)`, `o percentual da CBS (pCBSSN)`)
+- `Configuração tributária: a inscrição do emitente na Suframa (ISUFEmit) deve ter 8 ou 9 dígitos.`
+- `Configuração tributária: identificação adicional do emitente: <erro>` e `Destinatário: identificação adicional: <erro>`, com `<erro>` = `informe um CPF (11 dígitos) ou um CNPJ (14 dígitos).`, `o CPF não é válido.` ou `o CNPJ não é válido.`
+- `Operação: o tipo de contranota de produtor rural <v> não existe na tabela oficial.` e `Operação: contranota de produtor rural só vale em nota de entrada (tipo 0)`
+- `Destinatário: o código do CIB-Obras ou número do CNO (cCIBObra) deve ter exatamente 12 caracteres.`
 
 ## Emissão (ordem do XSD)
 

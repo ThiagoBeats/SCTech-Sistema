@@ -1954,3 +1954,85 @@ test('sem gTribSN nenhuma tag nova', () => {
     assert.ok(p.ibs.endsWith('</gCBS></IBSCBSTot>'), p.ibs);
 });
 
+
+// ---------- 3c4 Task 4: ISUFEmit, identificação adicional, cCIBObra e contranota ----------
+const CPF4 = '52998224725', CNPJ4 = '11222333000181';
+const emitDe4 = x => x.slice(x.indexOf('<emit>'), x.indexOf('</emit>') + 7);
+const destDe4 = x => x.slice(x.indexOf('<dest>'), x.indexOf('</dest>') + 7);
+const empTrib4 = (regime, trib) => { const e = empresa(regime, regime === 'normal' ? normal3c1() : base()); return Object.assign({}, e, { nfe: Object.assign({}, e.nfe, { trib: Object.assign({}, e.nfe.trib, trib) }) }); };
+const g4 = (emp, op, extra) => gerar(emp, Object.assign({ operacao: op }, op.tpNF === '0' ? { cfops: Object.fromEntries(chavesDeLinha(emp, { operacao: op }).map(k => [k, '1202'])) } : {}, extra));
+
+test('emit: ISUFEmit logo depois do tpRegimeIBSCBS', async () => {
+    const a = g4(empTrib4('normal', { tp_regime_ibscbs: '2', isuf_emit: '12.345.678-9' }), opVenda());
+    assert.strictEqual(a.r.ok, true, JSON.stringify(a.r.erros));
+    assert.ok(a.r.xml.includes('<tpRegimeIBSCBS>2</tpRegimeIBSCBS><ISUFEmit>123456789</ISUFEmit></emit>'), emitDe4(a.r.xml));
+    await noXsd(a.r.xml, a.r.chave);
+    const b = g4(empTrib4('simples', { isuf_emit: '12345678' }), opVenda());
+    assert.strictEqual(b.r.ok, true, JSON.stringify(b.r.erros));
+    assert.ok(b.r.xml.includes('<CRT>1</CRT><ISUFEmit>12345678</ISUFEmit></emit>'), emitDe4(b.r.xml));
+    await noXsd(b.r.xml, b.r.chave);
+});
+
+test('emit: gIdentificacaoAdicional CPF e CNPJ', async () => {
+    for (const [v, tag] of [[CPF4, 'CPFAdicional'], [CNPJ4, 'CNPJAdicional']]) {
+        const g = g4(empTrib4('simples', { id_adicional: v }), opVenda());
+        assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros));
+        assert.ok(g.r.xml.includes('<CRT>1</CRT><gIdentificacaoAdicional><' + tag + '>' + v + '</' + tag + '></gIdentificacaoAdicional></emit>'), emitDe4(g.r.xml));
+        await noXsd(g.r.xml, g.r.chave);
+    }
+});
+
+test('emit: gContranotaPR por último', async () => {
+    const op = opDevol({ cIndOpCN: '3' });
+    const a = g4(empTrib4('simples', {}), op);
+    assert.strictEqual(a.r.ok, true, JSON.stringify(a.r.erros) + JSON.stringify(a.montagem.bloqueios));
+    assert.ok(a.r.xml.includes('<CRT>1</CRT><gContranotaPR><cIndOpCN>3</cIndOpCN></gContranotaPR></emit>'), emitDe4(a.r.xml));
+    await noXsd(a.r.xml, a.r.chave);
+    const b = g4(empTrib4('simples', { tp_regime_ibscbs: '1', isuf_emit: '123456789', id_adicional: CNPJ4 }), op);
+    assert.strictEqual(b.r.ok, true, JSON.stringify(b.r.erros) + JSON.stringify(b.montagem.bloqueios));
+    assert.ok(b.r.xml.includes('<tpRegimeIBSCBS>1</tpRegimeIBSCBS><ISUFEmit>123456789</ISUFEmit><gIdentificacaoAdicional><CNPJAdicional>' + CNPJ4 + '</CNPJAdicional></gIdentificacaoAdicional><gContranotaPR><cIndOpCN>3</cIndOpCN></gContranotaPR></emit>'), emitDe4(b.r.xml));
+    await noXsd(b.r.xml, b.r.chave);
+});
+
+test('dest: cCIBObra depois do email e antes da identificação adicional', async () => {
+    const d = Object.assign({}, DEST, { email: 'a@b.com' });
+    const g = g4(empTrib4('simples', {}), opVenda({ dest: { cCIBObra: 'ABC123456789', idAdicional: CPF4 } }), { destinatario: d });
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros));
+    assert.ok(destDe4(g.r.xml).includes('<email>a@b.com</email><cCIBObra>ABC123456789</cCIBObra><gIdentificacaoAdicional><CPFAdicional>' + CPF4 + '</CPFAdicional></gIdentificacaoAdicional></dest>'), destDe4(g.r.xml));
+    await noXsd(g.r.xml, g.r.chave);
+});
+
+test('dest: sem email o cCIBObra sai depois do indIEDest', async () => {
+    const g = g4(empTrib4('simples', {}), opVenda({ dest: { cCIBObra: 'ABC123456789', idAdicional: CNPJ4 } }));
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros));
+    assert.ok(/<indIEDest>9<\/indIEDest><cCIBObra>ABC123456789<\/cCIBObra><gIdentificacaoAdicional><CNPJAdicional>/.test(destDe4(g.r.xml)), destDe4(g.r.xml));
+    await noXsd(g.r.xml, g.r.chave);
+});
+
+test('3c4 tudo junto: ISUFEmit, identificação, cCIBObra, contranota', async () => {
+    const g = g4(empTrib4('simples', { isuf_emit: '12345678', id_adicional: CPF4 }), opDevol({ cIndOpCN: '5', dest: { cCIBObra: '123456789012', idAdicional: CNPJ4 } }));
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros) + JSON.stringify(g.montagem.bloqueios));
+    ['<ISUFEmit>12345678</ISUFEmit>', '<CPFAdicional>' + CPF4 + '</CPFAdicional>', '<cIndOpCN>5</cIndOpCN>', '<cCIBObra>123456789012</cCIBObra>', '<CNPJAdicional>' + CNPJ4 + '</CNPJAdicional>'].forEach(s => assert.ok(g.r.xml.includes(s), s));
+    const p = partesDoXml(g.r.xml);
+    assert.strictEqual(X.conferirTotais(p.dets, p.icms, p.ibs), '');
+    await noXsd(g.r.xml, g.r.chave);
+});
+
+test('3c4 erros: contranota com tpNF 1, ISUFEmit inválido, cCIBObra de 11 caracteres', () => {
+    const g = g4(empTrib4('simples', { isuf_emit: '1234567' }), opVenda({ cIndOpCN: '3', dest: { cCIBObra: '12345678901', idAdicional: '' } }));
+    assert.strictEqual(g.r.ok, false);
+    assert.ok(!g.r.xml);
+    [ 'Operação: contranota de produtor rural só vale em nota de entrada (tipo 0)',
+      'Destinatário: o código do CIB-Obras ou número do CNO (cCIBObra) deve ter exatamente 12 caracteres.',
+      'Configuração tributária: a inscrição do emitente na Suframa (ISUFEmit) deve ter 8 ou 9 dígitos.' ].forEach(m => assert.ok(g.r.erros.includes(m), m + ' em ' + JSON.stringify(g.r.erros)));
+});
+
+test('3c4 sem os campos novos nenhuma tag nova', () => {
+    const ops = [opVenda(), opDevol(), opVenda({ finNFe: '2', nfref: [{ tipo: 'refNFe', chave: CH }] }), opVenda({ finNFe: '3', nfref: [{ tipo: 'refNFe', chave: CH }] }), opCred(), opDeb()];
+    ops.forEach(op => {
+        const r = comOp(op, (l, i) => (op.finNFe === '4' ? { cfop: '1202' } : {}));
+        if (!r.ok) return;
+        assert.ok(!/ISUFEmit|gIdentificacaoAdicional|gContranotaPR|cCIBObra/.test(r.xml), op.finNFe);
+    });
+    assert.ok(!/ISUFEmit|gIdentificacaoAdicional|gContranotaPR|cCIBObra/.test(g4(empTrib4('normal', {}), opVenda()).r.xml));
+});

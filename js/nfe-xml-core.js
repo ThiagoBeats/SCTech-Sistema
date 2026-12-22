@@ -342,16 +342,20 @@
             ct0 ? el('dhCont', dhCont) + el('xJust', xJust) : '', opNota ? opNota.nfref.map(nfrefXml).join('') : '',
             opNota && opNota.pagAntecipado.length ? tag('gPagAntecipado', ...opNota.pagAntecipado.map(k => el('refNFe', k))) : '');
 
+        const idAdicionalXml = d => d === '' ? '' : tag('gIdentificacaoAdicional', d.length === 11 ? el('CPFAdicional', d) : el('CNPJAdicional', d));
         const emit = tag('emit', el('CNPJ', cnpj), el('xNome', txt(dados.razao_social).slice(0, 60).trim()),
             dados.nome_fantasia ? el('xFant', txt(dados.nome_fantasia).slice(0, 60).trim()) : '',
-            endereco('enderEmit', dados, ibge, ufEmp, dados.cep), el('IE', FE.normalizarDados(dados).inscricao_estadual), el('CRT', String(crt)), nfe.trib.tp_regime_ibscbs !== '' ? el('tpRegimeIBSCBS', nfe.trib.tp_regime_ibscbs) : '');
+            endereco('enderEmit', dados, ibge, ufEmp, dados.cep), el('IE', FE.normalizarDados(dados).inscricao_estadual), el('CRT', String(crt)), nfe.trib.tp_regime_ibscbs !== '' ? el('tpRegimeIBSCBS', nfe.trib.tp_regime_ibscbs) : '',
+            nfe.trib.isuf_emit !== '' ? el('ISUFEmit', nfe.trib.isuf_emit) : '', idAdicionalXml(nfe.trib.id_adicional),
+            opNota && opNota.cIndOpCN !== '' ? tag('gContranotaPR', el('cIndOpCN', opNota.cIndOpCN)) : '');
 
         const indIE = op.indIEDest;
         const paisEx = exterior ? (() => { const c = opEx.exterior.cPais, it = tabela('paises').itens.find(i => i.codigo === c); return { cPais: c, xPais: it ? it.descricao : '' }; })() : null;
         const destXml = tag('dest', exterior ? el('idEstrangeiro', opEx.exterior.idEstrangeiro) : doc.length === 14 ? el('CNPJ', doc) : el('CPF', doc),
             el('xNome', homolog ? HOMOLOG_XNOME : txt(dest.nome).slice(0, 60).trim()),
             opNota && NO().semEnderecoDest(opNota) ? '' : endereco('enderDest', dest, exterior ? NO().MUN_EXTERIOR : dibge, ufDest, dest.cep, paisEx), el('indIEDest', indIE), indIE === '1' ? el('IE', ie) : '',
-            t(dest.email) ? el('email', t(dest.email).slice(0, 60)) : '');
+            t(dest.email) ? el('email', t(dest.email).slice(0, 60)) : '',
+            opNota && opNota.dest.cCIBObra !== '' ? el('cCIBObra', opNota.dest.cCIBObra) : '', opNota ? idAdicionalXml(opNota.dest.idAdicional) : '');
 
         const z = '0.00';
         const total = tag('total', icmsTot.xml, isTot, ibsTot ? ibsTot.xml : '');
