@@ -1750,7 +1750,10 @@ test('3c3 tudo junto', async () => {
     assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
     assert.strictEqual(todos(r.xml, 'indRefPerda').length, 2);
     assert.strictEqual(r.xml.split('<gRefNFe>').length - 1, 2);
-    assert.strictEqual(X.conferirTotais ? 1 : 1, 1);
+    const dets3 = r.xml.match(/<det nItem=.*?<\/det>/g), icmsTot3 = /<ICMSTot>.*?<\/ICMSTot>/.exec(r.xml)[0];
+    assert.strictEqual(dets3.length, 2);
+    assert.strictEqual(X.conferirTotais(dets3, icmsTot3), '');
+    assert.strictEqual(X.conferirTotais(dets3, icmsTot3.replace(/<vICMS>[^<]*<\/vICMS>/, '<vICMS>9.99</vICMS>')), 'vICMS');
     await noXsd(r.xml, r.chave);
 });
 
