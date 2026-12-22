@@ -296,10 +296,10 @@ test('entidades sao decodificadas uma vez so (&#38;lt; vira o texto &lt;, nao <)
 
 test('lerNfeProc/danfeHtml: volumes do transporte aparecem em Quantidade / Especie / Peso (vazio sem vol)', () => {
     const { xml } = proc('simples', base());
-    assert.deepStrictEqual(D.lerNfeProc(xml).transp.vol, { qVol: '', esp: '', pesoB: '', pesoL: '' });
+    assert.deepStrictEqual(D.lerNfeProc(xml).transp.vol, { qVol: '', esp: '', marca: '', nVol: '', pesoL: '', pesoB: '' });
     const comVol = xml.replace('</transp>', '<vol><qVol>3</qVol><esp>CAIXA</esp><pesoL>12.500</pesoL><pesoB>14.000</pesoB></vol></transp>');
     const d = D.lerNfeProc(comVol);
-    assert.deepStrictEqual(d.transp.vol, { qVol: '3', esp: 'CAIXA', pesoB: '14.000', pesoL: '12.500' });
+    assert.deepStrictEqual(d.transp.vol, { qVol: '3', esp: 'CAIXA', marca: '', nVol: '', pesoL: '12.500', pesoB: '14.000' });
     assert.ok(D.danfeHtml(comVol).includes('3 CAIXA · Bruto 14,000 kg · Líq. 12,500 kg'));
 });
 
@@ -841,4 +841,104 @@ test('lerNfeProc: chave com letras (com e sem chNFe no protocolo)', () => {
     assert.ok(h.includes(D.barrasSvg(r.chave, { altura: 38 })));
     assert.ok(D.code128(r.chave).modulos.length > D.code128c(chaveAlfa('11222333000181')).modulos.length);
     assert.ok(h.includes('12.ABC.345/01DE-35'));
+});
+
+// ---------- parte 4b: transportadora completa, placa/ANTT e varios volumes ----------
+const TRANSP_VAZIO = '<transp><modFrete>9</modFrete></transp>';
+function procTransp(transpXml) {
+    const p = proc('simples', base());
+    assert.ok(p.xml.includes(TRANSP_VAZIO));
+    return p.xml.replace(TRANSP_VAZIO, transpXml);
+}
+const VOL1 = '<vol><qVol>2</qVol><esp>CAIXA</esp><pesoL>10.500</pesoL><pesoB>12.000</pesoB></vol>';
+const TRANSPORTA = '<transporta><CNPJ>12ABC34501DE35</CNPJ><xNome>Transportes Rapido</xNome><IE>123456789</IE><xEnder>Rua T, 9</xEnder><xMun>Campinas</xMun><UF>SP</UF></transporta>';
+const VEIC = '<veicTransp><placa>ABC1D23</placa><UF>SP</UF><RNTC>12345678</RNTC></veicTransp>';
+const semTags = h => h.replace(/<[^>]*>/g, ' ');
+
+test('DANFE: um volume igual ao de hoje (hash fixado antes da mudanca)', () => {
+    const xml = procTransp('<transp><modFrete>1</modFrete>' + TRANSPORTA + VOL1 + '</transp>');
+    assert.strictEqual(sha(D.danfeHtml(xml, { logo: '' })), 'cc06e95ee29b0d2712783b3ae39ec87c11a4ace4e48d13fd7b2d63ddd5145f19');
+});
+
+test('DANFE: sem transporta e sem vol continua igual ao de hoje', () => {
+    assert.strictEqual(sha(D.danfeHtml(proc('simples', base()).xml, { logo: '' })), '79b0b3f861134c939df3c63481c1c9d5cbef7ecc0652d5615f41bf1ee72b94dc');
+});
+
+test('resumoVolumes: varios volumes', () => {
+    const r = D.resumoVolumes([{ qVol: '2', esp: 'CAIXA', pesoL: '10.500', pesoB: '12.000' }, { qVol: '3', esp: 'CAIXA', pesoL: '4.250', pesoB: '5.000' }]);
+    assert.strictEqual(r.qVol, '5');
+    assert.strictEqual(r.esp, 'CAIXA');
+    assert.strictEqual(r.pesoL, '14.750');
+    assert.strictEqual(r.pesoB, '17.000');
+    assert.strictEqual(D.resumoVolumes([{ qVol: '1', esp: 'CAIXA' }, { qVol: '1', esp: 'PACOTE' }]).esp, '');
+    const m = D.resumoVolumes([{ marca: 'X', nVol: '1' }, { marca: 'X', nVol: '2' }]);
+    assert.strictEqual(m.marca, 'X');
+    assert.strictEqual(m.nVol, '');
+    assert.strictEqual(D.resumoVolumes([{ marca: 'X' }, { marca: 'Y' }]).marca, '');
+});
+
+test('resumoVolumes: um volume devolve os valores dele; vazio e entradas ruins sem NaN', () => {
+    const v = { qVol: '2', esp: 'CAIXA', marca: 'M', nVol: '7', pesoL: '10.500', pesoB: '12.000' };
+    assert.deepStrictEqual(D.resumoVolumes([v]), v);
+    assert.deepStrictEqual(D.resumoVolumes([]), { qVol: '', esp: '', marca: '', nVol: '', pesoL: '', pesoB: '' });
+    assert.deepStrictEqual(D.resumoVolumes(null), { qVol: '', esp: '', marca: '', nVol: '', pesoL: '', pesoB: '' });
+    const r = D.resumoVolumes([{ pesoB: '3.000' }, { qVol: '2' }]);
+    assert.strictEqual(r.qVol, '2');
+    assert.strictEqual(r.pesoL, '');
+    assert.strictEqual(r.pesoB, '3.000');
+    assert.ok(!JSON.stringify(r).includes('NaN'));
+});
+
+test('lerNfeProc: todos os vol e o veiculo', () => {
+    const vol = n => '<vol><qVol>' + n + '</qVol><esp>CX</esp></vol>';
+    const d = D.lerNfeProc(procTransp('<transp><modFrete>1</modFrete>' + VEIC + vol(1) + vol(2) + vol(3) + '</transp>'));
+    assert.strictEqual(d.transp.vols.length, 3);
+    assert.strictEqual(d.transp.vol.qVol, '6');
+    assert.deepStrictEqual(d.transp.veic, { placa: 'ABC1D23', UF: 'SP', RNTC: '12345678' });
+    const sem = D.lerNfeProc(proc('simples', base()).xml);
+    assert.strictEqual(sem.transp.veic, null);
+    assert.deepStrictEqual(sem.transp.vols, []);
+});
+
+test('DANFE: transportadora, placa e ANTT; reboque, vagao, balsa e lacres nao aparecem', () => {
+    const xml = procTransp('<transp><modFrete>1</modFrete>' + TRANSPORTA + VEIC + '<reboque><placa>ZZZ9Z99</placa><UF>MG</UF><RNTC>REBANTT1</RNTC></reboque>'
+        + '<vol><qVol>2</qVol><esp>CAIXA</esp><pesoL>10.500</pesoL><pesoB>12.000</pesoB><lacres><nLacre>LACREXYZ</nLacre></lacres></vol>'
+        + '<vol><qVol>3</qVol><esp>CAIXA</esp><pesoL>4.250</pesoL><pesoB>5.000</pesoB></vol></transp>');
+    const t = semTags(D.danfeHtml(xml, { logo: '' }));
+    ['12.ABC.345/01DE-35', 'Transportes Rapido', 'ABC1D23', '12345678', 'Campinas', '5 CAIXA', 'Bruto 17,000 kg', 'Líq. 14,750 kg'].forEach(s => assert.ok(t.includes(s), s));
+    ['ZZZ9Z99', 'REBANTT1', 'LACREXYZ', 'undefined', 'NaN'].forEach(s => assert.ok(!t.includes(s), s));
+    const vagao = semTags(D.danfeHtml(procTransp('<transp><modFrete>1</modFrete><vagao>VAGAO123</vagao></transp>'), { logo: '' }));
+    assert.ok(!vagao.includes('VAGAO123'));
+    const balsa = semTags(D.danfeHtml(procTransp('<transp><modFrete>1</modFrete><balsa>BALSA456</balsa></transp>'), { logo: '' }));
+    assert.ok(!balsa.includes('BALSA456'));
+});
+
+test('DANFE: transportadora com CPF e nota sem veiculo nao ganha a linha da placa', () => {
+    const cpf = D.danfeHtml(procTransp('<transp><modFrete>0</modFrete><transporta><CPF>52998224725</CPF><xNome>Joao Frete</xNome></transporta></transp>'), { logo: '' });
+    assert.ok(semTags(cpf).includes('529.982.247-25'));
+    assert.ok(!cpf.includes('Placa'));
+    const com = D.danfeHtml(procTransp('<transp><modFrete>1</modFrete>' + VEIC + '</transp>'), { logo: '' });
+    assert.ok(com.includes('Placa do veículo') && com.includes('Código ANTT'));
+});
+
+test('DANFE: vol sem qVol, pesoB sem pesoL e transp so com modFrete nao mostram NaN nem undefined', () => {
+    const cenarios = [
+        '<transp><modFrete>1</modFrete><vol><esp>CAIXA</esp></vol></transp>',
+        '<transp><modFrete>1</modFrete><vol><pesoB>5.000</pesoB></vol></transp>',
+        '<transp><modFrete>1</modFrete><vol><marca>M</marca></vol><vol><qVol>2</qVol></vol></transp>',
+        '<transp><modFrete>1</modFrete></transp>',
+        '<transp><modFrete>1</modFrete><veicTransp><placa>ABC1D23</placa></veicTransp></transp>'
+    ];
+    cenarios.forEach(c => {
+        const h = D.danfeHtml(procTransp(c), { logo: '' });
+        assert.ok(!/NaN|undefined/.test(h), c);
+    });
+    const so = semTags(D.danfeHtml(procTransp(cenarios[1]), { logo: '' }));
+    assert.ok(so.includes('Bruto 5,000 kg') && !so.includes('Líq.'));
+});
+
+test('folhasDoDanfe: a placa reserva linhas na 1a folha so quando existe', () => {
+    const sem = D.lerNfeProc(proc('simples', base()).xml), com = D.lerNfeProc(procTransp('<transp><modFrete>1</modFrete>' + VEIC + '</transp>'));
+    assert.ok(D.RESERVA_VEICULO > 0);
+    assert.strictEqual(D.folhasDoDanfe(sem).length, D.folhasDoDanfe(com).length);
 });
