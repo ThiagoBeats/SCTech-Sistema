@@ -7,6 +7,7 @@
 
     const t = v => (typeof v === 'string' ? v.trim() : (typeof v === 'number' && Number.isFinite(v) ? String(v) : ''));
     const NI = () => (typeof require === 'function' ? require('./nota-ibs-item-core.js') : raiz.NotaIbsItemCore);
+    const TX = () => (typeof require === 'function' ? require('./nfe-xml-impostos-core.js') : raiz.NfeXmlImpostosCore);
     const objeto = x => !!x && typeof x === 'object' && !Array.isArray(x);
 
     const MAX_DUP = 120;
@@ -38,7 +39,7 @@
         if (!m) return '';
         return new Date(Date.UTC(Number(m[1]) + 10, Number(m[2]) - 1, Number(m[3]))).toISOString().slice(0, 10);
     };
-    const reais = c => Math.floor(c / 100) + ',' + String(c % 100).padStart(2, '0');
+    const reais = c => (c < 0 ? '-' : '') + Math.floor(Math.abs(c) / 100) + ',' + String(Math.abs(c) % 100).padStart(2, '0');
 
     // ctx: { dataEmi (AAAA-MM-DD) }. As checagens de soma, liquido e ordem so rodam sem erro de formato.
     function validar(x, ctx) {
@@ -52,7 +53,7 @@
         // fatura
         let fatOk = true;
         if (f.nFat === '' || f.vOrig === '' || f.vLiq === '') { add('informe o número, o valor original e o valor líquido da fatura (rejeição 905).'); fatOk = false; }
-        if (f.nFat.length > 60) { add('o número da fatura deve ter de 1 a 60 caracteres.'); fatOk = false; }
+        if (TX().txt(f.nFat).length > 60) { add('o número da fatura deve ter de 1 a 60 caracteres.'); fatOk = false; }
         const NOMES = { vOrig: 'o valor original', vDesc: 'o desconto', vLiq: 'o valor líquido' };
         const c = {};
         ['vOrig', 'vDesc', 'vLiq'].forEach(k => {
@@ -122,13 +123,16 @@
         const venc = c => { const m = /^\d{4}-\d{2}-\d{2}/.exec(t(c.data_vencimento)); return m ? m[0] : ''; };
         const ord = abertas.map((c, i) => ({ c, i, v: venc(c) }))
             .sort((a, b) => (a.v === b.v ? a.i - b.i : a.v === '' ? 1 : b.v === '' ? -1 : (a.v < b.v ? -1 : 1)));
+        const positivas = ord.filter(o => Math.round((Number(o.c.valor) || 0) * 100) > 0);
+        const ignoradas = ord.length - positivas.length;
+        if (!positivas.length) return { cobranca: normalizar({}), qtd: 0, aviso: 'As parcelas em aberto deste pedido não têm valor maior que zero.' };
         let soma = 0;
-        const dup = ord.map((o, i) => {
+        const dup = positivas.map((o, i) => {
             const cent = Math.round((Number(o.c.valor) || 0) * 100);
             soma += cent;
             return { nDup: String(i + 1).padStart(3, '0'), dVenc: o.v, vDup: reais(cent) };
         });
-        return { cobranca: { fat: { nFat: '', vOrig: reais(soma), vDesc: '', vLiq: reais(soma) }, dup }, qtd: dup.length, aviso: '' };
+        return { cobranca: { fat: { nFat: '', vOrig: reais(soma), vDesc: '', vLiq: reais(soma) }, dup }, qtd: dup.length, aviso: ignoradas ? ignoradas + (ignoradas === 1 ? ' parcela com valor zero ou negativo foi ignorada.' : ' parcelas com valor zero ou negativo foram ignoradas.') : '' };
     }
 
     const api = { MAX_DUP, normalizar, vazia, validar, paraXml, dosFinanceiro };

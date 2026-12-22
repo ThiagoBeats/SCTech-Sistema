@@ -151,3 +151,22 @@ test('dosFinanceiro: ordem estavel com o mesmo vencimento', () => {
     const r = C.dosFinanceiro([{ pedido_id: 1, status: 'Pendente', valor: 1, data_vencimento: '2027-01-01' }, { pedido_id: 1, status: 'Pendente', valor: 2, data_vencimento: '2027-01-01' }], 1);
     assert.deepStrictEqual(r.cobranca.dup.map(d => d.vDup), ['1,00', '2,00']);
 });
+
+test('nFat conferido depois do tratamento do texto', () => {
+    const M = 'Cobrança: o número da fatura deve ter de 1 a 60 caracteres.';
+    assert.ok(erros(cob({ nFat: '\u2026'.repeat(21) })).includes(M));
+    assert.ok(!erros(cob({ nFat: '\u2026'.repeat(20) })).includes(M));
+});
+
+test('dosFinanceiro: parcela com valor zero ou negativo e ignorada', () => {
+    const r = C.dosFinanceiro([{ pedido_id: 1, status: 'Pendente', valor: -1.5, data_vencimento: '2027-01-01' }, { pedido_id: 1, status: 'Pendente', valor: 0, data_vencimento: '2027-01-02' }, { pedido_id: 1, status: 'Pendente', valor: 10, data_vencimento: '2027-01-03' }], 1);
+    assert.strictEqual(r.qtd, 1);
+    assert.deepStrictEqual(r.cobranca.dup, [dup('001', '2027-01-03', '10,00')]);
+    assert.strictEqual(r.cobranca.fat.vLiq, '10,00');
+    assert.strictEqual(r.aviso, '2 parcelas com valor zero ou negativo foram ignoradas.');
+    const n = C.dosFinanceiro([{ pedido_id: 1, status: 'Pendente', valor: -1.5 }], 1);
+    assert.strictEqual(n.qtd, 0);
+    assert.ok(C.vazia(n.cobranca));
+    assert.ok(n.aviso !== '');
+    assert.ok(!JSON.stringify(r).includes('-'.concat('2,')));
+});

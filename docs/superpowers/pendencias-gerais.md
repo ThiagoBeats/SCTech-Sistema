@@ -335,7 +335,9 @@ Dúvidas que ficaram da montagem do XML da NF-e (homologação). Nada abaixo foi
 - Qualquer campo do cartão exige o tipo de integração (`tpIntegra`) preenchido.
 - O `nDup` é sugerido (próximo número) ao incluir duplicata à mão; depois de remover uma, a sugestão pode repetir um número, e o núcleo avisa.
 - Regra 797: os 10 anos são contados da data da emissão, não da "data atual" do texto oficial.
-- Menores da revisão final: a mensagem da 869 com valor negativo pede texto melhor; o valor negativo em reais() sai estranho; o CNPJ do cartão, do pagador e do recebedor é conferido só com dígitos, mas o XSD já aceita CNPJ alfanumérico (usar o auxiliar alfanumérico do projeto, se houver); o tamanho de `cAut` é conferido antes do tratamento do texto e o XML sai depois dele; sem e2e para o ramo "Substituir", remover forma e remover duplicata; o aviso #np-cobr-aviso não é limpo; o "detalhes" aberto fica aberto depois de limpar a data; a dica de 120 duplicatas não aparece ao trazer do Financeiro.
+- Menores da revisão final: sem e2e para o ramo "Substituir", remover forma e remover duplicata; o aviso #np-cobr-aviso não é limpo; o "detalhes" aberto fica aberto depois de limpar a data; a dica de 120 duplicatas não aparece ao trazer do Financeiro.
+- Formato antigo do pagamento (`{tPag, indPag, xPag}`): o `xPag` é descartado em silêncio quando a forma não é 99. Igual ao de antes, porque a tela guarda o texto escondido.
+- CNPJ alfanumérico: toda conferência de CNPJ do projeto (`FiscalEmpresaCore.cnpjValido`, nota-pedido-core, nfse-dps-core, intermediador, os campos do cartão, CNPJPag e CNPJReceb) aceita só dígitos. O XSD TCnpj aceita o CNPJ alfanumérico, em vigor desde 07/2026. Fica para uma parte pequena à parte, reaproveitando o mod 11 do `dv()` de nfe-xml-core.js.
 
 ### Conferir com o contador (parte 4a)
 - Decisão 1: a regra 865 (soma das formas menor que o total) bloqueia, embora a SEFAZ a marque como implementação futura no modelo 55.

@@ -248,7 +248,6 @@ test('DANFE: a reserva do bloco Fatura/Duplicatas evita estouro de folha (medido
             medidas.push({ nDup, n, folhas: m.length, ultimaMm: Math.round(m[m.length - 1] / 96 * 25.4 * 10) / 10, margemMm: Math.round((A4_PX - m[m.length - 1]) / 96 * 25.4 * 10) / 10, maiorMm: Math.round(Math.max(...m) / 96 * 25.4 * 10) / 10 });
         }
     }
-    console.log('MEDIDAS ' + JSON.stringify(medidas));
     expect(medidas.length).toBeGreaterThan(8);
     for (const p of medidas) { expect(p.margemMm, JSON.stringify(p)).toBeGreaterThanOrEqual(0); expect(p.maiorMm, JSON.stringify(p)).toBeLessThanOrEqual(285.1); }
 });

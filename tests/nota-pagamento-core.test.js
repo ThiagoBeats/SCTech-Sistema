@@ -68,7 +68,7 @@ test('validarLinhas: forma, descricao e indicador', () => {
     // 20-24 e 91 deixam de bloquear
     ['20', '21', '22', '23', '24', '91'].forEach(c => assert.deepStrictEqual(V([L({ tPag: c, vPag: '' })]), [], c));
     // 99
-    const OUT = U + ' "Outros": descreva o meio de pagamento (2 a 60 caracteres).';
+    const OUT = U + ' "Outros": descreva o meio de pagamento (2 a 60 caracteres) (rejeição 441).';
     tem(V([L({ tPag: '99' })]), OUT);
     tem(V([L({ tPag: '99', xPag: 'A' })]), OUT);
     nao(V([L({ tPag: '99', xPag: 'AB' })]), OUT);
@@ -80,7 +80,7 @@ test('validarLinhas: forma, descricao e indicador', () => {
     ['0', '1', ''].forEach(i => nao(V([L({ indPag: i })]), U + ': indicador (à vista/a prazo) inválido.'));
     // varias linhas: rotulo com o numero
     tem(V([L(), L({ tPag: '' })]), U + ' 2: escolha uma opção.');
-    tem(V([L({ tPag: '99' }), L()]), U + ' 1 "Outros": descreva o meio de pagamento (2 a 60 caracteres).');
+    tem(V([L({ tPag: '99' }), L()]), U + ' 1 "Outros": descreva o meio de pagamento (2 a 60 caracteres) (rejeição 441).');
 });
 
 test('validarLinhas: vigencia na data de emissao', () => {
@@ -185,7 +185,7 @@ test('validarLinhas: no maximo 100 formas', () => {
 test('validarLinhas: linha unica mantem as mensagens de hoje', () => {
     assert.deepStrictEqual(V([L({ tPag: '' })]), ['Forma de pagamento: escolha uma opção.']);
     assert.deepStrictEqual(P.validarLinhas({}, CTX), ['Forma de pagamento: escolha uma opção.']);
-    assert.deepStrictEqual(P.validarLinhas({ tPag: '99' }, CTX), ['Forma de pagamento "Outros": descreva o meio de pagamento (2 a 60 caracteres).']);
+    assert.deepStrictEqual(P.validarLinhas({ tPag: '99' }, CTX), ['Forma de pagamento "Outros": descreva o meio de pagamento (2 a 60 caracteres) (rejeição 441).']);
     assert.deepStrictEqual(P.validarLinhas({ tPag: '01', indPag: '7' }, CTX), ['Forma de pagamento: indicador (à vista/a prazo) inválido.']);
     assert.deepStrictEqual(P.validarLinhas({ tPag: '01', indPag: '0', xPag: 'Permuta' }, CTX), []);
 });
@@ -225,7 +225,9 @@ test('validarTotais: 865, 866, 869, 965', () => {
     assert.deepStrictEqual(T([L({ vPag: '1500,00' })], 100000, '500'), []);
     assert.deepStrictEqual(T([L({ vPag: '1500,00' })], 100000, '400,00'), [M869('500,00')]);
     assert.deepStrictEqual(T([L({ vPag: '1000,00' })], 100000, '0,00'), []);
-    assert.deepStrictEqual(T([L({ vPag: '1000,00' })], 100000, '1,00'), [M869('0,00')]);
+    const M869N = 'Pagamento: não informe troco: a soma das formas não passa do total da nota (rejeição 869).';
+    assert.deepStrictEqual(T([L({ vPag: '1000,00' })], 100000, '1,00'), [M869N]);
+    assert.deepStrictEqual(T([L({ vPag: '950,00' })], 100000, '50,00'), [M865('950,00', '1000,00'), M869N]);
     // 965: a soma e ajustada para a diferenca bater; so o 965 sai
     assert.deepStrictEqual(T([L({ vPag: '301000,00' })], 100000, '300000,00'), []);
     assert.deepStrictEqual(T([L({ vPag: '301000,01' })], 100000, '300000,01'), ['Pagamento: o troco não pode passar de R$ 300000,00 (rejeição 965).']);
@@ -251,4 +253,18 @@ test('linhasXml e trocoXml', () => {
     assert.deepStrictEqual(P.linhasXml({ tPag: '01', indPag: '0' }, 123456), [{ indPag: '0', tPag: '01', vPag: 123456 }]);
     assert.deepStrictEqual(P.linhasXml({ tPag: '90' }, 123456), [{ tPag: '90', vPag: 0 }]);
     assert.deepStrictEqual(P.linhasXml({ tPag: '91' }, 123456), [{ tPag: '91', vPag: 0 }]);
+});
+
+test('tamanhos conferidos depois do tratamento do texto (cAut, idTermPag, xPag)', () => {
+    const U = 'Forma de pagamento';
+    const MA = U + ': cartão: a autorização deve ter de 1 a 128 caracteres.';
+    const MT = U + ': cartão: o terminal deve ter até 40 caracteres.';
+    // cada reticencia vira 3 pontos no XML: 50 = 150 > 128; 43 = 129 > 128; 42 = 126 ok
+    tem(V([L({ tPag: '03' }, { tpIntegra: '2', cAut: '\u2026'.repeat(50) })]), MA);
+    tem(V([L({ tPag: '03' }, { tpIntegra: '2', cAut: '\u2026'.repeat(43) })]), MA);
+    nao(V([L({ tPag: '03' }, { tpIntegra: '2', cAut: '\u2026'.repeat(42) })]), MA);
+    tem(V([L({ tPag: '03' }, { tpIntegra: '2', idTermPag: '\u2026'.repeat(14) })]), MT);
+    nao(V([L({ tPag: '03' }, { tpIntegra: '2', idTermPag: '\u2026'.repeat(13) })]), MT);
+    tem(V([L({ tPag: '99', xPag: '\u2026'.repeat(21) })]), U + ' "Outros": descreva o meio de pagamento (2 a 60 caracteres) (rejeição 441).');
+    nao(V([L({ tPag: '99', xPag: '\u2026'.repeat(20) })]), U + ' "Outros": descreva o meio de pagamento (2 a 60 caracteres) (rejeição 441).');
 });

@@ -7,6 +7,8 @@
     const t = v => (typeof v === 'string' ? v.trim() : (typeof v === 'number' && Number.isFinite(v) ? String(v) : ''));
     const soDig = v => t(v).replace(/\D/g, '');
     const NI = () => (typeof require === 'function' ? require('./nota-ibs-item-core.js') : raiz.NotaIbsItemCore);
+    const TX = () => (typeof require === 'function' ? require('./nfe-xml-impostos-core.js') : raiz.NfeXmlImpostosCore);
+    const tam = s => TX().txt(s).length;   // tamanho do que vai para o XML (depois do tratamento do texto)
     const FE = () => (typeof require === 'function' ? require('./fiscal-empresa-core.js') : raiz.FiscalEmpresaCore);
 
     const CARTAO_TPAG = ['03', '04', '10', '11', '12', '13', '15', '17', '18'];
@@ -83,7 +85,7 @@
             const add = m => erros.push(m);
             const tpagOk = valeEm('tpag', l.tPag, dataEmi, c);
             if (!tpagOk) add(tag + ': escolha uma opção.');
-            else if (l.tPag === '99' && (l.xPag.length < 2 || l.xPag.length > 60)) add(tag + ' "Outros": descreva o meio de pagamento (2 a 60 caracteres).');
+            else if (l.tPag === '99' && (tam(l.xPag) < 2 || tam(l.xPag) > 60)) add(tag + ' "Outros": descreva o meio de pagamento (2 a 60 caracteres) (rejeição 441).');
             else if (l.tPag !== '99' && l.xPag !== '') add(tag + ': a descrição só vale na forma 99 - Outros; apague-a (rejeição 442).');
             if (l.indPag !== '' && !['0', '1'].includes(l.indPag)) add(tag + ': indicador (à vista/a prazo) inválido.');
             if (tpagOk && (fin === '3' || fin === '4') && l.tPag !== '90') add(tag + ': em nota de ajuste ou de devolução a forma de pagamento deve ser 90 - Sem pagamento (rejeição 871).');
@@ -119,8 +121,8 @@
                     if (cd.CNPJ !== '' && !FE().cnpjValido(cd.CNPJ)) add(tag + ': cartão: o CNPJ da credenciadora não é válido (rejeição 437).');
                     if (cd.CNPJReceb !== '' && !FE().cnpjValido(cd.CNPJReceb)) add(tag + ': cartão: o CNPJ do recebedor não é válido (rejeição 796).');
                     if (cd.tBand !== '' && !valeEm('tband', cd.tBand, dataEmi, c)) add(tag + ': cartão: a bandeira não existe na tabela oficial (rejeição 443).');
-                    if (cd.cAut.length > 128) add(tag + ': cartão: a autorização deve ter de 1 a 128 caracteres.');
-                    if (cd.idTermPag.length > 40) add(tag + ': cartão: o terminal deve ter até 40 caracteres.');
+                    if (tam(cd.cAut) > 128) add(tag + ': cartão: a autorização deve ter de 1 a 128 caracteres.');
+                    if (tam(cd.idTermPag) > 40) add(tag + ': cartão: o terminal deve ter até 40 caracteres.');
                 }
             }
         });
@@ -148,7 +150,7 @@
         if (nn.vTroco === '' && soma > vNF)
             erros.push('Pagamento: a soma das formas de pagamento (R$ ' + reais(soma) + ') passa do total da nota (R$ ' + reais(vNF) + '); informe o troco (rejeição 866).');
         if (troco !== null) {
-            if (troco !== soma - vNF) erros.push('Pagamento: o troco deve ser R$ ' + reais(soma - vNF) + ', a soma das formas menos o total da nota (rejeição 869).');
+            if (troco !== soma - vNF) erros.push(soma <= vNF ? 'Pagamento: não informe troco: a soma das formas não passa do total da nota (rejeição 869).' : 'Pagamento: o troco deve ser R$ ' + reais(soma - vNF) + ', a soma das formas menos o total da nota (rejeição 869).');
             if (troco > TROCO_MAX) erros.push('Pagamento: o troco não pode passar de R$ ' + reais(TROCO_MAX) + ' (rejeição 965).');
         }
         return erros;

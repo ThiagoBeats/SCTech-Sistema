@@ -84,7 +84,7 @@ Cobrança:
 `<tag>` é `Forma de pagamento` com uma linha e `Forma de pagamento <n>` com várias. Valores em reais com vírgula e sem milhar (`R$ 1500,00`).
 
 - `<tag>: escolha uma opção.` (forma fora da tabela ou fora da vigência na data de emissão; 20 a 24 e 91 deixam de bloquear)
-- `<tag> "Outros": descreva o meio de pagamento (2 a 60 caracteres).`
+- `<tag> "Outros": descreva o meio de pagamento (2 a 60 caracteres) (rejeição 441).`
 - `<tag>: a descrição só vale na forma 99 - Outros; apague-a (rejeição 442).` (só no formato novo; no antigo a descrição fora da 99 é ignorada, como hoje)
 - `<tag>: indicador (à vista/a prazo) inválido.`
 - `<tag>: o valor deve ser em reais, sem sinal, com até 13 inteiros e 2 casas decimais (ex.: 1500,00).`
@@ -102,7 +102,7 @@ Cobrança:
 - `Pagamento: no máximo 100 formas de pagamento.`
 - `Pagamento: a soma das formas de pagamento (R$ x) é menor que o total da nota (R$ y) (rejeição 865).` (não vale com finalidade 3/4 nem com alguma linha 90/91)
 - `Pagamento: a soma das formas de pagamento (R$ x) passa do total da nota (R$ y); informe o troco (rejeição 866).`
-- `Pagamento: o troco deve ser R$ z, a soma das formas menos o total da nota (rejeição 869).`
+- `Pagamento: o troco deve ser R$ z, a soma das formas menos o total da nota (rejeição 869).` (com a soma das formas menor ou igual ao total: `Pagamento: não informe troco: a soma das formas não passa do total da nota (rejeição 869).`)
 - `Pagamento: o troco deve ser em reais, sem sinal, com até 13 inteiros e 2 casas decimais.`
 - `Pagamento: o troco não pode passar de R$ 300000,00 (rejeição 965).`
 
