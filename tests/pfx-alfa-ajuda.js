@@ -2,8 +2,11 @@
 // Ajuda de teste: gera um certificado A1 (.pfx, PKCS#12) autoassinado, com o CNPJ no otherName do SAN
 // (OID 2.16.76.1.3.3, onde a ICP-Brasil grava o CNPJ do e-CNPJ). Serve para CNPJ com letras, que nao existe nos
 // certificados reais de hoje (NAO CONFIRMADO que as ACs gravem assim). So para testes: a chave e a senha sao descartaveis.
+// O forge vendorizado (build de navegador) le `window` ao carregar: define so durante o require e restaura, sem vazar para o teste que usa o helper.
+const _tinhaWindow = Object.prototype.hasOwnProperty.call(globalThis, 'window'), _window = globalThis.window;
 globalThis.window = globalThis;
 const forge = require('../js/vendor/forge.min.js');
+if (_tinhaWindow) globalThis.window = _window; else delete globalThis.window;
 
 const nodeCrypto = require('node:crypto');
 

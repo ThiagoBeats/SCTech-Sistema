@@ -114,3 +114,32 @@ test('normalizarChave: tira so separadores, nunca outro caractere', () => {
     assert.equal(C.normalizarChave(ch.match(/.{4}/g).join(' ')), ch);
     assert.ok(C.RE_CHAVE.test(C.normalizarChave(ch.match(/.{4}/g).join(' '))));
 });
+
+test('tipoDoc: texto sem nenhum digito nao e documento (N/A, letras soltas)', () => {
+    assert.equal(C.tipoDoc('N/A'), '');
+    assert.equal(C.tipoDoc('ABCDEFGHIJKLMN'), '');
+    assert.equal(C.tipoDoc('sem cnpj'), '');
+    assert.equal(C.tipoDoc('1234567890A'), 'cnpj');
+    assert.equal(C.tipoDoc('12ABC34501DE35'), 'cnpj');
+    assert.equal(C.tipoDoc('12345678901'), 'cpf');
+});
+
+test('chaveValida / chaveNoTexto: chave com letras (DV ASCII-48), numerica como sempre, sem palavra solta', () => {
+    const alfa = X.chave({ cUF: 35, aamm: '2612', cnpj: '12ABC34501DE35', mod: 55, serie: 1, nNF: 1, tpEmis: 1, cNF: '12345678' });
+    const num = X.chave({ cUF: 35, aamm: '2612', cnpj: '12345678000195', mod: 55, serie: 1, nNF: 1, tpEmis: 1, cNF: '12345678' });
+    assert.equal(C.chaveValida('NFe' + alfa), alfa);
+    assert.equal(C.chaveValida('Id="NFe' + alfa.toLowerCase() + '"'), alfa);
+    assert.equal(C.chaveValida(num), num);
+    assert.equal(C.chaveValida(alfa.slice(0, 43) + ((+alfa[43] + 1) % 10)), '');   // DV errado com letra: recusa
+    assert.equal(C.chaveValida(alfa.slice(0, 43)), '');
+    assert.equal(C.chaveValida(''), '');
+    const grupos = s => s.match(/.{4}/g).join(' ');
+    assert.equal(C.chaveNoTexto('DANFE\nCHAVE DE ACESSO\n' + grupos(alfa) + '\nPROTOCOLO 1'), alfa);
+    assert.equal(C.chaveNoTexto('CHAVE DE ACESSO ' + grupos(alfa).replace(/ /g, '  ')), alfa);
+    assert.equal(C.chaveNoTexto(alfa.split('').join(' ')), alfa);
+    assert.equal(C.chaveNoTexto('x ' + alfa + ' y'), '');                       // palavra solta de 44: nao vale
+    assert.equal(C.chaveNoTexto(grupos(alfa.slice(0, 43) + ((+alfa[43] + 1) % 10))), '');
+    assert.equal(C.chaveNoTexto('CHAVE ' + grupos(num)), num);                  // numerica: igual a hoje
+    assert.equal(C.chaveNoTexto(num), num);
+    assert.equal(C.chaveNoTexto('nada aqui 1234'), '');
+});

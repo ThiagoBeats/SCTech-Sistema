@@ -11046,7 +11046,8 @@ async function empresaCnpjMudou(el) {
     const statusEl = document.getElementById('emp-cnpj-status');
     if (!CnpjCore.valido(digitos)) {
         _empCnpjConsultado = '';
-        if (statusEl) statusEl.innerHTML = '';
+        if (statusEl) statusEl.innerHTML = digitos.length === 14
+            ? '<span style="color:#F43927">⚠️ CNPJ inválido — confira os caracteres.</span>' : '';
         return;
     }
     if (digitos === _empCnpjConsultado) return;
@@ -18218,11 +18219,12 @@ function onDocContaPagarInput() {
     const helpEl = document.getElementById('cpm-doc-help');
     if (!helpEl) return;
     const digits = raw.replace(/\D/g, '');
-    if (!digits) { helpEl.textContent = ''; return; }
+    const chaveAlfa = CnpjCore.chaveValida(raw);   // chave com letras (CNPJ alfanumerico do emitente)
+    if (!digits && !chaveAlfa) { helpEl.textContent = ''; return; }
 
-    if (digits.length === 44) {
+    if (digits.length === 44 || chaveAlfa) {
         helpEl.style.color = '#8F8F8F';
-        helpEl.textContent = 'Chave de acesso de NF-e detectada (44 dígitos). A busca automática por chave completa ainda não está disponível — use "Exportar nota/boleto" (em breve) ou preencha manualmente.';
+        helpEl.textContent = 'Chave de acesso de NF-e detectada (44 caracteres). A busca automática por chave completa ainda não está disponível — use "Exportar nota/boleto" (em breve) ou preencha manualmente.';
         return;
     }
     if (digits.length === 47 || digits.length === 48) {
@@ -18254,7 +18256,7 @@ function onDocContaPagarInput() {
             helpEl.textContent = `Encontrado no histórico: lançamento anterior de "${achado.credor_nome || '—'}" com este número de documento.`;
         } else {
             helpEl.style.color = '#8F8F8F';
-            helpEl.textContent = 'Busca automática só pelo número da nota não é garantida — não existe API pública gratuita para isso. Use "Exportar nota/boleto" ou informe a chave de acesso completa (44 dígitos).';
+            helpEl.textContent = 'Busca automática só pelo número da nota não é garantida — não existe API pública gratuita para isso. Use "Exportar nota/boleto" ou informe a chave de acesso completa (44 caracteres).';
         }
         return;
     }
@@ -18300,10 +18302,10 @@ async function adicionarContaPagarManual() {
     // oferece juntar na conta existente em vez de pagar duas vezes.
     if (tipoLancamento !== 'manual' && !parcelado && !recorrente) {
         // Nota ja anexada a um pedido de compra (mesma chave): liga a conta do pedido em vez de duplicar.
-        const pcDono = chaveAcesso ? db.pedidos_compra.find(p => (p.nfes || []).some(n => n.chave === chaveAcesso)) : null;
+        const pcDono = chaveAcesso ? db.pedidos_compra.find(p => (p.nfes || []).some(n => CnpjCore.normalizarChave(n.chave) === chaveAcesso)) : null;
         // Conta que ja tem a chave; senao, a unica conta do pedido sem chave com o mesmo valor; senao so avisa.
         const contasDoPC = pcDono ? db.contas_pagar.filter(c => c.pedido_compra_id == pcDono.id && c.status !== 'Cancelado') : [];
-        const dupPC = pcDono ? (contasDoPC.find(c => c.chave_acesso === chaveAcesso) || FinanceiroCore.contaUnicaPorValor(contasDoPC, valor)) : null;
+        const dupPC = pcDono ? (contasDoPC.find(c => CnpjCore.normalizarChave(c.chave_acesso) === chaveAcesso) || FinanceiroCore.contaUnicaPorValor(contasDoPC, valor)) : null;
         if (pcDono && !dupPC) {
             const e = await showEscolha(`Esta nota já está no pedido de compra #${formatPedidoId(pcDono.id)}, mas não há uma conta a pagar dele que combine com ela. Lançar mesmo assim?`, '🔗', [{ rotulo: 'Lançar como nova conta', valor: 'nova', destaque: true }]);
             if (!e) return;
@@ -18618,7 +18620,7 @@ async function _extrairDadosXmlNFe(file) {
             const r = await _completarCredorImportado({ doc: x.emitente_doc || null, credor: x.emitente_nome || null, consultar: true });
             return {
                 ok: true, tipo: 'nota', cnpj: r.doc, credor: r.credor, valor: x.valor || null, vencimento: null,
-                numeroDocumento: x.numero || null, chaveAcesso: /^\d{44}$/.test(x.chave || '') ? x.chave : null, dupInfo: null,
+                numeroDocumento: x.numero || null, chaveAcesso: CnpjCore.chaveValida(x.chave) || null, dupInfo: null,
             };
         }
         return { ok: false, motivo: 'xml_sem_nfe' };
@@ -18632,8 +18634,8 @@ async function _extrairDadosXmlNFe(file) {
     const valor = valorStr ? parseFloat(valorStr) : null;
     const numeroDocumento = get('ide > nNF');
 
-    let chaveAcesso = (infNFe.getAttribute('Id') || '').replace(/^NFe/i, '');
-    if (!/^\d{44}$/.test(chaveAcesso)) chaveAcesso = doc.querySelector('protNFe infProt chNFe')?.textContent?.trim() || '';
+    let chaveAcesso = CnpjCore.chaveValida(infNFe.getAttribute('Id'));   // numerica ou com letras (formato do XSD)
+    if (!chaveAcesso) chaveAcesso = doc.querySelector('protNFe infProt chNFe')?.textContent?.trim() || '';
 
     const duplicatas = Array.from(infNFe.querySelectorAll('cobr > dup'));
     let vencimento = duplicatas[0]?.querySelector('dVenc')?.textContent?.trim() || '';
@@ -18733,11 +18735,7 @@ async function _extrairCamposGenericos(texto) {
 
     // 2) chave de acesso de NF-e (44 digitos) — indica DANFE. Janela generosa: o pdf.js as vezes poe um
     // espaco entre CADA digito.
-    let chaveAcesso = null;
-    for (const cand of (texto.match(/\d[\d.\s]{40,180}\d/g) || [])) {
-        const d = cand.replace(/\D/g, '');
-        if (d.length === 44) { chaveAcesso = d; break; }
-    }
+    const chaveAcesso = CnpjCore.chaveNoTexto(texto) || null;   // so numeros como sempre; com letras so impressa em grupos e com DV certo
 
     // 3) DANFE: emitente por rotulo (nome + CNPJ/CPF). So o CNPJ -> consulta publica (como no lancamento manual).
     // Sem rotulo, cai no primeiro CNPJ valido que nao seja o da propria empresa.

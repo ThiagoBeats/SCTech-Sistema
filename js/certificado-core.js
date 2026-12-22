@@ -10,11 +10,11 @@
 
     const OID_CNPJ = '2.16.76.1.3.3';   // ICP-Brasil: CNPJ do responsavel (e-CNPJ), otherName do SAN
     const soDigitos = s => String(s == null ? '' : s).replace(/\D/g, '');
-    // Texto do certificado -> CNPJ normalizado ('' se nao for): 14 caracteres [0-9A-Z] (DV certo, ou 14 como hoje exige 14 digitos); com lixo no meio, cai no so-digitos de antes.
+    // Texto do certificado -> CNPJ normalizado, ou ''. Com letras exige o DV certo (CnpjCore.valido); so de numeros segue como hoje (14 digitos).
     function cnpjDoTexto(t) {
         const n = CC.normalizar(t);
-        if (CC.valido(n) || /^[0-9A-Z]{12}\d{2}$/.test(n)) return n;
-        const d = soDigitos(t);
+        if (/[A-Z]/.test(n)) return CC.valido(n) ? n : '';   // com letras: so com o DV certo
+        const d = soDigitos(t);                              // so numeros: 14 digitos, como sempre (fixtures de certificado reais tem DV que nao confere)
         return d.length === 14 ? d : '';
     }
 

@@ -99,3 +99,15 @@ test('cnpj_diferente do certificado: numerico contra CNPJ alfa bloqueia (false),
     assert.strictEqual(C.cnpjConfere(alfa.cnpj, '12.ABC.345/01DE-35'), true);
     assert.strictEqual(C.cnpjConfere(lerAlfa(null, { semSan: true }).cnpj, '12ABC34501DE35'), null);
 });
+
+test('lerPfx: so devolve CNPJ com digito verificador certo (SAN e CN)', () => {
+    assert.strictEqual(lerAlfa('ABCDEFGHIJKL12').cnpj, '');
+    assert.strictEqual(lerAlfa('12ABC34501DE36').cnpj, '');
+    assert.strictEqual(lerAlfa('12345678000196').cnpj, '12345678000196');   // so numeros: como sempre
+    assert.strictEqual(lerAlfa(null, { semSan: true, cn: 'NOME:ABCDEFGHIJKL12' }).cnpj, '');
+    assert.strictEqual(lerAlfa('12ABC34501DE35').cnpj, '12ABC34501DE35');
+});
+test('o helper gerarPfxAlfa nao deixa globalThis.window para tras', () => {
+    const r = require('node:child_process').spawnSync(process.execPath, ['-e', "require('./tests/pfx-alfa-ajuda.js'); process.stdout.write(typeof window)"], { cwd: path.join(__dirname, '..'), encoding: 'utf8' });
+    assert.strictEqual(r.stdout, 'undefined');
+});
