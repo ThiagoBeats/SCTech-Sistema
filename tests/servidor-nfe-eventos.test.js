@@ -366,3 +366,61 @@ test('evento: 218 (NF-e ja cancelada) no cancelamento -> duplicidade', async () 
         assert.strictEqual(r.json.xml_proc, null);
     } finally { await A.fechar(); }
 });
+
+// ---------- CNPJ alfanumerico: evento e inutilizacao x certificado pelo CnpjCore ----------
+const { gerarPfxAlfa } = require('./pfx-alfa-ajuda.js');
+const CNPJ_ALFA = '12ABC34501DE35';
+const chaveAlfa = n => NfeWs.codigoUf('SC') + '2612' + CNPJ_ALFA + '55' + '001' + String(n).padStart(9, '0') + '1' + '12345678' + '0';
+async function certAlfa(A) {
+    const pfx = gerarPfxAlfa({ cnpj: CNPJ_ALFA, senha: SENHA });
+    const r = await postar(A.porta, 'nfse/certificado', { pfxB64: pfx.toString('base64'), senha: SENHA });
+    assert.strictEqual(r.json.ok, true, r.texto);
+    assert.strictEqual(r.json.cnpj, CNPJ_ALFA);
+}
+// SONDA (Task 5): os XSD oficiais VENDORIZADOS de cancelamento, CC-e e inutilizacao ainda sao so numericos (ID[0-9]{n}, TChNFe [0-9]{44},
+// TCnpj [0-9]{14}). Estes testes afirmam o que o validador mede hoje: o servidor passa a conferencia do CNPJ e o XSD recusa antes de enviar.
+// Quando o pacote oficial atualizado for vendorizado, estes testes precisam mudar (ver pendencia).
+test('evento/inutilizacao com CNPJ alfa x certificado alfa: passa a conferencia de CNPJ e do Id; o XSD vendorizado (so numerico) recusa, nada sai', async () => {
+    const A = await subir();
+    try {
+        await certAlfa(A);
+        const canc = cancelar('SC', 1, { chave: chaveAlfa(1), cnpj: CNPJ_ALFA });
+        const ce = cce('SC', 1, { chave: chaveAlfa(1), cnpj: CNPJ_ALFA });
+        const inu = inut('SC', { cnpj: CNPJ_ALFA });
+        assert.ok(inu.includes('<CNPJ>' + CNPJ_ALFA + '</CNPJ>'));
+        const casos = [['cancelamento', await evento(A, 'SC', canc), /ID\[0-9\]\{52\}/, /\[0-9\]\{0\}\|\[0-9\]\{14\}/, /\[0-9\]\{44\}|\(\[\\d\]\{14\}\)/],
+            ['CC-e', await evento(A, 'SC', ce), /ID\[0-9\]\{52\}/, /\[0-9\]\{0\}\|\[0-9\]\{14\}/, /\[0-9\]\{44\}/],
+            ['inutilizacao', await inutilizar(A, 'SC', inu), /ID\[0-9\]\{41\}/]];
+        for (const [nome, r, ...padroes] of casos) {
+            assert.strictEqual(r.status, 400, nome + ' ' + r.texto);
+            assert.strictEqual(r.json.erro, 'xml_invalido', nome);                       // nao e cnpj_diferente nem "Id invalido" do servidor
+            assert.ok(Array.isArray(r.json.erros_xsd) && r.json.erros_xsd.length > 0, nome);
+            const msgs = r.json.erros_xsd.map(e => e.mensagem).join('\n');
+            padroes.forEach(p => assert.match(msgs, p, nome));
+        }
+        assert.strictEqual(A.F.eventos, 0);
+        assert.strictEqual(A.F.inutilizacoes, 0);
+        assert.deepStrictEqual(A.vistas, []);
+    } finally { await A.fechar(); }
+});
+test('evento/inutilizacao com CNPJ alfa x certificado numerico (ou outro CNPJ alfa) -> cnpj_diferente', async () => {
+    const A = await subir();
+    try {
+        await A.certificado();
+        for (const xml of [cancelar('SC', 1, { chave: chaveAlfa(1), cnpj: CNPJ_ALFA }), cce('SC', 1, { chave: chaveAlfa(1), cnpj: CNPJ_ALFA })]) {
+            const r = await evento(A, 'SC', xml);
+            assert.strictEqual(r.json.erro, 'cnpj_diferente', r.texto);
+            assert.strictEqual(r.json.mensagem, 'O CNPJ do certificado digital (' + CNPJ + ') é diferente do CNPJ do evento (' + CNPJ_ALFA + '). A SEFAZ exige o certificado do emitente.');
+        }
+        const ri = await inutilizar(A, 'SC', inut('SC', { cnpj: CNPJ_ALFA }));
+        assert.strictEqual(ri.json.erro, 'cnpj_diferente', ri.texto);
+        assert.strictEqual(ri.json.mensagem, 'O CNPJ do certificado digital (' + CNPJ + ') é diferente do CNPJ da inutilização (' + CNPJ_ALFA + '). A SEFAZ exige o certificado do emitente.');
+        await certAlfa(A);
+        const outro = '12ABC34501DE35'.replace('12ABC345', '99ZZZ999');
+        const outroDv = require('../js/cnpj-core.js').dv(outro.slice(0, 12));
+        const r2 = await inutilizar(A, 'SC', inut('SC', { cnpj: outro.slice(0, 12) + outroDv }));
+        assert.strictEqual(r2.json.erro, 'cnpj_diferente', r2.texto);
+        assert.strictEqual(A.F.eventos, 0);
+        assert.strictEqual(A.F.inutilizacoes, 0);
+    } finally { await A.fechar(); }
+});

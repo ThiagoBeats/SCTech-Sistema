@@ -970,3 +970,35 @@ test('diagnostico (rodada 2): no pedido /certificado, o registrador troca a senh
         assert.match(arquivo, /falhou ao abrir com \[\[removido\]\]/);
     } finally { Cert.abrir = orig; await A.fechar(); }
 });
+
+// ---------- CNPJ alfanumerico: DPS x certificado pelo CnpjCore ----------
+const { gerarPfxAlfa } = require('./pfx-alfa-ajuda.js');
+const CNPJ_ALFA = '12ABC34501DE35';
+// O Id da DPS segue so-numerico no servidor (ID_DPS = DPS + 42 digitos; NFS-e Nacional com letra NAO CONFIRMADA): aqui o Id fica numerico e so o <prest><CNPJ> leva letras.
+async function certAlfaNfse(A) {
+    const pfx = gerarPfxAlfa({ cnpj: CNPJ_ALFA, senha: SENHA });
+    const r = await postar(A.porta, 'certificado', { pfxB64: pfx.toString('base64'), senha: SENHA });
+    assert.strictEqual(r.json.ok, true, r.texto);
+    return r.json.sha256;
+}
+test('emitir: <prest><CNPJ> com letras x certificado com letras -> passa a conferencia de CNPJ; x certificado numerico -> mensagem de sempre', async () => {
+    const A = await subir();
+    try {
+        const sha = await certAlfaNfse(A);
+        const xml = dpsXml(7).replace('<CNPJ>' + CNPJ + '</CNPJ>', '<CNPJ>' + CNPJ_ALFA + '</CNPJ>');
+        let r = await A.api('emitir', { sha256: sha, ambiente: 'testes', idDps: idDe(7), xml, pedido_id: 1 });
+        assert.notStrictEqual(r.json.erro, 'dps_invalida', r.texto);
+        assert.ok(!/CNPJ do certificado/.test(r.json.mensagem || ''), r.texto);
+        // minuscula e mascara tambem nao bloqueiam
+        for (const forma of ['12abc34501de35', '12.ABC.345/01DE-35']) {
+            const x2 = dpsXml(8).replace('<CNPJ>' + CNPJ + '</CNPJ>', '<CNPJ>' + forma + '</CNPJ>');
+            r = await A.api('emitir', { sha256: sha, ambiente: 'testes', idDps: idDe(8), xml: x2, pedido_id: 2 });
+            assert.ok(!/CNPJ do certificado/.test(r.json.mensagem || ''), forma + ' ' + r.texto);
+        }
+        const shaNum = await A.certificado();
+        r = await A.api('emitir', { sha256: shaNum, ambiente: 'testes', idDps: idDe(9), xml: dpsXml(9).replace('<CNPJ>' + CNPJ + '</CNPJ>', '<CNPJ>' + CNPJ_ALFA + '</CNPJ>'), pedido_id: 3 });
+        assert.strictEqual(r.status, 400, r.texto);
+        assert.strictEqual(r.json.erro, 'dps_invalida');
+        assert.strictEqual(r.json.mensagem, 'O CNPJ do certificado digital (' + CNPJ + ') é diferente do CNPJ da empresa na nota (' + CNPJ_ALFA + '). A Receita exige o certificado do emitente.');
+    } finally { await A.fechar(); }
+});
