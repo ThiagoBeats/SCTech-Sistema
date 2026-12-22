@@ -3206,7 +3206,7 @@ Outros grupos da reforma no item da NF-e (parte 3c2b):
   - Linha da nota (e da devolução): dentro da área "Reforma (IBS/CBS)" de cada item, um bloco recolhido "Outros grupos da reforma
     (opcional)". Nada aparece preenchido. Campos (tudo digitado, em reais ou percentual, validado pelos tipos do XSD):
     devolução de tributo (cashback) do IBS estadual, do IBS municipal e da CBS (percentual opcional e valor); redução da base
-    (gRedBC: valor da redução do IBS e da CBS, com percentual opcional); indicador de bem móvel usado (indBemMovelUsado); CBS do
+    (gRedBC: valor da redução do IBS e da CBS, só com o indicador de bem móvel usado 2 ou 3); indicador de bem móvel usado (indBemMovelUsado); CBS do
     art. 408 (indTransicao408); e ZFM/ALC com CBS de alíquota zero (gALCZFMCBS: tipo, alíquota efetiva, valor e nº do processo da
     Suframa, opcional)
   - Regras: a redução da base só vale com bem móvel usado 2 ou 3 (texto do XSD); devolução com percentual exige o valor; ZFM/ALC
