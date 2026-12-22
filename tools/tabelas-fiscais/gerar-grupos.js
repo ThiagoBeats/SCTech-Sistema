@@ -205,6 +205,7 @@ function extrair(xsdTextos) {
         motDesICMS,
         motDesICMSST: valoresUnicos(ctx, ctx.arvore, 'motDesICMSST'),
         indDeduzDeson: valoresUnicos(ctx, ctx.arvore, 'indDeduzDeson'),
+        tpRegimeIBSCBS: valoresUnicos(ctx, ctx.arvore, 'tpRegimeIBSCBS'),
         pICMSInter: valoresUnicos(ctx, ctx.arvore, 'pICMSInter'),
         indSomaPISST: valoresUnicos(ctx, ctx.arvore, 'indSomaPISST'),
         indEscala: valoresUnicos(ctx, ctx.arvore, 'indEscala'),
@@ -219,7 +220,7 @@ function extrair(xsdTextos) {
 function descricoes(xsdTextos) {
     const ctx = xsd.montarContexto(xsdTextos);
     const saida = {};
-    for (const nome of ['indDeduzDeson', 'motRedAdRem']) {
+    for (const nome of ['indDeduzDeson', 'motRedAdRem', 'tpRegimeIBSCBS']) {
         const el = Array.from(xsd.percorrer(ctx.arvore)).find(n => n.tag === 'xs:element' && n.attrs.name === nome);
         const { valores, docs } = xsd.enumeracoes(ctx, el);
         saida[nome] = {};

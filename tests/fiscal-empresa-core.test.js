@@ -107,7 +107,7 @@ test('aplicarNaEmpresa: endereco so quando vazio; fiscal criado se ha dados', ()
 });
 
 test('normalizarNfe / validarNfe', () => {
-    assert.deepStrictEqual(F.normalizarNfe({}), { modelo: '55', serie: 1, proximo_numero: 1, ambiente: 'homologacao', finalidade: '1', natureza_operacao: '', emite: false, trib: { ind_pres: '', p_cbs: '', p_ibs_uf: '', p_ibs_mun: '' } });
+    assert.deepStrictEqual(F.normalizarNfe({}), { modelo: '55', serie: 1, proximo_numero: 1, ambiente: 'homologacao', finalidade: '1', natureza_operacao: '', emite: false, trib: { ind_pres: '', p_cbs: '', p_ibs_uf: '', p_ibs_mun: '', tp_regime_ibscbs: '' } });
     assert.strictEqual(F.normalizarNfe({ emite: true }).emite, true);
     assert.strictEqual(F.normalizarNfe({ emite: 'true' }).emite, false);
     assert.deepStrictEqual(F.validarNfe(F.normalizarNfe({ natureza_operacao: 'Venda' })), []);
@@ -120,8 +120,8 @@ test('normalizarNfe / validarNfe', () => {
 });
 
 test('trib: normaliza sem valores sugeridos e validarNfe(n, regime) exige indPres e, no Regime Normal, as aliquotas do IBS/CBS', () => {
-    assert.deepStrictEqual(F.normalizarNfe({ trib: { ind_pres: ' 1 ', p_cbs: '0,9', x: 'y' } }).trib, { ind_pres: '1', p_cbs: '0,9', p_ibs_uf: '', p_ibs_mun: '' });
-    assert.deepStrictEqual(F.normalizarNfe({ trib: 'x' }).trib, { ind_pres: '', p_cbs: '', p_ibs_uf: '', p_ibs_mun: '' });
+    assert.deepStrictEqual(F.normalizarNfe({ trib: { ind_pres: ' 1 ', p_cbs: '0,9', x: 'y' } }).trib, { ind_pres: '1', p_cbs: '0,9', p_ibs_uf: '', p_ibs_mun: '', tp_regime_ibscbs: '' });
+    assert.deepStrictEqual(F.normalizarNfe({ trib: 'x' }).trib, { ind_pres: '', p_cbs: '', p_ibs_uf: '', p_ibs_mun: '', tp_regime_ibscbs: '' });
     // sem regime: so os dados da emissao (compatibilidade)
     assert.deepStrictEqual(F.validarNfe(F.normalizarNfe({ natureza_operacao: 'Venda' })), []);
     // com regime: indPres obrigatorio
@@ -203,4 +203,70 @@ test('pendenciaFinalidadeEmpresa: so a 1 passa; 2, 3 e 4 mandam escolher em cada
     for (const c of ['5', '6']) assert.strictEqual(F.pendenciaFinalidadeEmpresa(c), F.pendenciaFinalidade(c));
     assert.ok(F.pendenciaFinalidadeEmpresa('7'));
     assert.strictEqual(F.cnpjValido('11222333000181'), true);
+});
+
+test('normalizarNfe: tp_regime_ibscbs', () => {
+    assert.strictEqual(F.normalizarNfe(undefined).trib.tp_regime_ibscbs, '');
+    assert.strictEqual(F.normalizarNfe({}).trib.tp_regime_ibscbs, '');
+    assert.strictEqual(F.normalizarNfe({ trib: { tp_regime_ibscbs: ' 1 ' } }).trib.tp_regime_ibscbs, '1');
+    assert.strictEqual(F.normalizarNfe({ trib: { tp_regime_ibscbs: 5 } }).trib.tp_regime_ibscbs, '5');
+    const { tp_regime_ibscbs, ...resto } = F.normalizarNfe({}).trib;
+    assert.deepStrictEqual(resto, { ind_pres: '', p_cbs: '', p_ibs_uf: '', p_ibs_mun: '' });
+});
+
+test('CRT_DO_TP_REGIME: confere com a documentação do XSD', () => {
+    const xsd = require('node:fs').readFileSync(require('node:path').join(__dirname, '../servidor/schemas/nfe/leiauteNFe_v4.00.xsd'), 'utf8');
+    const i = xsd.indexOf('name="tpRegimeIBSCBS"');
+    const doc = xsd.slice(xsd.indexOf('<xs:documentation>', i), xsd.indexOf('</xs:documentation>', i));
+    const achados = {};
+    for (const linha of doc.split(/\r?\n/)) {
+        const m = /^(\d) - /.exec(linha);
+        if (!m) continue;
+        const c = /CRT=(\d)( ou (\d))?/.exec(linha);
+        achados[m[1]] = c[3] ? [Number(c[1]), Number(c[3])] : [Number(c[1])];
+    }
+    assert.deepStrictEqual(Object.keys(achados).sort(), ['1', '2', '3', '4']);
+    assert.deepStrictEqual(F.CRT_DO_TP_REGIME, achados);
+});
+
+test('TP_REGIME_IBSCBS: rótulos oficiais', () => {
+    const l = F.TP_REGIME_IBSCBS();
+    assert.deepStrictEqual(l.map(o => o.v), ['1', '2', '3', '4']);
+    assert.ok(l[0].l.startsWith('1 \u2014 Contribuinte do Simples Nacional'));
+});
+
+test('geraIbsCbs: as nove linhas', () => {
+    const nfe = v => ({ trib: { tp_regime_ibscbs: v } });
+    for (const v of ['', '2', '3', '4', '1']) assert.strictEqual(F.geraIbsCbs('normal', nfe(v)), true, 'normal ' + v);
+    for (const r of ['simples', 'simples_excesso']) {
+        assert.strictEqual(F.geraIbsCbs(r, nfe('')), false);
+        assert.strictEqual(F.geraIbsCbs(r, nfe('1')), true);
+        assert.strictEqual(F.geraIbsCbs(r, nfe('2')), false);
+    }
+    assert.strictEqual(F.geraIbsCbs('mei', nfe('')), false);
+    assert.strictEqual(F.geraIbsCbs('mei', nfe('1')), false);
+    assert.strictEqual(F.geraIbsCbs('simples', undefined), false);
+    assert.strictEqual(F.geraIbsCbs('normal', 'lixo'), true);
+});
+
+test('validarNfe: tpRegimeIBSCBS', () => {
+    const TRIB = { ind_pres: '1', p_cbs: '0,9', p_ibs_uf: '0,1', p_ibs_mun: '0' };
+    const v = (regime, tp) => F.validarNfe(F.normalizarNfe({ trib: Object.assign({}, TRIB, { tp_regime_ibscbs: tp }) }), regime);
+    assert.deepStrictEqual(v('normal', '1'), ['Configuração tributária: o tpRegimeIBSCBS 1 é de contribuinte do Simples Nacional (CRT 1 ou 2), mas a empresa é Regime Normal (Lucro Presumido ou Real) (CRT 3); corrija em Configuração Fiscal.']);
+    assert.deepStrictEqual(v('simples', '2'), ['Configuração tributária: o tpRegimeIBSCBS 2 é de contribuinte do Regime Normal (CRT 3), mas a empresa é Simples Nacional (ME/EPP) (CRT 1); corrija em Configuração Fiscal.']);
+    assert.deepStrictEqual(v('simples_excesso', '4'), ['Configuração tributária: o tpRegimeIBSCBS 4 é de contribuinte do Regime Normal (CRT 3), mas a empresa é Simples Nacional — excesso de sublimite (CRT 2); corrija em Configuração Fiscal.']);
+    assert.deepStrictEqual(v('mei', '1'), ['Configuração tributária: o tpRegimeIBSCBS não vale para o MEI (CRT 4); deixe em branco em Configuração Fiscal.']);
+    assert.deepStrictEqual(v('normal', '5'), ['Configuração tributária: o tipo de regime do IBS/CBS (tpRegimeIBSCBS) deve ser 1, 2, 3 ou 4, ou ficar em branco.']);
+    for (const [r, tp] of [['normal', '2'], ['normal', '3'], ['normal', '4'], ['simples', '1'], ['simples_excesso', '1'], ['normal', ''], ['simples', ''], ['simples_excesso', ''], ['mei', '']]) {
+        assert.deepStrictEqual(v(r, tp), [], r + ' ' + tp);
+    }
+    assert.deepStrictEqual(F.validarNfe(F.normalizarNfe({ trib: Object.assign({}, TRIB, { tp_regime_ibscbs: '5' }) })), []);
+});
+
+test('validarNfe: alíquotas no Simples com a opção', () => {
+    const n = tp => F.normalizarNfe({ trib: { ind_pres: '1', tp_regime_ibscbs: tp } });
+    const p = F.validarNfe(n('1'), 'simples');
+    assert.strictEqual(p.length, 3);
+    assert.ok(p.some(m => /CBS/.test(m)) && p.some(m => /IBS estadual/.test(m)) && p.some(m => /IBS municipal/.test(m)));
+    assert.deepStrictEqual(F.validarNfe(n(''), 'simples'), []);
 });

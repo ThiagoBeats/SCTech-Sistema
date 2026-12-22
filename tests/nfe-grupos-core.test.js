@@ -374,3 +374,18 @@ test('EXCLUIR_RTC: só o que a 3c1 não gera', () => {
 test('descricoes: tpCredPresIBSZFM', () => {
     assert.deepStrictEqual(XSD.descricoes.tpCredPresIBSZFM, { '0': 'Sem crédito presumido', '1': 'Bens de consumo final (55%)', '2': 'Bens de capital (75%)', '3': 'Bens intermediários (90,25%)', '4': 'Bens de informática e outros definidos em legislação (100%)' });
 });
+
+test('enums: tpRegimeIBSCBS', () => {
+    assert.deepStrictEqual(XSD.enums.tpRegimeIBSCBS, ['1', '2', '3', '4']);
+});
+
+test('descricoes: tpRegimeIBSCBS', () => {
+    const d = XSD.descricoes.tpRegimeIBSCBS;
+    assert.deepStrictEqual(Object.keys(d).sort(), ['1', '2', '3', '4']);
+    assert.ok(d['1'].startsWith('Contribuinte do Simples Nacional (CRT=1 ou 2)'));
+    assert.ok(d['4'].endsWith('com regime regular do IBS e da CBS'));
+});
+
+test('EXCLUIR_RTC: a 3c2a não mexe', () => {
+    assert.deepStrictEqual(gerador.EXCLUIR_RTC.slice().sort(), ['gIBSCBSMono', 'gTribSN', 'gRedBC', 'gDevTrib', 'indTransicao408', 'gALCZFMCBS', 'gTribCompraGov', 'gMono'].sort());
+});
