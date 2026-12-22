@@ -315,14 +315,14 @@ test('arvore IBSCBS: CST, cClassTrib, indDoacao e a escolha com gIBSCBS', () => 
 
 test('arvore IBSCBS: gIBSCBS completo', () => {
     const g = achar(G.arvore('IBSCBS'), 'gIBSCBS');
-    assert.deepStrictEqual(tagsDe(g), ['vBC', 'gIBSUF', 'gIBSMun', 'vIBS', 'gCBS', 'gTribRegular']);
+    assert.deepStrictEqual(tagsDe(g), ['vBC', 'gRedBC', 'gIBSUF', 'gIBSMun', 'vIBS', 'gCBS', 'gTribRegular']);
     const uf = achar(g, 'gIBSUF');
-    assert.deepStrictEqual(tagsDe(uf), ['pIBSUF', 'gDif', 'gRed', 'vIBSUF']);
+    assert.deepStrictEqual(tagsDe(uf), ['pIBSUF', 'gDif', 'gDevTrib', 'gRed', 'vIBSUF']);
     assert.deepStrictEqual(tagsDe(achar(uf, 'gDif')), ['pDif', 'vDif']);
     assert.deepStrictEqual(tagsDe(achar(uf, 'gRed')), ['pRedAliq', 'pAliqEfet']);
     assert.match(achar(uf, 'pIBSUF').tipo, /^TDec_0302_04RTC/);
     assert.match(achar(uf, 'vIBSUF').tipo, /^TDec1302RTC/);
-    assert.deepStrictEqual(tagsDe(achar(g, 'gCBS')), ['pCBS', 'gDif', 'gRed', 'vCBS']);
+    assert.deepStrictEqual(tagsDe(achar(g, 'gCBS')), ['pCBS', 'indTransicao408', 'gDif', 'gDevTrib', 'gRed', 'gALCZFMCBS', 'vCBS']);
     // escolha obrigatoria do credito presumido: vCredPres | vCredPresCondSus
     const cp = achar(achar(G.arvore('IBSCBS'), 'gIBSCredPres'), 'vCredPres');
     assert.strictEqual(cp.escolha.obrig, true);
@@ -348,10 +348,10 @@ test('arvores: gerador lanca se um excluido for obrigatorio no XSD', () => {
     const fs = require('node:fs'), path = require('node:path');
     const ler = n => fs.readFileSync(path.join(__dirname, '..', 'servidor', 'schemas', 'nfe', n), 'utf8');
     const tipos = ler('DFeTiposBasicos_v1.00.xsd');
-    // torna gRedBC (excluido) obrigatorio
-    const q2 = tipos.replace('<xs:element name="gRedBC" minOccurs="0">', '<xs:element name="gRedBC">');
+    // torna gTribCompraGov (excluido) obrigatorio
+    const q2 = tipos.replaceAll('<xs:element name="gTribCompraGov" type="TTribCompraGov" minOccurs="0">', '<xs:element name="gTribCompraGov" type="TTribCompraGov">');
     assert.notStrictEqual(q2, tipos);
-    assert.throws(() => gerador.extrair([ler('leiauteNFe_v4.00.xsd'), ler('tiposBasico_v4.00.xsd'), q2]), /gRedBC/);
+    assert.throws(() => gerador.extrair([ler('leiauteNFe_v4.00.xsd'), ler('tiposBasico_v4.00.xsd'), q2]), /gTribCompraGov/);
 });
 
 test('arvore IBSCBS: grupos de crédito e estorno', () => {
@@ -367,8 +367,8 @@ test('arvore IBSCBS: grupos de crédito e estorno', () => {
     assert.deepStrictEqual(achar(a, 'tpCredPresIBSZFM').enum, ['0', '1', '2', '3', '4']);
 });
 
-test('EXCLUIR_RTC: só o que a 3c1 não gera', () => {
-    assert.deepStrictEqual(gerador.EXCLUIR_RTC.slice().sort(), ['gIBSCBSMono', 'gTribSN', 'gRedBC', 'gDevTrib', 'indTransicao408', 'gALCZFMCBS', 'gTribCompraGov', 'gMono'].sort());
+test('EXCLUIR_RTC: a 3c2b tira os quatro grupos (gRedBC, gDevTrib, indTransicao408, gALCZFMCBS)', () => {
+    assert.deepStrictEqual(gerador.EXCLUIR_RTC.slice().sort(), ['gIBSCBSMono', 'gTribSN', 'gTribCompraGov', 'gMono'].sort());
 });
 
 test('descricoes: tpCredPresIBSZFM', () => {
@@ -386,6 +386,43 @@ test('descricoes: tpRegimeIBSCBS', () => {
     assert.ok(d['4'].endsWith('com regime regular do IBS e da CBS'));
 });
 
-test('EXCLUIR_RTC: a 3c2a não mexe', () => {
-    assert.deepStrictEqual(gerador.EXCLUIR_RTC.slice().sort(), ['gIBSCBSMono', 'gTribSN', 'gRedBC', 'gDevTrib', 'indTransicao408', 'gALCZFMCBS', 'gTribCompraGov', 'gMono'].sort());
+test('EXCLUIR_RTC: a 3c2a não mexe (lista vigente após a 3c2b)', () => {
+    assert.deepStrictEqual(gerador.EXCLUIR_RTC.slice().sort(), ['gIBSCBSMono', 'gTribSN', 'gTribCompraGov', 'gMono'].sort());
+});
+test('enums: 3c2b', () => {
+    assert.deepStrictEqual(XSD.enums.tpALCZFMCBS, ['1', '2']);
+    assert.deepStrictEqual(XSD.enums.indBemMovelUsado, ['1', '2', '3']);
+    assert.deepStrictEqual(XSD.enums.indTransicao408, ['1']);
+});
+
+test('descricoes: indBemMovelUsado', () => {
+    const d = XSD.descricoes.indBemMovelUsado;
+    assert.deepStrictEqual(Object.keys(d).sort(), ['1', '2', '3']);
+    assert.ok(d['1'].startsWith('Aquisição ou revenda de Bem Móvel Usado'));
+    assert.ok(d['2'].startsWith('Venda de Bens de Capital Usados'));
+    assert.ok(d['3'].startsWith('Revenda de Bens de Capital'));
+    for (const k of Object.keys(d)) assert.ok(!d[k].includes('\n'), k);
+});
+
+test('arvore IBSCBS: posição dos grupos novos', () => {
+    const a = G.arvore('IBSCBS');
+    const g = achar(a, 'gIBSCBS');
+    assert.deepStrictEqual(tagsDe(g).slice(0, 6), ['vBC', 'gRedBC', 'gIBSUF', 'gIBSMun', 'vIBS', 'gCBS']);
+    assert.deepStrictEqual(tagsDe(achar(g, 'gIBSUF')), ['pIBSUF', 'gDif', 'gDevTrib', 'gRed', 'vIBSUF']);
+    assert.deepStrictEqual(tagsDe(achar(g, 'gIBSMun')).slice(0, 3), ['pIBSMun', 'gDif', 'gDevTrib']);
+    assert.deepStrictEqual(tagsDe(achar(g, 'gCBS')), ['pCBS', 'indTransicao408', 'gDif', 'gDevTrib', 'gRed', 'gALCZFMCBS', 'vCBS']);
+    const dev = achar(g, 'gDevTrib');
+    assert.strictEqual(achar(dev, 'pDevTrib').min, 0);
+    assert.strictEqual(achar(dev, 'vDevTrib').min, 1);
+    const al = achar(g, 'gALCZFMCBS');
+    assert.deepStrictEqual(tagsDe(al), ['tpALCZFMCBS', 'nProcSuframa', 'pAliqEfetRegCBS', 'vTribRegCBS']);
+    assert.strictEqual(achar(al, 'tpALCZFMCBS').min, 1);
+    assert.deepStrictEqual(achar(al, 'tpALCZFMCBS').enum, ['1', '2']);
+    assert.strictEqual(achar(al, 'nProcSuframa').min, 0);
+    assert.strictEqual(achar(al, 'pAliqEfetRegCBS').min, 1);
+    assert.strictEqual(achar(al, 'vTribRegCBS').min, 1);
+    const rb = achar(g, 'gRedBC');
+    assert.deepStrictEqual(tagsDe(rb), ['vRedBCIBS', 'vRedBCCBS']);
+    for (const f of rb.filhos) assert.strictEqual(f.min, 0, f.tag);
+    assert.strictEqual(achar(a, 'gTribCompraGov'), null);
 });
