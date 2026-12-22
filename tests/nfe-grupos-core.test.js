@@ -330,7 +330,7 @@ test('arvore IBSCBS: gIBSCBS completo', () => {
 
 test('arvore IBSCBSTot: vBCIBSCBS, gIBS, gCBS', () => {
     const a = G.arvore('IBSCBSTot');
-    assert.deepStrictEqual(tagsDe(a), ['vBCIBSCBS', 'gIBS', 'gCBS']);
+    assert.deepStrictEqual(tagsDe(a), ['vBCIBSCBS', 'gIBS', 'gCBS', 'gEstornoCred']);
     assert.deepStrictEqual(tagsDe(achar(a, 'gIBS')), ['gIBSUF', 'gIBSMun', 'vIBS', 'vCredPres', 'vCredPresCondSus']);
 });
 
@@ -352,4 +352,25 @@ test('arvores: gerador lanca se um excluido for obrigatorio no XSD', () => {
     const q2 = tipos.replace('<xs:element name="gRedBC" minOccurs="0">', '<xs:element name="gRedBC">');
     assert.notStrictEqual(q2, tipos);
     assert.throws(() => gerador.extrair([ler('leiauteNFe_v4.00.xsd'), ler('tiposBasico_v4.00.xsd'), q2]), /gRedBC/);
+});
+
+test('arvore IBSCBS: grupos de crédito e estorno', () => {
+    const a = G.arvore('IBSCBS');
+    assert.deepStrictEqual(achar(a, 'gTransfCred').escolha, { id: 'e1', ramo: 3 });
+    assert.deepStrictEqual(achar(a, 'gAjusteCompet').escolha, { id: 'e1', ramo: 4 });
+    assert.deepStrictEqual(achar(a, 'gCredPresIBSZFM').escolha, { id: 'e2', ramo: 2 });
+    const e = achar(a, 'gEstornoCred');
+    assert.strictEqual(e.escolha, undefined);
+    assert.strictEqual(e.min, 0);
+    assert.deepStrictEqual(tagsDe(e), ['vIBSEstCred', 'vCBSEstCred', 'dPerda']);
+    assert.strictEqual(achar(e, 'dPerda').min, 0);
+    assert.deepStrictEqual(achar(a, 'tpCredPresIBSZFM').enum, ['0', '1', '2', '3', '4']);
+});
+
+test('EXCLUIR_RTC: só o que a 3c1 não gera', () => {
+    assert.deepStrictEqual(gerador.EXCLUIR_RTC.slice().sort(), ['gIBSCBSMono', 'gTribSN', 'gRedBC', 'gDevTrib', 'indTransicao408', 'gALCZFMCBS', 'gTribCompraGov', 'gMono'].sort());
+});
+
+test('descricoes: tpCredPresIBSZFM', () => {
+    assert.deepStrictEqual(XSD.descricoes.tpCredPresIBSZFM, { '0': 'Sem crédito presumido', '1': 'Bens de consumo final (55%)', '2': 'Bens de capital (75%)', '3': 'Bens intermediários (90,25%)', '4': 'Bens de informática e outros definidos em legislação (100%)' });
 });

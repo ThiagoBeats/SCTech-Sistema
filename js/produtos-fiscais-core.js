@@ -89,10 +89,11 @@
     // --- bloco do IBS/CBS (Reforma Tributaria) ---
     const IBS_PERC = ['p_ibs_uf', 'p_ibs_mun', 'p_cbs', 'p_dif_ibs_uf', 'p_dif_ibs_mun', 'p_dif_cbs', 'reg_cst', 'reg_cclasstrib'];
     function normalizarIbs(x, cst, cclasstrib) {
-        const o = { cst: '', cclasstrib: '', p_ibs_uf: '', p_ibs_mun: '', p_cbs: '', p_dif_ibs_uf: '', p_dif_ibs_mun: '', p_dif_cbs: '', reg_cst: '', reg_cclasstrib: '',
+        const o = { cst: '', cclasstrib: '', p_ibs_uf: '', p_ibs_mun: '', p_cbs: '', p_dif_ibs_uf: '', p_dif_ibs_mun: '', p_dif_cbs: '', reg_cst: '', reg_cclasstrib: '', zfm_tp: '',
             ind_doacao: false, cred_pres: { cod: '', p_ibs: '', p_cbs: '', cond_sus: false, dec_pag: false } };
         if (x && typeof x === 'object') {
             ['cst', 'cclasstrib'].concat(IBS_PERC).forEach(k => { o[k] = t(x[k]); });
+            o.zfm_tp = typeof x.zfm_tp === 'string' || typeof x.zfm_tp === 'number' ? t(x.zfm_tp) : '';
             o.ind_doacao = x.ind_doacao === true;
             const cp = x.cred_pres && typeof x.cred_pres === 'object' ? x.cred_pres : {};
             o.cred_pres = { cod: t(cp.cod), p_ibs: t(cp.p_ibs), p_cbs: t(cp.p_cbs), cond_sus: cp.cond_sus === true, dec_pag: cp.dec_pag === true };
@@ -105,14 +106,18 @@
     // Tabela nao carregada ou codigo desconhecido: campos nulos (a pendencia de tabela/codigo cuida do aviso).
     function gruposIbs(cst, cclasstrib) {
         const c = TC();
-        const r = { gIBSCBS: null, gRed: null, gDif: null, tribRegular: null, credPres: null, doacao: null, naoGerado: false };
+        const r = { gIBSCBS: null, gRed: null, gDif: null, tribRegular: null, credPres: null, doacao: null, naoGerado: false, estornoCred: null, transfCred: null, ajusteCompet: null, credPresZfm: null };
         const a = c && c.obter('cst_ibscbs', t(cst));
         let porCst = false;
         if (a) {
             r.gIBSCBS = ind(a.ind_gIBSCBS) === '1';
             r.gRed = ind(a.ind_gRed) === '1';
             r.gDif = ind(a.ind_gDif) === '1';
-            porCst = !r.gIBSCBS && ['ind_gIBSCBSMono', 'ind_gTransfCred', 'ind_gCredPresIBSZFM', 'ind_gAjusteCompet']            .some(k => ind(a[k]) === '1');
+            r.transfCred = ind(a.ind_gTransfCred) === '1';
+            r.ajusteCompet = ind(a.ind_gAjusteCompet) === '1';
+            r.credPresZfm = ind(a.ind_gCredPresIBSZFM) === '1';
+            // so o CST de monofasia (sem gIBSCBS) ainda nao e gerado
+            porCst = !r.gIBSCBS && ind(a.ind_gIBSCBSMono) === '1';
             r.naoGerado = porCst;
         }
         const b = c && c.obter('cclasstrib', t(cclasstrib));
@@ -121,15 +126,16 @@
             r.credPres = ind(b.ind_gCredPresOper) === '1';
             const d = t(b.ind_doacao);
             r.doacao = d === '1' || d === '2' ? d : '0';
-            // grupos que o cClassTrib exige e que a NF-e deste projeto ainda não gera (estorno de crédito, monofasia, biodiesel)
-            if (['ind_gEstornoCred', 'ind_gMonoPadrao', 'ind_gMonoReten', 'ind_gMonoRet', 'ind_gpBioDiferenca'].some(k => ind(b[k]) === '1')) r.naoGerado = true;
+            r.estornoCred = ind(b.ind_gEstornoCred) === '1';
+            // grupos que o cClassTrib exige e que a NF-e deste projeto ainda não gera (monofasia, biodiesel)
+            if (['ind_gMonoPadrao', 'ind_gMonoReten', 'ind_gMonoRet', 'ind_gpBioDiferenca'].some(k => ind(b[k]) === '1')) r.naoGerado = true;
         }
         return r;
     }
     // mensagem do "ainda não é gerado": diz o CST ou o cClassTrib, conforme a causa
     function msgNaoGerado(cst, cclasstrib) {
         const c = TC(), a = c && c.obter('cst_ibscbs', t(cst));
-        const porCst = !!a && ind(a.ind_gIBSCBS) !== '1' && ['ind_gIBSCBSMono', 'ind_gTransfCred', 'ind_gCredPresIBSZFM', 'ind_gAjusteCompet'].some(k => ind(a[k]) === '1');
+        const porCst = !!a && ind(a.ind_gIBSCBS) !== '1' && ind(a.ind_gIBSCBSMono) === '1';
         return porCst ? 'o CST ' + cst + ' do IBS/CBS ainda não é gerado no XML da NF-e; fale com o contador.'
             : 'o cClassTrib ' + cclasstrib + ' do IBS/CBS exige um grupo que ainda não é gerado no XML da NF-e; fale com o contador.';
     }
@@ -415,6 +421,15 @@
         });
     }
 
+    // valores do tpCredPresIBSZFM, lidos do mapa do XSD (nunca escritos a mao)
+    function TP_CRED_PRES_ZFM() {
+        const g = NG();
+        const a = g && g.arvore('IBSCBS');
+        const achar = n => { if (n.tag === 'tpCredPresIBSZFM') return n; for (const f of n.filhos || []) { const r = achar(f); if (r) return r; } return null; };
+        const n = a && achar(a);
+        return n && n.enum ? n.enum.slice() : [];
+    }
+
     // IBS/CBS do produto (spec 2b, decisoes 17-26): o CST e o cClassTrib dizem quais grupos existem (gruposIbs); o resto e do contador
     const pctIbs = v => { const s = t(v).replace(',', '.'); return /^\d{1,3}(\.\d{1,4})?$/.test(s) && Number(s) <= 100; };
     function validarIbs(i, regime, c, add, vc) {
@@ -450,6 +465,11 @@
         if (!par) return;
 
         const G = gruposIbs(ic, cc);
+        // classificacao do credito presumido da ZFM (tpCredPresIBSZFM): so o CST com o grupo, e o contador escolhe
+        if (G.credPresZfm) {
+            if (b.zfm_tp === '') add('campo_obrigatorio', 'ibscbs.zfm_tp', P + 'informe a classificação do crédito presumido da ZFM (tpCredPresIBSZFM: 0, 1, 2, 3 ou 4).');
+            else if (!TP_CRED_PRES_ZFM().includes(b.zfm_tp)) add('formato', 'ibscbs.zfm_tp', P + 'a classificação do crédito presumido da ZFM (tpCredPresIBSZFM) deve ser 0, 1, 2, 3 ou 4.');
+        } else if (b.zfm_tp !== '') add('formato', 'ibscbs.zfm_tp', P + 'o CST ' + ic + ' não tem crédito presumido da ZFM; apague a classificação (tpCredPresIBSZFM).');
         if (G.naoGerado) { add('formato', 'ibscbs.cst', msgNaoGerado(ic, cc)); return; }
         if (!G.gIBSCBS) {
             if (ALIQ.some(([k]) => b[k] !== '')) add('formato', 'ibscbs.p_cbs', P + 'o CST ' + ic + ' não tem alíquota própria; apague as alíquotas do produto.');
@@ -684,6 +704,7 @@
         // IBS/CBS: cst e cclasstrib ja estao nas chaves legadas; so os campos novos
         IBS_PERC.forEach(k => add('ibscbs.' + k, i.ibscbs[k]));
         add('ibscbs.ind_doacao', i.ibscbs.ind_doacao);
+        add('ibscbs.zfm_tp', i.ibscbs.zfm_tp);
         ['cod', 'p_ibs', 'p_cbs', 'cond_sus', 'dec_pag'].forEach(k => add('ibscbs.cred_pres.' + k, i.ibscbs.cred_pres[k]));
         return out;
     }
@@ -778,7 +799,7 @@
     }
 
     const CODIGOS_TABELA = ['codigo_inexistente', 'codigo_fora_de_vigencia', 'cst_cclasstrib_incompativel', 'cclasstrib_fora_da_nfe'];
-    const api = { gruposIbs, msgNaoGerado, CODIGOS_TABELA, ipiTipo, pendenciasDetalhe, exigeCativSn, faltaCativSn, MSG_FALTA_CATIV, CATIV_SN, tabelasDoRegime, tabelasFaltando, tabelasDoItem, blocosDoItem, chaveModelo, nomeModelo, modelosDasPersianas, normalizarItem, normalizarEstado,
+    const api = { gruposIbs, msgNaoGerado, TP_CRED_PRES_ZFM, CODIGOS_TABELA, ipiTipo, pendenciasDetalhe, exigeCativSn, faltaCativSn, MSG_FALTA_CATIV, CATIV_SN, tabelasDoRegime, tabelasFaltando, tabelasDoItem, blocosDoItem, chaveModelo, nomeModelo, modelosDasPersianas, normalizarItem, normalizarEstado,
         sincronizar, tabelaIcms, blocoVazio, pendencias, assinatura, situacao, conferir, salvarItem, novoAvulso, excluir, ordenar,
         produtoDoAmbiente, produtoDoMaterial, resumo };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;

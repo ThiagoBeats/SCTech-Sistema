@@ -45,6 +45,12 @@ function documentacao(no) {
     return doc ? doc.texto : '';
 }
 
+// Todos os textos de xs:documentation do elemento (alguns tem mais de um: titulo e lista de valores).
+function documentacoes(no) {
+    const an = no.filhos.find(f => f.tag === 'xs:annotation');
+    return an ? an.filhos.filter(f => f.tag === 'xs:documentation').map(d => d.texto) : [];
+}
+
 function montarContexto(xsdTextos) {
     const arvore = { tag: '#raiz', attrs: {}, filhos: [], texto: '' };
     for (const t of [].concat(xsdTextos)) arvore.filhos.push(...analisarXml(t).filhos);
@@ -277,7 +283,7 @@ function gerar(opcoes) {
     return caminhos;
 }
 
-module.exports = { CORRECOES, extrair, gerar, REGRAS, analisarXml, percorrer, montarContexto, enumeracoes, descricaoDe, documentacao, versaoDoPacote };
+module.exports = { CORRECOES, extrair, gerar, REGRAS, analisarXml, percorrer, montarContexto, enumeracoes, descricaoDe, documentacao, versaoDoPacote, documentacoes };
 
 if (require.main === module) {
     const caminhos = gerar();

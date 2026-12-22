@@ -782,7 +782,7 @@ test('ibscbs: doação', () => {
     assert.deepStrictEqual(cod({ cst: '000', cclasstrib: '000001', ind_doacao: true }), []);
 });
 
-test('ibscbs: CST não gerado', () => {
+test('ibscbs: CST 620 não gerado', () => {
     const r = ibsPend({ cst: '620', cclasstrib: '620001' });
     assert.deepStrictEqual(r.map(x => [x.codigo, x.mensagem]), [['formato', 'o CST 620 do IBS/CBS ainda não é gerado no XML da NF-e; fale com o contador.']]);
     assert.strictEqual(P.gruposIbs('620', '620001').naoGerado, true);
@@ -797,17 +797,17 @@ test('ibscbs: percentuais', () => {
 });
 
 test('ibscbs: gruposIbs lê as tabelas; sem tabela devolve nulos', () => {
-    assert.deepStrictEqual(P.gruposIbs('510', '510001'), { gIBSCBS: true, gRed: false, gDif: true, tribRegular: false, credPres: false, doacao: '0', naoGerado: false });
+    assert.deepStrictEqual(P.gruposIbs('510', '510001'), { gIBSCBS: true, gRed: false, gDif: true, tribRegular: false, credPres: false, doacao: '0', naoGerado: false, estornoCred: false, transfCred: false, ajusteCompet: false, credPresZfm: false });
     assert.strictEqual(P.gruposIbs('515', '515001').gRed, true);
     assert.strictEqual(P.gruposIbs('550', '550001').tribRegular, true);
     assert.strictEqual(P.gruposIbs('410', '410003').doacao, '1');
-    assert.deepStrictEqual(P.gruposIbs('999', '999999'), { gIBSCBS: null, gRed: null, gDif: null, tribRegular: null, credPres: null, doacao: null, naoGerado: false });
+    assert.deepStrictEqual(P.gruposIbs('999', '999999'), { gIBSCBS: null, gRed: null, gDif: null, tribRegular: null, credPres: null, doacao: null, naoGerado: false, estornoCred: null, transfCred: null, ajusteCompet: null, credPresZfm: null });
     assert.deepStrictEqual(P.tabelasDoItem(ibs({ cst: '000', cclasstrib: '000003', cred_pres: { cod: '05' } }), 'normal').filter(n => n === 'ccredpres'), ['ccredpres']);
 });
 
-test('ibscbs: cClassTrib que exige grupo fora da 2b é "não gerado" (tabela inteira)', () => {
+test('ibscbs: cClassTrib que exige grupo que não é gerado é "não gerado" (tabela inteira)', () => {
     const TCm = require('../js/tabelas-fiscais-core.js');
-    const FLAGS = ['ind_gEstornoCred', 'ind_gMonoPadrao', 'ind_gMonoReten', 'ind_gMonoRet', 'ind_gpBioDiferenca'];
+    const FLAGS = ['ind_gMonoPadrao', 'ind_gMonoReten', 'ind_gMonoRet', 'ind_gpBioDiferenca'];
     const linhas = require('../js/tabelas-fiscais/cclasstrib.js').itens.filter(x => TCm.indAtivo(x.ind_nfe));
     assert.ok(linhas.length > 100);
     let comFlag = 0;
@@ -816,14 +816,56 @@ test('ibscbs: cClassTrib que exige grupo fora da 2b é "não gerado" (tabela int
         if (flag) comFlag++;
         const G = P.gruposIbs(x.cst, x.codigo);
         if (flag) assert.strictEqual(G.naoGerado, true, x.codigo);
-        else if (!['620', '800', '810', '811'].includes(x.cst)) assert.strictEqual(G.naoGerado, false, x.codigo);
+        else if (x.cst !== '620') assert.strictEqual(G.naoGerado, false, x.codigo);
+        if (x.ind_gEstornoCred === '1') { assert.strictEqual(G.estornoCred, true, x.codigo); if (!flag && x.cst !== '620') assert.strictEqual(G.naoGerado, false, x.codigo); }
     });
-    assert.ok(comFlag >= 8);
-    ['200054', '410026', '410030'].forEach(cc => {
-        const cst = cc.slice(0, 3);
-        const r = ibsPend({ cst, cclasstrib: cc });
-        assert.deepStrictEqual(r.map(x => [x.codigo, x.mensagem]), [['formato', 'o cClassTrib ' + cc + ' do IBS/CBS exige um grupo que ainda não é gerado no XML da NF-e; fale com o contador.']], cc);
-    });
+    assert.ok(comFlag >= 1);
+    ['800', '810', '811'].forEach(cst => linhas.filter(x => x.cst === cst).forEach(x => assert.strictEqual(P.gruposIbs(cst, x.codigo).naoGerado, false, x.codigo)));
+    assert.strictEqual(P.gruposIbs('620', '620001').naoGerado, true);
+    // zfm_tp
+    const z = (cst, cc, zfm) => ibsPend({ cst, cclasstrib: cc, zfm_tp: zfm }).map(x => [x.codigo, x.mensagem]);
+    assert.deepStrictEqual(z('810', '810001', ''), [['campo_obrigatorio', 'IBS/CBS: informe a classificação do crédito presumido da ZFM (tpCredPresIBSZFM: 0, 1, 2, 3 ou 4).']]);
+    assert.deepStrictEqual(z('810', '810001', '5'), [['formato', 'IBS/CBS: a classificação do crédito presumido da ZFM (tpCredPresIBSZFM) deve ser 0, 1, 2, 3 ou 4.']]);
+    assert.deepStrictEqual(z('810', '810001', '0'), []);
+    assert.deepStrictEqual(z('000', '000001', '1'), [['formato', 'IBS/CBS: o CST 000 não tem crédito presumido da ZFM; apague a classificação (tpCredPresIBSZFM).']]);
+});
+
+test('gruposIbs: grupos da 3c1', () => {
+    assert.strictEqual(P.gruposIbs('800', '800001').transfCred, true);
+    assert.strictEqual(P.gruposIbs('800', '800001').naoGerado, false);
+    assert.strictEqual(P.gruposIbs('811', '811002').ajusteCompet, true);
+    assert.strictEqual(P.gruposIbs('810', '810001').credPresZfm, true);
+    assert.strictEqual(P.gruposIbs('410', '410030').estornoCred, true);
+    const g = P.gruposIbs('200', '200054');
+    assert.strictEqual(g.gIBSCBS, true); assert.strictEqual(g.estornoCred, true);
+    const v = P.gruposIbs('000', '000001');
+    assert.deepStrictEqual([v.estornoCred, v.transfCred, v.ajusteCompet, v.credPresZfm], [false, false, false, false]);
+    const n = P.gruposIbs('999', '999999');
+    assert.deepStrictEqual([n.estornoCred, n.transfCred, n.ajusteCompet, n.credPresZfm], [null, null, null, null]);
+});
+
+test('gruposIbs: 620 continua não gerado', () => {
+    assert.strictEqual(P.gruposIbs('620', '620001').naoGerado, true);
+    assert.strictEqual(P.gruposIbs('620', '620003').naoGerado, true);
+    assert.strictEqual(P.gruposIbs('620', '620007').naoGerado, true);
+});
+
+test('ibscbs: produtos 800/810/811 e estorno não são mais bloqueados', () => {
+    [['800', '800001'], ['811', '811001'], ['200', '200054'], ['410', '410026'], ['410', '410030']].forEach(([cst, cc]) => assert.deepStrictEqual(ibsPend({ cst, cclasstrib: cc }), [], cc));
+    assert.deepStrictEqual(ibsPend({ cst: '810', cclasstrib: '810001', zfm_tp: '1' }), []);
+});
+
+test('assinatura: zfm_tp só entra preenchido', () => {
+    const mk = zfm => Object.assign({}, f20(), { ibscbs: Object.assign(P.normalizarItem({}).ibscbs, { cst: '000', cclasstrib: '000001', zfm_tp: zfm }) });
+    assert.strictEqual(P.assinatura(mk('')), SIG_CST20);
+    assert.notStrictEqual(P.assinatura(mk('1')), SIG_CST20);
+});
+
+test('normalizarIbs: zfm_tp', () => {
+    assert.strictEqual(P.normalizarItem(f20()).ibscbs.zfm_tp, '');
+    assert.strictEqual(P.normalizarItem({ ibscbs: { cst: '810', cclasstrib: '810001', zfm_tp: '2' } }).ibscbs.zfm_tp, '2');
+    assert.strictEqual(P.normalizarItem({ ibscbs: { cst: '810', zfm_tp: {} } }).ibscbs.zfm_tp, '');
+    assert.deepStrictEqual(P.TP_CRED_PRES_ZFM(), ['0', '1', '2', '3', '4']);
 });
 
 test('tabelasDoRegime inclui ccredpres (a nota e a empresa carregam só estas)', () => {
