@@ -1285,7 +1285,7 @@ const NfeEnvio = (() => {
             if (!reusar) { try { localStorage.setItem('sc_empresa', empTexto || '{}'); } catch (e) { /* melhor esforco */ } }
         };
         const t = NfeEnvioCore.iniciar(ped, { chave: r.chave, numero, serie: nfe.serie, cnf, ambiente: AMBIENTE, tpEmis,
-            escopo: dados && dados.escopo, pagamento: dados && dados.pagamento, cobranca: dados && dados.cobranca, operacao: dados && dados.operacao, detExport: dados && dados.detExport, ibsItem: dados && dados.ibsItem, isItem: dados && dados.isItem, refItem: dados && dados.refItem, pagAntecipadoItem: dados && dados.pagAntecipadoItem, ref_chave: dados && dados.ref_chave,
+            escopo: dados && dados.escopo, pagamento: dados && dados.pagamento, cobranca: dados && dados.cobranca, frete: dados && dados.frete, operacao: dados && dados.operacao, detExport: dados && dados.detExport, ibsItem: dados && dados.ibsItem, isItem: dados && dados.isItem, refItem: dados && dados.refItem, pagAntecipadoItem: dados && dados.pagAntecipadoItem, ref_chave: dados && dados.ref_chave,
             itens_ref: dados && dados.devolucao && Array.isArray(dados.devolucao.linhas) ? dados.devolucao.linhas.map(l => l.nItem) : undefined }, Date.now());
         if (!t) return { erro: ['Esta NF-e já está concluída ou bloqueada neste pedido. Atualize a tela. Nada foi enviado.'], outra: true };
         t.xml_nfe = r.xml; t.v_nf = vNfDe(r.xml);

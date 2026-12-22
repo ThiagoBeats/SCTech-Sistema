@@ -108,14 +108,14 @@
         const lista = Array.isArray(vols) ? vols.filter(v => v && typeof v === 'object') : [];
         const t = x => (x == null ? '' : String(x).trim());
         const soma = (campo, casas) => {
-            let tem = false, total = 0n;
+            let tem = false, falta = false, total = 0n;
             lista.forEach(v => {
                 const m = (casas ? /^(\d+)(?:\.(\d{1,3}))?$/ : /^(\d+)$/).exec(t(v[campo]).replace(',', '.'));
-                if (!m) return;
+                if (!m) { falta = true; return; }
                 tem = true;
                 total += casas ? BigInt(m[1]) * 1000n + BigInt((m[2] || '').padEnd(3, '0')) : BigInt(m[1]);
             });
-            if (!tem) return '';
+            if (!tem || falta) return ''; // volume sem o campo: total em branco, nunca soma parcial
             if (!casas) return String(total);
             return String(total / 1000n) + '.' + String(total % 1000n).padStart(3, '0');
         };

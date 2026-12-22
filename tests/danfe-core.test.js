@@ -877,15 +877,23 @@ test('resumoVolumes: varios volumes', () => {
     assert.strictEqual(D.resumoVolumes([{ marca: 'X' }, { marca: 'Y' }]).marca, '');
 });
 
+test('resumoVolumes: volume sem o campo deixa o total em branco, sem soma parcial', () => {
+    const r = D.resumoVolumes([{ qVol: '2', pesoL: '10.500', pesoB: '12.000' }, { pesoL: '4.250' }, { qVol: '1', pesoL: '1.000', pesoB: '2.000' }]);
+    assert.strictEqual(r.qVol, '');
+    assert.strictEqual(r.pesoB, '');
+    assert.strictEqual(r.pesoL, '15.750');
+    assert.strictEqual(D.resumoVolumes([{ qVol: '2' }, { qVol: '3' }]).qVol, '5');
+});
+
 test('resumoVolumes: um volume devolve os valores dele; vazio e entradas ruins sem NaN', () => {
     const v = { qVol: '2', esp: 'CAIXA', marca: 'M', nVol: '7', pesoL: '10.500', pesoB: '12.000' };
     assert.deepStrictEqual(D.resumoVolumes([v]), v);
     assert.deepStrictEqual(D.resumoVolumes([]), { qVol: '', esp: '', marca: '', nVol: '', pesoL: '', pesoB: '' });
     assert.deepStrictEqual(D.resumoVolumes(null), { qVol: '', esp: '', marca: '', nVol: '', pesoL: '', pesoB: '' });
     const r = D.resumoVolumes([{ pesoB: '3.000' }, { qVol: '2' }]);
-    assert.strictEqual(r.qVol, '2');
+    assert.strictEqual(r.qVol, '');   // um volume sem qVol: total em branco, nunca parcial
     assert.strictEqual(r.pesoL, '');
-    assert.strictEqual(r.pesoB, '3.000');
+    assert.strictEqual(r.pesoB, '');
     assert.ok(!JSON.stringify(r).includes('NaN'));
 });
 

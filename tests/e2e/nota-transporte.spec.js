@@ -161,6 +161,10 @@ test('transportadora com CNPJ alfanumérico: máscara, DV errado bloqueia, XML c
     await enviar(page);
     const xml = sefaz.xmls[0];
     expect(xml).toContain('<transporta><CNPJ>12ABC34501DE35</CNPJ>');
+    // a tentativa guardada no pedido traz o frete normalizado (modalidade e transportadora)
+    const ped = (await page.evaluate(() => JSON.parse(localStorage.getItem('sc_ped')))).find(p => p.id === PID);
+    expect(ped.nfe_tentativas).toHaveLength(1);
+    expect(ped.nfe_tentativas[0].frete).toMatchObject({ modFrete: '1', transporta: { doc: '12ABC34501DE35', xNome: 'Transportes Rapido Ltda' } });
     await noXsd(xml, chaveDe(xml));
 });
 
