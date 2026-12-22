@@ -11,6 +11,7 @@
     const NO = () => (typeof require === 'function' ? require('./nota-operacao-core.js') : raiz.NotaOperacaoCore);
     const NC = () => (typeof require === 'function' ? require('./nfe-calculo-core.js') : raiz.NfeCalculoCore);
     const NI = () => (typeof require === 'function' ? require('./nota-ibs-item-core.js') : raiz.NotaIbsItemCore);
+    const NR = () => (typeof require === 'function' ? require('./nota-item-ref-core.js') : raiz.NotaItemRefCore);
 
     const t = v => String(v == null ? '' : v).trim();
     const soDig = v => String(v == null ? '' : v).replace(/\D/g, '');
@@ -260,6 +261,8 @@
         const cfops = arg.cfops && typeof arg.cfops === 'object' ? arg.cfops : {};
         const detExp = arg.detExport && typeof arg.detExport === 'object' ? arg.detExport : {};
         const ibsItens = arg.ibsItem && typeof arg.ibsItem === 'object' && !Array.isArray(arg.ibsItem) ? arg.ibsItem : {};   // valores dos grupos da reforma por chave de linha (3c1)
+        const refItens = arg.refItem && typeof arg.refItem === 'object' && !Array.isArray(arg.refItem) ? arg.refItem : {};   // indRefPerda por chave de linha (3c3)
+        const pagItens = arg.pagAntecipadoItem && typeof arg.pagAntecipadoItem === 'object' && !Array.isArray(arg.pagAntecipadoItem) ? arg.pagAntecipadoItem : {};   // chaves de pagamento antecipado por chave de linha (3c3)
         const tabCfop = opNota ? tabelaCfop() : null;
         const vistos = new Set();
         const linhas = grupos.map((l, i) => {
@@ -303,10 +306,12 @@
             const cfop = Object.prototype.hasOwnProperty.call(cfops, l.chave) ? t(cfops[l.chave])
                 : (!sugere || !produto || !ufDest || ufDest === 'EX' ? '' : (ufDest === ufEmp ? t(produto.cfop_interno) : t(produto.cfop_externo)));
             const det = NO().normalizarDetExport(detExp[l.chave]);
+            const refItem = NR().normalizarRef(Object.prototype.hasOwnProperty.call(refItens, l.chave) ? refItens[l.chave] : undefined);
+            const pag = NR().normalizarPag(Object.prototype.hasOwnProperty.call(pagItens, l.chave) ? pagItens[l.chave] : undefined);
             return Object.assign({}, l, {
                 produto, cfop, calculo, bloco: calculo ? calculo.bloco : null, origemBloco: calculo ? calculo.origemBloco : null,
                 tributos: calculo ? resumoDe(calculo) : tributos(l, null, regime)
-            }, det.length ? { detExport: det } : {}, NI().vazio(ibsItem) ? {} : { ibsItem });
+            }, det.length ? { detExport: det } : {}, NI().vazio(ibsItem) ? {} : { ibsItem }, NR().refVazio(refItem) ? {} : { refItem }, pag.length ? { pagAntecipado: pag } : {});
         });
 
         // destinatário
@@ -342,6 +347,7 @@
             linhas.forEach((l, i) => { const e = NO().validarCfop({ item: l.nItem || i + 1, cfop: l.cfop, tabela: tabCfop, data: dataNota, tpNF: opNota.tpNF, idDest: idDestValido }); if (e) adE(e); });
         } else if (exterior) NO().validarExterior(NO().normalizar({}), { ufDest, data: dataNota }).forEach(adE);   // sem operacao, UF EX vale a operacao vazia: pede o pais
         linhas.forEach((l, i) => { if (l.detExport) NO().validarDetExport(l.detExport, { item: l.nItem || i + 1 }).forEach(adE); });
+        if (opNota) linhas.forEach((l, i) => NR().validar({ ref: l.refItem, pag: l.pagAntecipado }, { item: l.nItem || i + 1, refItens: opNota.refItens === '1' }).forEach(adE));
         const totais = totaisDe(linhas);
         return { divisao, linhas, totais, operacao: opCalc, bloqueios: bloq, erros };   // opCalc: a operacao realmente usada no calculo
     }
@@ -387,7 +393,7 @@
     function devolucao(arg) {
         arg = arg || {};
         const fin = t(arg.finNFe) || '4';
-        const nome = fin === '4' ? 'Devolução' : fin === '2' ? 'Complementar' : 'Ajuste';
+        const nome = fin === '4' ? 'Devolução' : fin === '2' ? 'Complementar' : fin === '5' ? 'Nota de crédito' : fin === '6' ? 'Nota de débito' : 'Ajuste';
         const orig = arg.original || {};
         const xml = t(orig.xml_nfe);
         const chaveOrig = t(orig.tentativa && orig.tentativa.id);

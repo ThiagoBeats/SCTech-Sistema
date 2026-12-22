@@ -4927,7 +4927,7 @@ function _seloNfsePedido(p) {
     const pend = Array.isArray(p.nfse_tentativas) && p.nfse_tentativas.some(t => t && ['enviando', 'desconhecido'].includes(t.status));
     return pend ? `<span class="fin-badge fin-badge-blue selo-nfse" title="A Receita ainda não confirmou esta NFS-e">NFS-e pendente</span>` : '';
 }
-// "Nota do pedido" (venda): devolucao, complementar e ajuste (finalidade 2, 3, 4) nao contam. Esta pagina pode nao carregar fin-notas.js nem nota-operacao-core.js: sem depender de nome de outro arquivo (mesma regra de NotaOperacaoCore.ehVenda).
+// "Nota do pedido" (venda): devolucao, complementar, ajuste, credito e debito (finalidade 2 a 6) nao contam. Esta pagina pode nao carregar fin-notas.js nem nota-operacao-core.js: sem depender de nome de outro arquivo (mesma regra de NotaOperacaoCore.ehVenda).
 function _notaEhVendaApp(n) { return (typeof NotaOperacaoCore !== 'undefined' && NotaOperacaoCore.ehVenda) ? NotaOperacaoCore.ehVenda(n) : (!n || !n.finalidade || String(n.finalidade) === '1'); }
 // Pedido salvo com valor diferente da soma das notas autorizadas: pergunta antes.
 async function confirmarValorContraNotas(pedidoId, valor) {

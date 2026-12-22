@@ -540,3 +540,41 @@ test('iniciar: ibs_item guarda só as chaves com dados, já normalizadas (uma va
     assert.strictEqual(t.ibs_item.cheia.ajuste.competApur, '2026-11');
     assert.deepStrictEqual(t.ibs_item.cheia, NI.normalizar({ ajuste: { competApur: '2026-11', vIBS: '100,00', vCBS: '0' } }));
 });
+
+// ---------- NF-e parte 3c3: dados por item e campos novos da operacao ----------
+const chvR = n => { const c43 = '35261211222333000181550010000001' + String(n).padStart(3, '0') + String(n).padStart(8, '0'); return c43 + require('../js/nfe-xml-core.js').dv(c43); };
+
+test('iniciar: guarda ref_item e pag_antecipado_item normalizados, so os nao vazios', () => {
+    const op = { finNFe: '5', tpNF: '1', tpNFCredito: '01', tpNFDebito: '', refItens: '1', pagAntecipado: [chvR(9)] };
+    const t = E.iniciar({}, dados(30, { operacao: op, refItem: { a: { indRefPerda: ' 2 ' }, b: { indRefPerda: ' ' }, c: 7, d: null }, pagAntecipadoItem: { a: [' ' + chvR(1) + ' ', ''], b: [], c: ['', ' '], d: 'x' } }));
+    assert.deepStrictEqual(t.ref_item, { a: { indRefPerda: '2' } });
+    assert.deepStrictEqual(t.pag_antecipado_item, { a: [chvR(1)] });
+    assert.strictEqual(t.finalidade, '5');
+    assert.deepStrictEqual([t.operacao.tpNFCredito, t.operacao.tpNFDebito, t.operacao.refItens, t.operacao.pagAntecipado], ['01', '', '1', [chvR(9)]]);
+    op.pagAntecipado.push('x');
+    assert.deepStrictEqual(t.operacao.pagAntecipado, [chvR(9)]);
+    assert.strictEqual(E.iniciar({}, dados(31, { operacao: { finNFe: '6', tpNF: '1' } })).finalidade, '6');
+});
+
+test('iniciar: sem os campos novos a tentativa fica igual', () => {
+    const t = E.iniciar({}, dados(32, { operacao: { finNFe: '1', tpNF: '1' }, refItem: {}, pagAntecipadoItem: { a: [] } }));
+    assert.ok(!('ref_item' in t) && !('pag_antecipado_item' in t));
+    const u = E.iniciar({}, dados(33, {}));
+    assert.ok(!('ref_item' in u) && !('pag_antecipado_item' in u));
+});
+
+test('iniciar: reenvio completo sem eles apaga os antigos; sem operacao mantem; com novos troca', () => {
+    const ped = {};
+    const t = E.iniciar(ped, dados(34, { operacao: { finNFe: '5', tpNF: '1' }, refItem: { a: { indRefPerda: '1' } }, pagAntecipadoItem: { a: [chvR(1)] } }));
+    assert.ok('ref_item' in t && 'pag_antecipado_item' in t);
+    t.status = 'rejeitada';
+    E.iniciar(ped, dados(34, {}));
+    assert.ok('ref_item' in t && 'pag_antecipado_item' in t);
+    t.status = 'rejeitada';
+    E.iniciar(ped, dados(34, { operacao: { finNFe: '5', tpNF: '1' }, refItem: { a: { indRefPerda: '3' } } }));
+    assert.deepStrictEqual(t.ref_item, { a: { indRefPerda: '3' } });
+    assert.ok(!('pag_antecipado_item' in t));
+    t.status = 'rejeitada';
+    E.iniciar(ped, dados(34, { operacao: { finNFe: '5', tpNF: '1' } }));
+    assert.ok(!('ref_item' in t) && !('pag_antecipado_item' in t));
+});

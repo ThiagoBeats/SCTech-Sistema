@@ -1662,3 +1662,133 @@ test('sem os campos novos nenhuma tag nova', () => {
     const p = partesDoXml(g.r.xml);
     assert.deepStrictEqual(todos(p.ibs, 'vDevTrib'), ['0.00', '0.00', '0.00']);
 });
+
+// ---------- NF-e 3c3: nota de credito/debito (tpNFCredito, tpNFDebito, DFeReferenciado, gPagAntecipado) ----------
+const opCred = extra => Object.assign({ finNFe: '5', tpNF: '1', natOp: 'Nota de credito', indFinal: '1', indPres: '0', indIEDest: '9', tpNFCredito: '04',
+    nfref: [{ tipo: 'refNFe', chave: CH }], origem: { chave: CH, tentativa_id: CH } }, extra);
+const opDeb = extra => opCred(Object.assign({ finNFe: '6', natOp: 'Nota de debito', tpNFCredito: '', tpNFDebito: '04' }, extra));
+const PA1 = chv('55', 201), PA2 = chv('55', 202), PA3 = chv('55', 203);
+const aj3 = (i) => ({ cfop: '5102', nItem: i + 1 });
+const MSG_PA = e => e.some(m => /^Pagamento antecipado: chave 1: /.test(m));
+
+test('3c3 ide: nota de crédito com tpNFCredito logo depois do finNFe', async () => {
+    const r = comOp(opCred(), (l, i) => aj3(i));
+    assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
+    assert.match(ideDe(r.xml), /<finNFe>5<\/finNFe><tpNFCredito>04<\/tpNFCredito><indFinal>/);
+    assert.ok(!/tpNFDebito/.test(r.xml));
+    await noXsd(r.xml, r.chave);
+});
+
+test('3c3 ide: nota de débito com tpNFDebito', async () => {
+    const r = comOp(opDeb(), (l, i) => aj3(i));
+    assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
+    assert.match(ideDe(r.xml), /<finNFe>6<\/finNFe><tpNFDebito>04<\/tpNFDebito><indFinal>/);
+    assert.ok(!/tpNFCredito/.test(r.xml));
+    await noXsd(r.xml, r.chave);
+});
+
+test('3c3 det: DFeReferenciado com chave e nItem da original', async () => {
+    const r = comOp(opCred({ refItens: '1' }), (l, i) => aj3(i));
+    assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
+    assert.ok(r.xml.includes('</imposto><DFeReferenciado><chaveAcesso>' + CH + '</chaveAcesso><nItem>1</nItem></DFeReferenciado></det>'));
+    assert.ok(r.xml.includes('</imposto><DFeReferenciado><chaveAcesso>' + CH + '</chaveAcesso><nItem>2</nItem></DFeReferenciado></det>'));
+    await noXsd(r.xml, r.chave);
+    const sem = comOp(opCred(), (l, i) => aj3(i));
+    assert.ok(!/DFeReferenciado/.test(sem.xml));
+});
+
+test('3c3 det: DFeReferenciado com indRefPerda (vazio não sai)', async () => {
+    const r = comOp(opCred({ refItens: '1' }), (l, i) => Object.assign(aj3(i), i === 0 ? { refItem: { indRefPerda: '1' } } : {}));
+    assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
+    assert.ok(r.xml.includes('<nItem>1</nItem><indRefPerda>1</indRefPerda></DFeReferenciado>'));
+    assert.strictEqual(todos(r.xml, 'indRefPerda').length, 1);
+    await noXsd(r.xml, r.chave);
+});
+
+test('3c3 det: devolução parcial, nItem é o da original', async () => {
+    const r = comOp(opCred({ refItens: '1' }), () => ({ cfop: '5102', nItem: 2 }), { uma: true });
+    assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
+    assert.match(r.xml, /<det nItem="1">/);
+    assert.ok(r.xml.includes('<nItem>2</nItem></DFeReferenciado>'));
+    await noXsd(r.xml, r.chave);
+});
+
+test('3c3 gPagAntecipado do ide: último filho do ide', async () => {
+    const v = comOp(opVenda({ pagAntecipado: [PA1, PA2] }));
+    assert.strictEqual(v.ok, true, JSON.stringify(v.erros));
+    assert.ok(ideDe(v.xml).endsWith('<gPagAntecipado><refNFe>' + PA1 + '</refNFe><refNFe>' + PA2 + '</refNFe></gPagAntecipado></ide>'));
+    await noXsd(v.xml, v.chave);
+    const c = comOp(opCred({ pagAntecipado: [PA1] }), (l, i) => aj3(i));
+    assert.strictEqual(c.ok, true, JSON.stringify(c.erros));
+    assert.ok(ideDe(c.xml).includes('</NFref><gPagAntecipado><refNFe>' + PA1 + '</refNFe></gPagAntecipado></ide>'));
+    await noXsd(c.xml, c.chave);
+    const ct = comOp(opVenda({ pagAntecipado: [PA1] }), null, { arg: { contingencia: { tpEmis: 6, dhCont: DH, xJust: 'SEFAZ do estado fora do ar desde as 09h' } } });
+    assert.strictEqual(ct.ok, true, JSON.stringify(ct.erros));
+    assert.match(ideDe(ct.xml), /<\/xJust><gPagAntecipado>/);
+    await noXsd(ct.xml, ct.chave);
+});
+
+test('3c3 gPagAntecipado do item: gRefNFe/refNFe depois do DFeReferenciado', async () => {
+    const com = comOp(opCred({ refItens: '1' }), (l, i) => Object.assign(aj3(i), i === 0 ? { pagAntecipado: [PA1, PA2] } : {}));
+    assert.strictEqual(com.ok, true, JSON.stringify(com.erros));
+    assert.ok(com.xml.includes('</DFeReferenciado><gPagAntecipado><gRefNFe><refNFe>' + PA1 + '</refNFe></gRefNFe><gRefNFe><refNFe>' + PA2 + '</refNFe></gRefNFe></gPagAntecipado></det>'));
+    await noXsd(com.xml, com.chave);
+    const sem = comOp(opCred(), (l, i) => Object.assign(aj3(i), i === 0 ? { pagAntecipado: [PA1] } : {}));
+    assert.strictEqual(sem.ok, true, JSON.stringify(sem.erros));
+    assert.ok(sem.xml.includes('</imposto><gPagAntecipado><gRefNFe><refNFe>' + PA1 + '</refNFe></gRefNFe></gPagAntecipado></det>'));
+    assert.ok(!/DFeReferenciado/.test(sem.xml));
+    await noXsd(sem.xml, sem.chave);
+    // com impostoDevol e infAdProd antes
+    const dv = comOp(opDevol(), () => ({ cfop: '1202', pagAntecipado: [PA1], devolucao: { pDevol: '40.00', vIPIDevol: 1000 } }), { uma: true });
+    assert.strictEqual(dv.ok, true, JSON.stringify(dv.erros));
+    assert.match(dv.xml, /<\/impostoDevol><gPagAntecipado>/);
+    await noXsd(dv.xml, dv.chave);
+});
+
+test('3c3 tudo junto', async () => {
+    const r = comOp(opCred({ refItens: '1', pagAntecipado: [PA1, PA2] }), (l, i) => Object.assign(aj3(i), { refItem: { indRefPerda: '2' }, pagAntecipado: [PA3] }));
+    assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
+    assert.strictEqual(todos(r.xml, 'indRefPerda').length, 2);
+    assert.strictEqual(r.xml.split('<gRefNFe>').length - 1, 2);
+    const dets3 = r.xml.match(/<det nItem=.*?<\/det>/g), icmsTot3 = /<ICMSTot>.*?<\/ICMSTot>/.exec(r.xml)[0];
+    assert.strictEqual(dets3.length, 2);
+    assert.strictEqual(X.conferirTotais(dets3, icmsTot3), '');
+    assert.strictEqual(X.conferirTotais(dets3, icmsTot3.replace(/<vICMS>[^<]*<\/vICMS>/, '<vICMS>9.99</vICMS>')), 'vICMS');
+    await noXsd(r.xml, r.chave);
+});
+
+test('3c3 venda: gPagAntecipado sem nada mais', async () => {
+    const r = comOp(opVenda({ pagAntecipado: [PA1] }));
+    assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
+    assert.ok(!/tpNFCredito|tpNFDebito|DFeReferenciado|<gRefNFe>/.test(r.xml));
+    await noXsd(r.xml, r.chave);
+});
+
+test('3c3 sem os campos novos nenhuma tag nova', () => {
+    const rs = [comOp(opVenda()), comOp(opDevol(), () => ({ cfop: '1202' })), comOp(opVenda({ finNFe: '2', nfref: [{ tipo: 'refNFe', chave: CH }] })), comOp(opVenda({ finNFe: '3', nfref: [{ tipo: 'refNFe', chave: CH }] }))];
+    rs.forEach(r => { if (r.ok) assert.ok(!/tpNFCredito|tpNFDebito|DFeReferenciado|gPagAntecipado/.test(r.xml)); });
+    assert.ok(rs[0].ok);
+});
+
+test('3c3 erros: tipo, indRefPerda, chaves e origem; nenhum XML', () => {
+    const a = comOp(opCred({ tpNFCredito: '' }), (l, i) => aj3(i));
+    assert.strictEqual(a.ok, false);
+    assert.ok(a.erros.includes('Operação: informe o tipo da nota de crédito (tpNFCredito).'), JSON.stringify(a.erros));
+    assert.ok(!a.xml);
+    const b = comOp(opCred(), (l, i) => Object.assign(aj3(i), { refItem: { indRefPerda: '1' } }));
+    assert.strictEqual(b.ok, false);
+    assert.ok(b.erros.includes('Item 1: o indicador do tributo a estornar (indRefPerda) só vale com os itens referenciados.'), JSON.stringify(b.erros));
+    assert.ok(!b.xml);
+    const c = comOp(opVenda({ pagAntecipado: ['123'] }));
+    assert.strictEqual(c.ok, false);
+    assert.ok(MSG_PA(c.erros), JSON.stringify(c.erros));
+    assert.ok(!c.xml);
+    const d = comOp(opCred(), (l, i) => Object.assign(aj3(i), { pagAntecipado: ['123'] }));
+    assert.strictEqual(d.ok, false);
+    assert.ok(d.erros.some(m => /^Item 1: pagamento antecipado: chave 1: /.test(m)), JSON.stringify(d.erros));
+    assert.ok(!d.xml);
+    const e = comOp(opCred({ refItens: '1', origem: null }), (l, i) => aj3(i));
+    assert.strictEqual(e.ok, false);
+    assert.ok(e.erros.some(m => /NF-e original/.test(m)), JSON.stringify(e.erros));
+    assert.ok(!e.xml);
+});

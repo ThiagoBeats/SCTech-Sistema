@@ -931,3 +931,51 @@ test('montar: bemUsado em empresa sem IBS/CBS', () => {
     const dev = m3c1(sem, { ibsItem: { [ch[0]]: { bemUsado: { indBemMovelUsado: '2' }, devUF: { vDevTrib: '1' } } } });
     assert.deepStrictEqual(dev.bloqueios.filter(m => /não gera IBS\/CBS/.test(m)), [MSG_SEM_GERA(1)]);
 });
+
+// ---------- NF-e parte 3c3: refItem, pagAntecipadoItem e nota de credito/debito ----------
+const NFX3 = require('../js/nfe-xml-core.js');
+const chv3 = n => { const c43 = '35261211222333000181550010000001' + String(n).padStart(3, '0') + String(n).padStart(8, '0'); return c43 + NFX3.dv(c43); };
+const ped2 = { id: 14, valor: 900, maoObra: 0, desconto_valor: 0, ambientes: [], itens: [{ materialId: 'm1', quantidade: 10, subtotal: 500 }, { materialId: 'm1', quantidade: 10, subtotal: 400 }] };
+const ks2 = () => N.montar({ pedido: ped2, empresa: empAv, destinatario: DEST }).linhas.map(l => l.chave);
+
+test('montar: refItem e pagAntecipadoItem entram so nas linhas que os tem', () => {
+    const [k1, k2] = ks2();
+    const sem = N.montar({ pedido: ped2, empresa: empAv, destinatario: DEST });
+    const r = N.montar({ pedido: ped2, empresa: empAv, destinatario: DEST, refItem: { [k2]: { indRefPerda: ' 2 ' }, [k1]: { indRefPerda: '' }, fora: { indRefPerda: '1' } },
+        pagAntecipadoItem: { [k1]: [chv3(1), ' '], [k2]: [] } });
+    assert.deepStrictEqual(r.linhas[0].pagAntecipado, [chv3(1)]);
+    assert.ok(!('refItem' in r.linhas[0]) && !('pagAntecipado' in r.linhas[1]));
+    assert.deepStrictEqual(r.linhas[1].refItem, { indRefPerda: '2' });
+    assert.deepStrictEqual(sem.linhas.map(l => Object.keys(l).filter(c => c === 'refItem' || c === 'pagAntecipado')), [[], []]);
+    const chavesSem = Object.keys(sem.linhas[0]);
+    assert.deepStrictEqual(Object.keys(N.montar({ pedido: ped2, empresa: empAv, destinatario: DEST, refItem: {}, pagAntecipadoItem: {} }).linhas[0]), chavesSem);
+});
+
+test('montar: erro do indRefPerda e da chave do item com o numero do item', () => {
+    const [k1, k2] = ks2();
+    const v = N.montar({ pedido: ped2, empresa: empAv, destinatario: DEST, operacao: OP_VENDA(), refItem: { [k2]: { indRefPerda: '1' } } });
+    assert.ok(v.erros.includes('Item 2: o indicador do tributo a estornar (indRefPerda) s\u00f3 vale com os itens referenciados.'), v.erros.join('|'));
+    const ruim = chv3(1).slice(0, 43) + (chv3(1)[43] === '0' ? '1' : '0');
+    const p = N.montar({ pedido: ped2, empresa: empAv, destinatario: DEST, operacao: OP_VENDA(), pagAntecipadoItem: { [k1]: [ruim] } });
+    assert.ok(p.erros.includes('Item 1: pagamento antecipado: chave 1: o d\u00edgito verificador da chave est\u00e1 errado.'), p.erros.join('|'));
+    const orig = { xml_nfe: xmlItens([{ q: '10.0000', vUn: '50.0000000000', v: '500.00', d: '0.00' }, { q: '10.0000', vUn: '40.0000000000', v: '400.00', d: '0.00' }]), tentativa: { id: CH_ORIG } };
+    const dev = N.devolucao({ pedido: ped2, empresa: empAv, original: orig, tentativas: [], selecao: { [k2]: { quantidade: 3 } }, finNFe: '4' });
+    const m = N.montar({ pedido: ped2, empresa: empAv, destinatario: DEST, operacao: OP_VENDA({ finNFe: '4', tpNF: '0' }), devolucao: dev, refItem: { [k2]: { indRefPerda: '9' } } });
+    assert.ok(m.erros.includes('Item 2: o indicador do tributo a estornar (indRefPerda) s\u00f3 vale com os itens referenciados.'), m.erros.join('|'));
+    assert.ok(!m.erros.some(e => /^Item 1: .*(indRefPerda|pagamento)/.test(e)));
+    const ok = N.montar({ pedido: ped2, empresa: empAv, destinatario: DEST, operacao: OP_VENDA({ finNFe: '5', tpNF: '1', refItens: '1', origem: { chave: CH_ORIG } }), refItem: { [k1]: { indRefPerda: '4' } } });
+    assert.ok(ok.erros.includes('Item 1: o indicador do tributo a estornar (indRefPerda) deve ser 1, 2 ou 3.'), ok.erros.join('|'));
+});
+
+test('devolucao: nota de credito e de debito', () => {
+    for (const [fin, nome] of [['5', 'Nota de cr\u00e9dito'], ['6', 'Nota de d\u00e9bito']]) {
+        assert.deepStrictEqual(N.devolucao(devArg({}, { finNFe: fin })).erros, [nome + ': escolha pelo menos um item.']);
+        assert.deepStrictEqual(N.devolucao(devArg({ [chaveAv]: { quantidade: 1 } }, { finNFe: fin })).erros, ['Item 1: informe o valor (maior que zero).']);
+        assert.deepStrictEqual(N.devolucao(devArg({ [chaveAv]: { valor: 100 } }, { finNFe: fin })).erros, ['Item 1: informe a quantidade (maior que zero).']);
+        const r = N.devolucao(devArg({ [chaveAv]: { quantidade: 50, valor: 12345 } }, { finNFe: fin }));
+        const c = N.devolucao(devArg({ [chaveAv]: { quantidade: 50, valor: 12345 } }, { finNFe: '2' }));
+        assert.deepStrictEqual(r.erros, []);
+        assert.deepStrictEqual([r.linhas[0].quantidade, r.linhas[0].valor, r.linhas[0].desconto], [50, 12345, 0]);
+        assert.deepStrictEqual([r.ide, r.destinatario, r.itens, r.linhas], [c.ide, c.destinatario, c.itens, c.linhas]);
+    }
+});

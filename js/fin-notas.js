@@ -28,7 +28,7 @@ const _nfDataBr = d => /^\d{4}-\d{2}-\d{2}/.test(String(d || '')) ? String(d).sl
 const _nfDataHora = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }); };
 // "A nota do pedido" (venda): devolucao, complementar e ajuste (finalidade 2, 3, 4) tem o proprio registro e nao conta como ela. Mesma regra de NotaOperacaoCore.ehVenda.
 const _nfEhVenda = n => !n || !n.finalidade || String(n.finalidade) === '1';
-const _nfContaNoTotal = n => !n || String(n.tp_nf) !== '0';   // mesma regra de NotaOperacaoCore.contaNoTotal (devolucao nao entra no total)
+const _nfContaNoTotal = n => !n || (String(n.tp_nf) !== '0' && !['5', '6'].includes(String(n.finalidade)));   // mesma regra de NotaOperacaoCore.contaNoTotal (devolucao, credito e debito nao entram no total)
 const _nfRotuloTipo = t => t === 'nfe' ? 'NF-e' : 'NFS-e';
 // NF-e emitida pelo SCTech (js/nota-pedido.js): o cancelamento e feito na SEFAZ (NfeEnvio.cancelar), nao o "Cancelar nota" manual.
 const _nfEhNfeSctech = n => !!n && n.tipo === 'nfe' && n.origem === 'sctech_nfe';

@@ -187,20 +187,16 @@ test('contingencia: entrar de novo depois de sair grava um dh_entrada novo', () 
     assert.deepStrictEqual(n.contingencia.historico.map(h => h.acao), ['entrada', 'saida', 'entrada']);
 });
 
-test('pendenciaFinalidade: 1 a 4 sao geradas; 5 e 6 dizem so que nao sao geradas', () => {
-    const t = require('../js/tabelas-fiscais/fin_nfe.js').itens;
-    const d = c => t.find(i => i.codigo === c).descricao;
-    assert.strictEqual(F.pendenciaFinalidade('1'), '');
+test('pendenciaFinalidade: 1 a 6 sao geradas (3c3)', () => {
     assert.strictEqual(F.pendenciaFinalidade(''), '');
-    for (const c of ['2', '3', '4']) assert.strictEqual(F.pendenciaFinalidade(c), '');
-    for (const c of ['5', '6']) assert.strictEqual(F.pendenciaFinalidade(c), 'Finalidade ' + c + ' — ' + d(c) + ' ainda não é gerada pelo sistema.');
+    for (const c of ['1', '2', '3', '4', '5', '6']) assert.strictEqual(F.pendenciaFinalidade(c), '', c);
 });
 
-test('pendenciaFinalidadeEmpresa: so a 1 passa; 2, 3 e 4 mandam escolher em cada nota', () => {
+test('pendenciaFinalidadeEmpresa: so a 1 passa; 2 a 6 mandam escolher em cada nota', () => {
     assert.strictEqual(F.pendenciaFinalidadeEmpresa('1'), '');
     assert.strictEqual(F.pendenciaFinalidadeEmpresa(''), '');
     for (const c of ['2', '3', '4']) assert.strictEqual(F.pendenciaFinalidadeEmpresa(c), 'Configuração da NF-e: a finalidade padrão da empresa só pode ser 1 – NF-e normal. Complementar, ajuste e devolução são escolhidas em cada nota.');
-    for (const c of ['5', '6']) assert.strictEqual(F.pendenciaFinalidadeEmpresa(c), F.pendenciaFinalidade(c));
+    for (const c of ['5', '6']) assert.strictEqual(F.pendenciaFinalidadeEmpresa(c), 'Configuração da NF-e: a finalidade padrão da empresa só pode ser 1 – NF-e normal. Nota de crédito e nota de débito são escolhidas em cada nota.');
     assert.ok(F.pendenciaFinalidadeEmpresa('7'));
     assert.strictEqual(F.cnpjValido('11222333000181'), true);
 });
