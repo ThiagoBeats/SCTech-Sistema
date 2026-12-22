@@ -180,7 +180,8 @@
             // configuracao tributaria (NF-e): sem valor sugerido; o contador informa
             trib: {
                 ind_pres: t(tr.ind_pres), p_cbs: t(tr.p_cbs), p_ibs_uf: t(tr.p_ibs_uf), p_ibs_mun: t(tr.p_ibs_mun), tp_regime_ibscbs: t(tr.tp_regime_ibscbs),
-                isuf_emit: soDig(tr.isuf_emit), id_adicional: CC.normalizar(tr.id_adicional)
+                isuf_emit: soDig(tr.isuf_emit), id_adicional: CC.normalizar(tr.id_adicional),
+                informar_vitem: t(tr.informar_vitem) === '1' ? '1' : ''   // opcional (vItem/vNFTot ate 2027): so o contador liga
             }
         }, inut.length ? { inutilizacoes: inut } : {}, cont ? { contingencia: cont } : {});
     }

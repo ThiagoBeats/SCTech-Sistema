@@ -18,7 +18,7 @@ Fontes: XSD `servidor/schemas/nfe/leiauteNFe_v4.00.xsd` (PL_010i v1.02, vale em 
 
 ## Objetivos
 
-1. Emitir `vItem` por item e `vNFTot` no total **quando a nota tem `gIBSCBS` e `dhEmi` é anterior a 01/01/2027**, com a fórmula da NT 2026.008 v1.02
+1. Emitir `vItem` por item e `vNFTot` no total **quando o contador ligou a opção `trib.informar_vitem` da empresa, a nota tem `gIBSCBS` e `dhEmi` é anterior a 01/01/2027**, com a fórmula da NT 2026.008 v1.02
    sem os termos de IBS/CBS/IS/monofásico.
 2. Conferir os próprios `vItem` e `vNFTot` antes de emitir (1105, 1094); falha é bug do sistema e bloqueia.
 3. Conferir explicitamente os totais que hoje valem por construção (564, 537, 601, 610).
@@ -135,7 +135,8 @@ Cruzadas (bloqueiam):
 
 ## Decisões do desenvolvedor (para o dono e o contador conferirem)
 
-1. **`vItem`/`vNFTot` emitidos, versionados pelo `dhEmi`: antes de 2027 com a fórmula de 2026; de 2027 em diante, não emitidos.** Motivo: o XSD aceita e
+0. **`vItem`/`vNFTot` são opt-in (campo `trib.informar_vitem` da empresa, checkbox `nfe-informar-vitem`; '1' informa, vazio é o padrão e não emite).** Motivo: os campos são opcionais até 2027 e o XML padrão deve continuar byte a byte o de hoje; quem decide é o contador. As conferências de `vItem`/`vNFTot` (Task 7) só valem quando eles foram emitidos.
+1. **`vItem`/`vNFTot` emitidos (com a opção ligada), versionados pelo `dhEmi`: antes de 2027 com a fórmula de 2026; de 2027 em diante, não emitidos.** Motivo: o XSD aceita e
    a fórmula de 2026 é explícita na NT; a de 2027 é contraditória (dupla contagem possível) e os campos são opcionais até 26/04/2027. Custo se errado: se o
    contador pedir a fórmula de 2027 antes, a emissão a partir de 01/01/2027 fica sem os campos até a conta ser decidida; se a corte for outro, ajusta-se a
    constante. **Pendência datada: decidir até 29/03/2027 (homologação) / 26/04/2027 (produção).**

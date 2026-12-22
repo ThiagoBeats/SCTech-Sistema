@@ -107,7 +107,7 @@ test('aplicarNaEmpresa: endereco so quando vazio; fiscal criado se ha dados', ()
 });
 
 test('normalizarNfe / validarNfe', () => {
-    assert.deepStrictEqual(F.normalizarNfe({}), { modelo: '55', serie: 1, proximo_numero: 1, ambiente: 'homologacao', finalidade: '1', natureza_operacao: '', emite: false, trib: { ind_pres: '', p_cbs: '', p_ibs_uf: '', p_ibs_mun: '', tp_regime_ibscbs: '', isuf_emit: '', id_adicional: '' } });
+    assert.deepStrictEqual(F.normalizarNfe({}), { modelo: '55', serie: 1, proximo_numero: 1, ambiente: 'homologacao', finalidade: '1', natureza_operacao: '', emite: false, trib: { ind_pres: '', p_cbs: '', p_ibs_uf: '', p_ibs_mun: '', tp_regime_ibscbs: '', isuf_emit: '', id_adicional: '', informar_vitem: '' } });
     assert.strictEqual(F.normalizarNfe({ emite: true }).emite, true);
     assert.strictEqual(F.normalizarNfe({ emite: 'true' }).emite, false);
     assert.deepStrictEqual(F.validarNfe(F.normalizarNfe({ natureza_operacao: 'Venda' })), []);
@@ -120,8 +120,8 @@ test('normalizarNfe / validarNfe', () => {
 });
 
 test('trib: normaliza sem valores sugeridos e validarNfe(n, regime) exige indPres e, no Regime Normal, as aliquotas do IBS/CBS', () => {
-    assert.deepStrictEqual(F.normalizarNfe({ trib: { ind_pres: ' 1 ', p_cbs: '0,9', x: 'y' } }).trib, { ind_pres: '1', p_cbs: '0,9', p_ibs_uf: '', p_ibs_mun: '', tp_regime_ibscbs: '', isuf_emit: '', id_adicional: '' });
-    assert.deepStrictEqual(F.normalizarNfe({ trib: 'x' }).trib, { ind_pres: '', p_cbs: '', p_ibs_uf: '', p_ibs_mun: '', tp_regime_ibscbs: '', isuf_emit: '', id_adicional: '' });
+    assert.deepStrictEqual(F.normalizarNfe({ trib: { ind_pres: ' 1 ', p_cbs: '0,9', x: 'y' } }).trib, { ind_pres: '1', p_cbs: '0,9', p_ibs_uf: '', p_ibs_mun: '', tp_regime_ibscbs: '', isuf_emit: '', id_adicional: '', informar_vitem: '' });
+    assert.deepStrictEqual(F.normalizarNfe({ trib: 'x' }).trib, { ind_pres: '', p_cbs: '', p_ibs_uf: '', p_ibs_mun: '', tp_regime_ibscbs: '', isuf_emit: '', id_adicional: '', informar_vitem: '' });
     // sem regime: so os dados da emissao (compatibilidade)
     assert.deepStrictEqual(F.validarNfe(F.normalizarNfe({ natureza_operacao: 'Venda' })), []);
     // com regime: indPres obrigatorio
@@ -207,7 +207,7 @@ test('normalizarNfe: tp_regime_ibscbs', () => {
     assert.strictEqual(F.normalizarNfe({ trib: { tp_regime_ibscbs: ' 1 ' } }).trib.tp_regime_ibscbs, '1');
     assert.strictEqual(F.normalizarNfe({ trib: { tp_regime_ibscbs: 5 } }).trib.tp_regime_ibscbs, '5');
     const { tp_regime_ibscbs, ...resto } = F.normalizarNfe({}).trib;
-    assert.deepStrictEqual(resto, { ind_pres: '', p_cbs: '', p_ibs_uf: '', p_ibs_mun: '', isuf_emit: '', id_adicional: '' });
+    assert.deepStrictEqual(resto, { ind_pres: '', p_cbs: '', p_ibs_uf: '', p_ibs_mun: '', isuf_emit: '', id_adicional: '', informar_vitem: '' });
 });
 
 test('CRT_DO_TP_REGIME: confere com a documentação do XSD', () => {
@@ -351,4 +351,14 @@ test('erroIdAdicional: CPF, CNPJ alfanumérico e tamanhos errados', () => {
 test('normalizarNfe: id_adicional alfanumérico em maiúscula, sem máscara', () => {
     assert.strictEqual(F.normalizarNfe({ trib: { ind_pres: '1', id_adicional: '12.abc.345/01de-35' } }).trib.id_adicional, ALFA);
     assert.strictEqual(F.normalizarNfe({ trib: { ind_pres: '1', id_adicional: '529.982.247-25' } }).trib.id_adicional, '52998224725');
+});
+
+test('normalizarNfe: informar_vitem só aceita 1 e vai e volta pelo normalizar', () => {
+    assert.strictEqual(F.normalizarNfe({}).trib.informar_vitem, '');
+    assert.strictEqual(F.normalizarNfe({ trib: { informar_vitem: ' 1 ' } }).trib.informar_vitem, '1');
+    assert.strictEqual(F.normalizarNfe({ trib: { informar_vitem: '0' } }).trib.informar_vitem, '');
+    assert.strictEqual(F.normalizarNfe({ trib: { informar_vitem: true } }).trib.informar_vitem, '');
+    const n = F.normalizarNfe({ trib: { informar_vitem: '1', ind_pres: '1' } });
+    assert.deepStrictEqual(F.normalizarNfe(JSON.parse(JSON.stringify(n))), n);
+    assert.deepStrictEqual(F.validarNfe(n, 'simples'), F.validarNfe(F.normalizarNfe({ trib: { ind_pres: '1' } }), 'simples'));
 });

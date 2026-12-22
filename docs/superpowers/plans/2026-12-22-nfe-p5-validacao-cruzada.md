@@ -26,6 +26,7 @@
 
 Entradas que o spec implica e nenhuma task testaria por si só (cada linha tem seu teste na task indicada):
 
+- (opt-in: `trib.informar_vitem = '1'` em toda nota que espera `vItem`/`vNFTot`.)
 - Nota com `gIBSCBS` de finalidade 5 ou 6 (sem ICMS, só IBS/CBS) em 2026: `vItem` = `vProd` menos desconto mais frete etc., sem erro de conferência. (Task 5)
 - Nota com `gIBSCBS` e `dhEmi` de 2027: nenhum `vItem`/`vNFTot` e as conferências 1105/1094 não reclamam de ausência. (Tasks 5 e 7)
 - Nota complementar com uma `refNFe` e uma `refNF`: bloqueia na 255 (Anexo I conta NF-e e NF); uma só `refNF` passa; `refNFe` + `refNFeSig` passa (a Sig só dispensa a 254); sem referência: 254. (Task 3)
@@ -137,7 +138,7 @@ Entradas que o spec implica e nenhuma task testaria por si só (cada linha tem s
 
 **Interfaces:**
 - Consumes: Task 2 `NfeCalculoCore.vItem(l)` e `vigenciaVItem(dhEmi)` (`NC()`); `linhasTot` (`:305`); `itens` (strings `<det>`).
-- Produces: `<vItem>` em cada `det` e `<vNFTot>` em `total` quando **todas** valem: algum `det` contém `<gIBSCBS>`, `vigenciaVItem(dhEmi)` é verdadeira e nenhum item tem CFOP iniciado em `3`; caso contrário o XML é byte a byte o de hoje. Posição (XSD:5468 e 5851): `vItem` depois de `infAdProd` e antes de `DFeReferenciado` e `gPagAntecipado`; `vNFTot` é o último filho de `total`, depois de `IBSCBSTot`. Valor `dec2(centavos)`; `vNFTot` = soma exata dos `vItem` em centavos.
+- Produces: `<vItem>` em cada `det` e `<vNFTot>` em `total` quando **todas** valem: a empresa tem `trib.informar_vitem === '1'` (opt-in do contador, checkbox `nfe-informar-vitem` em `empresa.html`; sem ela o XML é o de hoje), algum `det` contém `<gIBSCBS>`, `vigenciaVItem(dhEmi)` é verdadeira e nenhum item tem CFOP iniciado em `3`; caso contrário o XML é byte a byte o de hoje. Posição (XSD:5468 e 5851): `vItem` depois de `infAdProd` e antes de `DFeReferenciado` e `gPagAntecipado`; `vNFTot` é o último filho de `total`, depois de `IBSCBSTot`. Valor `dec2(centavos)`; `vNFTot` = soma exata dos `vItem` em centavos.
 
 - [ ] **Step 1: Testes que falham** (cada XML passa por `noXsd`):
   - `vItem: nota com gIBSCBS em 2026-12-31T23:59:00-03:00 emite` (XSD válido): cada `det` tem um `<vItem>` com o valor da Task 2 (calculado no teste por `NfeCalculoCore.vItem`) e `<vNFTot>` no `total`.
@@ -189,7 +190,7 @@ Entradas que o spec implica e nenhuma task testaria por si só (cada linha tem s
 - Produces: `NfeXmlCore.conferirVItem(dets: string[], totalXml: string) -> string[]`: por `det` com `<vItem>`, compara com a soma das mesmas parcelas da Task 6 **lidas do próprio `det`** (1105, com `<i>` = atributo `nItem`); com `<vNFTot>` no `total` compara com a soma exata dos `vItem` lidos (1094). Sem `vItem` e sem `vNFTot` (nota sem emissão) → `[]`: ausência nunca é erro aqui (1137 e 1004 valem por construção).
 
 - [ ] **Step 1: Testes que falham**:
-  - `conferirVItem: nota íntegra` com `gIBSCBS` em 2026 (as notas da Task 5, inclusive 50 itens, ST/IPI/frete/desconto, PISST/COFINSST `indSoma` 0 e 1, `indDeduzDeson` 0 e 1, finalidade 5) → `[]`.
+  - `conferirVItem: nota íntegra` (empresa com `informar_vitem` ligado) com `gIBSCBS` em 2026 (as notas da Task 5, inclusive 50 itens, ST/IPI/frete/desconto, PISST/COFINSST `indSoma` 0 e 1, `indDeduzDeson` 0 e 1, finalidade 5) → `[]`.
   - `1105`: `<vItem>` do item 2 mudado → `Item 2: o valor total do item (vItem, R$ x) difere da soma dos valores que o compõem (R$ y) (rejeição 1105). Erro interno do sistema; avise o suporte.`; item 1 intacto não gera mensagem; dois itens adulterados geram duas mensagens, em ordem.
   - `1094`: `<vNFTot>` do total +0,01 → `Total da nota: vNFTot (R$ x) difere da soma dos vItem (R$ y) (rejeição 1094). Erro interno do sistema; avise o suporte.`
   - `conferirVItem: sem vItem nem vNFTot` (nota sem `gIBSCBS`, nota de 2027 com `gIBSCBS`, nota com importação) → `[]` (Review Focus).

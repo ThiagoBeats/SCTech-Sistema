@@ -2635,6 +2635,7 @@ function filhos5(trecho) {
 function nota5(opcoes) {
     const o = Object.assign({ pedido: PEDIDO, dhEmi: DH }, opcoes);
     const emp = empresa('normal', normal3c1(o.itemExtra));
+    if (o.informar !== false) emp.nfe.trib = Object.assign({}, emp.nfe.trib, { informar_vitem: '1' });   // vItem e opcional: so o contador liga
     const montagem = N.montar({ pedido: o.pedido, empresa: emp, destinatario: DEST, despesas: o.despesas, operacao: o.operacao });
     const op = montagem.operacao || NCc.operacao({ ufEmit: 'SP', ufDest: 'SP', ie: DEST.ie });
     montagem.linhas = montagem.linhas.map((l, i) => {
@@ -2716,6 +2717,7 @@ test('vItem: nota com Imposto Seletivo leva o vNFTot depois do ISTot e do IBSCBS
 
 test('vItem: importação (CFOP 3) com os outros itens nacionais: nenhum vItem e nenhum vNFTot', async () => {
     const emp = empresa('normal', normal3c1({ icms_exterior: { cod: '41' } }));
+    emp.nfe.trib = Object.assign({}, emp.nfe.trib, { informar_vitem: '1' });
     const chaves = chavesDeLinha5(emp);
     const g = gerar(emp, { pedido: PED_X2, destinatario: DEST_X, operacao: opDevol({ exterior: { cPais: paisX.codigo, idEstrangeiro: 'AB12345' } }), cfops: { [chaves[0]]: '3102', [chaves[1]]: cfopX('3') } });
     assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros) + JSON.stringify(g.montagem.bloqueios));
@@ -2810,4 +2812,16 @@ test('vItem: item com monofásico retido (vICMSMonoReten) em nota com gIBSCBS: s
     assert.ok(NCc.vItemDispensado(g.montagem.linhas));
     assert.ok(SEM_VITEM(g.r.xml));
     await noXsd(g.r.xml, g.r.chave);
+});
+
+test('vItem: a mesma nota com gIBSCBS em 2026 sem a opção do contador não emite vItem nem vNFTot', async () => {
+    const g = nota5({ informar: false });
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros));
+    assert.ok(/<gIBSCBS>/.test(g.r.xml));
+    assert.ok(SEM_VITEM(g.r.xml));
+    await noXsd(g.r.xml, g.r.chave);
+    const ligada = nota5({});
+    assert.ok(!SEM_VITEM(ligada.r.xml));
+    const desligada = nota5({ informar: true });
+    assert.ok(!SEM_VITEM(desligada.r.xml));
 });

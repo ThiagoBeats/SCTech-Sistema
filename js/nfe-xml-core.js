@@ -340,9 +340,9 @@
         const ibsTot = geraIbs ? II().ibsCbsTotXml(tt.ibscbs) : null;
         const isTot = temIs ? II().isTotXml(somaIs) : '';
         { const falha = conferirTotais(itens, icmsTot.xml, ibsTot ? ibsTot.xml : undefined, temIs ? isTot : undefined); if (falha) add('Erro interno: total da nota não confere com os itens (' + falha + ').'); }
-        // vItem (NT 2026.008) e vNFTot: so com gIBSCBS, ate 2026 e sem item dispensado (importacao CFOP 3 ou monofasico retido); senao o XML e o de hoje
+        // vItem (NT 2026.008) e vNFTot: opcional ate 2027, so se o contador ligar (trib.informar_vitem) e com gIBSCBS, ate 2026 e sem item dispensado (importacao CFOP 3 ou monofasico retido); senao o XML e o de hoje
         let vNFTotXml = '';
-        if (itens.some(d => d.includes('<gIBSCBS>')) && NC().vigenciaVItem(dhEmi) && !NC().vItemDispensado(linhasTot)) {
+        if (nfe.trib.informar_vitem === '1' && itens.some(d => d.includes('<gIBSCBS>')) && NC().vigenciaVItem(dhEmi) && !NC().vItemDispensado(linhasTot)) {
             const cents = linhasTot.map(l => Math.round(NC().vItem(l)));
             const soma = cents.reduce((a, b) => a + b, 0);
             if (soma !== vNF) add('Erro interno: a soma dos vItem (R$ ' + dec2(soma).replace('.', ',') + ') não confere com o valor total da nota (R$ ' + dec2(vNF).replace('.', ',') + ').');
