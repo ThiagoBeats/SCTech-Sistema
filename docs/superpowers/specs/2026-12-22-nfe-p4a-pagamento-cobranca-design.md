@@ -63,7 +63,10 @@ Pagamento:
   CNPJs com dígito válido (credenciadora 437, quem pagou 961, recebedor 796). Bandeira da tabela (443). Autorização de 1 a 128 caracteres; terminal até 40.
 - CNPJ e UF de quem pagou: os dois ou nenhum; data do pagamento não depois da emissão (657).
 - Formas 90 e 91: valor 0,00 (904). Finalidade 3 ou 4: forma 90 (871) — hoje o sistema **não** confere; passa a conferir por linha.
-- Com mais de uma linha, todo valor é obrigatório. Linha única com valor vazio = total da nota (como hoje).
+- Com mais de uma linha, todo valor é obrigatório, exceto nas formas 90 e 91 (valor vazio vale 0,00). Linha única com valor vazio = total da nota
+  (como hoje; 0,00 nas formas 90 e 91).
+- Linha com qualquer campo do cartão preenchido exige o tipo de integração (o XSD o torna obrigatório dentro de `card`). Nada é apagado em silêncio:
+  dados de cartão numa forma que não aceita cartão dão o erro 963 (a tela só os esconde).
 - Soma dos valores menor que o total da nota: erro (865), exceto finalidade 3/4 e formas 90/91. Soma maior sem troco: erro (866). Troco diferente de
   soma − total: erro (869). Troco acima de R$ 300.000,00: erro (965).
 
@@ -71,6 +74,33 @@ Cobrança:
 - Se houver fatura: número, valor original e valor líquido obrigatórios (905); desconto não maior que o original (901); líquido = original − desconto (902).
 - Duplicatas: números `001`, `002`... em sequência (852); vencimento em ordem crescente (850), não antes da emissão (900), até 10 anos (797); uma única
   duplicata com vencimento no dia da emissão é erro (853); soma das duplicatas = valor líquido da fatura (851); valor maior que zero (XSD).
+
+### Mensagens (texto fixo) — pagamento
+
+`<tag>` é `Forma de pagamento` com uma linha e `Forma de pagamento <n>` com várias. Valores em reais com vírgula e sem milhar (`R$ 1500,00`).
+
+- `<tag>: escolha uma opção.` (forma fora da tabela ou fora da vigência na data de emissão; 20 a 24 e 91 deixam de bloquear)
+- `<tag> "Outros": descreva o meio de pagamento (2 a 60 caracteres).`
+- `<tag>: a descrição só vale na forma 99 - Outros; apague-a (rejeição 442).` (só no formato novo; no antigo a descrição fora da 99 é ignorada, como hoje)
+- `<tag>: indicador (à vista/a prazo) inválido.`
+- `<tag>: o valor deve ser em reais, sem sinal, com até 13 inteiros e 2 casas decimais (ex.: 1500,00).`
+- `<tag>: informe o valor.` (várias linhas, exceto 90/91)
+- `<tag>: nas formas 90 e 91 o valor deve ser 0,00 (rejeição 904).`
+- `<tag>: em nota de ajuste ou de devolução a forma de pagamento deve ser 90 - Sem pagamento (rejeição 871).`
+- `<tag>: data do pagamento inválida (use dia/mês/ano válidos).` e `<tag>: a data do pagamento não pode ser depois da emissão da nota (rejeição 657).`
+- `<tag>: informe o CNPJ e a UF de quem pagou juntos, ou deixe os dois em branco.`, `<tag>: o CNPJ de quem pagou não é válido (rejeição 961).`, `<tag>: a UF de quem pagou não existe.`
+- `<tag>: esta forma de pagamento não aceita os dados do cartão; apague-os (rejeição 963).`
+- `<tag>: cartão: informe o tipo de integração.` e `<tag>: cartão: o tipo de integração não existe na tabela.`
+- `<tag>: cartão: com pagamento integrado, informe o CNPJ da credenciadora e a autorização (rejeição 392).`
+- `<tag>: cartão: o CNPJ da credenciadora não é válido (rejeição 437).` e `<tag>: cartão: o CNPJ do recebedor não é válido (rejeição 796).`
+- `<tag>: cartão: a bandeira não existe na tabela oficial (rejeição 443).`
+- `<tag>: cartão: a autorização deve ter de 1 a 128 caracteres.` e `<tag>: cartão: o terminal deve ter até 40 caracteres.`
+- `Pagamento: no máximo 100 formas de pagamento.`
+- `Pagamento: a soma das formas de pagamento (R$ x) é menor que o total da nota (R$ y) (rejeição 865).` (não vale com finalidade 3/4 nem com alguma linha 90/91)
+- `Pagamento: a soma das formas de pagamento (R$ x) passa do total da nota (R$ y); informe o troco (rejeição 866).`
+- `Pagamento: o troco deve ser R$ z, a soma das formas menos o total da nota (rejeição 869).`
+- `Pagamento: o troco deve ser em reais, sem sinal, com até 13 inteiros e 2 casas decimais.`
+- `Pagamento: o troco não pode passar de R$ 300000,00 (rejeição 965).`
 
 ## Emissão (ordem do XSD)
 

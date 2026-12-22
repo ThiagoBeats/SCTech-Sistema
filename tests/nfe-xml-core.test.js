@@ -585,16 +585,18 @@ test('finalidade da empresa diferente de 1 bloqueia', () => {
     }
 });
 
-test('tPag: os do sistema continuam; 20-24 e 91 existem na tabela mas bloqueiam ate a parte 4', () => {
+test('tPag: todas as formas vigentes da tabela geram; as fora da vigencia e inexistentes seguem bloqueadas', async () => {
     const emp = empresa('simples', base());
     const tab = require('../js/tabelas-fiscais/tpag.js').itens;
-    for (const c of X.TPAG_SUPORTADOS) assert.strictEqual(gerar(emp, { pagamento: { tPag: c, xPag: 'Permuta' } }).r.ok, true, c);
-    for (const c of ['20', '21', '22', '23', '24', '91']) {
-        const it = tab.find(i => i.codigo === c);
-        const r = gerar(emp, { pagamento: { tPag: c } }).r;
-        assert.strictEqual(r.ok, false, c);
-        assert.ok(r.erros.includes('Forma de pagamento ' + c + ' — ' + it.descricao + ' ainda não é gerada pelo sistema.'), c);
+    const vigentes = tab.filter(i => (!i.inicio || '2026-12-17' >= i.inicio) && (!i.fim || '2026-12-17' <= i.fim));
+    for (const i of vigentes) {
+        const g = gerar(emp, { pagamento: i.codigo === '99' ? { tPag: '99', xPag: 'Permuta' } : { tPag: i.codigo } });
+        assert.strictEqual(g.r.ok, true, i.codigo + ' ' + JSON.stringify(g.r.erros));
+        assert.ok(g.r.xml.includes('<tPag>' + i.codigo + '</tPag>'), i.codigo);
+        await noXsd(g.r.xml, g.r.chave);
     }
+    for (const c of ['20', '21', '22', '23', '24', '91']) assert.ok(vigentes.some(i => i.codigo === c), c);
+    assert.strictEqual(X.TPAG_SUPORTADOS, undefined);
     assert.ok(gerar(emp, { pagamento: { tPag: '06' } }).r.erros.some(m => /escolha uma opção/.test(m)));
 });
 
@@ -753,7 +755,7 @@ function comOp(operacao, aj, extra) {
         return n;
     });
     return X.montar(Object.assign({ montagem, destinatario: DEST, pedidoId: 7, empresa: emp, numero: 12, serie: 1, cnf: '40123456', dhEmi: DH, ambiente: 'homologacao',
-        pagamento: { tPag: '01' }, frete: { modFrete: '9' }, versao: '1.0.0', operacao }, extra && extra.arg));
+        pagamento: { tPag: operacao && ['3', '4'].includes(operacao.finNFe) ? '90' : '01' }, frete: { modFrete: '9' }, versao: '1.0.0', operacao }, extra && extra.arg));
 }
 const ideDe = x => x.slice(x.indexOf('<ide>'), x.indexOf('</ide>') + 6);
 
@@ -855,7 +857,7 @@ test('devolução: finNFe 4, tpNF 0, CFOP 1202 interno, impostoDevol e total', a
     assert.strictEqual(val(tot, 'vProd'), '200.00');
     assert.strictEqual(val(tot, 'vIPIDevol'), '10.00');
     assert.strictEqual(val(tot, 'vNF'), '210.00');
-    assert.strictEqual(val(r.xml.slice(r.xml.indexOf('<pag>')), 'vPag'), '210.00');
+    assert.strictEqual(val(r.xml.slice(r.xml.indexOf('<pag>')), 'vPag'), '0.00');   // devolucao: forma 90 (rejeicao 871)
     assert.ok(!/<ICMSUFDest>/.test(r.xml));
     await noXsd(r.xml, r.chave);
 });
@@ -998,7 +1000,7 @@ test('devolução parcial: todos os erros dizem o numero do item da ORIGINAL (It
     const emp = empresa('simples', base());
     const montagem = N.montar({ pedido: PEDIDO, empresa: emp, destinatario: DEST, operacao: opDevol() });
     montagem.linhas = montagem.linhas.slice(0, 1).map(l => Object.assign({}, l, { nItem: 2, cfop: '1202', calculo: null }));
-    const r = X.montar({ montagem, destinatario: DEST, pedidoId: 7, empresa: emp, numero: 12, serie: 1, cnf: '40123456', dhEmi: DH, ambiente: 'homologacao', pagamento: { tPag: '01' }, frete: { modFrete: '9' }, versao: '1.0.0', operacao: opDevol() });
+    const r = X.montar({ montagem, destinatario: DEST, pedidoId: 7, empresa: emp, numero: 12, serie: 1, cnf: '40123456', dhEmi: DH, ambiente: 'homologacao', pagamento: { tPag: '90' }, frete: { modFrete: '9' }, versao: '1.0.0', operacao: opDevol() });
     assert.ok(r.erros.includes('Item 2: a nota do pedido veio sem o cálculo dos impostos.'), JSON.stringify(r.erros));
 });
 
@@ -2041,4 +2043,103 @@ test('3c4 sem os campos novos nenhuma tag nova', () => {
         assert.ok(!/ISUFEmit|gIdentificacaoAdicional|gContranotaPR|cCIBObra/.test(r.xml), op.finNFe);
     });
     assert.ok(!/ISUFEmit|gIdentificacaoAdicional|gContranotaPR|cCIBObra/.test(g4(empTrib4('normal', {}), opVenda()).r.xml));
+});
+
+// ---------- 4a: pagamento com varias formas, cartao e troco ----------
+const CNPJ_P = '11222333000181', CNPJ_Q = '11444777000161';
+const centavosDe = x => Number(val(x, 'vNF').replace('.', ''));
+const reaisDe = c => Math.floor(c / 100) + ',' + String(c % 100).padStart(2, '0');
+const pagDe = xml => xml.slice(xml.indexOf('<pag>'), xml.indexOf('</pag>') + 6);
+
+test('pagamento: formato antigo igual ao de antes', async () => {
+    const emp = empresa('simples', base());
+    const g = gerar(emp, { pagamento: { tPag: '17', indPag: '0' } });
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros));
+    assert.strictEqual(pagDe(g.r.xml), '<pag><detPag><indPag>0</indPag><tPag>17</tPag><vPag>' + val(g.r.xml, 'vNF') + '</vPag></detPag></pag>');
+    assert.ok(!/vTroco/.test(g.r.xml));
+    await noXsd(g.r.xml, g.r.chave);
+    // o formato novo com uma linha e o mesmo XML
+    const n = gerar(emp, { pagamento: { linhas: [{ tPag: '17', indPag: '0' }] } });
+    assert.strictEqual(n.r.xml, g.r.xml);
+});
+
+test('pagamento: duas formas PIX e cartao', async () => {
+    const emp = empresa('simples', base());
+    const vNF = centavosDe(gerar(emp).r.xml);
+    const a = Math.floor(vNF / 2), b = vNF - a;
+    const g = gerar(emp, { pagamento: { linhas: [{ tPag: '17', vPag: reaisDe(a) }, { tPag: '03', vPag: reaisDe(b), card: { tpIntegra: '2', tBand: '06' } }] } });
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros));
+    const d = (c, v) => '<tPag>' + c + '</tPag><vPag>' + (Math.floor(v / 100) + '.' + String(v % 100).padStart(2, '0')) + '</vPag>';
+    assert.strictEqual(pagDe(g.r.xml), '<pag><detPag>' + d('17', a) + '</detPag><detPag>' + d('03', b) + '<card><tpIntegra>2</tpIntegra><tBand>06</tBand></card></detPag></pag>');
+    await noXsd(g.r.xml, g.r.chave);
+});
+
+test('pagamento: todos os campos opcionais na ordem do XSD', async () => {
+    const emp = empresa('simples', base());
+    const vNF = centavosDe(gerar(emp).r.xml);
+    const g = gerar(emp, { pagamento: { vTroco: '2,50', linhas: [{ indPag: '1', tPag: '03', vPag: reaisDe(vNF + 250), dPag: '2026-12-16', CNPJPag: '11.222.333/0001-81', UFPag: 'sp',
+        card: { tpIntegra: '1', CNPJ: CNPJ_Q, tBand: '06', cAut: 'AUT123', CNPJReceb: CNPJ_P, idTermPag: 'T-01' } }] } });
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros));
+    assert.strictEqual(pagDe(g.r.xml), '<pag><detPag><indPag>1</indPag><tPag>03</tPag><vPag>' + (Math.floor((vNF + 250) / 100) + '.' + String((vNF + 250) % 100).padStart(2, '0')) + '</vPag><dPag>2026-12-16</dPag>'
+        + '<CNPJPag>' + CNPJ_P + '</CNPJPag><UFPag>SP</UFPag><card><tpIntegra>1</tpIntegra><CNPJ>' + CNPJ_Q + '</CNPJ><tBand>06</tBand><cAut>AUT123</cAut><CNPJReceb>' + CNPJ_P + '</CNPJReceb><idTermPag>T-01</idTermPag></card></detPag>'
+        + '<vTroco>2.50</vTroco></pag>');
+    await noXsd(g.r.xml, g.r.chave);
+});
+
+test('pagamento: troco', async () => {
+    const emp = empresa('simples', base());
+    const vNF = centavosDe(gerar(emp).r.xml);
+    const g = gerar(emp, { pagamento: { vTroco: '5,00', linhas: [{ tPag: '01', vPag: reaisDe(vNF + 500) }] } });
+    assert.strictEqual(g.r.ok, true, JSON.stringify(g.r.erros));
+    assert.ok(g.r.xml.includes('<vTroco>5.00</vTroco></pag>'));
+    await noXsd(g.r.xml, g.r.chave);
+    const z = gerar(emp, { pagamento: { vTroco: '0,00', linhas: [{ tPag: '01', vPag: reaisDe(vNF) }] } });
+    assert.strictEqual(z.r.ok, true, JSON.stringify(z.r.erros));
+    assert.ok(z.r.xml.includes('<vTroco>0.00</vTroco></pag>'));
+    await noXsd(z.r.xml, z.r.chave);
+});
+
+test('pagamento: formas 20 a 24 e 91 liberadas', async () => {
+    const emp = empresa('simples', base());
+    for (const c of ['20', '21', '22', '23', '24', '91']) {
+        const g = gerar(emp, { pagamento: { tPag: c } });
+        assert.strictEqual(g.r.ok, true, c + JSON.stringify(g.r.erros));
+        assert.ok(pagDe(g.r.xml).includes('<tPag>' + c + '</tPag><vPag>' + (c === '91' ? '0.00' : val(g.r.xml, 'vNF')) + '</vPag>'), c);
+        await noXsd(g.r.xml, g.r.chave);
+    }
+    const o = gerar(emp, { pagamento: { tPag: '99', xPag: 'Permuta' } });
+    assert.ok(pagDe(o.r.xml).includes('<tPag>99</tPag><xPag>Permuta</xPag>'));
+    await noXsd(o.r.xml, o.r.chave);
+});
+
+test('pagamento: erros de totais e de linha chegam em erros sem XML', () => {
+    const emp = empresa('simples', base());
+    const vNF = centavosDe(gerar(emp).r.xml);
+    const falha = (pagamento, msg) => { const r = gerar(emp, { pagamento }).r; assert.strictEqual(r.ok, false); assert.ok(!r.xml); assert.ok(r.erros.includes(msg), msg + ' em ' + JSON.stringify(r.erros)); };
+    falha({ linhas: [{ tPag: '01', vPag: reaisDe(vNF - 100) }] }, 'Pagamento: a soma das formas de pagamento (R$ ' + reaisDe(vNF - 100) + ') é menor que o total da nota (R$ ' + reaisDe(vNF) + ') (rejeição 865).');
+    falha({ linhas: [{ tPag: '01', vPag: reaisDe(vNF + 100) }] }, 'Pagamento: a soma das formas de pagamento (R$ ' + reaisDe(vNF + 100) + ') passa do total da nota (R$ ' + reaisDe(vNF) + '); informe o troco (rejeição 866).');
+    falha({ vTroco: '2,00', linhas: [{ tPag: '01', vPag: reaisDe(vNF + 100) }] }, 'Pagamento: o troco deve ser R$ 1,00, a soma das formas menos o total da nota (rejeição 869).');
+    falha({ linhas: [{ tPag: '01', card: { tpIntegra: '2' } }] }, 'Forma de pagamento: esta forma de pagamento não aceita os dados do cartão; apague-os (rejeição 963).');
+});
+
+test('pagamento: finalidade 4 e 3 so com a forma 90 (871)', () => {
+    const M = 'Forma de pagamento: em nota de ajuste ou de devolução a forma de pagamento deve ser 90 - Sem pagamento (rejeição 871).';
+    const r = comOp(opDevol(), () => ({ cfop: '1202' }), { uma: true, arg: { pagamento: { tPag: '01' } } });
+    assert.strictEqual(r.ok, false);
+    assert.ok(r.erros.includes(M), JSON.stringify(r.erros));
+    const ok = comOp(opDevol(), () => ({ cfop: '1202' }), { uma: true });
+    assert.strictEqual(ok.ok, true, JSON.stringify(ok.erros));
+    assert.ok(pagDe(ok.xml).includes('<tPag>90</tPag><vPag>0.00</vPag>'));
+});
+
+test('pagamento: sem pagamento novo nenhuma tag nova', () => {
+    const ops = [opVenda(), opDevol(), opVenda({ finNFe: '2', nfref: [{ tipo: 'refNFe', chave: CH }] }), opVenda({ finNFe: '3', nfref: [{ tipo: 'refNFe', chave: CH }] }), opCred(), opDeb()];
+    let n = 0;
+    ops.forEach(op => {
+        const r = comOp(op, (l, i) => (op.finNFe === '4' ? { cfop: '1202' } : aj3(i)));
+        assert.strictEqual(r.ok, true, op.finNFe + JSON.stringify(r.erros));
+        n++;
+        assert.ok(!/<dPag>|<CNPJPag>|<card>|<vTroco>|<cobr>/.test(r.xml), op.finNFe);
+    });
+    assert.strictEqual(n, 6);
 });

@@ -16,6 +16,7 @@
     const NO = () => (typeof require === 'function' ? require('./nota-operacao-core.js') : raiz.NotaOperacaoCore);
     const NR = () => (typeof require === 'function' ? require('./nota-item-ref-core.js') : raiz.NotaItemRefCore);
     const NIS = () => (typeof require === 'function' ? require('./nota-is-item-core.js') : raiz.NotaIsItemCore);
+    const PG = () => (typeof require === 'function' ? require('./nota-pagamento-core.js') : raiz.NotaPagamentoCore);
     const esc = s => II().esc(s);
     const txt = s => II().txt(s);
     const el = (n, v) => '<' + n + '>' + esc(v) + '</' + n + '>';
@@ -45,9 +46,6 @@
     const codigoValeEm = (nome, cod, dataISO) => tabela(nome).itens.some(i => i.codigo === cod && vigenteEm(i, dataISO));
     // tPag: tabela oficial tpag; modFrete: tabela oficial mod_frete
     const TPAG = opcoesDe('tpag');
-    // Formas de pagamento que o sistema ja gera (as de antes da tabela oficial). As outras da tabela (20 a 24 e 91) so entram
-    // depois que a parte 4 (pagamento) conferir as regras de cada uma.
-    const TPAG_SUPORTADOS = ['01', '02', '03', '04', '05', '10', '11', '12', '13', '14', '15', '16', '17', '18', '19', '90', '99'];
     const MOD_FRETE = opcoesDe('mod_frete');
     const IND_PRES = FE.IND_PRES;                          // enumeracao do XSD (ide/indPres)
 
@@ -208,15 +206,10 @@
             if (xJust.length < 15 || xJust.length > 256) add('Contingência: a justificativa precisa ter de 15 a 256 caracteres.');
         }
 
-        const pag = arg.pagamento || {};
+        const pag = PG().normalizar(arg.pagamento);
         const dataEmi = dhEmi.slice(0, 10);
-        if (!codigoValeEm('tpag', t(pag.tPag), dataEmi)) add('Forma de pagamento: escolha uma opção.');
-        else if (!TPAG_SUPORTADOS.includes(t(pag.tPag))) {
-            const it = tabela('tpag').itens.find(i => i.codigo === t(pag.tPag));
-            add('Forma de pagamento ' + t(pag.tPag) + ' \u2014 ' + (it ? it.descricao : '') + ' ainda n\u00e3o \u00e9 gerada pelo sistema.');
-        }
-        else if (t(pag.tPag) === '99' && (t(pag.xPag).length < 2 || t(pag.xPag).length > 60)) add('Forma de pagamento "Outros": descreva o meio de pagamento (2 a 60 caracteres).');
-        if (pag.indPag != null && t(pag.indPag) !== '' && !['0', '1'].includes(t(pag.indPag))) add('Forma de pagamento: indicador (à vista/a prazo) inválido.');
+        const finPag = opNota ? opNota.finNFe : '1';
+        PG().validarLinhas(pag, { dataEmi, finNFe: finPag }).forEach(add);
         const modFrete = t(arg.frete && arg.frete.modFrete) || '9';
         if (!codigoValeEm('mod_frete', modFrete, dataEmi)) add('Frete: escolha uma opção.');
 
@@ -315,6 +308,7 @@
         // totais: somados dos MESMOS calculos que geraram os det (o det e o total nunca divergem)
         const tt = NC().totais(linhasTot);
         const vNF = tt.vNF;
+        PG().validarTotais(pag, { vNF, finNFe: finPag, dataEmi }).forEach(add);
         const icmsTot = II().icmsTotXml(tt);
         icmsTot.erros.forEach(e => add(e.mensagem));
         const ibsTot = geraIbs ? II().ibsCbsTotXml(tt.ibscbs) : null;
@@ -357,12 +351,16 @@
             t(dest.email) ? el('email', t(dest.email).slice(0, 60)) : '',
             opNota && opNota.dest.cCIBObra !== '' ? el('cCIBObra', opNota.dest.cCIBObra) : '', opNota ? idAdicionalXml(opNota.dest.idAdicional) : '');
 
-        const z = '0.00';
         const total = tag('total', icmsTot.xml, isTot, ibsTot ? ibsTot.xml : '');
 
-        const tPag = t(pag.tPag);
-        const pagXml = tag('pag', tag('detPag', t(pag.indPag) !== '' && pag.indPag != null ? el('indPag', t(pag.indPag)) : '', el('tPag', tPag),
-            tPag === '99' ? el('xPag', txt(pag.xPag)) : '', el('vPag', tPag === '90' ? z : dec2(vNF))));
+        // detPag na ordem do XSD: indPag?, tPag, xPag?, vPag, dPag?, (CNPJPag, UFPag)?, card?; vTroco? depois do ultimo detPag
+        const cardXml = c => tag('card', el('tpIntegra', c.tpIntegra), c.CNPJ ? el('CNPJ', c.CNPJ) : '', c.tBand ? el('tBand', c.tBand) : '', c.cAut ? el('cAut', txt(c.cAut)) : '',
+            c.CNPJReceb ? el('CNPJReceb', c.CNPJReceb) : '', c.idTermPag ? el('idTermPag', txt(c.idTermPag)) : '');
+        const trocoPag = PG().trocoXml(pag);
+        const pagXml = tag('pag', ...PG().linhasXml(pag, vNF).map(l => tag('detPag', l.indPag !== undefined ? el('indPag', l.indPag) : '', el('tPag', l.tPag),
+            l.xPag !== undefined ? el('xPag', txt(l.xPag)) : '', el('vPag', dec2(l.vPag)), l.dPag !== undefined ? el('dPag', l.dPag) : '',
+            l.CNPJPag !== undefined ? el('CNPJPag', l.CNPJPag) + el('UFPag', l.UFPag) : '', l.card ? cardXml(l.card) : '')),
+            trocoPag !== undefined ? el('vTroco', dec2(trocoPag)) : '');
 
         const infIntermed = opNota && opNota.indIntermed === '1' ? tag('infIntermed', el('CNPJ', opNota.intermed.cnpj), el('idCadIntTran', txt(opNota.intermed.id))) : '';
         const pid = t(arg.pedidoId != null ? arg.pedidoId : m.pedidoId);
@@ -377,7 +375,7 @@
         return { ok: true, xml, chave: ch };
     }
 
-    const api = { dv, chave, novoCnf, dataHora, montar, conferirTotais, tipoSvc, TPEMIS_SVC, TPAG, TPAG_SUPORTADOS, MOD_FRETE, IND_PRES, HOMOLOG_XNOME, esc, txt };
+    const api = { dv, chave, novoCnf, dataHora, montar, conferirTotais, tipoSvc, TPEMIS_SVC, TPAG, MOD_FRETE, IND_PRES, HOMOLOG_XNOME, esc, txt };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     raiz.NfeXmlCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);
