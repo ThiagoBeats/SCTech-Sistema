@@ -440,3 +440,26 @@ Dúvidas que ficaram da montagem do XML da NF-e (homologação). Nada abaixo foi
 - O XSD 1.02 `TSCNPJ` aceita `[0-9A-Z]{14}`: a parte de leiaute da pendência do CNPJ alfanumérico está resolvida; o comportamento da Receita segue NÃO CONFIRMADO.
 - Tabela do cIndOp (antiga pendência em `pendencias-gerais.md:234`): resolvida na Tarefa 2.
 - Menores adiados do desenvolvimento: `dCompet` vazio ou fora do ISO conta como não obrigatório (quem chama deve sempre passar uma `dCompet` real); E0959 é pulado quando falta o CST (inofensivo); erros de carga por tabela são verbosos; a tela de configuração avalia "hoje" com a data do navegador (só `montarDps`, dia de Brasília do `dhEmi`, decide); o rodapé da tela de emissão não explica avisos de qualquer tipo; a SEFIN falsa dos testes devolve NFS-e que não é válida no XSD nfse 1.02 (já era assim).
+
+## NFS-e — cancelamento e substituição
+
+### Decisões desta entrega (branch `feat/nfse-cancelamento`)
+- Quem cancela uma NFS-e é o **Administrador**. "Verificar cancelamento" fica aberto a quem pode emitir notas, porque só LÊ a Receita e registra o que já aconteceu (uma nota pode aparecer como Cancelada para quem não é Administrador).
+- Nota com **outro evento** na Receita (`outro_evento`, por exemplo já substituída) não tem saída dentro do sistema: o cancelamento é bloqueado com "confira no Emissor Nacional" e o caso se resolve lá. O sistema nunca presume o que aconteceu.
+- Nota marcada **substituída** não vira "cancelada" por uma resposta posterior da Receita (ficam como estão); os dois casos terminais se resolvem no Emissor Nacional.
+- A substituição só vale no **mesmo ambiente** (Testes com Testes, Produção com Produção).
+- **Cancelar NFS-e não mexe no Financeiro** (sem sincronização com contas a receber): quem cancela decide, no Financeiro, o que fazer com o lançamento.
+- Nota cancelada e nota substituída ficam com `status:'cancelada'` em `sc_nf` (a substituída também guarda `substituida_por`).
+- O motivo e a justificativa são escolhidos por quem cancela/substitui (sem motivo padrão); o que não está confirmado só gera aviso.
+
+### NÃO CONFIRMADO — conferir no teste real (ambiente de Testes)
+- Nome do campo JSON do `POST /eventos` (`pedidoRegistroEventoXmlGZipB64`) e se vai em gzip + base64.
+- Formato das respostas do `POST` e do `GET /eventos` e em qual campo vem o XML do evento (o sistema procura em qualquer campo `*XmlGZipB64`).
+- URI da referência da assinatura (`Reference URI="#PRE…"`, por analogia com a DPS).
+- Prazo do município (E0822): o sistema NÃO bloqueia por prazo, só traduz a rejeição.
+- Se `E0840` é mesmo a resposta de um segundo cancelamento da mesma nota.
+- Comportamento do `dhEvento` com 2 minutos a menos (margem de relógio).
+- Se o `Id` do evento de 59 caracteres é aceito pelo XSD e pela Sefin reais.
+
+### Fora desta entrega
+- Análise fiscal (`e101103`, `e105104/e105105`), manifestação do tomador, cancelamento de NFS-e emitida fora do SCTech, cancelamento em lote.

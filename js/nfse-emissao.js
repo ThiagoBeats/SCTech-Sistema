@@ -1046,7 +1046,7 @@ const NfseHistorico = (() => {
         if (!_qrPromessa) {
             _qrPromessa = new Promise(ok => {
                 const s = document.createElement('script');
-                s.src = 'js/vendor/qrcode-generator.js?v=20261266a';
+                s.src = 'js/vendor/qrcode-generator.js?v=20261267a';
                 s.onload = () => ok(typeof qrcode === 'function');
                 s.onerror = () => { if (s.parentNode) s.parentNode.removeChild(s); ok(false); };
                 document.head.appendChild(s);

@@ -73,6 +73,14 @@ Passo a passo, sem precisar entender de programacao:
     Antes de assinar, o servidor confere a DPS contra o esquema oficial (XSD 1.02)
     da NFS-e. Se algum campo estiver fora do esquema, a emissao e recusada aqui
     mesmo (erro "xml_invalido", com a linha e o motivo) e NADA e enviado a Receita.
+ 8) Para testar o CANCELAMENTO (entre como Administrador): no historico do pedido,
+    na nota autorizada de TESTES, clique em "Cancelar NFS-e", escolha o motivo,
+    escreva a justificativa (15 a 255 caracteres) e confirme. O sistema consulta a
+    Receita antes de enviar. Se falhar, anote a mensagem (E0822 = prazo do municipio)
+    e mande o relatorio ao suporte.
+ 9) Para testar a SUBSTITUICAO: na nota autorizada de TESTES, clique em "Substituir
+    NFS-e", escolha o motivo, confira os dados e emita. Depois confira no site
+    "Consulta Publica" que a nota antiga ficou cancelada por substituicao.
 
 EMISSAO DE NF-e (homologacao)
 ==============================
