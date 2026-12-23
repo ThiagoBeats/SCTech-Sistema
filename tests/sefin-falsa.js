@@ -54,8 +54,12 @@ async function iniciarSefinFalsa(opcoes) {
         sequencia++;
         const n = String(sequencia);
         const chave = ('2' + idDps.slice(3, 10) + '2' + idDps.slice(11, 25).replace(/[^0-9]/g, '0') + n.padStart(13, '0') + '26' + '12' + '0000000').slice(0, 50).padEnd(50, '0');
+        // IBS/CBS "calculado pela Sefin": so quando a DPS traz o grupo; posicao do XSD 1.02 (apos valores, antes de DPS). Valores fixos da falsa.
+        const dpsLimpa = dpsXml.replace(/^<\?xml[^>]*\?>/, '');
+        const vServ = (/<vServ>([^<]+)<\/vServ>/.exec(dpsXml) || [])[1] || '0.00';
+        const ibscbs = dpsXml.includes('<IBSCBS>') ? '<IBSCBS><totCIBS><vTotNF>' + vServ + '</vTotNF><gIBS><vIBSTot>3.45</vIBSTot><gIBSUFTot><vIBSUF>1.73</vIBSUF></gIBSUFTot><gIBSMunTot><vIBSMun>1.72</vIBSMun></gIBSMunTot></gIBS><gCBS><vCBS>31.05</vCBS></gCBS></totCIBS></IBSCBS>' : '';
         const xml = '<?xml version="1.0" encoding="UTF-8"?><NFSe xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.01"><infNFSe Id="NFS' + chave + '">'
-            + '<nNFSe>' + n + '</nNFSe><dhProc>2026-12-01T10:00:00-03:00</dhProc>' + dpsXml.replace(/^<\?xml[^>]*\?>/, '') + '</infNFSe></NFSe>';
+            + '<nNFSe>' + n + '</nNFSe><dhProc>2026-12-01T10:00:00-03:00</dhProc>' + ibscbs + dpsLimpa + '</infNFSe></NFSe>';
         const nota = { chave, numero: n, xml };
         S.notas.set(idDps, nota);
         S.porChave.set(chave, nota);

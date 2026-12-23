@@ -75,6 +75,7 @@
         const L = (k, v) => '<div class="danfse-l" style="margin:2px 0"><span style="color:#555">' + esc(k) + ':</span> <strong>' + (v === '' || v == null ? '—' : esc(v)) + '</strong></div>';
         const H = t => '<h4 style="margin:12px 0 4px;padding:3px 6px;background:#eee;font-size:12px;text-transform:uppercase;letter-spacing:.5px">' + esc(t) + '</h4>';
         const vServ = d.valores.v_serv;
+        const ib = d.ibscbs || {};   // so mostra o que esta no XML; nada e calculado aqui
         const aliqTxt = d.valores.aliq !== '' ? pct(d.valores.aliq) : 'não informada na nota';
         const tarja = testes ? '<div class="danfse-tarja" style="margin:0 0 10px;padding:8px;border:3px solid #c62828;color:#c62828;text-align:center;font-weight:900;font-size:20px;letter-spacing:1px">' + esc(TARJA_TESTES) + '</div>' : '';
         const totTrib = d.trib.p_tot_trib_sn !== '' ? 'Simples Nacional: ' + pct(d.trib.p_tot_trib_sn)
@@ -109,6 +110,10 @@
             + L('Valor do ISSQN', d.valores.v_iss !== '' ? brl(d.valores.v_iss) : '') + L('Total de retenções', d.valores.v_total_ret !== '' ? brl(d.valores.v_total_ret) : '')
             + L('Valor líquido da NFS-e', brl(d.valores.v_liq !== '' ? d.valores.v_liq : vServ))
             + L('Tributos aproximados (lei 12.741)', totTrib)
+            + (Object.keys(ib).some(k => ib[k] !== '') ? H('IBS / CBS')
+                + L('CST do IBS/CBS', ib.cst) + L('Classificação tributária (cClassTrib)', ib.c_class_trib) + L('Indicador da operação (cIndOp)', ib.c_ind_op)
+                + L('Valor do IBS', ib.v_ibs !== '' ? brl(ib.v_ibs) : '') + L('Valor da CBS', ib.v_cbs !== '' ? brl(ib.v_cbs) : '')
+                + L('Valor total da NFS-e', ib.v_tot_nf !== '' ? brl(ib.v_tot_nf) : '') : '')
             + H('Consulte a autenticidade')
             + '<table style="width:100%;border-collapse:collapse"><tr><td style="vertical-align:top">'
             + '<div style="margin:2px 0">Consulte a autenticidade desta nota pela chave de acesso em:</div>'

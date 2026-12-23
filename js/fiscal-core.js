@@ -132,6 +132,13 @@
         const eToma = end(toma, 'end');
         const docDe = no => CC.normalizar(primeiro(txtF(no, 'CNPJ'), txtF(no, 'CPF')));
         const tpAmb = txtF(dps, 'tpAmb');
+        // IBS/CBS: CST/cClassTrib/cIndOp vem da DPS (infDPS/IBSCBS); os valores vem do IBSCBS filho direto de infNFSe (calculado pela Sefin).
+        const ibsDps = dps && filho(dps, 'IBSCBS');
+        const ibsNfse = filho(nac, 'IBSCBS');
+        const totIbs = ibsNfse && filho(ibsNfse, 'totCIBS');
+        const ibscbs = { cst: txtF(ibsDps, 'valores', 'trib', 'gIBSCBS', 'CST') || txtF(ibsDps, 'valores', 'trib', 'CST'),
+            c_class_trib: txtF(ibsDps, 'valores', 'trib', 'gIBSCBS', 'cClassTrib') || txtF(ibsDps, 'valores', 'trib', 'cClassTrib'),
+            c_ind_op: txtF(ibsDps, 'cIndOp'), v_ibs: txtF(totIbs, 'gIBS', 'vIBSTot'), v_cbs: txtF(totIbs, 'gCBS', 'vCBS'), v_tot_nf: txtF(totIbs, 'vTotNF') };
         return {
             chave: semPrefixo(nac.attrs.Id, 'NFS'), numero: txtF(nac, 'nNFSe'), n_dfse: txtF(nac, 'nDFSe'), dh_proc: txtF(nac, 'dhProc'),
             ambiente: tpAmb === '2' ? 'testes' : (tpAmb === '1' ? 'producao' : ''),
@@ -148,7 +155,8 @@
                 v_iss: txtF(vNfse, 'vISSQN'), v_total_ret: txtF(vNfse, 'vTotalRet'), v_liq: txtF(vNfse, 'vLiq')
             },
             trib: { trib_issqn: tribMun ? txtF(tribMun, 'tribISSQN') : '', tp_ret: tribMun ? txtF(tribMun, 'tpRetISSQN') : '',
-                p_tot_trib_sn: vDps ? txt(vDps, 'pTotTribSN') : '', p_tot_trib_fed: vDps ? txt(vDps, 'pTotTribFed') : '', p_tot_trib_est: vDps ? txt(vDps, 'pTotTribEst') : '', p_tot_trib_mun: vDps ? txt(vDps, 'pTotTribMun') : '' }
+                p_tot_trib_sn: vDps ? txt(vDps, 'pTotTribSN') : '', p_tot_trib_fed: vDps ? txt(vDps, 'pTotTribFed') : '', p_tot_trib_est: vDps ? txt(vDps, 'pTotTribEst') : '', p_tot_trib_mun: vDps ? txt(vDps, 'pTotTribMun') : '' },
+            ibscbs
         };
     }
 

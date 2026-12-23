@@ -224,3 +224,19 @@ test('Aviso (cClassTrib sem ind_nfse, E0958) aparece em #ne-avisos e o botão Em
     await expect(page.locator('#ne-pendencias')).toContainText('Tudo certo');
     await expect(page.locator('#ne-emitir')).toBeEnabled();
 });
+
+test('DANFSe de nota do Regime Normal mostra o IBS/CBS vindo da Receita falsa', async ({ page }) => {
+    await abrir(page, { ibscbs: IBS_OK });
+    await abrirEmissao(page);
+    await page.locator('#ne-emitir').click();
+    await senha(page);
+    await expect(page.locator('#ne-resultado')).toContainText('NFS-e autorizada');
+    await page.goto(BASE + '/pedidos.html');
+    await abrirHist(page);
+    await page.locator('#nfse-hist .nh-ver').first().click();
+    const papel = page.locator('#doc-modal-paper');
+    await expect(papel).toContainText('IBS / CBS');
+    await expect(papel).toContainText('CST do IBS/CBS');
+    await expect(papel).toContainText('Valor da CBS');
+    await expect(papel).toContainText('R$ 31,05');
+});
