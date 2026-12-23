@@ -1,4 +1,4 @@
-// Configurar NF-e > cartao "Tabelas fiscais": lista as 32 tabelas oficiais (fonte, versao, datas, total) e avisa quando a versao do sistema
+// Configurar NF-e > cartao "Tabelas fiscais": lista as 33 tabelas oficiais (fonte, versao, datas, total) e avisa quando a versao do sistema
 // tem tabelas com mais de 90 dias. Lista e aviso vem de _metas.js (nao dependem de carregar as tabelas). Sem rede real.
 const { test, expect } = require('@playwright/test');
 const path = require('path');
@@ -26,10 +26,10 @@ async function abrirCartao(page, relogio) {
     await expect(page.locator('#fis-nfe')).toBeVisible();
 }
 
-test('cartao mostra as 32 tabelas com fonte, versao, datas e total', async ({ page }) => {
+test('cartao mostra as 33 tabelas com fonte, versao, datas e total', async ({ page }) => {
     await abrirCartao(page, maisDias(geradoEm('ncm'), 1));
     const linhas = page.locator('#nfe-tabelas-lista tbody tr');
-    await expect(linhas).toHaveCount(32);
+    await expect(linhas).toHaveCount(33);
     for (const nome of ['ncm', 'cfop', 'tpag', 'cclasstrib', 'municipios']) {
         const meta = require(path.join(RAIZ, 'js', 'tabelas-fiscais', nome + '.js')).meta;
         const l = page.locator('#nfe-tabelas-lista tr[data-tabela="' + nome + '"]');
@@ -59,6 +59,6 @@ test('aviso de tabela antiga: 91 dias avisa, 89 nao', async ({ page }) => {
 test('sem aviso com 89 dias', async ({ page }) => {
     const antiga = ['ncm', 'cclasstrib'].map(geradoEm).sort()[0];
     await abrirCartao(page, maisDias(antiga, 89));
-    await expect(page.locator('#nfe-tabelas-lista tbody tr')).toHaveCount(32);
+    await expect(page.locator('#nfe-tabelas-lista tbody tr')).toHaveCount(33);
     await expect(page.locator('#nfe-tabelas-aviso')).toHaveText('');
 });

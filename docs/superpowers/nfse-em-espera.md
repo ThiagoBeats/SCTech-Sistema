@@ -20,8 +20,9 @@
    - cadeia TLS da Receita (UNABLE_TO_GET_ISSUER_CERT_LOCALLY → raiz ICP-Brasil em `servidor/ca/`);
    - convênio do município (E0037–E0039), regime × cadastro do Simples (E0160), limites de tamanho do XSD.
 4. Pendência anotada para revisar na entrega 5: tentativa em **conflito** que não foi "incerta" e recebe `existe:false` vira "não enviada" (reenvio do mesmo Id — a Receita recusa duplicado; não gera nota dupla, mas convém bloquear). (Resolvido na correção r1: conflito só sai por "Resolver manualmente" ou por consulta que confere; `existe:false` não muda mais o conflito.)
+4b. **DPS agora vai no leiaute 1.02** (validada no XSD 1.02 antes de assinar). Confirmar que o endpoint de Testes/Produção usado aceita a 1.02: a Receita mantém dois endpoints paralelos (1.01 e 1.02) e o caminho/URL da 1.02 é **NÃO CONFIRMADO**. A empresa de teste do dono é Simples: o grupo IBS/CBS é opcional em 2026 (sem configuração a DPS sai sem ele).
 5. Depois que uma nota sair autorizada em Testes e aparecer na Consulta Pública: gravar como padrão o que funcionou e só então liberar **Produção**.
 
 ## Ideias para depois (fora da entrega 5)
 - Cancelamento/substituição de NFS-e pelo SCTech (hoje: cancelar no Emissor Nacional; pedido com nota autorizada fica bloqueado para excluir/voltar a Orçamento).
-- Grupo IBS/CBS na DPS (obrigatório para o Simples a partir de 2027).
+- ~~Grupo IBS/CBS na DPS~~ — feito na branch `feat/nfse-ibscbs` (DPS 1.02; para o Simples é opcional em 2026 e obrigatório em 2027).
