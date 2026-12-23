@@ -292,7 +292,7 @@ test('montarDps: valor (centavos) substitui o total do pedido em vServ; sem valo
 const sha = x => require('node:crypto').createHash('sha256').update(x).digest('hex');
 const CLI_CNPJ = Object.assign({}, CLIENTE, { cpf: '11.222.333/0001-81' });
 
-test('regressao: XML da DPS com prestador CNPJ numerico e tomador CPF / CNPJ numerico e identico ao de antes (sha256)', () => {
+test('regressao: XML da DPS com prestador CNPJ numerico e tomador CPF / CNPJ numerico e o do leiaute 1.02 (sha256 fixado)', () => {
     assert.strictEqual(sha(montar({ numero: 42 }).xml), '54932ed87ce16775febefc0b1c347af6bb321fbc7a3c8aee013bfa35a96921b1');
     assert.strictEqual(sha(montar({ numero: 42, cliente: CLI_CNPJ }).xml), '5edc67cf9b537cca403b5c9ce0597855848f82ef8f3a8d0edd161701be2f0a68');
 });
@@ -351,8 +351,8 @@ test('montarDps Regime Normal sem configuração em 2026-12-01 bloqueia (E0855)'
 });
 test('montarDps Regime Normal em 2026-09-30 (23:30 em Brasília) sem configuração segue sem grupo', () => {
     const r = montar({ agora: new Date('2026-10-01T02:30:00Z') }, RN({}));
-    assert.ok(r.xml === undefined || r.xml.includes('<dCompet>2026-09-30</dCompet>'));
     assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
+    assert.ok(r.xml.includes('<dCompet>2026-09-30</dCompet>'));
     assert.ok(!r.xml.includes('<IBSCBS>'));
 });
 test('montarDps Regime Normal à 00:10 de 2026-10-01 em Brasília passa a exigir', () => {
@@ -380,4 +380,18 @@ test('DPS 1.02 gerada passa no XSD oficial (MEI, ME/EPP, Normal sem grupo em 202
     for (const r of [mei, me, sem, com]) { assert.strictEqual(r.ok, true, JSON.stringify(r.erros)); await noXsdDps(r.xml); }
     await noXsdDps(dpsDe(7, { tpAmb: '1', cnpj: '11222333000181' }));
     await noXsdDps(dpsDe(8, { ibscbs: OK_IB }));
+});
+
+test('DPS 1.02: variantes de tributos, retenção, local e município passam no XSD', async () => {
+    const pc = { usar: true, cst: '01', aliq_pis: 0.65, aliq_cofins: 3, ret_pis_cofins: '1', ret_ir: 1.5, ret_csll: 1, ret_cp: 11 };
+    const rn = ib => RN(ib, { pis_cofins: pc, iss: { trib_issqn: '1', tp_ret: '2', aliquota: 2.5 } });
+    const me = Object.assign(FISCAL_ME(), { iss: { trib_issqn: '1', tp_ret: '2', aliquota: 2.5 } });
+    const meEmpresa = Object.assign(FISCAL_ME(), { local_prestacao: 'empresa' });
+    const meMun = Object.assign(FISCAL_ME(), { por_municipio: [{ ibge: '3509502', nome: 'Campinas', c_trib_mun: '007', aliquota: 2.5, tp_ret: '2' }] });
+    const casos = [
+        montar({}, rn(OK_IB)), montar({ agora: new Date('2026-09-15T13:00:00Z') }, rn({})),
+        montar({}, me), montar({}, meEmpresa), montar({ localIbge: '3509502' }, FISCAL_ME()), montar({}, meMun),
+        montar({ numero: 42, cliente: CLI_CNPJ })
+    ];
+    for (const r of casos) { assert.strictEqual(r.ok, true, JSON.stringify(r.erros)); await noXsdDps(r.xml); }
 });
