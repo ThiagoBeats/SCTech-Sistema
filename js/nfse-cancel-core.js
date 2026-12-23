@@ -87,6 +87,7 @@
 
     // ---------- estados do cancelamento ----------
     const MSG_SEM_EVENTO = 'A Receita não tem o cancelamento desta nota: pode tentar de novo.';
+    const MSG_OUTRO_EVENTO = tipo => 'Esta NFS-e já tem outro evento registrado (tipo ' + String(tipo || '?') + ', ex.: substituição). Confira no Emissor Nacional.';
     const iso = ms => new Date(ms).toISOString();
     const idadeMs = (c, agora) => agora - Date.parse(c.atualizada_em || c.criada_em || 0);
     const cabeca = (c, ms) => ({ em: iso(ms), status: c.status, mensagem: c.mensagem || '' });
@@ -98,6 +99,7 @@
         const c = t.cancelamento;
         if (c && c.status === 'cancelada') return { ok: false, erro: 'Esta NFS-e já está cancelada.' };
         if (c && c.status === 'substituida') return { ok: false, erro: 'Esta NFS-e já foi substituída.' };
+        if (c && c.status === 'outro_evento') return { ok: false, erro: c.mensagem || MSG_OUTRO_EVENTO(c.tipo_evento) };
         if (c && (c.status === 'enviando' || c.status === 'desconhecido')) return { ok: false, erro: 'Há um cancelamento desta NFS-e sem resposta da Receita: consulte antes de tentar de novo.' };
         return { ok: true };
     }
@@ -105,7 +107,7 @@
     // Grava (na memoria da tentativa) que vai enviar o cancelamento. -> o cancelamento, ou null (nao pode / ja ha envio em andamento).
     function iniciarCancelamento(t, d, agora) {
         agora = agoraDe(agora);
-        if (!podeCancelar(t).ok) return null;
+        if (decidirCancelamento(t, agora).acao !== 'enviar') return null;   // so envia quando nao ha nada a consultar nem aguardar
         const ant = t.cancelamento || {};
         d = d || {};
         t.cancelamento = {
@@ -125,6 +127,8 @@
         if (!c) return { cancelada: false };
         r = r || {};
         const res = r.resultado;
+        // resposta atrasada (outra aba/requisicao em voo) nao desfaz um estado final; so uma 'cancelada' confirma
+        if ((c.status === 'cancelada' || c.status === 'substituida' || c.status === 'outro_evento') && !(res === 'cancelada' && c.status === 'cancelada')) return { cancelada: c.status === 'cancelada' };
         const erros = Array.isArray(r.erros) ? r.erros : [];
         c.atualizada_em = iso(agora);
         c.erros = [];
@@ -161,6 +165,7 @@
         if (!c) { const p = podeCancelar(t); return p.ok ? { acao: 'enviar' } : { acao: 'bloqueada', erro: p.erro }; }
         if (c.status === 'cancelada') return { acao: 'cancelada' };
         if (c.status === 'substituida') return { acao: 'substituida' };
+        if (c.status === 'outro_evento') return { acao: 'bloqueada', erro: c.mensagem || MSG_OUTRO_EVENTO(c.tipo_evento) };
         if (c.status === 'enviando') {
             const idade = idadeMs(c, agora);
             return idade >= 0 && idade < ENV.ENVIANDO_RECENTE_MS ? { acao: 'aguardar' } : { acao: 'consultar' };
@@ -176,14 +181,21 @@
         agora = agoraDe(agora);
         const k = t.cancelamento;
         if (!k) return { mudou: false, existe: null };
-        if (k.status === 'cancelada' || k.status === 'substituida') return { mudou: false, existe: c && c.existe === true && c.tipo === '101101' ? true : null };
+        if (k.status === 'cancelada' || k.status === 'substituida' || k.status === 'outro_evento') return { mudou: false, existe: c && c.existe === true && c.tipo === '101101' ? true : null };
         if (!c || c.existe === null || c.existe === undefined) return { mudou: false, existe: null };
         const pendente = k.status === 'enviando' || k.status === 'desconhecido';
         if (pendente) k.incerta = true;
         if (c.existe) {
             if (c.tipo !== '101101') {
-                k.mensagem = 'A Receita registra outro evento para esta nota (tipo ' + String(c.tipo || '?') + '), não o cancelamento. Confira no Emissor Nacional.';
-                return { mudou: false, existe: null };
+                // outro evento (ex.: 105102 substituicao): estado final que bloqueia; NUNCA marca substituida (a chave da nova nota e desconhecida)
+                if (k.mensagem) k.mensagem_anterior = k.mensagem;
+                k.status = 'outro_evento';
+                k.tipo_evento = String(c.tipo || '');
+                k.incerta = false; k.erros = [];
+                k.mensagem = MSG_OUTRO_EVENTO(c.tipo);
+                k.atualizada_em = iso(agora);
+                guardar(k, agora);
+                return { mudou: true, existe: true, outro_evento: true };
             }
             k.status = 'cancelada';
             k.confirmada_por_consulta = true;
@@ -196,6 +208,9 @@
         }
         if (!(pendente || k.incerta === true)) return { mudou: false, existe: false };
         if (!(idadeMs(k, agora) >= ENV.DESCONHECIDO_MIN_MS)) { k.mensagem = ENV.MSG_AINDA_NAO; return { mudou: false, existe: null, cedo: true }; }
+        // Diferente da emissao (que mantem t.incerta), aqui o flag cai: manter faria decidir cair em 'consultar' para sempre e a nota
+        // nunca mais poderia ser reenviada. E seguro: o evento de cancelamento e unico por nota (Id PRE+chave+101101 deterministico);
+        // se o primeiro pedido for processado tarde, o reenvio volta E0840 -> desconhecido -> consulta acha o 101101 -> cancelada.
         k.status = 'rejeitada';
         k.incerta = false; k.erros = [];
         k.mensagem = MSG_SEM_EVENTO;

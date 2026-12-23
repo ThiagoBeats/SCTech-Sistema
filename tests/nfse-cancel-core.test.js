@@ -121,8 +121,6 @@ test('aplicarConsultaEventos: achou 101101 cancela; não achou só vale com 5 mi
     assert.deepStrictEqual(C.aplicarConsultaEventos(t, { existe: false }, T0 + 60000), { mudou: false, existe: null, cedo: true });
     assert.strictEqual(t.cancelamento.mensagem, NfseEnvioCore.MSG_AINDA_NAO);
     assert.deepStrictEqual(C.aplicarConsultaEventos(t, { existe: null, mensagem: 'x' }, T0 + 6 * 60000), { mudou: false, existe: null });
-    assert.deepStrictEqual(C.aplicarConsultaEventos(t, { existe: true, tipo: '105102' }, T0 + 6 * 60000), { mudou: false, existe: null });
-    assert.match(t.cancelamento.mensagem, /outro evento/);
     assert.deepStrictEqual(C.aplicarConsultaEventos(t, { existe: false }, T0 + 6 * 60000), { mudou: true, existe: false });
     assert.deepStrictEqual([t.cancelamento.status, C.decidirCancelamento(t, T0 + 7 * 60000).acao], ['rejeitada', 'enviar']);
     const u = aut(); C.iniciarCancelamento(u, D, T0); C.aplicarCancelamento(u, { resultado: 'desconhecido' }, T0);
@@ -136,4 +134,31 @@ test('marcarSubstituida: só nota ativa; guarda a chave da nova e é idempotente
     assert.strictEqual(C.marcarSubstituida(a, n, T0 + 1), false);
     const cancelada = Object.assign(aut(), { cancelamento: { status: 'cancelada' } });
     assert.strictEqual(C.marcarSubstituida(cancelada, n, T0), false);
+});
+test('iniciarCancelamento: rejeitada de envio incerto não reenvia sem consultar (null)', () => {
+    const t = aut(); C.iniciarCancelamento(t, D, T0);
+    C.aplicarCancelamento(t, { resultado: 'rejeitada', erros: [] }, T0 + 1);
+    t.cancelamento.incerta = true;
+    assert.strictEqual(C.decidirCancelamento(t, T0 + 2).acao, 'consultar');
+    assert.strictEqual(C.iniciarCancelamento(t, D, T0 + 2), null);
+});
+test('aplicarConsultaEventos: evento de outro tipo (105102) vira estado final que bloqueia; não marca substituída nem some com a mensagem antiga', () => {
+    const t = aut(); C.iniciarCancelamento(t, D, T0);
+    C.aplicarCancelamento(t, { resultado: 'desconhecido', mensagem: 'queda' }, T0);
+    assert.deepStrictEqual(C.aplicarConsultaEventos(t, { existe: true, tipo: '105102' }, T0 + 1000), { mudou: true, existe: true, outro_evento: true });
+    const c = t.cancelamento;
+    assert.deepStrictEqual([c.status, c.incerta, c.tipo_evento, c.mensagem_anterior, NfseEnvioCore.inativa(t)], ['outro_evento', false, '105102', 'queda', false]);
+    assert.match(c.mensagem, /^Esta NFS-e já tem outro evento registrado \(tipo 105102/);
+    assert.strictEqual(C.podeCancelar(t).ok, false);
+    assert.strictEqual(C.decidirCancelamento(t, T0 + 9 * 60000).acao, 'bloqueada');
+    assert.strictEqual(C.iniciarCancelamento(t, D, T0 + 9 * 60000), null);
+    assert.deepStrictEqual(C.aplicarConsultaEventos(t, { existe: false }, T0 + 9 * 60000), { mudou: false, existe: null });
+});
+test('aplicarCancelamento: resposta atrasada não desfaz cancelada; cancelada confirma de novo', () => {
+    const t = aut(); C.iniciarCancelamento(t, D, T0);
+    C.aplicarConsultaEventos(t, { existe: true, tipo: '101101', dh: 'x' }, T0 + 1);
+    assert.deepStrictEqual(C.aplicarCancelamento(t, { resultado: 'rejeitada', erros: [] }, T0 + 2), { cancelada: true });
+    assert.deepStrictEqual(C.aplicarCancelamento(t, { resultado: 'desconhecido' }, T0 + 3), { cancelada: true });
+    assert.strictEqual(t.cancelamento.status, 'cancelada');
+    assert.deepStrictEqual(C.aplicarCancelamento(t, { resultado: 'cancelada', dh: 'y' }, T0 + 4), { cancelada: true });
 });
