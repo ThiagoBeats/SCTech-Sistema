@@ -19,6 +19,7 @@
         ind_ref_perda: 'Tributo a estornar do item referenciado',
         ind_op_cn: 'Tipo de operação da contranota de produtor rural',
         tband: 'Bandeira do cartão de crédito/débito',
+        cind_op: 'Indicador da operação (cIndOp)',
         tp_integra: 'Tipo de integração do pagamento com o cartão'
     };
     const NAO_NUMERICAS = { uf: true };

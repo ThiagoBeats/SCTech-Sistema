@@ -429,3 +429,14 @@ Dúvidas que ficaram da montagem do XML da NF-e (homologação). Nada abaixo foi
 - Nota de importação (DI/adi, `II`, `nFCI`, CFOP 3xxx de entrada): **não**. Fica fora; só a devolução de exportação continua.
 - Cliente com CNPJ alfanumérico: **não** por enquanto. O suporte já está pronto; os testes reais da NFS-e e do certificado com letras esperam o primeiro cliente assim.
 - Junto com as respostas de 22/12 (sem Suframa, sem CNO/CIB, sem produtor rural, sem combustível, DANFE mostra IBS/CBS zerados, cartão em maquininha separada): a NF-e modelo 55 fica completa para o uso dos clientes. O que resta são as perguntas ao contador (seções das partes 3c a 5).
+
+## NFS-e — IBS/CBS na DPS 1.02 — menores deixados para depois
+- Campos do Simples de 2027 (`opSimpNac` 4, `regApIBSCBSSN`, `cAtvSN`, NT 009 2.4) não estão no XSD 1.02 publicado em 08/12/2026. **Reconferir depois da Release 4 (24/12/2026)**: se o XSD for republicado, vendorizar o pacote novo (sem regenerar nada à mão) e atualizar `servidor/schemas/nfse/1.02/LEIA-ME.txt`.
+- Fora desta entrega: subgrupos de `gIBSCBS` (`cCredPres`, `gTribRegular`, `gDif`; os dois últimos BLOQUEIAM a emissão, `cCredPres` só avisa), compras governamentais, imóveis/bens móveis/condomínio, `finNFSe` 1/2, `indDest` 1/`dest`, `gRefNFSe`.
+- Uma configuração de IBS/CBS por empresa (nada por município nem por serviço).
+- NÃO CONFIRMADO: E0855 aplicado ao Simples em 2026; `ind_nfse` da tabela cClassTrib = válido para NFS-e (o E0958 quem decide é a Calculadora); prazo de aceitação da 1.01 (E1260); texto dos Atos Conjuntos 7 e 12/2026; endpoint/URL da 1.02 no teste real; se `cCredPres` é obrigatório quando a tabela o prevê.
+- O Anexo VIII é só uma dica de texto fixo (sem tabela lida, sem códigos na tela).
+- `cind_op` guarda as 40 linhas do Anexo VII (as de NF-e incluídas) e agora valida o `cIndOp` da NF-e: **avisar o dono** (campo deixou de ser texto livre). A fonte da lista de NF-e é o Anexo VII da NFS-e (M2 adiado: conferir com a tabela própria da NF-e).
+- O XSD 1.02 `TSCNPJ` aceita `[0-9A-Z]{14}`: a parte de leiaute da pendência do CNPJ alfanumérico está resolvida; o comportamento da Receita segue NÃO CONFIRMADO.
+- Tabela do cIndOp (antiga pendência em `pendencias-gerais.md:234`): resolvida na Tarefa 2.
+- Menores adiados do desenvolvimento: `dCompet` vazio ou fora do ISO conta como não obrigatório (quem chama deve sempre passar uma `dCompet` real); E0959 é pulado quando falta o CST (inofensivo); erros de carga por tabela são verbosos; a tela de configuração avalia "hoje" com a data do navegador (só `montarDps`, dia de Brasília do `dhEmi`, decide); o rodapé da tela de emissão não explica avisos de qualquer tipo; a SEFIN falsa dos testes devolve NFS-e que não é válida no XSD nfse 1.02 (já era assim).

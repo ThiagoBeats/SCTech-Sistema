@@ -13,7 +13,7 @@ const NotaPedido = (() => {
     const MSG_PRODUCAO = 'A emissão em produção é liberada depois do teste em homologação.';
     const CAMPOS = ['nome', 'doc', 'ie', 'cep', 'rua', 'numero', 'complemento', 'bairro', 'cidade', 'uf', 'ibge'];
     // tabelas oficiais do bloco "Operação" (e do CFOP por item); as do regime vêm de ProdutosFiscaisCore.tabelasDoRegime
-    const TABELAS_OP = ['fin_nfe', 'ind_pres', 'tp_nf', 'ind_final', 'ind_iedest', 'ind_intermed', 'tp_nf_credito', 'tp_nf_debito', 'ind_ref_perda', 'ind_op_cn', 'cfop', 'uf', 'paises', 'municipios'];
+    const TABELAS_OP = ['fin_nfe', 'ind_pres', 'tp_nf', 'ind_final', 'ind_iedest', 'ind_intermed', 'tp_nf_credito', 'tp_nf_debito', 'ind_ref_perda', 'ind_op_cn', 'cind_op', 'cfop', 'uf', 'paises', 'municipios'];
     // ação sobre uma NF-e autorizada do pedido: finalidade, nome e título da janela
     const ACOES = { devolucao: { fin: '4', nome: 'Devolução' }, complementar: { fin: '2', nome: 'Complementar' }, ajuste: { fin: '3', nome: 'Ajuste' },
         credito: { fin: '5', nome: 'Nota de crédito' }, debito: { fin: '6', nome: 'Nota de débito' } };

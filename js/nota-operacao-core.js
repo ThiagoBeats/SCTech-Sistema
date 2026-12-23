@@ -417,7 +417,7 @@
                 const tabela = itensDe('cind_op', c);
                 if (tabela.length) {
                     const itens = tabela.filter(i => i.codigo === rf.cIndOp);
-                    if (!itens.length) erros.push(P + 'o cIndOp ' + rf.cIndOp + ' n\u00e3o existe na tabela oficial.');
+                    if (!itens.length) erros.push(P + 'o cIndOp ' + rf.cIndOp + ' n\u00e3o existe na tabela oficial (Anexo VII); escolha um c\u00f3digo da lista com o contador.');
                     else {
                         const v = vigenciaDe(itens, t(c.data) || new Date().toISOString().slice(0, 10));
                         if (v) erros.push(P + 'o cIndOp ' + rf.cIndOp + ' \u2014 ' + v.descricao + (v.futuro ? ' s\u00f3 vale a partir de ' : ' deixou de valer em ') + dataBR(v.data) + '.');

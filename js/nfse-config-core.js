@@ -43,6 +43,7 @@
             cep: '', municipio_ibge: '', municipio_nome: '', uf: '', inscricao_municipal: '',
             op_simples: '', reg_ap_trib_sn: '', reg_esp_trib: '0',
             servico: { c_trib_nac: '', c_trib_mun: '', c_nbs: '', descricao_padrao: '' },
+            ibscbs: { cst: '', c_class_trib: '', c_ind_op: '' },
             iss: { trib_issqn: '1', tp_ret: '1', aliquota: null },
             local_prestacao: 'instalacao',
             tot_trib: { p_sn: null, fed: null, est: null, mun: null },
@@ -83,6 +84,11 @@
                 c_nbs: soDig(f.servico && f.servico.c_nbs),
                 descricao_padrao: t(f.servico && f.servico.descricao_padrao)
             }),
+            ibscbs: {
+                cst: soDig(f.ibscbs && f.ibscbs.cst).slice(0, 3),
+                c_class_trib: soDig(f.ibscbs && f.ibscbs.c_class_trib).slice(0, 6),
+                c_ind_op: soDig(f.ibscbs && f.ibscbs.c_ind_op).slice(0, 6)
+            },
             iss: {
                 trib_issqn: '1',
                 tp_ret: ['1', '2', '3'].includes(String(f.iss && f.iss.tp_ret)) ? String(f.iss.tp_ret) : '1',

@@ -451,9 +451,10 @@ test('validarReforma: cMunFGIBS', () => {
     assert.deepStrictEqual(v({ cMunFGIBS: '3550308' }, { indPres: '1' }, { idDest: '2' }), [MSG_PRES, MSG_INTER]);
 });
 
-test('validarReforma: cIndOp sem tabela', () => {
+test('validarReforma: cIndOp contra a tabela oficial', () => {
     const v = c => N.validarReforma(R({ cIndOp: c }), { idDest: '1' });
-    ['', '123456', '000000'].forEach(c => assert.deepStrictEqual(v(c), []));
+    ['', '010101', '130201'].forEach(c => assert.deepStrictEqual(v(c), []));
+    assert.deepStrictEqual(v('123456'), ['Opera\u00e7\u00e3o: o cIndOp 123456 n\u00e3o existe na tabela oficial (Anexo VII); escolha um c\u00f3digo da lista com o contador.']);
     ['12345', '1234567', '12a456'].forEach(c => assert.deepStrictEqual(v(c), [MSG_6]));
 });
 
@@ -463,7 +464,7 @@ test('validarReforma: cIndOp com tabela injetada', () => {
         { codigo: '222222', descricao: 'Velho', fim: '2026-06-30' },
         { codigo: '333333', descricao: 'Vale' }] } };
     const v = c => N.validarReforma(R({ cIndOp: c }), { idDest: '1', data: '2026-12-17', tabelas });
-    assert.deepStrictEqual(v('999999'), ['Opera\u00e7\u00e3o: o cIndOp 999999 n\u00e3o existe na tabela oficial.']);
+    assert.deepStrictEqual(v('999999'), ['Opera\u00e7\u00e3o: o cIndOp 999999 n\u00e3o existe na tabela oficial (Anexo VII); escolha um c\u00f3digo da lista com o contador.']);
     assert.deepStrictEqual(v('111111'), ['Opera\u00e7\u00e3o: o cIndOp 111111 \u2014 Teste s\u00f3 vale a partir de 01/01/2027.']);
     assert.deepStrictEqual(v('222222'), ['Opera\u00e7\u00e3o: o cIndOp 222222 \u2014 Velho deixou de valer em 30/06/2026.']);
     assert.deepStrictEqual(v('333333'), []);

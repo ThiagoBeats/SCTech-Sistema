@@ -1494,13 +1494,13 @@ test('ide: cMunFGIBS logo depois do cMunFG', async () => {
 });
 
 test('ide: cIndOp depois do indIntermed e antes do procEmi', async () => {
-    const r = comReforma(opVenda({ indPres: '2', indIntermed: '0', reforma: { cIndOp: '123456' } }));
+    const r = comReforma(opVenda({ indPres: '2', indIntermed: '0', reforma: { cIndOp: '010101' } }));
     assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
-    assert.match(ideDe(r.xml), /<indIntermed>0<\/indIntermed><cIndOp>123456<\/cIndOp><procEmi>0<\/procEmi>/);
+    assert.match(ideDe(r.xml), /<indIntermed>0<\/indIntermed><cIndOp>010101<\/cIndOp><procEmi>0<\/procEmi>/);
     await noXsd(r.xml, r.chave);
-    const s = comReforma(opVenda({ indPres: '1', reforma: { cIndOp: '123456' } }));
+    const s = comReforma(opVenda({ indPres: '1', reforma: { cIndOp: '010101' } }));
     assert.strictEqual(s.ok, true, JSON.stringify(s.erros));
-    assert.match(ideDe(s.xml), /<indPres>1<\/indPres><cIndOp>123456<\/cIndOp><procEmi>0<\/procEmi>/);
+    assert.match(ideDe(s.xml), /<indPres>1<\/indPres><cIndOp>010101<\/cIndOp><procEmi>0<\/procEmi>/);
     await noXsd(s.xml, s.chave);
 });
 

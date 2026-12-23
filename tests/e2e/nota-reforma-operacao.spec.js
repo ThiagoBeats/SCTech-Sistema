@@ -150,6 +150,8 @@ test('operação: município inválido e cIndOp inválido', async ({ page }) => 
     await page.locator('#np-op-cind').fill('12345');
     await expect(erros(page)).toContainText(MSG_CIND);
     await page.locator('#np-op-cind').fill('123456');
+    await expect(erros(page)).toContainText('o cIndOp 123456 não existe na tabela oficial (Anexo VII); escolha um código da lista com o contador.');
+    await page.locator('#np-op-cind').fill('010101');
     await expect(erros(page).locator('li', { hasText: 'cIndOp' })).toHaveCount(0);
 });
 
@@ -183,18 +185,18 @@ test('envio com cMunFGIBS: XML sem enderDest', async ({ page }) => {
     await page.locator('#np-op-indpres').selectOption('5');
     await referenciar(page);
     await page.locator('#np-op-cmunfgibs').fill('3550308');
-    await page.locator('#np-op-cind').fill('123456');
+    await page.locator('#np-op-cind').fill('010101');
     for (const k of ['cep', 'rua', 'numero', 'bairro']) await page.locator('#np-d-' + k).fill('');
     await expect(page.locator('#np-enviar-nfe')).toBeEnabled();
     await page.locator('#np-enviar-nfe').click();
     await expect.poll(() => sefaz.xmls.length).toBe(1);
     const xml = sefaz.xmls[0];
     expect(xml).toContain('<cMunFGIBS>3550308</cMunFGIBS>');
-    expect(xml).toContain('<cIndOp>123456</cIndOp>');
+    expect(xml).toContain('<cIndOp>010101</cIndOp>');
     expect(xml).not.toContain('<enderDest>');
     await noXsd(xml, chaveDe(xml));
     const t = (await lerPed(page, 30001)).nfe_tentativas[0];
-    expect(t.operacao.reforma).toEqual({ cMunFGIBS: '3550308', cIndOp: '123456' });
+    expect(t.operacao.reforma).toEqual({ cMunFGIBS: '3550308', cIndOp: '010101' });
 });
 
 test('envio no Simples com a opção', async ({ page }) => {

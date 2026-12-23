@@ -1,0 +1,18 @@
+SCHEMAS XSD DA NFS-e NACIONAL 1.02 (uso interno do servidor local do SCTech)
+===========================================================================
+
+Origem: Portal da NFS-e Nacional (gov.br/nfse > Biblioteca > Documentacao tecnica > Documentacao atual)
+  https://www.gov.br/nfse/pt-br/biblioteca/documentacao-tecnica/documentacao-atual/esquemas-xsd-v1.02-20261208.zip/@@download/file
+Baixado em: 22/12/2026, direto do site oficial.
+Pacote: esquemas-xsd-v1.02-20261208.zip
+SHA-256 do zip: 1674752917cda3f7d7ba318c4550e2dd9a1c5af93009680f24f42616db4529e3
+Nenhum arquivo foi alterado (copias identicas byte a byte, pasta x/1.02 do pacote).
+
+Arquivos: CNC_v1.00, DPS_v1.02, NFSe_v1.02, evento_v1.02, pedRegEvento_v1.02, tiposCnc_v1.02,
+tiposComplexos_v1.02, tiposEventos_v1.02, tiposSimples_v1.02, xmldsig-core-schema.
+
+Uso: servidor/nfe-xsd.js (chaves 'dps102' e 'nfse102') le todos os .xsd desta pasta uma vez e valida o XML
+sem rede. tests/nfse-xsd.test.js trava o sha256 de cada arquivo.
+
+Para atualizar: baixe o pacote novo e copie por cima; reconferir depois da Release 4 (24/12/2026), que deve
+trazer os campos do Simples; nunca editar estes arquivos a mao.

@@ -70,6 +70,9 @@ Passo a passo, sem precisar entender de programacao:
     dados e clique em "Emitir NFS-e".
  7) Se a nota sair, confira no site "Consulta Publica" da NFS-e
     (nfse.gov.br) usando a chave de acesso que aparece na tela.
+    Antes de assinar, o servidor confere a DPS contra o esquema oficial (XSD 1.02)
+    da NFS-e. Se algum campo estiver fora do esquema, a emissao e recusada aqui
+    mesmo (erro "xml_invalido", com a linha e o motivo) e NADA e enviado a Receita.
 
 EMISSAO DE NF-e (homologacao)
 ==============================

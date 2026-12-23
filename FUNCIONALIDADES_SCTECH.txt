@@ -3405,6 +3405,26 @@ Emitir NFS-e no pedido (entrega 2; o envio à Receita vem na entrega 3):
   - Editar o pedido não apaga as tentativas de emissão (ped.nfse_tentativas: número, série, ambiente, status, erros, chave, XML da NFS-e, histórico)
   - O PDF (DANFSe) e o registro da nota em Notas fiscais do pedido vêm na entrega 4
 
+NFS-e: IBS/CBS na DPS (leiaute 1.02) — branch feat/nfse-ibscbs:
+  - A DPS agora sai no leiaute 1.02 (XSD DPS_v1.02.xsd publicado em 08/12/2026, vendorizado em servidor/schemas/nfse/1.02/).
+    O contador configura; o sistema nunca presume códigos. Configurar Empresa › Configuração Fiscal › Configurar NFS-e › IBS/CBS na nota: CST do IBS/CBS, cClassTrib
+    (tabela oficial) e cIndOp (tabela Anexo VII), com dica de texto do Anexo VIII (sem códigos sugeridos)
+  - Quando o grupo vai: obrigatório para o Lucro Presumido/Real a partir de 2026; para o Simples Nacional é OPCIONAL em 2026
+    e OBRIGATÓRIO a partir de 01/01/2027 (sem configuração, a emissão bloqueia; Ato Conjunto 4/2026 §1º). A empresa de testes do dono é Simples: sem configuração, a DPS sai sem o grupo IBS/CBS
+  - ERROS (bloqueiam a emissão, citando E0965/E0972): classificação que exige gTribRegular ou gDif (o sistema não monta esses
+    subgrupos), CST/cClassTrib incompatíveis, cIndOp ausente/proibido ou inválido
+  - AVISOS (não bloqueiam): cClassTrib que prevê cCredPres (crédito presumido; NÃO CONFIRMADO se é obrigatório), itens NÃO CONFIRMADOS
+  - O servidor valida a DPS contra o XSD 1.02 ANTES de assinar: DPS inválida recebe 400 xml_invalido com a lista de erros (erros_xsd);
+    uma DPS no leiaute 1.01 é recusada (não há schema 1.01 vendorizado)
+  - DANFSe e histórico mostram o IBS/CBS CALCULADO PELA SEFIN (lido do XML da NFS-e autorizada, grupo IBSCBS da infNFSe),
+    só quando a nota o traz; os campos são escapados
+  - O cartão "Tabelas fiscais" passa a listar 33 tabelas (entrou a cind_op)
+  - Tabela cind_op (Anexo VII): 40 linhas (28 de NFS-e e as de NF-e, com marcas ind_nfe/ind_nfse). A NFS-e usa só as de NFS-e.
+    ATENÇÃO (dono): o campo cIndOp da tela da NF-e DEIXOU de ser texto livre; agora é validado contra essa tabela
+    (código desconhecido é recusado)
+  - Fora desta entrega: campos do Simples de 2027, subgrupos cCredPres/gTribRegular/gDif, compras governamentais, imóveis/condomínio
+    (ver pendências em docs/superpowers/pendencias-gerais.md)
+
 Notas fiscais do pedido: histórico de NFS-e, DANFSe e status (entrega 4) — Pedidos › ⋮ › Notas fiscais:
   - Abre o HISTÓRICO de NFS-e do pedido (data, número, ambiente Testes/Produção, valor e selo: Autorizada / Pendente / Rejeitada /
     Não enviada / Conflito / Resolvida manualmente). "Emitir NFS-e" abre a tela de emissão. Notas anexadas à mão (antigas) continuam
