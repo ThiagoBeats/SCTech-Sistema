@@ -5,6 +5,7 @@
 // Global: DanfeCore.
 (function (raiz) {
 
+    const CC = typeof require === 'function' ? require('./cnpj-core.js') : raiz.CnpjCore;
     const TARJA_HOMOLOG = 'SEM VALOR FISCAL — AMBIENTE DE HOMOLOGAÇÃO';
     const TARJA_CANCELADA = 'NF-e CANCELADA';
     const FRASE_CONSULTA = 'Consulta de autenticidade no portal nacional da NF-e www.nfe.fazenda.gov.br/portal ou no site da Sefaz Autorizadora';
@@ -19,7 +20,7 @@
     // (Orcamento reduzido p/ 40/58 apos conferir a impressao real pelo #doc-print-root do doc-modal: folha cheia de itens de 1 linha estourava 6px.)
     // Orcamento de LINHAS de texto da tabela de produtos por folha (1a: com canhoto, destinatario, impostos e transportador; demais: so cabecalho).
     // Calibrado no Chromium (impressao A4, miolo 285 mm): linha de 3,2 mm; fixo da 1a folha ~122 mm, das demais ~50 mm; dados adicionais ~19 mm. RESERVA_ADICIONAIS = linhas reservadas na ultima folha p/ dados adicionais.
-    const ITENS_PRIMEIRA = 40, ITENS_DEMAIS = 58, RESERVA_ADICIONAIS = 6, RESERVA_EXTRA_TOTAIS = 3;   // linhas de item que a 1a folha perde quando ha a linha extra de totais (FCP/DIFAL/desonerado)
+    const ITENS_PRIMEIRA = 40, ITENS_DEMAIS = 58, RESERVA_ADICIONAIS = 6, RESERVA_EXTRA_TOTAIS = 3, RESERVA_VEICULO = 2;   // RESERVA_VEICULO: linhas que a 1a folha perde com a linha da placa/ANTT no transportador   // linhas de item que a 1a folha perde quando ha a linha extra de totais (FCP/DIFAL/desonerado)
     // conferido tambem com descricoes TODAS EM MAIUSCULAS de 3 linhas (Chromium, A4): toda folha cabe na altura impressa
     const CHARS_DESC = 30, CHARS_COD = 10;   // caracteres que cabem por linha na coluna da descricao e na do codigo
 
@@ -91,6 +92,38 @@
         };
     }
 
+    // cobr -> { fat, dup } (texto do XML); null sem cobr
+    function cobrancaDe(cobr) {
+        if (!cobr) return null;
+        const f = bloco(cobr, 'fat');
+        return {
+            fat: f ? { nFat: valor(f, 'nFat'), vOrig: valor(f, 'vOrig'), vDesc: valor(f, 'vDesc'), vLiq: valor(f, 'vLiq') } : null,
+            dup: blocos(cobr, 'dup').map(u => ({ nDup: valor(u, 'nDup'), dVenc: valor(u, 'dVenc'), vDup: valor(u, 'vDup') }))
+        };
+    }
+
+    // Resumo dos volumes para a linha "Quantidade / Especie / Peso": soma qVol, pesoL e pesoB em inteiros (milesimos nos pesos, sem float);
+    // esp, marca e nVol so ficam quando todos os volumes tem o mesmo valor. Com um volume devolve os valores dele.
+    function resumoVolumes(vols) {
+        const lista = Array.isArray(vols) ? vols.filter(v => v && typeof v === 'object') : [];
+        const t = x => (x == null ? '' : String(x).trim());
+        const soma = (campo, casas) => {
+            let tem = false, falta = false, total = 0n;
+            lista.forEach(v => {
+                const m = (casas ? /^(\d+)(?:\.(\d{1,3}))?$/ : /^(\d+)$/).exec(t(v[campo]).replace(',', '.'));
+                if (!m) { falta = true; return; }
+                tem = true;
+                total += casas ? BigInt(m[1]) * 1000n + BigInt((m[2] || '').padEnd(3, '0')) : BigInt(m[1]);
+            });
+            if (!tem || falta) return ''; // volume sem o campo: total em branco, nunca soma parcial
+            if (!casas) return String(total);
+            return String(total / 1000n) + '.' + String(total % 1000n).padStart(3, '0');
+        };
+        const comum = campo => { const u = lista.map(v => t(v[campo])); return u.length && u.every(x => x === u[0]) ? u[0] : ''; };
+        if (lista.length === 1) { const v = lista[0]; return { qVol: t(v.qVol), esp: t(v.esp), marca: t(v.marca), nVol: t(v.nVol), pesoL: t(v.pesoL), pesoB: t(v.pesoB) }; }
+        return { qVol: soma('qVol', 0), esp: comum('esp'), marca: comum('marca'), nVol: comum('nVol'), pesoL: soma('pesoL', 3), pesoB: soma('pesoB', 3) };
+    }
+
     // nfeProc -> dados do DANFE. null quando nao ha protNFe/infProt com cStat 100 ou 150 (nota nao autorizada: nada de DANFE inventado).
     function lerNfeProc(xml) {
         if (typeof xml !== 'string' || !xml) return null;
@@ -103,9 +136,11 @@
         if (!infNFe) return null;
         const ide = bloco(infNFe, 'ide');
         const emitX = bloco(infNFe, 'emit'), destX = bloco(infNFe, 'dest');
-        const chave = dig(valor(prot, 'chNFe')) || dig(atributo(limpo, 'infNFe', 'Id'));
-        if (chave.length !== 44) return null;   // sem chave valida nao ha codigo de barras: nada de DANFE inventado
-        const tot = bloco(bloco(infNFe, 'total'), 'ICMSTot');
+        const chave = CC.normalizarChave(valor(prot, 'chNFe')) || CC.normalizarChave(atributo(limpo, 'infNFe', 'Id'));
+        if (!CC.RE_CHAVE.test(chave)) return null;   // sem chave valida nao ha codigo de barras: nada de DANFE inventado
+        const totX = bloco(infNFe, 'total');
+        const tot = bloco(totX, 'ICMSTot');
+        const ibsTotX = bloco(totX, 'IBSCBSTot'), isTotX = bloco(totX, 'ISTot');   // grupos da reforma (so quando existem no XML autorizado)
         const T = k => valor(tot, k);
         const itens = blocos(infNFe, 'det').map(det => {
             const prod = bloco(det, 'prod');
@@ -123,7 +158,8 @@
         });
         const transp = bloco(infNFe, 'transp');
         const transporta = bloco(transp, 'transporta');
-        const vol = bloco(transp, 'vol');
+        const veicX = bloco(transp, 'veicTransp');
+        const vols = blocos(transp, 'vol').map(v => ({ qVol: valor(v, 'qVol'), esp: valor(v, 'esp'), marca: valor(v, 'marca'), nVol: valor(v, 'nVol'), pesoL: valor(v, 'pesoL'), pesoB: valor(v, 'pesoB') }));
         return {
             chave, tpAmb: valor(prot, 'tpAmb') || valor(ide, 'tpAmb'), tpNF: valor(ide, 'tpNF'), numero: valor(ide, 'nNF'), serie: valor(ide, 'serie'),
             dhEmi: valor(ide, 'dhEmi') || valor(ide, 'dEmi'), dhSaiEnt: valor(ide, 'dhSaiEnt'), natOp: valor(ide, 'natOp'),
@@ -145,9 +181,12 @@
             transp: {
                 modFrete: valor(transp, 'modFrete'), xNome: valor(transporta, 'xNome'), doc: valor(transporta, 'CNPJ') || valor(transporta, 'CPF'),
                 xEnder: valor(transporta, 'xEnder'), xMun: valor(transporta, 'xMun'), UF: valor(transporta, 'UF'), IE: valor(transporta, 'IE'),
-                vol: { qVol: valor(vol, 'qVol'), esp: valor(vol, 'esp'), pesoB: valor(vol, 'pesoB'), pesoL: valor(vol, 'pesoL') }
+                veic: veicX ? { placa: valor(veicX, 'placa'), UF: valor(veicX, 'UF'), RNTC: valor(veicX, 'RNTC') } : null,
+                vols, vol: resumoVolumes(vols)
             },
-            infCpl: valor(bloco(infNFe, 'infAdic'), 'infCpl')
+            infCpl: valor(bloco(infNFe, 'infAdic'), 'infCpl'),
+            cobranca: cobrancaDe(bloco(infNFe, 'cobr')),
+            reforma: { ibscbs: ibsTotX ? { vIBS: valor(bloco(ibsTotX, 'gIBS'), 'vIBS'), vCBS: valor(bloco(ibsTotX, 'gCBS'), 'vCBS') } : null, is: isTotX ? { vIS: valor(isTotX, 'vIS') } : null }
         };
     }
 
@@ -178,10 +217,51 @@
         return { valores, modulos };
     }
 
+    // ---------- CODE-128 hibrido A/C (chave com letras; NT Conjunta DFe 2025.001, item 6) ----------
+    // Comeca em C (pares de digitos); letra exige o conjunto A (simbolo = ASCII - 32). Troca C->A = 101, A->C = 99
+    // (a NT escreve "100" no texto, mas o exemplo dela usa 101 e 99; 100 e Code B). Em A, run de 4 ou mais digitos volta para C.
+    const TROCA_C_A = 101, TROCA_A_C = 99;
+    const checksum128 = simbolos => simbolos.reduce((s, v, i) => s + (i ? v * i : v), 0) % 103;
+    function modulosDe(valores) {
+        let modulos = '';
+        valores.forEach(v => {
+            let barra = true;
+            Array.from(PADROES[v]).forEach(w => { modulos += (barra ? '1' : '0').repeat(Number(w)); barra = !barra; });
+        });
+        return modulos;
+    }
+    // texto (4 ou mais digitos no comeco, depois so 0-9 A-Z) -> { valores:[105, ..., checksum, 106], modulos }
+    function code128(texto) {
+        const t = String(texto == null ? '' : texto);
+        if (!/^\d{4,}[0-9A-Z]*$/.test(t)) throw new Error('CODE-128 híbrido: texto inválido.');
+        if (/^\d+$/.test(t) && t.length % 2 === 0) return code128c(t);
+        const sim = [START_C];
+        let conj = 'C';
+        const emA = ch => sim.push(ch.charCodeAt(0) - 32);
+        (t.match(/\d+|[A-Z]+/g)).forEach(run => {
+            if (/^\d/.test(run)) {
+                if (conj === 'C') {
+                    for (let i = 0; i + 1 < run.length; i += 2) sim.push(Number(run.slice(i, i + 2)));
+                    if (run.length % 2) { sim.push(TROCA_C_A); emA(run[run.length - 1]); conj = 'A'; }
+                } else if (run.length >= 4) {
+                    let i = 0;
+                    if (run.length % 2) { emA(run[0]); i = 1; }
+                    sim.push(TROCA_A_C); conj = 'C';
+                    for (; i < run.length; i += 2) sim.push(Number(run.slice(i, i + 2)));
+                } else Array.from(run).forEach(emA);
+            } else {
+                if (conj === 'C') { sim.push(TROCA_C_A); conj = 'A'; }
+                Array.from(run).forEach(emA);
+            }
+        });
+        const valores = sim.concat(checksum128(sim), STOP);
+        return { valores, modulos: modulosDe(valores) };
+    }
+
     // SVG escalavel do codigo de barras (zona de silencio de 10 modulos de cada lado)
     function barrasSvg(digitos, opts) {
         const altura = (opts && opts.altura) || 40;
-        const c = code128c(digitos);
+        const c = code128(digitos);
         const SIL = 10, total = c.modulos.length + 2 * SIL;
         let rects = '', i = 0;
         while (i < c.modulos.length) {
@@ -224,13 +304,26 @@
         return [['Valor do FCP', t.vFCP], ['Valor do FCP ST', t.vFCPST], ['Valor do ICMS desonerado', t.vICMSDeson], ['DIFAL UF destino', t.vICMSUFDest], ['FCP UF destino', t.vFCPUFDest]]
             .filter(x => Number(x[1]) > 0);   // so quando > 0
     }
+    // IBS, CBS e IS do total: so o que o XML trouxe (mesmo 0,00)
+    function reformaDoTotal(d) {
+        const r = (d && d.reforma) || {};
+        return (r.ibscbs ? [['Valor do IBS', r.ibscbs.vIBS], ['Valor da CBS', r.ibscbs.vCBS]] : []).concat(r.is ? [['Valor do IS', r.is.vIS]] : []);
+    }
+    // Linhas de item que o bloco Fatura/Duplicatas toma da ultima folha. Calibrado no Chromium (e2e nfe-danfe): cada linha de caixas (campo) pesa ~1,4 linha de item
+    // (a de item tem 3,2 mm; a caixa rotulada passa disso; reservado 1,5), o titulo e a fatura pesam 2 cada. Sem fatura nem duplicatas o bloco nao existe: 0.
+    function reservaCobranca(cb) {
+        if (!cb || (!cb.fat && !cb.dup.length)) return 0;
+        return 2 + (cb.fat ? 2 : 0) + Math.ceil(1.5 * Math.ceil(cb.dup.length / 4));
+    }
     function folhasDoDanfe(d) {
-        const primeira = ITENS_PRIMEIRA - (extrasDoTotal(d.total).length ? RESERVA_EXTRA_TOTAIS : 0);
+        const primeira = ITENS_PRIMEIRA - (extrasDoTotal(d.total).length ? RESERVA_EXTRA_TOTAIS : 0) - (reformaDoTotal(d).length ? RESERVA_EXTRA_TOTAIS : 0) - (d.transp && d.transp.veic ? RESERVA_VEICULO : 0);
         const paginas = paginar(d.itens, { primeira, demais: ITENS_DEMAIS });
         const ultima = paginas[paginas.length - 1];
         const orc = paginas.length === 1 ? primeira : ITENS_DEMAIS;
         const uso = ultima.reduce((s, i) => s + linhasDoItem(i), 0);
-        const adic = RESERVA_ADICIONAIS + Math.ceil(adicionalDe(d).length / 90);
+        const cb = d.cobranca;
+        const cobr = reservaCobranca(cb);
+        const adic = RESERVA_ADICIONAIS + Math.ceil(adicionalDe(d).length / 90) + cobr;
         if (ultima.length && uso + adic > orc) paginas.push([]);
         return paginas;
     }
@@ -257,7 +350,7 @@
     }
     const dia = s => dataHora(s).slice(0, 10);
     const numeroNf = n => String(dig(n)).padStart(9, '0').replace(/(\d{3})(\d{3})(\d{3})/, '$1.$2.$3');
-    const chaveGrupos = c => dig(c).replace(/(\d{4})(?=\d)/g, '$1 ');
+    const chaveGrupos = c => CC.normalizarChave(c).replace(/([0-9A-Z]{4})(?=[0-9A-Z])/g, '$1 ');
     function docMasc(d) {
         const s = String(d || '').toUpperCase().replace(/[^0-9A-Z]/g, '');
         if (s.length === 11) return s.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4');
@@ -328,10 +421,13 @@
         ]);
         const ex = extrasDoTotal(t);
         const extra = ex.length ? ex.map(x => campo(x[0], dinheiro(x[1]))).join('') + Array(Math.max(0, 5 - ex.length)).fill(campo('', '')).join('') : '';   // completa 5 celulas: a borda direita fecha
+        const rf = reformaDoTotal(d);
+        const reforma = rf.length ? rf.map(x => campo(x[0], dinheiro(x[1]))).join('') + Array(Math.max(0, 5 - rf.length)).fill(campo('', '')).join('') : '';
         const imp = secao('Cálculo do imposto') + tabela([
             campo('Base de cálc. do ICMS', dinheiro(t.vBC)) + campo('Valor do ICMS', dinheiro(t.vICMS)) + campo('Base de cálc. ICMS ST', dinheiro(t.vBCST))
             + campo('Valor do ICMS ST', dinheiro(t.vST)) + campo('Valor total dos produtos', dinheiro(t.vProd)),
             ...(extra ? [extra] : []),
+            ...(reforma ? [reforma] : []),
             campo('Valor do frete', dinheiro(t.vFrete)) + campo('Valor do seguro', dinheiro(t.vSeg)) + campo('Desconto', dinheiro(t.vDesc))
             + campo('Outras despesas', dinheiro(t.vOutro)) + campo('Valor do IPI', dinheiro(t.vIPI)),
             campo('Valor total da nota', dinheiro(t.vNF), '', 'background:#eee') + (t.vTotTrib ? campo('Valor aprox. dos tributos', dinheiro(t.vTotTrib)) : '')
@@ -340,6 +436,7 @@
         const transp = secao('Transportador / Volumes transportados') + tabela([
             campo('Nome / Razão social', tr.xNome, '34%') + campo('Frete', ROT_FRETE[tr.modFrete] || tr.modFrete, '30%') + campo('CNPJ / CPF', docMasc(tr.doc), '18%') + campo('Inscrição estadual', tr.IE, ''),
             campo('Endereço', tr.xEnder, '34%') + campo('Município', tr.xMun, '30%') + campo('UF', tr.UF, '8%') + campo('Quantidade / Espécie / Peso', volTxt(tr.vol), '')
+            ,...(tr.veic ? [campo('Placa do veículo', tr.veic.placa, '34%') + campo('UF', tr.veic.UF, '8%') + campo('Código ANTT (RNTC)', tr.veic.RNTC, '')] : [])
         ]);
         return dest + imp + transp;
     }
@@ -354,6 +451,25 @@
             + td(aliq(i.pICMS), 'right') + td(aliq(i.pIPI), 'right') + '</tr>').join('');
         return secao('Dados dos produtos / serviços')
             + '<table class="danfe-itens" style="width:100%;border-collapse:collapse;table-layout:fixed"><thead><tr>' + th + '</tr></thead><tbody>' + linhas + '</tbody></table>';
+    }
+
+    // Fatura / Duplicatas (so com cobr): na ultima folha, antes dos dados adicionais
+    function blocoCobranca(d) {
+        const cb = d.cobranca;
+        if (!cb || (!cb.fat && !cb.dup.length)) return '';
+        const lote = (cel) => { const out = cel.slice(); while (out.length % 4) out.push(campo('', '')); return out; };
+        const linhas = [];
+        if (cb.fat) {
+            const f = cb.fat;
+            const cel = [campo('Fatura', f.nFat)];
+            if (f.vOrig !== '') cel.push(campo('Valor original', dinheiro(f.vOrig)));
+            if (f.vDesc !== '') cel.push(campo('Desconto', dinheiro(f.vDesc)));
+            if (f.vLiq !== '') cel.push(campo('Valor líquido', dinheiro(f.vLiq)));
+            linhas.push(lote(cel).join(''));
+        }
+        const dups = cb.dup.map(u => campo('Nº ' + u.nDup + ' · ' + (dataHora(u.dVenc) || u.dVenc), dinheiro(u.vDup)));
+        for (let k = 0; k < dups.length; k += 4) linhas.push(lote(dups.slice(k, k + 4)).join(''));
+        return secao('Fatura / Duplicatas') + tabela(linhas);
     }
 
     function blocoAdicional(d) {
@@ -378,12 +494,12 @@
             return '<section class="danfe-folha">' + cabecalho(d, opts, n, total)
                 + (n === 1 ? blocoDestTotal(d) : '')
                 + (itens.length || n === 1 ? tabelaItens(itens) : '')
-                + (n === total ? blocoAdicional(d) : '') + '</section>';
+                + (n === total ? blocoCobranca(d) + blocoAdicional(d) : '') + '</section>';
         }).join('');
         return '<div class="danfe">' + css + folhas + '</div>';
     }
 
-    const api = { lerNfeProc, code128c, barrasSvg, paginar, danfeHtml, PADROES, TARJA_HOMOLOG, TARJA_CANCELADA, FRASE_CONSULTA, ROT_FRETE, ITENS_PRIMEIRA, ITENS_DEMAIS, RESERVA_ADICIONAIS, RESERVA_EXTRA_TOTAIS, linhasDoItem, folhasDoDanfe, numeroNf, chaveGrupos };
+    const api = { lerNfeProc, code128c, code128, checksum128, barrasSvg, paginar, danfeHtml, PADROES, TARJA_HOMOLOG, TARJA_CANCELADA, FRASE_CONSULTA, ROT_FRETE, ITENS_PRIMEIRA, ITENS_DEMAIS, RESERVA_ADICIONAIS, RESERVA_EXTRA_TOTAIS, RESERVA_VEICULO, resumoVolumes, RESERVA_COBRANCA: reservaCobranca, linhasDoItem, folhasDoDanfe, numeroNf, chaveGrupos };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     if (raiz) raiz.DanfeCore = api;
 })(typeof window !== 'undefined' ? window : null);

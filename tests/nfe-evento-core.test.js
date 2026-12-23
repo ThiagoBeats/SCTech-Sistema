@@ -305,3 +305,39 @@ test('numerosUsados e conflitoFaixa: serie "01" e 1 sao a mesma', () => {
     assert.deepStrictEqual([...s].sort((a, b) => a - b), [3, 10, 11]);
     assert.ok(E.conflitoFaixa({ serie: '01', inicio: 10, fim: 12 }, new Set(), [{ serie: 1, inicio: 11, fim: 12 }]));
 });
+
+// ---------- CNPJ alfanumerico (Receita, jul/2026) ----------
+// A chave e o CNPJ ficam como o leiaute novo manda. Os XSD de evento/inutilizacao vendorizados ainda sao so numericos (Resolucoes do plano, item 2): aqui nao se valida contra eles.
+const CNPJ_ALFA = '12ABC34501DE35';
+const chaveAlfa = () => '4226' + '12' + CNPJ_ALFA + '55001000000001' + '1' + '12345678' + '0';
+
+test('CNPJ alfanumérico: inutilização com Id e CNPJ com letras', () => {
+    const r = E.montarInutilizacao({ uf: 'SC', cnpj: '12.abc.345/01de-35', ano: '26', serie: 1, inicio: 5, fim: 8, justificativa: 'Numeracao pulada por falha do sistema' });
+    assert.ok(!r.erros, JSON.stringify(r.erros));
+    assert.strictEqual(r.id, 'ID4226' + CNPJ_ALFA + '55' + '001' + '000000005' + '000000008');
+    assert.ok(r.xml.includes('<CNPJ>' + CNPJ_ALFA + '</CNPJ><mod>55</mod>'));
+    assert.ok(E.montarInutilizacao({ uf: 'SC', cnpj: '12ABC34501DE36', ano: '26', serie: 1, inicio: 5, fim: 8, justificativa: 'Numeracao pulada por falha do sistema' }).erros);
+});
+
+test('CNPJ alfanumérico: cancelamento e CC-e aceitam chave com letras; minúscula vira maiúscula', () => {
+    const ch = chaveAlfa();
+    assert.strictEqual(ch.length, 44);
+    const c = E.montarCancelamento({ chave: ch, cnpj: '12.abc.345/01de-35', nProt: NPROT, justificativa: JUST, dhEvento: DH });
+    assert.ok(!c.erros, JSON.stringify(c.erros));
+    assert.strictEqual(c.id, 'ID110111' + ch + '01');
+    assert.ok(c.xml.includes('<CNPJ>' + CNPJ_ALFA + '</CNPJ><chNFe>' + ch + '</chNFe>'));
+    const min = E.montarCancelamento({ chave: ch.toLowerCase(), cnpj: CNPJ_ALFA, nProt: NPROT, justificativa: JUST, dhEvento: DH });
+    assert.strictEqual(min.xml, c.xml);
+    const cce = E.montarCce({ chave: ch, cnpj: CNPJ_ALFA, correcao: 'Corrigir o endereco de entrega', nSeq: 1, dhEvento: DH });
+    assert.ok(!cce.erros, JSON.stringify(cce.erros));
+    assert.strictEqual(cce.id, 'ID110110' + ch + '01');
+    assert.ok(cce.xml.includes('<chNFe>' + ch + '</chNFe>'));
+});
+
+test('CNPJ alfanumérico: chave de 43 caracteres e CNPJ com DV errado dão erro', () => {
+    const ch = chaveAlfa();
+    assert.ok(E.montarCancelamento({ chave: ch.slice(0, 43), cnpj: CNPJ_ALFA, nProt: NPROT, justificativa: JUST, dhEvento: DH }).erros);
+    assert.ok(E.montarCancelamento({ chave: ch + '0', cnpj: CNPJ_ALFA, nProt: NPROT, justificativa: JUST, dhEvento: DH }).erros);
+    assert.ok(E.montarCancelamento({ chave: ch.slice(0, 20) + '@' + ch.slice(21), cnpj: CNPJ_ALFA, nProt: NPROT, justificativa: JUST, dhEvento: DH }).erros);
+    assert.ok(E.montarCancelamento({ chave: ch, cnpj: '12ABC34501DE36', nProt: NPROT, justificativa: JUST, dhEvento: DH }).erros);
+});

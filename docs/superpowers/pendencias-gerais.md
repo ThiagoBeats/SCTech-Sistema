@@ -36,14 +36,14 @@ Pendências pequenas fora do Financeiro, para revisar quando o usuário pedir.
 - (15/12/2026) Teste e2e financeiro-pendencias-r3-fase0.spec.js:288 (estorno, exportar e importar) falha de vez em quando (falhou varias vezes em 15/12, inclusive na base da entrega 1, e passou na bateria completa da entrega 3) — nao vem das persianas; investigar (possivel dependencia de horario/data).
 
 ## NF-e parte 3 (nota a partir do pedido) — menores deixados para depois
-- Pedido com valores que não fecham (valor salvo diferente da soma das partes) e "A empresa emite NF-e" ligada: a NF-e bloqueia, mas a tela da NFS-e ainda abre com mão de obra − desconto proporcional; as duas não somam o pedido. Proteger com o mesmo erro de dividir() na NFS-e e tratar liquido < 0 em dividir().
+- Pedido com valores que não fecham (valor salvo diferente da soma das partes) e "A empresa emite NF-e" ligada: a NF-e bloqueia, mas a tela da NFS-e ainda abre com mão de obra − desconto proporcional; as duas não somam o pedido. Proteger com o mesmo erro de dividir() na NFS-e e tratar liquido < 0 em dividir(). (Resolvido: dividir() acusa liquido < 0 e a NFS-e leva os erros de dividir() na lista "Antes de emitir", bloqueando o envio.)
 - NotaPedido.abrir exige só permissão de ver (o botão exige a de emitir); abrir não grava nada (só o envio grava).
 
 ## NF-e: perguntas para o contador
 Dúvidas que ficaram da montagem do XML da NF-e (homologação). Nada abaixo foi "decidido" pelo sistema além do que o XSD oficial exige.
-- [ ] Base de cálculo do IBS/CBS: o sistema usa valor dos produtos − desconto (sem deduzir ICMS/PIS/COFINS e sem frete/IPI). Conferir a regra de 2026.
+- [ ] Base de cálculo do IBS/CBS: o sistema usa valor dos produtos − desconto (sem deduzir ICMS/PIS/COFINS e sem frete/IPI). Conferir a regra de 2026. Ver também a pergunta da parte 4b (frete, seguro e outras despesas em cada base): esta linha diz "sem frete" e o cálculo (nfe-calculo-core.js, perto da linha 583) precisa ser reconciliado com a resposta do contador.
 - [ ] IBS/CBS suportado só com CST 000/010/011 (com o grupo gIBSCBS) e 400/410 (sem grupo). CSTs 200–222 (redução), 510/515 (diferimento), 550, 620 (monofasia) e 8xx viram erro até o contador dizer quais a loja usa; 010/011 podem exigir campos que o XSD não cobra.
-- [ ] Simples/MEI: confirmar se o cAtivSN é exigido no MEI e se a NT 2026.005 pede o grupo gTribSN na loja (hoje não é emitido). O tpRegimeIBSCBS também não é emitido (só vale para Simples com opção pelo regime regular).
+- [ ] Simples/MEI: confirmar se o cAtivSN é exigido no MEI e se a NT 2026.005 pede o grupo gTribSN na loja (hoje não é emitido; 3c4: digitado, só em item que gera IBS/CBS). O tpRegimeIBSCBS também não é emitido (só vale para Simples com opção pelo regime regular).
 - [ ] Emitente com inscrição estadual "ISENTO" passa no XSD, mas a SEFAZ pode rejeitar (cadastro). Só dá para saber no teste em homologação.
 - [ ] Forma de pagamento cartão (03/04), boleto (15) e PIX (17) podem exigir o grupo `card` ou dados do meio de pagamento na SEFAZ; hoje não é emitido.
 - [ ] indFinal fixo em 1 (consumidor final), tpNF 1 (saída); PIS/COFINS com CST 49/99 saem zerados. Confirmar se é isso mesmo.
@@ -58,7 +58,6 @@ Dúvidas que ficaram da montagem do XML da NF-e (homologação). Nada abaixo foi
 - Menores: protNFe com prefixo no nfeProc; erro de verificação TLS conta como nao_enviada; SEM_CONTATO sem hasOwnProperty; filtro por texto em pendenciasTrib; tentativas antigas sem dh_emi recusam reenvio na virada do mês.
 
 ## NF-e: DANFE (menores)
-- Volumes do transportador: o DANFE lê só o primeiro grupo <vol>; nota com vários volumes mostraria só o primeiro (o SCTech hoje não emite <vol>, só importa para XML de fora).
 - Duplicatas (<cobr>) não são impressas; XML com prefixo de namespace (ns:) não abre o DANFE.
 - Descrição só com letras largas (W/M) pode passar da folha; texto de dados adicionais gigante pode passar da folha extra.
 - Conferir a impressão do DANFE no Firefox/Edge (calibrado no Chromium; usa :has()).
@@ -211,8 +210,8 @@ Dúvidas que ficaram da montagem do XML da NF-e (homologação). Nada abaixo foi
 ## NF-e completa, parte 3c1 (reforma por item) — menores deixados para depois
 - Monofasia (CST 620, gIBSCBSMono, inclusive 620003 e 620007, e o `gMono` do total em `IBSCBSTot`) e biodiesel seguem bloqueados com "ainda não é gerado", porque exigem o grupo `comb`. PERGUNTA AO DONO: o SCTech vende combustível? Sem o `comb` o 620 não sai; se a resposta for não, o bloqueio fica como está.
 - Parte 3c2: dividida. A 3c2a (`tpRegimeIBSCBS`, `cMunFGIBS`, `cIndOp` e IBS/CBS no Simples com a opção) está pronta; a 3c2b (`gALCZFMCBS`, `gDevTrib`, `gRedBC`, `indBemMovelUsado`, `indTransicao408`) está pronta, exceto a compra governamental (`gCompraGov`/`gTribCompraGov`), que virou a 3c2c (ver a seção da 3c2b).
-- Parte 3c3: `finNFe` 5 e 6, `tpNFCredito`/`tpNFDebito`, `DFeReferenciado` e `gPagAntecipado`.
-- Parte 3c4: IS (imposto seletivo), `gTribSN`, `vNFTot`, `ISUFEmit`, `gIdentificacaoAdicional`, `gContranotaPR`, `vItem`, DANFE com IBS/CBS e o resto do leiaute da reforma.
+- Parte 3c3: pronta (ver a seção da 3c3).
+- Parte 3c4: pronta, exceto a compra governamental (3c2c). `vItem`/`vNFTot` foram feitos na parte 5 (opcionais; ver a seção da parte 5).
 - `IBSCBSTot` não tem total de transferência, ajuste e crédito da ZFM: o XSD não tem campo; só o estorno ganhou total (`gEstornoCred`).
 - `vDevTrib` do total é a soma dos itens por escopo (feito na 3c2b); sem devolução continua 0.
 - `dPerda` é opcional; a data só não pode ser posterior à da nota.
@@ -231,7 +230,7 @@ Dúvidas que ficaram da montagem do XML da NF-e (homologação). Nada abaixo foi
 
 ## NF-e completa, parte 3c2a (reforma na empresa e na operação) — menores deixados para depois
 - Parte 3c2b: pronta, exceto (a) compra governamental (3c2c, ver a seção da 3c2b), `ide/gCompraGov` e `gIBSCBS/gTribCompraGov` juntos (o XSD diz que o segundo acompanha o primeiro; pede seis valores por item e as chaves `refDFeAnt`); (b, pronto) `gALCZFMCBS` por item (ZFM/ALC; o significado de `tpALCZFMCBS` 1 e 2 e a origem de `pAliqEfetRegCBS`/`vTribRegCBS` são da NT/contador); (c, pronto) `gDevTrib` por item e `vDevTrib` do total (soma dos itens por escopo); (d, pronto) `gRedBC` com `indBemMovelUsado`; (e, pronto) `indTransicao408`.
-- Parte 3c3 (`finNFe` 5 e 6, `tpNFCredito`, `tpNFDebito`, `DFeReferenciado`, `gPagAntecipado`) e parte 3c4 (IS/ISTot, `gTribSN` — o IBS/CBS do Simples SEM a opção pelo regime regular —, `vNFTot`, `ISUFEmit`, `gIdentificacaoAdicional`, `gContranotaPR`, `vItem`, DANFE com IBS/CBS). Monofasia (CST 620) segue "ainda não é gerado".
+- Parte 3c3: pronta (ver a seção da 3c3). Parte 3c4: pronta, exceto a compra governamental (3c2c); `vItem`/`vNFTot` saíram na parte 5. Monofasia (CST 620) segue "ainda não é gerado".
 - Tabela do `cIndOp`: não existe no repo e o portal exige login, então o campo é texto livre e só confere os 6 dígitos do XSD. Para ter a validação pela tabela: baixar à mão, no Portal Nacional da NF-e > Documentos > Diversos (ou no anexo da NT 2025.002), a planilha do indicador do local da operação e colocá-la em `tools/tabelas-fiscais/fontes/` (`cindop-*.xlsx`); depois criar `gerar-cindop.js` no molde de `gerar-tpag.js` e a tabela `cind_op` (o código de validação já usa a tabela quando ela existir). As notas da NFS-e citam um "Anexo VII" do Comitê Gestor com `cIndOp`, sem confirmação de que seja a mesma tabela. PERGUNTA EM ABERTO: quem baixa o arquivo (o dono, ou o contador diz qual é a fonte certa).
 - Pendências do contador: a NT pode exigir `tpRegimeIBSCBS` sempre que a nota leva IBS/CBS (hoje é opcional, como no XSD; passa a obrigatório com uma linha em `validarNfe`); e os valores 2 e 3 (tp 2/3) no Regime Normal ("sem regime regular do IBS e da CBS" no XSD) hoje continuam gerando IBS/CBS nos itens.
 - `cMunFGIBS` é digitado a cada nota; não há tabela nem regra que diga o município sozinho (e o sistema não infere).
@@ -270,3 +269,197 @@ Dúvidas que ficaram da montagem do XML da NF-e (homologação). Nada abaixo foi
 
 ### Pergunta ao dono (parte 3c2b)
 - A pergunta 5 do spec (compra governamental entra?) é a mesma pergunta 7 da 3c2a e decide a 3c2c.
+
+## NF-e completa, parte 3c3 (nota de crédito e de débito) — menores deixados para depois
+- Nota de crédito ou de débito sem pedido (só existe pendurada numa NF-e de venda autorizada).
+- Pagamento antecipado sem procurar nota: as chaves são digitadas; o sistema não busca nem liga a NF-e de antecipação.
+- Débito 09 (emitido pelo destinatário): aparece na lista oficial, mas não há fluxo de nota de entrada própria.
+- DANFE sem o texto de crédito/débito.
+- Reabrir/corrigir uma nota não restaura o `refItem` nem o pagamento antecipado do item (igual aos valores da reforma por item); o usuário preenche de novo.
+
+### Conferir com o contador (parte 3c3)
+- Decisão 1: crédito/débito ficam pendurados numa NF-e de venda autorizada (como complementar/ajuste), com valor por item e impostos pelo cálculo de hoje. Deve levar ICMS/IPI/PIS/COFINS ou só IBS/CBS, e com que CFOP/CST/`cClassTrib`?
+- Decisão 2: o tipo (`tpNFCredito`/`tpNFDebito`) é obrigatório na finalidade 5/6 e proibido fora dela (o XSD só diz que é opcional).
+- Decisão 3: `DFeReferenciado` é opcional e desmarcado; marcado, usa a chave e o `nItem` reais da original. A NT o exige em 5/6?
+- Decisão 4: `tpNF` segue a regra de hoje (1 por padrão, editável como no ajuste). Crédito/débito pedem `tpNF` específico?
+- Decisão 5: crédito e débito não entram no "Total das autorizadas".
+- Decisão 6: pagamento antecipado é lista de chaves digitadas, em qualquer finalidade, validadas como as do `NFref`.
+- Decisão 7: os tipos e o `indRefPerda` vêm do XSD por tabela gerada.
+- Pergunta 1: quais tipos de crédito/débito um cortineiro usa de fato (ex.: crédito 04 "Redução de valores ou quantidades", débito 04 "Multa e juros")?
+- Pergunta 2: a nota leva ICMS/IPI/PIS/COFINS, só IBS/CBS, ou depende do tipo? Qual CFOP/CST/`cClassTrib`? Qual `tpNF`?
+- Pergunta 3: `DFeReferenciado` é obrigatório? Quando usar `indRefPerda`?
+- Pergunta 4: o cortineiro recebe sinal (entrada) e precisa emitir NF-e de antecipação? Se sim, essa nota (débito 06?) entra numa parte futura. Qual o sinal certo nesses casos?
+
+### Por que o sistema pede quantidade na nota de crédito/débito
+- A quantidade maior que zero por item é exigida como na complementar/ajuste. PERGUNTA AO CONTADOR: a "Redução de valores" (crédito 04) deve aceitar item sem quantidade?
+
+### Perguntas ao dono (parte 3c3)
+- Pergunta 5 do spec: os clientes dão desconto ou abatimento depois da venda (o caso típico da nota de crédito 04)?
+
+## NF-e completa, parte 3c4 (Imposto Seletivo, gTribSN e campos novos) — menores deixados para depois
+- Reabrir/corrigir uma nota não restaura o `isItem`, como os outros mapas por item; o usuário preenche de novo.
+- DANFE sem o leiaute oficial da reforma: IBS, CBS e IS entram só como valores no bloco de totais, lidos do XML.
+- DANFE: nota do Regime Normal mostra IBS e CBS mesmo com 0,00 (o dono pode preferir esconder as linhas zeradas; é um ajuste pequeno).
+- Contranota de produtor rural só vale em tpNF 0; a venda não aceita tpNF 0, então ela só é alcançável em nota de entrada de devolução, ajuste, crédito ou débito. Se o contador quiser em venda, é uma regra a relaxar.
+- Simples sem a opção pelo regime regular, com gTribSN digitado: a tela mostra a mensagem genérica de "a empresa não gera IBS/CBS" (manda apagar os valores), não uma mensagem própria do gTribSN.
+- Total do `gTribSN` (`IBSCBSTot`): o XSD exige `vIBSSN` e `vCBSSN` juntos; uma nota em que só a CBS do Simples foi digitada sai com `vIBSSN` 0,00 (é a soma, nada é presumido). O contador deve confirmar.
+
+### Conferir com o contador (parte 3c4)
+- Decisão 1: CST e cClassTrib do IS ficam no produto, como texto de dígitos, sem tabela (não há tabela oficial do IS no repo).
+- Decisão 2: o IS não depende da regra de IBS/CBS da empresa; sai sempre que o produto tem os códigos.
+- Decisão 3: o `vNF` não muda com IS nem com IBS/CBS; `vItem`/`vNFTot` foram para a parte 5 (opcionais).
+- Decisão 4: `gTribSN` é digitado e só vale em item que gera `IBSCBS`; o sistema não verifica o CRT.
+- Decisão 5: a contranota só vale em nota de entrada (`tpNF` 0), pela definição dos 5 valores.
+- Decisão 6: CIB-Obras/CNO e identificação adicional do destinatário são por nota, não do cadastro do cliente.
+- Decisão 7: o DANFE mostra IBS, CBS e IS no bloco de totais, só quando existem no XML.
+- Pergunta 1: algum produto de cortineiro tem Imposto Seletivo? Quais CST/cClassTrib do IS?
+- Pergunta 2: empresa do Simples: quando usar `gTribSN`? A empresa do Simples sem a opção pelo regime regular deve gerar `IBSCBS` com `gTribSN` (hoje a regra da 3c2a não gera)?
+- Pergunta 3: `vItem`/`vNFTot`: a nota precisa deles já? (Respondida na parte 5: ficam opcionais, ver a seção da parte 5.)
+
+### Perguntas ao dono (parte 3c4)
+- Pergunta 4: algum cliente tem inscrição na Suframa, faz obra com CNO/CIB, ou compra de produtor rural?
+  - **Resposta do dono (22/12/2026):** nenhum cliente tem inscrição na Suframa, faz obra com CNO/CIB, compra de produtor rural nem vende combustível. Os campos ficam (leiaute completo), sem trabalho a mais. A **monofasia** (CST 620, grupo de combustível) sai do roteiro até algum cliente precisar. No DANFE, as linhas de IBS/CBS zeradas **continuam aparecendo** (o dono não quer escondê-las).
+
+## NF-e completa, parte 4a (pagamento e cobrança) — menores deixados para depois
+- Reabrir/corrigir uma nota não restaura o pagamento e a cobrança digitados, como os outros mapas; o usuário preenche de novo.
+- DANFE: o bloco Fatura/Duplicatas fica na última folha, antes de "Dados adicionais". O leiaute oficial o põe antes dos totais; ajustar se o contador exigir.
+- O número da fatura (`nFat`) é digitado pelo usuário; o sistema não o sugere.
+- Regra 900 × 850: a ordem do spec foi corrigida pelo Anexo I (a 900 vale antes da emissão).
+- Regra 437: vale para o CNPJ da credenciadora do cartão.
+- Regra 871 (devolução e ajuste exigem "Sem pagamento"): não era seguida antes; as fixtures de devolução e ajuste foram ajustadas.
+- Duplicata sem fatura é erro (905).
+- Formas 90 e 91 com valor vazio saem com 0,00; nas outras linhas, valor vazio em nota com mais de uma linha é erro.
+- Qualquer campo do cartão exige o tipo de integração (`tpIntegra`) preenchido.
+- O `nDup` é sugerido (próximo número) ao incluir duplicata à mão; depois de remover uma, a sugestão pode repetir um número, e o núcleo avisa.
+- Regra 797: os 10 anos são contados da data da emissão, não da "data atual" do texto oficial.
+- Menores da revisão final: sem e2e para o ramo "Substituir", remover forma e remover duplicata; o aviso #np-cobr-aviso não é limpo; o "detalhes" aberto fica aberto depois de limpar a data; a dica de 120 duplicatas não aparece ao trazer do Financeiro.
+- Formato antigo do pagamento (`{tPag, indPag, xPag}`): o `xPag` é descartado em silêncio quando a forma não é 99. Igual ao de antes, porque a tela guarda o texto escondido.
+- CNPJ alfanumérico: resolvido na parte "CNPJ alfanumérico em todo o sistema" (ver a seção própria no fim deste arquivo).
+
+### Conferir com o contador (parte 4a)
+- Decisão 1: a regra 865 (soma das formas menor que o total) bloqueia, embora a SEFAZ a marque como implementação futura no modelo 55.
+- Decisão 2: linha única com valor vazio vale o total da nota (regra de hoje).
+- Decisão 3: o cartão não é obrigatório nas formas 03, 04 e 17 (a regra 391 é do modelo 65 / futura no 55).
+- Decisão 4: "Trazer as parcelas do Financeiro" só traz parcelas em aberto e só quando o usuário clica.
+- Decisão 5: bandeiras: a planilha oficial de 16/03/2021 (28 códigos) é a tabela; o Anexo I cita só 01 a 09 e 99. Qual documento ampliou as bandeiras de 01–09 para 01–27? (a planilha de 16/03/2021 é a fonte usada)
+- Pergunta 1: qual forma de pagamento usar para cada meio do Financeiro (PIX dinâmico × estático, boleto, crediário)?
+- Pergunta 2: a nota a prazo deve sempre levar a cobrança (duplicatas)?
+- A regra 963 não lista as formas 20, 23 e 24: o contador espera cartão ou PIX com dados nessas formas?
+- A regra 865 bloqueia embora a SEFAZ a marque como implementação futura no modelo 55 (ver a decisão 1).
+- A regra 797 conta os 10 anos da data da emissão; o texto oficial diz "data atual".
+- O bloco Fatura/Duplicatas do DANFE na última folha, antes de "Dados adicionais", e não antes dos totais.
+
+### Respondida pelo dono (parte 4a)
+- Pergunta 3: os clientes recebem em cartão com maquininha separada (POS), em 22/12/2026. Tipo de integração 2 (não integrado), sem TEF nesta parte; o sistema não pré-escolhe o tipo.
+
+## NF-e completa, parte 4b (transporte e despesas) — menores deixados para depois
+- Rateio de frete, seguro e outras despesas por item e transporte (transportadora, veículo, reboques, vagão ou balsa, volumes e lacres) já existem na tela da nota, no XML e no DANFE. O DANFE agora soma vários volumes (quantidades e pesos); espécie, marca e numeração ficam em branco quando diferem entre os volumes. Não achamos regra oficial para isso.
+- Ainda não existe cadastro de transportadoras (futuro, opcional) nem frete no pedido (futuro).
+- Reabrir/corrigir uma nota não restaura o transporte nem o rateio digitados (junto da linha sobre pagamento e cobrança da parte 4a); o usuário preenche de novo.
+- Devolução não devolve frete, seguro nem outras despesas, e também não avisa. Os campos de despesas ficam escondidos em nota de devolução, complementar e de ajuste. Nota complementar com frete não é suportada.
+- Pesos: "1.234" sem vírgula é lido como 1,234 kg (ponto é decimal quando não há vírgula). A tela mostra uma dica.
+- Rejeição 288: se a tabela de municípios não carregar, a conferência do município do retTransp é pulada em silêncio.
+- Os avisos de transporte só aparecem quando a prévia não tem erros.
+
+### Conferir com o contador (parte 4b)
+- [ ] Pergunta: o frete, o seguro e as outras despesas integram cada base (ICMS, IPI, ST, PIS/COFINS, DIFAL, IBS/CBS)? NÃO CONFIRMADO. Hoje as bases não mudaram nesta parte. Reconciliar com a linha da base de IBS/CBS ("sem frete") acima.
+- [ ] Rejeições 846 e 848 (regra aplicada pelo texto oficial, que prevalece sobre o spec): na saída, a 846 compara o documento da transportadora com o do emitente e a 848 com o do destinatário. Na entrada, a 846 compara com o do destinatário. A 848 em nota de entrada o texto oficial só diz "idem": hoje é só aviso, nunca bloqueio. NÃO CONFIRMADO: perguntar ao contador.
+- [ ] NÃO CONFIRMADO (só aviso ou nada, nunca bloqueio): frete, seguro ou outras despesas com modalidade 9 (aviso na tela); UF obrigatória junto da placa (o XSD deixa opcional); 868 observação 1 (interna com município diferente) e 868 com vagão ou balsa; existência do município do retTransp em tabela de transporte e texto exato da 288 (722/288); 1157 (modalidade 1 com data de previsão de entrega, o sistema não emite dPrevEntrega); 847 e 849 (inversas de 846/848, "implementação futura"); modalidade 0, 1 ou 2 sem transportadora (o leiaute permite); 846/848 com UF EX (sem isenção documentada, aplica igual); pesoL maior que pesoB (só o XSD).
+- [ ] Rejeição 544 (IE da transportadora × UF): o núcleo confere só o formato (ISENTO ou 2 a 14 dígitos); o dígito verificador por UF não é conferido (o repositório não tem validador de IE por UF e não se presume algoritmo).
+
+### Decisões do plano (parte 4b)
+- Zeros à esquerda em pesos e valores: normalizar tira os zeros (012,500 vira 12.500) em vez de rejeitar; 0,0005 (mais de 3 casas) é erro. Sem vírgula, o ponto é decimal (12.5 = 12,5); com vírgula, os pontos são milhar (1.234,567 = 1234.567).
+- Edição por item do rateio: o rateio roda antes de agrupar, então as edições são indexadas pela posição nas linhas de produto antes do agrupamento; a tabela "Ver por item" lista essas linhas.
+- Textos dos dois avisos (o spec não os fixa): "Transporte: há frete, seguro ou outras despesas com a modalidade 9 (sem ocorrência de transporte); confira a modalidade." e "Transporte: há reboque sem veículo; confira."
+- Município do retTransp (288): a existência é conferida em nfe-xml-core.js contra a tabela municipios; o núcleo só valida o formato (7 dígitos).
+
+## NF-e completa, parte 5 (validação cruzada, vItem e vNFTot) — menores deixados para depois
+- vItem e vNFTot são opcionais e desligados por padrão: o contador marca "Informar o valor total do item e da nota (vItem/vNFTot)" na configuração fiscal da empresa (`trib.informar_vitem`). Só saem com a opção ligada, com `gIBSCBS`, com `dhEmi` antes de 01/01/2027, sem item de importação e sem item com ICMS monofásico retido (`vICMSMonoReten` maior que 0). Sem isso o XML é idêntico ao de antes.
+- Mono: o `vNF` deste sistema não inclui o `vICMSMonoReten`. Até o contador responder, nota com mono não emite `vItem`/`vNFTot` e a conferência do total 610 é pulada para ela. O dono não tem cliente de combustível, então o custo é baixo.
+- Regras de nota complementar (Anexo I): nenhuma NF-e/NF referenciada (`refNFe`/`refNF`) e nenhuma `refNFeSig` dá 254; mais de uma (`refNFe` + `refNF`) dá 255. A `refNFeSig` só libera a 254 e a 864, nunca bloqueia (NÃO CONFIRMADO). A 316 confere só a `refNFe`. A `refCTe` liberar a 321 é NÃO CONFIRMADO.
+- Regra 864: nota com `indPres` 5 (presencial fora do estabelecimento) agora exige uma NF-e ou NF referenciada. Os e2e que usavam `indPres` 5 sem referência foram ajustados.
+
+### Decisão datada (parte 5)
+- 22/12/2026: emitir `vItem`/`vNFTot` pelo `dhEmi` antes de 2027, com a fórmula de 2026 e sob opção do contador; não emitir de 2027 em diante. **Decidir com o contador até 29/03/2027 (homologação) / 26/04/2027 (produção).**
+
+### Conferir com o contador (parte 5)
+- [ ] A opção de `vItem`/`vNFTot` deve ficar ligada em 2026? Hoje fica desligada (a nota passa sem o campo, que é opcional até as rejeições começarem).
+- [ ] O `vNF` deve incluir o `vICMSMonoReten` (NT 2023.001)? Hoje não inclui; enquanto não houver resposta, nota com mono não leva `vItem`/`vNFTot` e pula a conferência 610.
+- [ ] Fórmula de 2027 (possível dupla contagem de `vIBS`/`vCBS`/`vIS`).
+- [ ] Corte pelo `dhEmi` (31/12/2026 e 01/01/2027, fuso -03:00).
+- [ ] Nota com item de importação (hoje não emite `vItem`/`vNFTot`).
+- [ ] Finalidades 5 e 6.
+- [ ] Rejeição 869 com `vNFTot`.
+- [ ] NÃO CONFIRMADO: 321 com algum ou todos os itens na lista de CFOP; `refNF` modelo 02 (dispensa 254/864, não conta na 255); (794: a tabela `ind_pres` oferece o 4 porque a NFC-e usa; a NF-e bloqueia pela 794 e pelo aviso na configuração); 269 e 678; 805; limites por UF (417, 418, 628, 935); 1137, 1004, 865 e 866 com `vNFTot` (vigência 2027); CFOP × finalidade; CEST × NCM; cBenef por UF; cClassTrib × regime; `refNFeSig` (só libera 254 e 864); `refCTe` liberando a 321.
+- As sete Resoluções do plano (docs/superpowers/plans/2026-12-22-nfe-p5-validacao-cruzada.md) valem como decisões da parte 5; a regra de nota complementar seguiu o Anexo I oficial (254/255) em vez do texto do plano.
+
+### Menores deixados para depois (parte 5)
+- 321 conta `refCTe` (permissivo; comentário NÃO CONFIRMADO).
+- Sem testes no nível `montar` para `refNF` + `refNFe` dar 255 e para só `refNFeSig` (o núcleo cobre); asserção frouxa no caso "uma" da 254/255.
+- A guarda compara o `vItem` arredondado com o `vNF` cru (inalcançável); vários testes tiram o `vItem` esperado de `NfeCalculoCore.vItem` (circular, conferido contra o `vNF`); `empresa.html:445`: rótulo longo sem `nf-dica`.
+- Teste com `replace` só cosmético; o leitor de centavos `cs` devolve 0 em silêncio quando não é `N.NN`; `cs`/grupo repetem os centavos de `conferirTotais`.
+- `conferirVItem`: a soma com `vItem` parcial é inalcançável; apelido redundante `const fmt = fmtR` (`nfe-xml-core.js:47`).
+
+## CNPJ alfanumérico — menores deixados para depois
+- NÃO CONFIRMADO (testar em homologação): a NFS-e Nacional aceitar CNPJ alfanumérico no leiaute e na `Id` da DPS (`DPS` + 42 caracteres). O servidor e o cliente agora aceitam a `Id` com letras (`DPS\d{8}[0-9A-Z]{14}\d{20}`) e o SEFIN falso troca as letras por 0 na chave falsa de 50 dígitos. Se a Receita aceitar letras na `Id` e na chave, revisar o link de consulta da NFS-e (`urlConsulta`, `dig(chave)`), que hoje descarta as letras.
+- NÃO CONFIRMADO: o `2.16.76.1.3.3` do e-CNPJ ICP-Brasil gravar letras (o sistema lê o CNPJ do certificado também com letras; `cnpjDoTexto` só confere o DV quando o texto tem letras, texto só de números é lido como antes).
+- NÃO CONFIRMADO: `publica.cnpj.ws` aceitar CNPJ com letras (busca de dados do fornecedor e da empresa). A consulta roda sem mudança de endereço.
+- XSD do pacote oficial vendorizado ainda numérico (resultado da sonda da Task 5): para emitente alfanumérico, os XSDs de cancelamento e de CC-e recusam a `Id`, o CNPJ e a `chNFe`, e o de inutilização recusa a `Id`. O servidor responde `400 xml_invalido` e nada vai à SEFAZ. A autorização da NF-e não é afetada, porque o `tiposBasico_v4.00` já é alfanumérico. Correção: baixar o pacote oficial atualizado quando for publicado; nunca editar os schemas atuais. Os testes que fixam isso ficam num único bloco marcado em `tests/servidor-nfe-eventos.test.js`.
+- A NT 2025.001 escreve "código 100" no texto, mas usa 101 e 99 no exemplo (CODE-128: 101 troca C para A, 99 troca A para C; 100 é o Code B). Implementado 101 e 99.
+- Mudanças de comportamento (avisar o dono): cancelamento, CC-e e inutilização passam a recusar CNPJ do emitente com DV errado (antes só conferiam 14 números); a consulta pública de CNPJ só roda para CNPJ válido (antes rodava também com o DV errado); a regex `conferirInut` do `Id` aceita letras na parte do CNPJ.
+- A chave de acesso lida de PDF só vale impressa em grupos e, se tiver letras, com o DV conferido (NT 2025.001, ASCII menos 48, módulo 11).
+- Menores da revisão das tasks: não há e2e para 11 caracteres com uma letra, 12 ou 13 dígitos e colar no meio; o cursor pode ficar uma posição fora (limitado); `cnpjMudou` bloqueia a busca quando o DV está errado; o teste-guarda 3 é quase tautológico; `nota-pedido.js` tem uma regex de chave embutida; `modulosDe` repete o laço do `code128c`; falta teste para texto de números ímpar.
+- `docDoCliente` (T2): um CPF com caracteres soltos (fora de dígitos e separadores) não é limpo; fica como foi digitado.
+- `chaveNoTexto` (T4): a passada por trechos de texto ainda tem um falso positivo residual (um trecho de 44 caracteres em grupos que por acaso tenha formato e DV certos); só o formato e o DV protegem.
+- Testes do T3: o fixture do teste de `chaveNoTexto`/code128 é difícil de ler (vetores montados em linha) e falta o teste de texto de dígitos de quantidade ímpar no `code128`.
+- Testes-guarda do T5 (os que protegem as regex de `Id` e de chave) não foram feitos em vermelho primeiro (red-green); passam desde que nasceram.
+- A chave da NFS-e (50 dígitos) segue só numérica no cliente e no servidor (`chaveDoXml`/`chaveDoJson`, `\d{50}`): NÃO CONFIRMADO se a chave ganha letras com o CNPJ alfanumérico; sem mudança de código até a Receita publicar.
+
+### Perguntas ao dono (CNPJ alfanumérico)
+- Algum cliente já tem CNPJ alfanumérico (empresa aberta depois de julho de 2026)? Com isso dá para testar a NFS-e e o certificado de verdade.
+
+### Decisões do plano (CNPJ alfanumérico)
+- A normalização tira só `.`, `/`, `-` e espaço; qualquer outro caractere fica e invalida o CNPJ (nada é apagado em silêncio). O filtro de digitação é outra função e descarta o que não é letra A–Z ou número.
+- CNPJ com todos os caracteres iguais é inválido: mais rígido que a referência da RFB, que só recusa zeros.
+- Minúscula vira maiúscula só em ASCII (`ß` não vira `SS`).
+
+## Respostas do dono (22/12/2026)
+- Venda para órgão público ou Zona Franca/ALC: **não**. A 3c2c (compra governamental, `gCompraGov`/`gTribCompraGov`) **não será feita**; `gTribCompraGov` segue em `EXCLUIR_RTC`. O `gALCZFMCBS` (3c2b) fica pronto, mas sem uso.
+- Desconto ou abatimento depois da venda: **não**. A nota de crédito 04 (3c3) fica como está; nada novo a fazer.
+- Nota de importação (DI/adi, `II`, `nFCI`, CFOP 3xxx de entrada): **não**. Fica fora; só a devolução de exportação continua.
+- Cliente com CNPJ alfanumérico: **não** por enquanto. O suporte já está pronto; os testes reais da NFS-e e do certificado com letras esperam o primeiro cliente assim.
+- Junto com as respostas de 22/12 (sem Suframa, sem CNO/CIB, sem produtor rural, sem combustível, DANFE mostra IBS/CBS zerados, cartão em maquininha separada): a NF-e modelo 55 fica completa para o uso dos clientes. O que resta são as perguntas ao contador (seções das partes 3c a 5).
+
+## NFS-e — IBS/CBS na DPS 1.02 — menores deixados para depois
+- Campos do Simples de 2027 (`opSimpNac` 4, `regApIBSCBSSN`, `cAtvSN`, NT 009 2.4) não estão no XSD 1.02 publicado em 08/12/2026. **Reconferir depois da Release 4 (24/12/2026)**: se o XSD for republicado, vendorizar o pacote novo (sem regenerar nada à mão) e atualizar `servidor/schemas/nfse/1.02/LEIA-ME.txt`.
+- Fora desta entrega: subgrupos de `gIBSCBS` (`cCredPres`, `gTribRegular`, `gDif`; os dois últimos BLOQUEIAM a emissão, `cCredPres` só avisa), compras governamentais, imóveis/bens móveis/condomínio, `finNFSe` 1/2, `indDest` 1/`dest`, `gRefNFSe`.
+- Uma configuração de IBS/CBS por empresa (nada por município nem por serviço).
+- NÃO CONFIRMADO: E0855 aplicado ao Simples em 2026; `ind_nfse` da tabela cClassTrib = válido para NFS-e (o E0958 quem decide é a Calculadora); prazo de aceitação da 1.01 (E1260); texto dos Atos Conjuntos 7 e 12/2026; endpoint/URL da 1.02 no teste real; se `cCredPres` é obrigatório quando a tabela o prevê.
+- O Anexo VIII é só uma dica de texto fixo (sem tabela lida, sem códigos na tela).
+- `cind_op` guarda as 40 linhas do Anexo VII (as de NF-e incluídas) e agora valida o `cIndOp` da NF-e: **avisar o dono** (campo deixou de ser texto livre). A fonte da lista de NF-e é o Anexo VII da NFS-e (M2 adiado: conferir com a tabela própria da NF-e).
+- O XSD 1.02 `TSCNPJ` aceita `[0-9A-Z]{14}`: a parte de leiaute da pendência do CNPJ alfanumérico está resolvida; o comportamento da Receita segue NÃO CONFIRMADO.
+- Tabela do cIndOp (antiga pendência em `pendencias-gerais.md:234`): resolvida na Tarefa 2.
+- Menores adiados do desenvolvimento: `dCompet` vazio ou fora do ISO conta como não obrigatório (quem chama deve sempre passar uma `dCompet` real); E0959 é pulado quando falta o CST (inofensivo); erros de carga por tabela são verbosos; a tela de configuração avalia "hoje" com a data do navegador (só `montarDps`, dia de Brasília do `dhEmi`, decide); o rodapé da tela de emissão não explica avisos de qualquer tipo; a SEFIN falsa dos testes devolve NFS-e que não é válida no XSD nfse 1.02 (já era assim).
+
+## NFS-e — cancelamento e substituição
+
+### Decisões desta entrega (branch `feat/nfse-cancelamento`)
+- Quem cancela uma NFS-e é o **Administrador**. "Verificar cancelamento" fica aberto a quem pode emitir notas, porque só LÊ a Receita e registra o que já aconteceu (uma nota pode aparecer como Cancelada para quem não é Administrador).
+- Nota com **outro evento** na Receita (`outro_evento`, por exemplo já substituída): o cancelamento é bloqueado com "confira no Emissor Nacional". O estado vira "substituída" automaticamente quando a nota substituta foi emitida pelo próprio SCTech; caso contrário, o caso se resolve no Emissor Nacional. O sistema nunca presume o que aconteceu.
+- Nota marcada **substituída** não vira "cancelada" por uma resposta posterior da Receita (ficam como estão); os dois casos terminais se resolvem no Emissor Nacional.
+- A substituição só vale no **mesmo ambiente** (Testes com Testes, Produção com Produção).
+- **Cancelar NFS-e não mexe no Financeiro** (sem sincronização com contas a receber): quem cancela decide, no Financeiro, o que fazer com o lançamento.
+- Nota cancelada e nota substituída ficam com `status:'cancelada'` em `sc_nf` (a substituída também guarda `substituida_por`).
+- O motivo e a justificativa são escolhidos por quem cancela/substitui (sem motivo padrão); o que não está confirmado só gera aviso.
+
+### NÃO CONFIRMADO — conferir no teste real (ambiente de Testes)
+- Nome do campo JSON do `POST /eventos` (`pedidoRegistroEventoXmlGZipB64`) e se vai em gzip + base64.
+- Formato das respostas do `POST` e do `GET /eventos` e em qual campo vem o XML do evento (o sistema procura em qualquer campo `*XmlGZipB64`).
+- URI da referência da assinatura (`Reference URI="#PRE…"`, por analogia com a DPS).
+- Prazo do município (E0822): o sistema NÃO bloqueia por prazo, só traduz a rejeição.
+- Se `E0840` é mesmo a resposta de um segundo cancelamento da mesma nota.
+- Comportamento do `dhEvento` com 2 minutos a menos (margem de relógio).
+- Se o `Id` do evento de 59 caracteres é aceito pelo XSD e pela Sefin reais.
+
+### Fora desta entrega
+- Análise fiscal (`e101103`, `e105104/e105105`), manifestação do tomador, cancelamento de NFS-e emitida fora do SCTech, cancelamento em lote.

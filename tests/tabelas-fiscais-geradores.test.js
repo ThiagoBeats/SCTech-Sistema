@@ -73,6 +73,47 @@ test('extrair: tp_nf, id_dest, ind_final, ind_iedest e ind_intermed do XSD ofici
     assert.match(tab.ind_iedest.find(i => i.codigo === '9').descricao, /n[ãa]o contribuinte/i);
 });
 
+test('extrair: tipos de nota de crédito e de débito e indRefPerda do XSD oficial', () => {
+    assert.deepStrictEqual(cods('tp_nf_credito'), ['01', '02', '03', '04', '05', '06']);
+    assert.deepStrictEqual(cods('tp_nf_debito'), ['01', '02', '03', '04', '05', '06', '07', '08', '09']);
+    assert.deepStrictEqual(cods('ind_ref_perda'), ['1', '2', '3']);
+    for (const n of ['tp_nf_credito', 'tp_nf_debito', 'ind_ref_perda']) {
+        assert.ok(tab[n].every(i => i.descricao.trim()), n + ' com descricao vazia');
+        assert.ok(tab[n].every(i => !i.descricao.includes('\n')), n + ' com quebra de linha');
+    }
+    const d = (n, c) => tab[n].find(i => i.codigo === c).descricao;
+    assert.strictEqual(d('tp_nf_credito', '04'), 'Redução de valores ou quantidades');
+    assert.strictEqual(d('tp_nf_debito', '04'), 'Multa e juros');
+    assert.strictEqual(d('tp_nf_debito', '06'), 'Pagamento antecipado');
+    assert.strictEqual(d('tp_nf_debito', '09'), 'Retorno por recusa parcial na entrega (emitida pelo Destinatário)');
+    assert.ok(d('tp_nf_credito', '02').startsWith('Apropriação de crédito presumido de IBS'));
+    assert.ok(d('tp_nf_credito', '02').includes('(art. 450, § 1º, LC 214/25)'));
+    assert.strictEqual(d('ind_ref_perda', '1'), 'IBS/CBS');
+    assert.strictEqual(d('ind_ref_perda', '2'), 'ICMS');
+    assert.strictEqual(d('ind_ref_perda', '3'), 'IBS/CBS e ICMS');
+});
+
+test('extrair: ind_op_cn do XSD oficial', () => {
+    assert.deepStrictEqual(cods('ind_op_cn'), ['1', '2', '3', '4', '5']);
+    assert.ok(tab.ind_op_cn.every(i => i.descricao.trim()), 'descricao vazia');
+    assert.ok(tab.ind_op_cn.every(i => !i.descricao.includes('\n')), 'quebra de linha');
+    const d = c => tab.ind_op_cn.find(i => i.codigo === c).descricao;
+    assert.ok(d('1').startsWith('Contranota de fixação'));
+    assert.ok(d('2').startsWith('Contranota simples'));
+    assert.ok(d('3').startsWith('NF-e de Entrada de complementação'));
+    assert.strictEqual(d('4'), 'NF-e de Entrada, sem emissão de nota pelo produtor rural');
+    assert.ok(d('5').startsWith('NF-e de Entrada, com emissão de nota posterior'));
+});
+
+test('extrair: tp_integra do XSD oficial', () => {
+    assert.deepStrictEqual(cods('tp_integra'), ['1', '2']);
+    assert.ok(tab.tp_integra.every(i => i.descricao.trim()), 'descricao vazia');
+    assert.ok(tab.tp_integra.every(i => !i.descricao.includes('\n')), 'quebra de linha');
+    const d = c => tab.tp_integra.find(i => i.codigo === c).descricao;
+    assert.ok(d('1').startsWith('Pagamento integrado com o sistema de automação da empresa'));
+    assert.ok(d('2').startsWith('Pagamento não integrado'));
+});
+
 test('extrair: correcao de erro de digitacao do XSD so atinge ind_iedest 1', () => {
     assert.deepStrictEqual(gerarXsd.CORRECOES, { ind_iedest: { '1': 'Contribuinte ICMS' } });
     assert.strictEqual(tab.ind_iedest.find(i => i.codigo === '1').descricao, 'Contribuinte ICMS');
@@ -95,10 +136,10 @@ test('extrair: XSD sem os elementos esperados falha', () => {
     assert.throws(() => gerarXsd.extrair('<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"></xs:schema>'));
 });
 
-test('gerar: escreve as 16 tabelas num diretorio temporario e todas carregam', () => {
+test('gerar: escreve as 21 tabelas num diretorio temporario e todas carregam', () => {
     const dir = tmp();
     const caminhos = gerarXsd.gerar({ dir });
-    assert.strictEqual(caminhos.length, 16);
+    assert.strictEqual(caminhos.length, 21);
     for (const c of caminhos) {
         const t = require(c);
         assert.strictEqual(t.meta.total, t.itens.length);

@@ -8,13 +8,13 @@
 
     const GRUPOS = ['estorno', 'transf', 'ajuste', 'zfm'];
     // 3c2b: grupos opcionais do item (gDevTrib por escopo, gRedBC, gALCZFMCBS, indBemMovelUsado, indTransicao408)
-    const GRUPOS_REFORMA = ['devUF', 'devMun', 'devCBS', 'redBC', 'zfmCBS', 'bemUsado', 'transicao'];
+    const GRUPOS_REFORMA = ['devUF', 'devMun', 'devCBS', 'redBC', 'zfmCBS', 'bemUsado', 'transicao', 'tribSN'];
     const TODOS = GRUPOS.concat(GRUPOS_REFORMA);
     const COMPET_MINIMA = '2025-01'; // minInclusive de TCompetApur (DFeTiposBasicos_v1.00.xsd)
     const CAMPOS = { estorno: ['vIBS', 'vCBS', 'dPerda'], transf: ['competApur', 'vIBS', 'vCBS'], ajuste: ['competApur', 'vIBS', 'vCBS'], zfm: ['competApur', 'vCredPres'],
         devUF: ['pDevTrib', 'vDevTrib'], devMun: ['pDevTrib', 'vDevTrib'], devCBS: ['pDevTrib', 'vDevTrib'],
         redBC: ['vRedBCIBS', 'vRedBCCBS'], zfmCBS: ['tpALCZFMCBS', 'nProcSuframa', 'pAliqEfetRegCBS', 'vTribRegCBS'],
-        bemUsado: ['indBemMovelUsado'], transicao: ['indTransicao408'] };
+        bemUsado: ['indBemMovelUsado'], transicao: ['indTransicao408'], tribSN: ['pIBSSN', 'vIBSSN', 'pCBSSN', 'vCBSSN'] };
     const NOME = {
         estorno: 'estorno de crédito (gEstornoCred)',
         transf: 'transferência de crédito (gTransfCred)',
@@ -42,6 +42,7 @@
         redBC: 'a redução da base (gRedBC)', transicao: 'o art. 408 (indTransicao408)', zfmCBS: 'a ZFM/ALC da CBS (gALCZFMCBS)'
     };
     const ROTULO_NOVO = {
+        pIBSSN: 'o percentual do IBS (pIBSSN)', vIBSSN: 'o valor do IBS (vIBSSN)', pCBSSN: 'o percentual da CBS (pCBSSN)', vCBSSN: 'o valor da CBS (vCBSSN)',
         pDevTrib: 'o percentual devolvido (pDevTrib)', vDevTrib: 'o valor devolvido (vDevTrib)',
         vRedBCIBS: 'o valor da redução da base do IBS (vRedBCIBS)', vRedBCCBS: 'o valor da redução da base da CBS (vRedBCCBS)',
         tpALCZFMCBS: 'o tipo (tpALCZFMCBS)', pAliqEfetRegCBS: 'a alíquota efetiva sem a redução (pAliqEfetRegCBS)', vTribRegCBS: 'o valor sem a redução (vTribRegCBS)'
@@ -130,7 +131,7 @@
         // 3c2b: grupos opcionais do gIBSCBS (o bemUsado fica em validarProd)
         const gera = c.geraGIBSCBS === true;
         for (const g of GRUPOS_REFORMA) {
-            if (g === 'bemUsado' || !grupoPreenchido(nn, g)) continue;
+            if (g === 'bemUsado' || g === 'tribSN' || !grupoPreenchido(nn, g)) continue;
             if (!gera) { msgs.push(pre + 'este item não gera o grupo gIBSCBS do IBS/CBS; apague ' + APAGAR[g] + '.'); continue; }
             const q = nn[g], nome = NOME_NOVO[g];
             const din = campo => { if (q[campo] !== '' && centavos(q[campo]) === null) msgs.push(pre + nome + ': ' + ROTULO_NOVO[campo] + ' deve ser um valor em reais, sem sinal, com até 13 inteiros e 2 casas decimais.'); };
@@ -150,6 +151,18 @@
             } else if (g === 'transicao') {
                 const vs = enumXsd('indTransicao408');
                 if (!vs.includes(q.indTransicao408)) msgs.push(pre + nome + ' só aceita ' + (vs.length === 1 ? 'o valor ' + vs[0] : 'os valores ' + lista(vs)) + '.');
+            }
+        }
+        // 3c4: composicao do Simples (gTribSN): vale em item que emite o IBSCBS (ctx.temIbsCbs), inclusive o de CST 410 sem gIBSCBS
+        if (grupoPreenchido(nn, 'tribSN')) {
+            if (c.temIbsCbs !== true) msgs.push(pre + 'este item não gera o grupo IBSCBS do IBS/CBS; apague a composição do Simples Nacional (gTribSN).');
+            else {
+                const q = nn.tribSN, nome = 'a composição do Simples Nacional (gTribSN)';
+                if ((q.pIBSSN === '') !== (q.vIBSSN === '')) msgs.push(pre + nome + ': informe o percentual (pIBSSN) e o valor (vIBSSN) do IBS juntos, ou deixe os dois em branco.');
+                if (q.pCBSSN === '') msgs.push(pre + nome + ': informe ' + ROTULO_NOVO.pCBSSN + '.');
+                if (q.vCBSSN === '') msgs.push(pre + nome + ': informe ' + ROTULO_NOVO.vCBSSN + '.');
+                for (const campo of ['pIBSSN', 'pCBSSN']) if (q[campo] !== '' && percentual(q[campo]) === null) msgs.push(pre + nome + ': ' + ROTULO_NOVO[campo] + ' deve ser um percentual de 0 a 999,9999, com até 3 inteiros e 4 decimais (vírgula ou ponto).');
+                for (const campo of ['vIBSSN', 'vCBSSN']) if (q[campo] !== '' && centavos(q[campo]) === null) msgs.push(pre + nome + ': ' + ROTULO_NOVO[campo] + ' deve ser um valor em reais, sem sinal, com até 13 inteiros e 2 casas decimais.');
             }
         }
         return msgs;
@@ -199,6 +212,11 @@
             r.zfmCBS = o;
         }
         if (grupoPreenchido(nn, 'transicao')) r.transicao = true;
+        if (grupoPreenchido(nn, 'tribSN')) {
+            const q = nn.tribSN, o = { cbs: { p: Number(percentual(q.pCBSSN)), v: centavos(q.vCBSSN) } };
+            if (q.pIBSSN !== '' && q.vIBSSN !== '') o.ibs = { p: Number(percentual(q.pIBSSN)), v: centavos(q.vIBSSN) };
+            r.tribSN = o;
+        }
         if (grupoPreenchido(nn, 'bemUsado')) r.bemUsado = nn.bemUsado.indBemMovelUsado;
         return r;
     }

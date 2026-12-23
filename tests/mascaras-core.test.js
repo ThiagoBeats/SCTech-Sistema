@@ -94,3 +94,10 @@ test('formatarMoedaDigitos com limite de digitos', () => {
     assert.strictEqual(M.formatarMoedaDigitos('999999999999', 12), 'R$ 9.999.999.999,99');
     assert.strictEqual(M.formatarMoedaDigitos('9999999999999', 12), 'R$ 9.999.999.999,99');
 });
+
+test('campos de CNPJ/documento nunca recebem a capitalizacao automatica de nomes (CNPJ alfanumerico)', () => {
+    const ids = ['emp-cnpj', 'fis-cnpj', 'nfe-id-adicional', 'forn-cnpj', 'pc-busca-cnpj', 'cpm-cnpj', 'np-op-intermed-cnpj', 'np-op-idadic',
+        'np-fp-0-cnpjpag', 'np-fp-0-cnpjcard', 'np-fp-0-cnpjreceb', 'np-fp-1-cnpjcard', 'np-op-nfref-0-cnpj', 'np-op-nfref-1-cnpj', 'np-d-doc',
+        'ne-tom-doc', 'nf-tom-doc', 'pf-cnpj-fab', 'pf-ipi-cnpj_prod'];
+    ids.forEach(i => assert.strictEqual(M.ehExcluidoPorNome(i), true, i));
+});

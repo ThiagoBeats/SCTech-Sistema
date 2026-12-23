@@ -28,6 +28,7 @@ https://www.nfe.fazenda.gov.br/portal/listaConteudo.aspx?tipoConteudo=/NJarYc9nu
 | tpag | "Tabela de Meios de pagamento" | `tpag-AAAA-MM-DD.xlsx` |
 | paises | "Tabela de Países" (NT 2018.003) | `paises-nt2018003-vX.XX.ods` (o gerador lê o nome fixo `paises-nt2018003-v1.01.ods`; ajuste a constante `ARQUIVO` em `gerar-paises.js` se a versão mudar) |
 | cclasstrib, cst_ibscbs | "Tabela de Classificação Tributária do IBS e CBS" (IT 2025.002) | `rtc-cclasstrib-it2025002-vX.XX-AAAA-MM-DD.xlsx` |
+| cind_op | Anexo VII (indicador da operação, cIndOp) da NT 009 do Comitê Gestor da NFS-e (https://www.gov.br/nfse/pt-br/biblioteca/documentacao-tecnica/rtc) | `cindop-anexo-vii-vX.XX.XX.xlsx` (o gerador lê só do arquivo local, sem rede) |
 | ccredpres | "Tabela de Código de Crédito Presumido do IBS e CBS" (IT 2025.002) | `rtc-ccredpres-it2025002-vX.XX-AAAA-MM-DD.xlsx` |
 
 O gerador usa o arquivo mais recente de cada nome. Não apague as planilhas antigas (ficam como histórico).

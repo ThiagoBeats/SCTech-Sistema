@@ -5,6 +5,7 @@
 (function (raiz) {
 
     const NC = raiz.NfseConfigCore;
+    const IC = raiz.NfseIbscbsCore;
     const el = id => document.getElementById(id);
     const esc = s => (typeof escapeHtml === 'function' ? escapeHtml(s) : String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])));
     const val = id => { const e = el(id); return e ? e.value : ''; };
@@ -50,6 +51,7 @@
             servico: { c_trib_nac: val('nf-ctribnac'), c_trib_mun: val('nf-ctribmun'), c_nbs: val('nf-nbs'), descricao_padrao: val('nf-desc') },
             iss: { trib_issqn: '1', tp_ret: val('nf-tpret'), aliquota: val('nf-aliq') },
             local_prestacao: val('nf-local'),
+            ibscbs: { cst: val('nf-ibs-cst'), c_class_trib: val('nf-ibs-cclass'), c_ind_op: val('nf-ibs-cind') },
             tot_trib: { p_sn: val('nf-psn'), fed: val('nf-fed'), est: val('nf-est'), mun: val('nf-mun') },
             pis_cofins: { usar: !!(el('nf-pc-usar') || {}).checked, cst: val('nf-pc-cst'), aliq_pis: val('nf-pc-pis'), aliq_cofins: val('nf-pc-cofins'),
                 ret_pis_cofins: val('nf-pc-retpc'), ret_ir: val('nf-pc-ir'), ret_csll: val('nf-pc-csll'), ret_cp: val('nf-pc-cp') },
@@ -104,6 +106,46 @@
         setv('nf-pc-retpc', pc.ret_pis_cofins); setv('nf-pc-ir', numTxt(pc.ret_ir)); setv('nf-pc-csll', numTxt(pc.ret_csll)); setv('nf-pc-cp', numTxt(pc.ret_cp));
         setv('nf-serie', f.dps.serie); setv('nf-prox', f.dps.proximo_numero);
         renderMunicipios(f.por_municipio);
+        montarIbs(f.ibscbs);
+    }
+
+    // ---------- IBS/CBS (o contador escolhe; nada vem preenchido) ----------
+    const DICA_IBS = 'Referência, não é recomendação: o Anexo VIII do Comitê Gestor da NFS-e (correlação item da LC 116 × NBS × cIndOp × cClassTrib) lista os códigos usados em cada serviço, inclusive o item 07.06 (instalação de cortinas). Escolha com o contador; o sistema não preenche nada sozinho.';
+    function montarClasse(cst, valor) {
+        const box = el('nf-ibs-cclass-box');
+        if (!box || !raiz.SeletorFiscal) return;
+        raiz.SeletorFiscal.montar(box, { id: 'nf-ibs-cclass', tabela: 'cclasstrib', rotulo: 'Classificação tributária (cClassTrib)', valor: valor || '',
+            filtro: c => c.cst === cst && c.ind_nfse === '1', vazio: cst ? 'Digite o código ou parte da descrição' : 'Escolha antes o CST' });
+        const b = el('nf-ibs-cclass-busca');
+        if (b) b.disabled = !cst;
+    }
+    function montarIbs(ib) {
+        if (!raiz.SeletorFiscal || !el('nf-ibs-cst-box')) return;
+        const v = ib || { cst: '', c_class_trib: '', c_ind_op: '' };
+        dica('nf-ibs-dica', DICA_IBS);
+        raiz.SeletorFiscal.montar(el('nf-ibs-cst-box'), { id: 'nf-ibs-cst', tabela: 'cst_ibscbs', rotulo: 'CST do IBS/CBS', valor: v.cst });
+        montarClasse(v.cst, v.c_class_trib);
+        const exige = IC ? IC.exigeCIndOp(v.cst) : null;
+        raiz.SeletorFiscal.montar(el('nf-ibs-cind-box'), { id: 'nf-ibs-cind', tabela: 'cind_op', rotulo: 'Indicador da operação (cIndOp)', valor: exige === false ? '' : v.c_ind_op,
+            filtro: i => i.ind_nfse === 'S' });
+        mostrar('nf-ibs-cind-box', exige !== false);
+    }
+    // o CST mudou: a classificação escolhida deixa de valer e a lista é refeita; o cIndOp é limpo e some quando o CST não o admite
+    function cstMudou() {
+        const cst = val('nf-ibs-cst');
+        montarClasse(cst, '');
+        if (raiz.SeletorFiscal) raiz.SeletorFiscal.limpar('nf-ibs-cind');   // o indicador escolhido antes pode nao servir ao novo CST: o contador escolhe de novo
+        mostrar('nf-ibs-cind-box', !(IC && IC.exigeCIndOp(cst) === false));
+    }
+    const hojeLocal = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+    function situacaoIbs(n) {
+        if (!IC) return { erros: [], avisos: [] };
+        const r = IC.avaliar({ fiscal: n, dCompet: hojeLocal() });
+        const regra = n.op_simples === '1' ? 'Regime Normal: obrigatório desde 01/10/2026.'
+            : (n.op_simples === '2' || n.op_simples === '3') ? 'Simples: opcional em 2026; obrigatório a partir de 01/01/2027.' : '';
+        const box = el('nf-ibs-situacao');
+        if (box) box.innerHTML = [regra].concat(r.avisos).filter(Boolean).map(t => '<div>' + esc(t) + '</div>').join('');
+        return r;
     }
 
     // ---------- regras na tela ----------
@@ -165,10 +207,12 @@
         else if (!meEpp1) _notaRegEsp = false;
         aplicarRegras(n);
         const v = NC.validar(n, { certificado: lerEmpresa().certificado || null });
-        _pronto = v.ok;
-        el('nf-situacao').innerHTML = v.ok
+        const ibs = situacaoIbs(n);
+        const faltando = v.faltando.concat(ibs.erros.filter(t => !v.faltando.includes(t)));
+        _pronto = v.ok && !ibs.erros.length;
+        el('nf-situacao').innerHTML = _pronto
             ? '<div id="nf-situacao-ok" style="color:#1a9d4d;font-weight:600">✅ Pronta para emitir</div>'
-            : lista(v.faltando);
+            : lista(faltando);
         const msg = el('nf-salvo-msg');
         if (msg && _salvo) msg.textContent = JSON.stringify(n) === JSON.stringify(_salvo) ? '' : 'Há alterações não salvas.';
     }
@@ -272,7 +316,10 @@
         _notaRegEsp = String(bf.op_simples) === '3' && String(bf.reg_ap_trib_sn) === '1' && String(bf.reg_esp_trib || '0') !== '0';
         preencher(_salvo, emp);
         painel.addEventListener('input', atualizar);
-        painel.addEventListener('change', e => { if (e.target && e.target.id === 'nf-ambiente') trocouAmbiente(); else atualizar(); });
+        painel.addEventListener('change', e => {
+            if (e.target && e.target.id === 'nf-ambiente') trocouAmbiente();
+            else { if (e.target && e.target.id === 'nf-ibs-cst') cstMudou(); atualizar(); }
+        });
         // o cartao do certificado se redesenha sozinho: a situacao acompanha
         const corpo = el('emp-cert-corpo');
         if (corpo && raiz.MutationObserver) new MutationObserver(() => atualizar()).observe(corpo, { childList: true });

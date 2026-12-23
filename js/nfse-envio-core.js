@@ -13,10 +13,12 @@
 //   2. 'enviando' antiga ou 'desconhecido'                         -> consultar a Receita ANTES de qualquer envio
 //   3. 'rejeitada' de um Id que ja foi incerto (qualquer serie/ambiente) -> consultar ANTES (pode ser "DPS ja existe")
 //   4. ultima tentativa 'rejeitada'/'nao_enviada' (mesma serie e ambiente) -> reusar o MESMO numero
-//   5. QUALQUER tentativa 'autorizada' no mesmo ambiente           -> ja_autorizada (so emite outra se o usuario confirmar)
+//   5. QUALQUER tentativa 'autorizada' ATIVA no mesmo ambiente      -> ja_autorizada (so emite outra se o usuario confirmar)
 //   6. senao                                                       -> novo numero (reservado antes do envio)
 // Global: NfseEnvioCore.
 (function (raiz) {
+
+    const CC = typeof require === 'function' ? require('./cnpj-core.js') : raiz.CnpjCore;
 
     const ENVIANDO_RECENTE_MS = 2 * 60 * 1000;   // "enviando" mais novo que isto: ainda pode estar em andamento (outra janela)
     const FINAIS = ['autorizada', 'rejeitada', 'nao_enviada'];
@@ -35,7 +37,13 @@
         return Array.isArray(ped && ped.nfse_tentativas) ? ped.nfse_tentativas.filter(t => t && typeof t === 'object' && t.id) : [];
     }
 
-    // ctx: { serie:'1', ambiente:'testes'|'producao', agora:ms }
+    // Nota autorizada que foi cancelada ou substituida na Receita: nao conta como "ja emitida".
+    function inativa(t) {
+        const c = t && t.cancelamento;
+        return !!c && (c.status === 'cancelada' || c.status === 'substituida');
+    }
+
+    // ctx: { substituindo:chave (opcional), serie:'1', ambiente:'testes'|'producao', agora:ms }
     function decidir(ped, ctx) {
         ctx = ctx || {};
         const agora = Number.isFinite(ctx.agora) ? ctx.agora : Date.now();
@@ -56,7 +64,7 @@
         const ultima = lista[lista.length - 1];
         if (ultima && (ultima.status === 'rejeitada' || ultima.status === 'nao_enviada')
             && String(ultima.serie) === String(ctx.serie) && ultima.ambiente === ctx.ambiente) return { acao: 'reusar', tentativa: ultima };
-        const aut = lista.filter(t => t.status === 'autorizada' && t.ambiente === ctx.ambiente);
+        const aut = lista.filter(t => t.status === 'autorizada' && t.ambiente === ctx.ambiente && !inativa(t) && !(ctx.substituindo && t.chave === ctx.substituindo));
         if (aut.length) return { acao: 'ja_autorizada', tentativa: aut[aut.length - 1] };
         return { acao: 'novo' };
     }
@@ -93,6 +101,7 @@
                 criada_em: iso(agora), atualizada_em: iso(agora), envios: 0, erros: [], mensagem: '', chave: '', numero_nfse: '', xml_nfse: '', historico: [] };
             ped.nfse_tentativas.push(t);
         }
+        if (dados.substitui) t.substitui = dados.substitui;
         if (reabre) t.incerta = true;
         t.status = 'enviando'; t.atualizada_em = iso(agora); t.envios = (t.envios || 0) + 1; t.erros = []; t.mensagem = '';
         return t;
@@ -137,11 +146,11 @@
     // Existe mas sem XML para conferir -> continua pendente (nao reenvia). Existe e nao confere -> 'conflito' (bloqueia, sem novo numero).
     const MSG_CONFLITO = 'A Receita já tem uma nota com este número que não confere com este pedido. Não reenvie; confira no Consulta Pública e fale com o suporte.';
     function confere(t, xml) {
-        const idm = /<infDPS[^>]*\sId="(DPS\d{42})"/.exec(xml || '');
+        const idm = /<infDPS[^>]*\sId="(DPS\d{8}[0-9A-Z]{14}\d{20})"/.exec(xml || '');
         if (!idm || idm[1] !== t.id) return false;
-        const tm = /<toma>\s*<(?:CPF|CNPJ)>(\d+)</.exec(xml);
+        const tm = /<toma>\s*<(?:CPF|CNPJ)>([0-9A-Za-z]+)</.exec(xml);
         const vm = /<vServ>\s*([\d.]+)\s*<\/vServ>/.exec(xml);
-        if (t.tomador_doc && (!tm || tm[1] !== t.tomador_doc)) return false;
+        if (t.tomador_doc && (!tm || CC.normalizar(tm[1]) !== CC.normalizar(t.tomador_doc))) return false;
         if (t.v_serv && (!vm || vm[1] !== t.v_serv)) return false;
         return true;
     }
@@ -162,6 +171,8 @@
             const idade = agora - Date.parse(t.atualizada_em || t.criada_em || 0);
             if (!(idade >= DESCONHECIDO_MIN_MS)) { t.mensagem = MSG_AINDA_NAO; return { mudou: false, existe: null, cedo: true }; }
         }
+        // Conflito so sai por 'Resolver manualmente' ou por consulta que confere: "a Receita nao tem" nao reabre o mesmo Id (seria recusado como duplicado)
+        if (t.status === 'conflito' && !c.existe) return { mudou: false, existe: null };
         t.atualizada_em = iso(agora);
         if (c.existe && !confere(t, c.xmlNfse)) {
             t.status = 'conflito';
@@ -214,7 +225,7 @@
         return { ok: true };
     }
 
-    const api = { decidir, iniciar, aplicar, aplicarConsulta, confere, jaIncerta, proximoLivre, idsUsados, podeResolver, resolverManual, MSG_AGUARDE_5, MSG_CONFLITO, MSG_AINDA_NAO, tentativas, ENVIANDO_RECENTE_MS, DESCONHECIDO_MIN_MS, FINAIS };
+    const api = { decidir, inativa, iniciar, aplicar, aplicarConsulta, confere, jaIncerta, proximoLivre, idsUsados, podeResolver, resolverManual, MSG_AGUARDE_5, MSG_CONFLITO, MSG_AINDA_NAO, tentativas, ENVIANDO_RECENTE_MS, DESCONHECIDO_MIN_MS, FINAIS };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     if (raiz) raiz.NfseEnvioCore = api;
 })(typeof window !== 'undefined' ? window : null);

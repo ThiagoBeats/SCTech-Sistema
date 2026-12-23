@@ -372,3 +372,47 @@ test('R3.2: conflito -- podeResolver libera mesmo recente; a consulta com existe
     assert.deepStrictEqual([r.mudou, r.cedo, c.status], [false, true, 'conflito']);  // nada muda; a tela trata como "consulta impossivel", nao como "aguarde 5 min"
     assert.strictEqual(E.resolverManual(c, { motivo: 'motivo valido', por: 'x' }, T0 + 4).ok, true);
 });
+
+test('Correcao r1: conflito nunca vira nao_enviada por consulta existe:false/null (so resolver manual ou existe:true que confere)', () => {
+    const ped = {};
+    const c = E.iniciar(ped, dados(97, { tomador_doc: '1', v_serv: '1.00' }), T0);
+    E.aplicar(c, { resultado: 'rejeitada', erros: [] }, T0);          // conflito de uma tentativa que NAO foi incerta
+    c.status = 'conflito'; c.incerta = false; c.mensagem = E.MSG_CONFLITO;
+    for (const q of [{ existe: false }, { existe: null }, null]) {
+        const r = E.aplicarConsulta(c, q, T0 + 1e9);
+        assert.deepStrictEqual([r.mudou, r.existe, c.status, c.mensagem], [false, null, 'conflito', E.MSG_CONFLITO]);
+        assert.strictEqual(E.decidir(ped, ctx({ agora: T0 + 1e9 })).acao, 'conflito');
+    }
+    const r2 = E.aplicarConsulta(c, { existe: true, chave: '1'.repeat(50), xmlNfse: nfseXml(dados(97).id, '1', '1.00') }, T0 + 2e9);
+    assert.deepStrictEqual([r2.mudou, c.status], [true, 'autorizada']);
+});
+
+test('CNPJ alfanumerico: <toma><CNPJ> alfa e lido na conferencia (R3), em maiuscula/minuscula', () => {
+    const xmlAlfa = (id, doc) => nfseXml(id, doc, '3450.00').replace('<toma><CPF>' + doc + '</CPF></toma>', '<toma><CNPJ>' + doc + '</CNPJ></toma>');
+    const mk = () => { const ped = {}; const t = E.iniciar(ped, dados(11, { tomador_doc: '12ABC34501DE35', v_serv: '3450.00' }), T0); E.aplicar(t, { resultado: 'desconhecido' }, T0); return t; };
+    let t = mk();
+    let r = E.aplicarConsulta(t, { existe: true, chave: '1'.repeat(50), xmlNfse: xmlAlfa(dados(11).id, '12ABC34501DE35') }, T0 + 1);
+    assert.deepStrictEqual([r.conflito, t.status], [undefined, 'autorizada']);
+    t = mk();
+    r = E.aplicarConsulta(t, { existe: true, chave: '1'.repeat(50), xmlNfse: xmlAlfa(dados(11).id, '12abc34501de35') }, T0 + 1);
+    assert.deepStrictEqual([r.conflito, t.status], [undefined, 'autorizada']);
+    t = mk();
+    r = E.aplicarConsulta(t, { existe: true, chave: '1'.repeat(50), xmlNfse: xmlAlfa(dados(11).id, '12ABC34501DE99') }, T0 + 1);
+    assert.strictEqual(r.conflito, true);
+});
+
+test('decidir: nota cancelada ou substituída não pede confirmação de "já autorizada"; com ctx.substituindo a nota substituída também não', () => {
+    const ped = {}; const t = E.iniciar(ped, dados(3), T0);
+    E.aplicar(t, { resultado: 'autorizada', chave: '2'.repeat(50), numero: '12', xmlNfse: '<NFSe>x</NFSe>' }, T0 + 5);
+    assert.strictEqual(E.decidir(ped, ctx()).acao, 'ja_autorizada');
+    assert.strictEqual(E.decidir(ped, ctx({ substituindo: '2'.repeat(50) })).acao, 'novo');
+    assert.strictEqual(E.decidir(ped, ctx({ substituindo: '3'.repeat(50) })).acao, 'ja_autorizada');
+    t.cancelamento = { status: 'cancelada' };
+    assert.deepStrictEqual([E.inativa(t), E.decidir(ped, ctx()).acao], [true, 'novo']);
+    t.cancelamento = { status: 'rejeitada' };
+    assert.deepStrictEqual([E.inativa(t), E.decidir(ped, ctx()).acao], [false, 'ja_autorizada']);
+});
+test('iniciar guarda t.substitui quando a emissão é uma substituição', () => {
+    const t = E.iniciar({}, Object.assign(dados(4), { substitui: { chave: '2'.repeat(50), cMotivo: '05', xMotivo: '' } }), T0);
+    assert.deepStrictEqual(t.substitui, { chave: '2'.repeat(50), cMotivo: '05', xMotivo: '' });
+});

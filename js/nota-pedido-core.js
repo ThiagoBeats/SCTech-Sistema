@@ -6,11 +6,14 @@
 
     const PF = typeof require === 'function' ? require('./produtos-fiscais-core.js') : raiz.ProdutosFiscaisCore;
     const FE = typeof require === 'function' ? require('./fiscal-empresa-core.js') : raiz.FiscalEmpresaCore;
+    const CC = typeof require === 'function' ? require('./cnpj-core.js') : raiz.CnpjCore;
     // calculo unico da NF-e (js/nfe-calculo-core.js); resolvido na hora do uso
     const XC = () => (typeof require === 'function' ? require('./nfe-xml-core.js') : raiz.NfeXmlCore);
     const NO = () => (typeof require === 'function' ? require('./nota-operacao-core.js') : raiz.NotaOperacaoCore);
     const NC = () => (typeof require === 'function' ? require('./nfe-calculo-core.js') : raiz.NfeCalculoCore);
     const NI = () => (typeof require === 'function' ? require('./nota-ibs-item-core.js') : raiz.NotaIbsItemCore);
+    const NR = () => (typeof require === 'function' ? require('./nota-item-ref-core.js') : raiz.NotaItemRefCore);
+    const NIS = () => (typeof require === 'function' ? require('./nota-is-item-core.js') : raiz.NotaIsItemCore);
 
     const t = v => String(v == null ? '' : v).trim();
     const soDig = v => String(v == null ? '' : v).replace(/\D/g, '');
@@ -41,17 +44,7 @@
         }
         return true;
     }
-    function cnpjValido(d) {
-        if (!/^\d{14}$/.test(d) || /^(\d)\1{13}$/.test(d)) return false;
-        for (let n = 12; n <= 13; n++) {
-            const pesos = n === 12 ? [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2] : [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
-            let s = 0;
-            for (let i = 0; i < n; i++) s += Number(d[i]) * pesos[i];
-            const r = s % 11;
-            if ((r < 2 ? 0 : 11 - r) !== Number(d[n])) return false;
-        }
-        return true;
-    }
+    const cnpjValido = d => CC.valido(d);
 
     function valorDoAmbiente(a) {
         const tec = (a && a.tecidos) || [];
@@ -160,7 +153,7 @@
             const liquido = V - servico.valor;
             const dP = B - liquido;
             produtos = { bruto: B, desconto: dP, valor: liquido };
-            if (dP < 0) erros.push(MSG_VALORES);
+            if (dP < 0 || liquido < 0) erros.push(MSG_VALORES);
             else repartir(dP, linhas.map(l => l.valor)).forEach((x, i) => { linhas[i].desconto = x; });
         } else {
             produtos = { bruto: 0, desconto: 0, valor: 0 };
@@ -169,13 +162,40 @@
         return { valor: V, servico, produtos, linhas, erros };
     }
 
+    // ---------- frete, seguro e outras despesas (parte 4b) ----------
+    const DESPESAS = [['frete', 'vFrete'], ['seguro', 'vSeg'], ['outros', 'vOutro']];
+    const centInt = v => { const n = Math.round(Number(v)); return Number.isFinite(n) && n > 0 ? n : 0; };
+    // Rateia o cabecalho (centavos) nas linhas de produto, em proporcao ao valor bruto (l.valor), por maior resto (repartir).
+    // Devolve copias com frete/seguro/outros; a soma dos itens e sempre o cabecalho. Sem linhas -> [] (quem chama avisa que nada foi rateado).
+    function ratearCabecalho(linhas, d) {
+        const ls = Array.isArray(linhas) ? linhas : [];
+        const out = ls.map(l => Object.assign({}, l));
+        if (!out.length) return out;
+        const pesos = ls.map(l => Math.max(0, Math.round(Number(l && l.valor) || 0)));
+        DESPESAS.forEach(([campo, chave]) => {
+            const total = centInt(d && d[chave]);
+            if (total === 0) { out.forEach(l => { if (campo in l) l[campo] = 0; }); return; }
+            repartir(total, pesos).forEach((x, i) => { out[i][campo] = x; });
+        });
+        return out;
+    }
+    function somarDespesas(linhas) {
+        const r = { vFrete: 0, vSeg: 0, vOutro: 0 };
+        (Array.isArray(linhas) ? linhas : []).forEach(l => DESPESAS.forEach(([campo, chave]) => { r[chave] += Number(l && l[campo]) || 0; }));
+        return r;
+    }
+
     // ---------- agrupamento ----------
     function agrupar(linhas) {
         const out = [];
         (Array.isArray(linhas) ? linhas : []).forEach(l => {
             const g = out.find(o => o.produto_id === l.produto_id && o.descricao === l.descricao
-                && o.valor * l.quantidade === l.valor * o.quantidade && o.desconto * l.quantidade === l.desconto * o.quantidade);
-            if (g) { g.quantidade += l.quantidade; g.valor += l.valor; g.desconto += l.desconto; }
+                && o.valor * l.quantidade === l.valor * o.quantidade && o.desconto * l.quantidade === l.desconto * o.quantidade
+                && DESPESAS.every(([c]) => (o[c] || 0) * l.quantidade === (l[c] || 0) * o.quantidade));
+            if (g) {
+                g.quantidade += l.quantidade; g.valor += l.valor; g.desconto += l.desconto;
+                DESPESAS.forEach(([c]) => { if (g[c] !== undefined || l[c] !== undefined) g[c] = (g[c] || 0) + (l[c] || 0); });
+            }
             else out.push(Object.assign({}, l));
         });
         return out;
@@ -228,12 +248,28 @@
         const add = m => { if (!bloq.includes(m)) bloq.push(m); };
         divisao.erros.forEach(add);
 
+        // arg.despesas (4b): frete, seguro e outras despesas do cabecalho rateados nas linhas de produto; itens[posicao] (posicao em divisao.linhas) vence o rateio
+        const desp = arg.despesas && typeof arg.despesas === 'object' && !arg.devolucao ? arg.despesas : null;
+        if (desp) {
+            if (divisao.linhas.length) {
+                const rateadas = ratearCabecalho(divisao.linhas, desp);
+                const ed = desp.itens && typeof desp.itens === 'object' ? desp.itens : {};
+                rateadas.forEach((l, i) => {
+                    const e = ed[i];
+                    if (e && typeof e === 'object') DESPESAS.forEach(([c]) => { if (e[c] !== undefined && e[c] !== null && e[c] !== '') l[c] = centInt(e[c]); });
+                });
+                divisao.linhas = rateadas;
+            } else if (DESPESAS.some(([, k]) => centInt(desp[k]) > 0)) {
+                add('Frete, seguro e outras despesas: o pedido não tem nenhuma peça (produto) para recebê-los; eles só valem para as peças da NF-e, não para a mão de obra.');
+            }
+        }
+
         // arg.devolucao (resultado de NotaPedidoCore.devolucao): as linhas da nota sao as escolhidas da original, ja com quantidade, valor e desconto proprios
         const atuais = chaveiar(agrupar(divisao.linhas));
         const grupos = arg.devolucao && Array.isArray(arg.devolucao.linhas) ? arg.devolucao.linhas : atuais;
         const erros = [];
         if (!grupos.length) {
-            return { divisao, linhas: [], totais: totaisDe([]), operacao: null, bloqueios: bloq, erros };
+            return { divisao, linhas: [], totais: totaisDe([]), operacao: null, bloqueios: bloq, erros, despesas: somarDespesas([]) };
         }
 
         FE.validarDados(dados).filter(m => m !== 'Escolha o regime tributário.').forEach(m => add('Dados fiscais: ' + m));
@@ -260,6 +296,9 @@
         const cfops = arg.cfops && typeof arg.cfops === 'object' ? arg.cfops : {};
         const detExp = arg.detExport && typeof arg.detExport === 'object' ? arg.detExport : {};
         const ibsItens = arg.ibsItem && typeof arg.ibsItem === 'object' && !Array.isArray(arg.ibsItem) ? arg.ibsItem : {};   // valores dos grupos da reforma por chave de linha (3c1)
+        const refItens = arg.refItem && typeof arg.refItem === 'object' && !Array.isArray(arg.refItem) ? arg.refItem : {};   // indRefPerda por chave de linha (3c3)
+        const isItens = arg.isItem && typeof arg.isItem === 'object' && !Array.isArray(arg.isItem) ? arg.isItem : {};   // Imposto Seletivo por chave de linha (3c4)
+        const pagItens = arg.pagAntecipadoItem && typeof arg.pagAntecipadoItem === 'object' && !Array.isArray(arg.pagAntecipadoItem) ? arg.pagAntecipadoItem : {};   // chaves de pagamento antecipado por chave de linha (3c3)
         const tabCfop = opNota ? tabelaCfop() : null;
         const vistos = new Set();
         const linhas = grupos.map((l, i) => {
@@ -303,19 +342,22 @@
             const cfop = Object.prototype.hasOwnProperty.call(cfops, l.chave) ? t(cfops[l.chave])
                 : (!sugere || !produto || !ufDest || ufDest === 'EX' ? '' : (ufDest === ufEmp ? t(produto.cfop_interno) : t(produto.cfop_externo)));
             const det = NO().normalizarDetExport(detExp[l.chave]);
+            const refItem = NR().normalizarRef(Object.prototype.hasOwnProperty.call(refItens, l.chave) ? refItens[l.chave] : undefined);
+            const pag = NR().normalizarPag(Object.prototype.hasOwnProperty.call(pagItens, l.chave) ? pagItens[l.chave] : undefined);
+            const isN = NIS().normalizar(Object.prototype.hasOwnProperty.call(isItens, l.chave) ? isItens[l.chave] : undefined);
             return Object.assign({}, l, {
                 produto, cfop, calculo, bloco: calculo ? calculo.bloco : null, origemBloco: calculo ? calculo.origemBloco : null,
                 tributos: calculo ? resumoDe(calculo) : tributos(l, null, regime)
-            }, det.length ? { detExport: det } : {}, NI().vazio(ibsItem) ? {} : { ibsItem });
+            }, det.length ? { detExport: det } : {}, NI().vazio(ibsItem) ? {} : { ibsItem }, NR().refVazio(refItem) ? {} : { refItem }, pag.length ? { pagAntecipado: pag } : {}, NIS().vazio(isN) ? {} : { isItem: isN });
         });
 
         // destinatário
-        const doc = soDig(dest.doc);
+        const doc = CC.normalizar(dest.doc);
         if (!t(dest.nome)) add('Destinatário: informe o nome.');
         const semEnd = !!opNota && NO().semEnderecoDest(opNota);   // cMunFGIBS + presenca 5: o enderDest nao sai no XML
         if (!exterior) {
             if (!doc) add('Destinatário: informe o CPF ou CNPJ.');
-            else if (!(doc.length === 11 ? cpfValido(doc) : doc.length === 14 ? cnpjValido(doc) : false)) add('Destinatário: CPF/CNPJ inválido.');
+            else if (!(CC.tipoDoc(doc) === 'cpf' ? cpfValido(doc) : CC.tipoDoc(doc) === 'cnpj' ? cnpjValido(doc) : false)) add('Destinatário: CPF/CNPJ inválido.');
             if (!semEnd && soDig(dest.cep).length !== 8) add('Destinatário: CEP deve ter 8 dígitos.');
         }
         if (!semEnd) {
@@ -342,8 +384,10 @@
             linhas.forEach((l, i) => { const e = NO().validarCfop({ item: l.nItem || i + 1, cfop: l.cfop, tabela: tabCfop, data: dataNota, tpNF: opNota.tpNF, idDest: idDestValido }); if (e) adE(e); });
         } else if (exterior) NO().validarExterior(NO().normalizar({}), { ufDest, data: dataNota }).forEach(adE);   // sem operacao, UF EX vale a operacao vazia: pede o pais
         linhas.forEach((l, i) => { if (l.detExport) NO().validarDetExport(l.detExport, { item: l.nItem || i + 1 }).forEach(adE); });
+        if (opNota) linhas.forEach((l, i) => NR().validar({ ref: l.refItem, pag: l.pagAntecipado }, { item: l.nItem || i + 1, refItens: opNota.refItens === '1' }).forEach(adE));
+        linhas.forEach((l, i) => { if (l.isItem && l.produto) NIS().validar(l.isItem, { item: l.nItem || i + 1, temIs: NIS().produtoTemIs(l.produto) }).forEach(adE); });
         const totais = totaisDe(linhas);
-        return { divisao, linhas, totais, operacao: opCalc, bloqueios: bloq, erros };   // opCalc: a operacao realmente usada no calculo
+        return { divisao, linhas, totais, operacao: opCalc, bloqueios: bloq, erros, despesas: somarDespesas(linhas) };   // opCalc: a operacao realmente usada no calculo
     }
 
     // chave estavel da linha: posicao no agrupamento + produto (a mesma na tela, no CFOP escolhido e na devolucao)
@@ -387,7 +431,7 @@
     function devolucao(arg) {
         arg = arg || {};
         const fin = t(arg.finNFe) || '4';
-        const nome = fin === '4' ? 'Devolução' : fin === '2' ? 'Complementar' : 'Ajuste';
+        const nome = fin === '4' ? 'Devolução' : fin === '2' ? 'Complementar' : fin === '5' ? 'Nota de crédito' : fin === '6' ? 'Nota de débito' : 'Ajuste';
         const orig = arg.original || {};
         const xml = t(orig.xml_nfe);
         const chaveOrig = t(orig.tentativa && orig.tentativa.id);
@@ -479,7 +523,7 @@
         return linhas.filter(Boolean).join('\n');
     }
 
-    const api = { dataDaNota, emiteNfe, dividir, agrupar, tributos, montar, devolucao, discriminacaoServico, repartir };
+    const api = { dataDaNota, emiteNfe, dividir, agrupar, tributos, montar, devolucao, discriminacaoServico, repartir, ratearCabecalho, somarDespesas };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     raiz.NotaPedidoCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);

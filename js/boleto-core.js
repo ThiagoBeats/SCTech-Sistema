@@ -5,6 +5,8 @@
 // tolerante (sem acento, maiusculas, espacos extras, valor na mesma linha ou nas proximas 1-3 linhas).
 (function (raiz) {
 
+    const CC = typeof require === 'function' ? require('./cnpj-core.js') : raiz.CnpjCore;
+
     const soDigitos = s => String(s == null ? '' : s).replace(/\D/g, '');
 
     // ---------- CPF / CNPJ ----------
@@ -19,19 +21,7 @@
         };
         return dv(9) === parseInt(d[9], 10) && dv(10) === parseInt(d[10], 10);
     }
-    function validarCNPJ(v) {
-        const d = soDigitos(v);
-        if (d.length !== 14 || /^(\d)\1{13}$/.test(d)) return false;
-        const calc = base => {
-            let pos = base.length - 7, soma = 0;
-            for (let i = 0; i < base.length; i++) { soma += parseInt(base[i], 10) * pos--; if (pos < 2) pos = 9; }
-            const r = soma % 11;
-            return r < 2 ? 0 : 11 - r;
-        };
-        const d1 = calc(d.slice(0, 12));
-        const d2 = calc(d.slice(0, 12) + d1);
-        return d === d.slice(0, 12) + d1 + d2;
-    }
+    const validarCNPJ = v => CC.valido(v); // CNPJ numerico ou alfanumerico (regra oficial da Receita)
     const docValido = d => validarCNPJ(d) || validarCPF(d);
 
     // ---------- linha digitavel / codigo de barras ----------
@@ -236,6 +226,8 @@
     const reStop = /(?<![a-z])(?:agencia|codigo d[oa] (?:beneficiario|cedente)|nosso numero|pagador|sacado|sacador|vencimento|data d[eo]|valor|local de pagamento|uso do banco|carteira|especie|n[ºo°.]{0,2}\s*(?:d[oe]\s+)?documento|numero d[oe] documento|beneficiario final|aceite|instrucoes|autenticacao)(?![a-z])/;
     const reDocLabel = /(?:cnpj|cpf)(?:\s*\/\s*(?:cnpj|cpf))?/;
     const reCnpjG = /(?<!\d)\d{2}[.\s]*\d{3}[.\s]*\d{3}[\/\s]*\d{4}[-\s]*\d{2}(?!\d)/g;
+    // CNPJ com letras: so vale com os digitos verificadores certos (CnpjCore.valido); precisa de ao menos uma letra (os so de numeros ja saem do reCnpjG).
+    const reCnpjAlfaG = /(?<![0-9A-Za-z])[0-9A-Za-z]{2}[.\s]*[0-9A-Za-z]{3}[.\s]*[0-9A-Za-z]{3}[\/\s]*[0-9A-Za-z]{4}[-\s]*\d{2}(?![0-9A-Za-z])/g;
     const reCpfG = /(?<!\d)\d{3}[.\s]*\d{3}[.\s]*\d{3}[-\s]*\d{2}(?!\d)/g;
 
     function docsEm(texto) {
@@ -244,6 +236,8 @@
             const g = new RegExp(re.source, 'g'); let m;
             while ((m = g.exec(texto))) { const d = soDigitos(m[0]); if (docValido(d)) out.push({ doc: d, i: m.index, len: m[0].length }); }
         }
+        { const g = new RegExp(reCnpjAlfaG.source, 'g'); let m;
+            while ((m = g.exec(texto))) { if (!/[A-Za-z]/.test(m[0])) continue; const d = CC.normalizar(m[0]).replace(/\s/g, ''); if (CC.valido(d)) out.push({ doc: d, i: m.index, len: m[0].length }); } }
         return out.sort((a, b) => a.i - b.i);
     }
     function limparNome(s) {
@@ -460,7 +454,7 @@
     function ler(texto, opts) {
         opts = opts || {};
         const hoje = opts.hoje instanceof Date ? opts.hoje : new Date();
-        const empresaDoc = soDigitos(opts.cnpjEmpresa);
+        const empresaDoc = CC.normalizar(opts.cnpjEmpresa);
         const bruto = String(texto == null ? '' : texto).slice(0, 400000).normalize('NFC').replace(/ /g, ' ');
         const vazio = { tipo: null, linhaDigitavel: null, valor: null, vencimento: null, numeroDocumento: null, beneficiario: { nome: null, doc: null, origemDoc: null, origemNome: null }, competencia: null, confianca: { valor: null, vencimento: null, beneficiario: null } };
         if (bruto.replace(/\s/g, '').length < 10) return vazio;
@@ -536,7 +530,7 @@
     // DANFE (texto do PDF/OCR): emitente por rotulo ("Emitente"; "Razao social" so antes do bloco do destinatario).
     // O documento da propria empresa nunca vira emitente. -> { nome, doc } (campos ausentes = null).
     function emitenteDanfe(texto, opts) {
-        const empresaDoc = soDigitos(opts && opts.cnpjEmpresa);
+        const empresaDoc = CC.normalizar(opts && opts.cnpjEmpresa);
         const reFim = /(?<![a-z])(?:destinatario|remetente|transportador|transportadora|dados d[oa]s? produtos?)(?![a-z])/;
         let l = String(texto == null ? '' : texto).slice(0, 400000).normalize('NFC').replace(/\u00a0/g, ' ').split(/\r?\n/).map(compactar);
         let n = l.map(semAcento);

@@ -59,6 +59,22 @@ test('NF-e minima valida passa no XSD oficial, em menos de 5 s', async () => {
     assert.ok(ms < 5000, 'demorou ' + ms + ' ms');
 });
 
+test('NF-e completa com gIBSCBS em 2026: vItem depois do imposto e vNFTot por ultimo no total, com assinatura ficticia', async () => {
+    const ibs = '<IBSCBS><CST>000</CST><cClassTrib>000001</cClassTrib><gIBSCBS><vBC>100.00</vBC><gIBSUF><pIBSUF>0.1000</pIBSUF><vIBSUF>0.10</vIBSUF></gIBSUF>'
+        + '<gIBSMun><pIBSMun>0.0000</pIBSMun><vIBSMun>0.00</vIBSMun></gIBSMun><vIBS>0.10</vIBS><gCBS><pCBS>0.9000</pCBS><vCBS>0.90</vCBS></gCBS></gIBSCBS></IBSCBS>';
+    const tot = '<IBSCBSTot><vBCIBSCBS>100.00</vBCIBSCBS><gIBS><gIBSUF><vDif>0.00</vDif><vDevTrib>0.00</vDevTrib><vIBSUF>0.10</vIBSUF></gIBSUF>'
+        + '<gIBSMun><vDif>0.00</vDif><vDevTrib>0.00</vDevTrib><vIBSMun>0.00</vIBSMun></gIBSMun><vIBS>0.10</vIBS><vCredPres>0.00</vCredPres><vCredPresCondSus>0.00</vCredPresCondSus></gIBS>'
+        + '<gCBS><vDif>0.00</vDif><vDevTrib>0.00</vDevTrib><vCBS>0.90</vCBS><vCredPres>0.00</vCredPres><vCredPresCondSus>0.00</vCredPresCondSus></gCBS></IBSCBSTot>';
+    const xml = nfe().replace('</imposto></det>', ibs + '</imposto><vItem>100.00</vItem></det>').replace('</ICMSTot></total>', '</ICMSTot>' + tot + '<vNFTot>100.00</vNFTot></total>');
+    assert.ok(xml.includes('</imposto><vItem>100.00</vItem></det>') && xml.includes('</IBSCBSTot><vNFTot>100.00</vNFTot></total>'));
+    const r = await validar(xml, 'nfe');
+    assert.deepStrictEqual(r.erros, []);
+    assert.strictEqual(r.ok, true);
+    // vNFTot antes do IBSCBSTot (fora da ordem do XSD) e recusado
+    const torto = nfe().replace('</ICMSTot></total>', '</ICMSTot><vNFTot>100.00</vNFTot>' + tot + '</total>').replace('</imposto></det>', ibs + '</imposto><vItem>100.00</vItem></det>');
+    assert.strictEqual((await validar(torto, 'nfe')).ok, false);
+});
+
 test('NF-e com caractere especial e acento no nome do cliente continua valida', async () => {
     const r = await validar(nfe({ xNomeCliente: 'Jo&#227;o &amp; Cia &lt;Cortinas&gt;' }), 'nfe');
     assert.deepStrictEqual(r.erros, []);
@@ -100,4 +116,35 @@ test('consSitNFe valido passa e enviNFe com a NF-e dentro passa (lote de 1, indS
 
 test('esquema desconhecido rejeita', async () => {
     await assert.rejects(() => validar('<a/>', 'xyz'), /desconhecido/);
+});
+
+// ---------- NF-e 4b: transp completo (sonda do XSD, ponta a ponta com assinatura ficticia) ----------
+const NT = require('../js/nota-transporte-core.js');
+const elT = (n, v) => '<' + n + '>' + v + '</' + n + '>';
+const tagT = (n, ...f) => '<' + n + '>' + f.join('') + '</' + n + '>';
+const comTransp = frete => nfe().replace('<transp><modFrete>9</modFrete></transp>', () => NT.paraXml(frete, elT, tagT));
+const FRETE_SONDA = {
+    modFrete: '1',
+    transporta: { doc: '12ABC34501DE35', xNome: 'Transportes Rapidos Ltda', IE: 'ISENTO', xEnder: 'Rua do Frete, 10', xMun: 'Sao Paulo', UF: 'SP' },
+    retTransp: { vServ: '100,00', vBCRet: '100,00', pICMSRet: '12', vICMSRet: '12,00', CFOP: '5353', cMunFG: '3550308' },
+    veiculo: { placa: 'ABC1D23', UF: 'SP', RNTC: '12345678' },
+    reboques: [{ placa: 'DEF1234', UF: 'SP' }, { placa: 'GHI5J67' }],
+    volumes: [{ qVol: '3', esp: 'Caixa', marca: 'SCTech', nVol: '1-3', pesoL: '10,5', pesoB: '12', lacres: ['L001', 'L002'] }, { qVol: '1', pesoB: '2,250', lacres: ['L003'] }]
+};
+
+test('transp completo (CNPJ alfanumerico, retTransp, veiculo e 2 reboques, 2 volumes com lacres) passa no XSD oficial', async () => {
+    const xml = comTransp(FRETE_SONDA);
+    assert.ok(xml.includes('<CNPJ>12ABC34501DE35</CNPJ>') && xml.includes('<reboque><placa>GHI5J67</placa></reboque>'));
+    const r = await validar(xml, 'nfe');
+    assert.deepStrictEqual(r.erros, []);
+    assert.strictEqual(r.ok, true);
+});
+
+test('transp com vagao e com balsa passam no XSD; veiculo com vagao o XSD recusa (o nucleo ja barra antes)', async () => {
+    for (const f of [{ modFrete: '2', vagao: 'VG-1234' }, { modFrete: '2', balsa: 'BALSA 7' }, { modFrete: '0' }, { modFrete: '4', transporta: { doc: '52998224725' } }]) {
+        const r = await validar(comTransp(f), 'nfe');
+        assert.deepStrictEqual(r.erros, [], JSON.stringify(f));
+    }
+    const ruim = comTransp({ modFrete: '2', veiculo: { placa: 'ABC1234' } }).replace('</veicTransp>', '</veicTransp><vagao>VG-1</vagao>');
+    assert.strictEqual((await validar(ruim, 'nfe')).ok, false);
 });

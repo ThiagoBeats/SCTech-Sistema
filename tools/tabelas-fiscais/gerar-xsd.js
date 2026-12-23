@@ -231,6 +231,11 @@ function extrair(xsdTextos) {
     saida.ind_final = porElemento('indFinal');
     saida.ind_iedest = porElemento('indIEDest');
     saida.ind_intermed = porElemento('indIntermed');
+    saida.tp_nf_credito = porElemento('tpNFCredito');
+    saida.tp_nf_debito = porElemento('tpNFDebito');
+    saida.ind_ref_perda = porElemento('indRefPerda');
+    saida.ind_op_cn = porElemento('cIndOpCN');
+    saida.tp_integra = porElemento('tpIntegra');
 
     saida.mod_frete = paraItens(uniaoPorElemento(ctx, 'modFrete'));
     for (const tabela of Object.keys(CORRECOES)) {
@@ -259,7 +264,12 @@ const REGRAS = {
     id_dest: { formato: /^\d$/, minimo: 3 },
     ind_final: { formato: /^\d$/, minimo: 2 },
     ind_iedest: { formato: /^\d$/, minimo: 3 },
-    ind_intermed: { formato: /^\d$/, minimo: 2 }
+    ind_intermed: { formato: /^\d$/, minimo: 2 },
+    tp_nf_credito: { formato: /^\d{2}$/, minimo: 6 },
+    tp_nf_debito: { formato: /^\d{2}$/, minimo: 9 },
+    ind_ref_perda: { formato: /^\d$/, minimo: 3 },
+    ind_op_cn: { formato: /^\d$/, minimo: 5 },
+    tp_integra: { formato: /^\d$/, minimo: 2 }
 };
 
 function versaoDoPacote(textoLeiaMe) {

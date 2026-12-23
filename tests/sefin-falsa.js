@@ -40,6 +40,12 @@ async function iniciarSefinFalsa(opcoes) {
         convenioInexistente: new Set(['0000000']),
         caPem: fs.readFileSync(CA_ARQUIVO, 'utf8'), caArquivo: CA_ARQUIVO,
         segurar: [], semNfseGet: !!opcoes.semNfseGet,
+        // eventos (cancelamento): modoEvento/filaEvento = aceita | E0822 | E0823 | E0827 | E0840 | queda-gerou | queda-nao-gerou | sem-xml | erro500
+        modoEvento: 'aceita', filaEvento: [],
+        eventos: new Map(),          // chave -> [{ tipo, xml, dh }]
+        postsEvento: {},             // chave -> quantas vezes chegou um POST de evento
+        rejeitarSubst: null,         // null | 'E0050' | 'E0068' | 'E0060': recusa DPS com subst (depois de E0044/E0046)
+        ultimoPedReg: null,          // { xmlAssinado, verificacao, certConfere, chave }
     };
     let sequencia = 0;
 
@@ -53,12 +59,26 @@ async function iniciarSefinFalsa(opcoes) {
     function gerarNota(idDps, dpsXml) {
         sequencia++;
         const n = String(sequencia);
-        const chave = ('2' + idDps.slice(3, 10) + '2' + idDps.slice(11, 25) + n.padStart(13, '0') + '26' + '12' + '0000000').slice(0, 50).padEnd(50, '0');
+        const chave = ('2' + idDps.slice(3, 10) + '2' + idDps.slice(11, 25).replace(/[^0-9]/g, '0') + n.padStart(13, '0') + '26' + '12' + '0000000').slice(0, 50).padEnd(50, '0');
+        // IBS/CBS "calculado pela Sefin": so quando a DPS traz o grupo; posicao do XSD 1.02 (apos valores, antes de DPS). Valores fixos da falsa.
+        const dpsLimpa = dpsXml.replace(/^<\?xml[^>]*\?>/, '');
+        const vServ = (/<vServ>([^<]+)<\/vServ>/.exec(dpsXml) || [])[1] || '0.00';
+        const ibscbs = dpsXml.includes('<IBSCBS>') ? '<IBSCBS><totCIBS><vTotNF>' + vServ + '</vTotNF><gIBS><vIBSTot>3.45</vIBSTot><gIBSUFTot><vIBSUF>1.73</vIBSUF></gIBSUFTot><gIBSMunTot><vIBSMun>1.72</vIBSMun></gIBSMunTot></gIBS><gCBS><vCBS>31.05</vCBS></gCBS></totCIBS></IBSCBS>' : '';
         const xml = '<?xml version="1.0" encoding="UTF-8"?><NFSe xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.01"><infNFSe Id="NFS' + chave + '">'
-            + '<nNFSe>' + n + '</nNFSe><dhProc>2026-12-01T10:00:00-03:00</dhProc>' + dpsXml.replace(/^<\?xml[^>]*\?>/, '') + '</infNFSe></NFSe>';
+            + '<nNFSe>' + n + '</nNFSe><dhProc>2026-12-01T10:00:00-03:00</dhProc>' + ibscbs + dpsLimpa + '</infNFSe></NFSe>';
         const nota = { chave, numero: n, xml };
         S.notas.set(idDps, nota);
         S.porChave.set(chave, nota);
+        // DPS de substituicao: a nota antiga recebe o evento 105102 (substituicao) apontando para a nova
+        const chSub = (/<chSubstda>([0-9A-Z]{50})<\/chSubstda>/.exec(dpsXml) || [])[1];
+        if (chSub) {
+            const dh = '2026-12-22T11:00:00-03:00';
+            const evXml = '<?xml version="1.0" encoding="UTF-8"?><evento xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.02"><infEvento Id="EVT' + chSub + '105102001">'
+                + '<nSeqEvento>1</nSeqEvento><dhProc>' + dh + '</dhProc><pedRegEvento><infPedReg><chNFSe>' + chSub + '</chNFSe><e105102><xDesc>Cancelamento de NFS-e por Substituicao</xDesc><chSubstituta>' + chave + '</chSubstituta></e105102></infPedReg></pedRegEvento></infEvento></evento>';
+            const lista = S.eventos.get(chSub) || [];
+            lista.push({ tipo: '105102', xml: evXml, dh, chSubstituta: chave });
+            S.eventos.set(chSub, lista);
+        }
         return nota;
     }
     const idSemPrefixo = id => (id.startsWith('DPS') ? id.slice(3) : id);
@@ -72,7 +92,7 @@ async function iniciarSefinFalsa(opcoes) {
         try {
             const j = JSON.parse(corpoBuf.toString('utf8'));
             dpsXml = zlib.gunzipSync(Buffer.from(String(j.dpsXmlGZipB64 || ''), 'base64')).toString('utf8');
-            idDps = (/<infDPS[^>]*\sId="(DPS\d{42})"/.exec(dpsXml) || [])[1] || '';
+            idDps = (/<infDPS[^>]*\sId="(DPS\d{8}[0-9A-Z]{14}\d{20})"/.exec(dpsXml) || [])[1] || '';
         } catch (e) {
             return json(res, 400, { erros: [{ Codigo: 'E1225', Descricao: 'Falha na decodificacao da base 64 da area de dados.' }] });
         }
@@ -88,9 +108,76 @@ async function iniciarSefinFalsa(opcoes) {
         if (!verificacao.ok) return json(res, 400, { tipoAmbiente: 2, idDPS: idDps, erros: [{ Codigo: 'E0714', Descricao: 'Arquivo enviado com erro na assinatura.', Complemento: verificacao.motivo }] });
         if (S.notas.has(idDps)) return json(res, 400, { tipoAmbiente: 2, idDPS: idDps, erros: [{ Codigo: 'E0014', Descricao: 'DPS ja utilizada (numero repetido).' }] });
 
+        // substituicao (grupo subst): a antiga tem de existir (E0044) e nao ter evento (E0046); S.rejeitarSubst forca E0050/E0068/E0060
+        const chSub = (/<chSubstda>([0-9A-Z]{50})<\/chSubstda>/.exec(dpsXml) || [])[1];
+        if (chSub) {
+            const recusa = (cod, desc) => json(res, 400, { tipoAmbiente: 2, idDPS: idDps, erros: [{ Codigo: cod, Descricao: desc }] });
+            if (!S.porChave.has(chSub)) return recusa('E0044', 'A NFS-e a ser substituida nao foi encontrada.');
+            if ((S.eventos.get(chSub) || []).length) return recusa('E0046', 'A NFS-e a ser substituida possui evento e nao pode ser substituida.');
+            if (S.rejeitarSubst) return recusa(S.rejeitarSubst, 'Substituicao recusada (' + S.rejeitarSubst + ').');
+        }
         const modo = S.fila.length ? S.fila.shift() : S.modo;
         if (S.atrasoMs > 0) return setTimeout(() => responderModo(modo, idDps, dpsXml, req, res), S.atrasoMs);
         return responderModo(modo, idDps, dpsXml, req, res);
+    }
+
+    const ERROS_EVENTO = {
+        E0822: 'O prazo do municipio para cancelar a NFS-e expirou.',
+        E0823: 'Valor da NFS-e acima do permitido para cancelamento sem analise.',
+        E0827: 'Tributos da NFS-e ja recolhidos: nao e possivel cancelar.',
+        E0840: 'Ja existe um evento de cancelamento para esta NFS-e.',
+    };
+    function registrarEvento(chave, pedXml) {
+        const dh = '2026-12-22T11:00:00-03:00';
+        const xml = '<?xml version="1.0" encoding="UTF-8"?><evento xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.02"><infEvento Id="EVT' + chave + '101101001">'
+            + '<nSeqEvento>1</nSeqEvento><dhProc>' + dh + '</dhProc>' + pedXml.replace(/^<\?xml[^>]*\?>/, '') + '</infEvento></evento>';
+        const lista = S.eventos.get(chave) || [];
+        lista.push({ tipo: '101101', xml, dh });
+        S.eventos.set(chave, lista);
+        return { xml, dh };
+    }
+    function postEvento(req, res, corpoBuf, certCliente, chave) {
+        let pedXml = '';
+        try {
+            const j = JSON.parse(corpoBuf.toString('utf8'));
+            pedXml = zlib.gunzipSync(Buffer.from(String(j.pedidoRegistroEventoXmlGZipB64 || ''), 'base64')).toString('utf8');
+        } catch (e) {
+            return json(res, 400, { erros: [{ Codigo: 'E1225', Descricao: 'Falha na decodificacao da base 64 da area de dados.' }] });
+        }
+        S.postsEvento[chave] = (S.postsEvento[chave] || 0) + 1;
+        const verificacao = xmldsig.verificar(pedXml);
+        let certConfere = false;
+        try {
+            const m = /<X509Certificate>([^<]+)<\/X509Certificate>/.exec(pedXml);
+            const fp = crypto.createHash('sha256').update(Buffer.from(m[1], 'base64')).digest('hex');
+            certConfere = !!certCliente && certCliente.fingerprint256 && fp.toUpperCase() === certCliente.fingerprint256.replace(/:/g, '').toUpperCase();
+        } catch (e) { certConfere = false; }
+        S.ultimoPedReg = { xmlAssinado: pedXml, verificacao, certConfere, chave };
+        if (!verificacao.ok) return json(res, 400, { erros: [{ Codigo: 'E0714', Descricao: 'Arquivo enviado com erro na assinatura.', Complemento: verificacao.motivo }] });
+        if (!S.porChave.has(chave)) return json(res, 404, { erros: [{ Codigo: 'E1831', Descricao: 'NFS-e nao encontrada para o evento.' }] });
+        if ((S.eventos.get(chave) || []).length) return json(res, 400, { erros: [{ Codigo: 'E0840', Descricao: ERROS_EVENTO.E0840 }] });
+        const modo = S.filaEvento.length ? S.filaEvento.shift() : S.modoEvento;
+        if (ERROS_EVENTO[modo]) return json(res, 400, { erros: [{ Codigo: modo, Descricao: ERROS_EVENTO[modo] }] });
+        switch (modo) {
+            case 'aceita': {
+                const ev = registrarEvento(chave, pedXml);
+                return json(res, 201, { tipoAmbiente: 2, versaoAplicativo: 'SefinNacionalFalsa_1.0', eventoXmlGZipB64: gz(ev.xml) });
+            }
+            case 'sem-xml':
+                registrarEvento(chave, pedXml);
+                return json(res, 201, { tipoAmbiente: 2, mensagem: 'ok' });
+            case 'queda-gerou':
+                registrarEvento(chave, pedXml);
+                req.socket.destroy();
+                return undefined;
+            case 'queda-nao-gerou':
+                req.socket.destroy();
+                return undefined;
+            case 'erro500':
+                return json(res, 500, { erros: [{ Codigo: 'E999', Descricao: 'Erro nao catalogado' }] });
+            default:
+                return json(res, 500, { message: 'modo de evento desconhecido: ' + modo });
+        }
     }
 
     function responderModo(modo, idDps, dpsXml, req, res) {
@@ -173,6 +260,17 @@ async function iniciarSefinFalsa(opcoes) {
                 return postNfse(req, res, corpo, pc);
             }
             let m;
+            if ((m = /^\/nfse\/([0-9A-Z]{50})\/eventos$/.exec(rota))) {
+                if (req.method === 'POST') {
+                    if (!/^application\/json/i.test(String(req.headers['content-type'] || ''))) return json(res, 415, { message: "The request entity's media type is not supported" });
+                    return postEvento(req, res, corpo, pc, m[1]);
+                }
+                if (req.method === 'GET') {
+                    const lista = S.eventos.get(m[1]) || [];
+                    return lista.length ? json(res, 200, { eventos: lista.map(e => ({ tipoEvento: e.tipo, nSeqEvento: 1, eventoXmlGZipB64: gz(e.xml) })) })
+                        : json(res, 404, { erros: [{ Codigo: 'E2404', Descricao: 'Nenhum evento encontrado para a NFS-e.' }] });
+                }
+            }
             if ((m = /^\/dps\/([^/]+)$/.exec(rota))) {
                 const nota = acharNota(m[1]);
                 if (req.method === 'HEAD') { res.writeHead(nota ? 200 : 404); return res.end(); }

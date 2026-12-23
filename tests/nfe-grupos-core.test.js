@@ -330,8 +330,33 @@ test('arvore IBSCBS: gIBSCBS completo', () => {
 
 test('arvore IBSCBSTot: vBCIBSCBS, gIBS, gCBS', () => {
     const a = G.arvore('IBSCBSTot');
-    assert.deepStrictEqual(tagsDe(a), ['vBCIBSCBS', 'gIBS', 'gCBS', 'gEstornoCred']);
+    assert.deepStrictEqual(tagsDe(a), ['vBCIBSCBS', 'gIBS', 'gCBS', 'gEstornoCred', 'gTribSN']);
     assert.deepStrictEqual(tagsDe(achar(a, 'gIBS')), ['gIBSUF', 'gIBSMun', 'vIBS', 'vCredPres', 'vCredPresCondSus']);
+});
+
+test('arvore IBSCBS: gTribSN na posição do XSD', () => {
+    const a = G.arvore('IBSCBS');
+    const tags = tagsDe(a);
+    const i = tags.indexOf('gTribSN');
+    assert.ok(i > 0);
+    const ult = Math.max(tags.indexOf('gIBSCBS'), tags.indexOf('gTransfCred'), tags.indexOf('gAjusteCompet'));
+    assert.strictEqual(i, ult + 1);
+    assert.strictEqual(tags[i + 1], 'gEstornoCred');
+    const sn = a.filhos[i];
+    assert.strictEqual(sn.min, 0);
+    const ibs = achar(sn, 'gIBSSN'), cbs = achar(sn, 'gCBSSN');
+    assert.strictEqual(ibs.min, 0);
+    assert.deepStrictEqual(tagsDe(ibs), ['pIBSSN', 'vIBSSN']);
+    assert.strictEqual(cbs.min, 1);
+    assert.deepStrictEqual(tagsDe(cbs), ['pCBSSN', 'vCBSSN']);
+});
+
+test('arvore IBSCBSTot: gTribSN é o último filho', () => {
+    const a = G.arvore('IBSCBSTot');
+    const sn = a.filhos[a.filhos.length - 1];
+    assert.strictEqual(sn.tag, 'gTribSN');
+    assert.strictEqual(sn.min, 0);
+    assert.deepStrictEqual(tagsDe(sn), ['vIBSSN', 'vCBSSN']);
 });
 
 test('formatar RTC', () => {
@@ -367,8 +392,8 @@ test('arvore IBSCBS: grupos de crédito e estorno', () => {
     assert.deepStrictEqual(achar(a, 'tpCredPresIBSZFM').enum, ['0', '1', '2', '3', '4']);
 });
 
-test('EXCLUIR_RTC: a 3c2b tira os quatro grupos (gRedBC, gDevTrib, indTransicao408, gALCZFMCBS)', () => {
-    assert.deepStrictEqual(gerador.EXCLUIR_RTC.slice().sort(), ['gIBSCBSMono', 'gTribSN', 'gTribCompraGov', 'gMono'].sort());
+test('EXCLUIR_RTC: a 3c4 tira o gTribSN (3c2a/3c2b: gRedBC, gDevTrib, indTransicao408, gALCZFMCBS)', () => {
+    assert.deepStrictEqual(gerador.EXCLUIR_RTC.slice().sort(), ['gIBSCBSMono', 'gTribCompraGov', 'gMono'].sort());
 });
 
 test('descricoes: tpCredPresIBSZFM', () => {
@@ -386,8 +411,8 @@ test('descricoes: tpRegimeIBSCBS', () => {
     assert.ok(d['4'].endsWith('com regime regular do IBS e da CBS'));
 });
 
-test('EXCLUIR_RTC: a 3c2a não mexe (lista vigente após a 3c2b)', () => {
-    assert.deepStrictEqual(gerador.EXCLUIR_RTC.slice().sort(), ['gIBSCBSMono', 'gTribSN', 'gTribCompraGov', 'gMono'].sort());
+test('EXCLUIR_RTC: a 3c4 tira o gTribSN (lista vigente)', () => {
+    assert.deepStrictEqual(gerador.EXCLUIR_RTC.slice().sort(), ['gIBSCBSMono', 'gTribCompraGov', 'gMono'].sort());
 });
 test('enums: 3c2b', () => {
     assert.deepStrictEqual(XSD.enums.tpALCZFMCBS, ['1', '2']);

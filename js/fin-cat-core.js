@@ -4,6 +4,8 @@
 // So funcoes puras — sem DOM, sem db, sem rede.
 (function (raiz) {
 
+    const CC = typeof require === 'function' ? require('./cnpj-core.js') : raiz.CnpjCore;
+
     const GRUPOS = [
         { id: 'receitas', ordem: 1, rotulo: 'Receitas operacionais' },
         { id: 'custos', ordem: 2, rotulo: 'Custos operacionais' },
@@ -61,7 +63,7 @@
     // ---- utilitarios ----
     const norm = s => String(s == null ? '' : s).normalize('NFD').replace(/[̀-ͯ]/g, '')
         .toLowerCase().replace(/\s+/g, ' ').trim();
-    const digitos = s => String(s == null ? '' : s).replace(/\D/g, '');
+    const cnpjNorm = s => CC.normalizar(s);
     const temVal = v => v !== undefined && v !== null && v !== '';
     const dataOk = d => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}/.test(d);
     const dia10 = d => String(d).slice(0, 10);
@@ -118,7 +120,7 @@
         const forNomes = indiceNomes(fornecedores);
         const forCnpj = new Map();
         fornecedores.forEach(f => {
-            const d = digitos(f.cnpj);
+            const d = cnpjNorm(f.cnpj);
             if (!d) return;
             if (!forCnpj.has(d)) forCnpj.set(d, []);
             forCnpj.get(d).push(f.id);
@@ -166,7 +168,7 @@
                 if (comp) set.data_competencia = comp;
             }
             if (!temVal(c.fornecedor_id)) {
-                const d = digitos(c.cnpj_fornecedor);
+                const d = cnpjNorm(c.cnpj_fornecedor);
                 const porCnpj = d ? forCnpj.get(d) : null;
                 if (porCnpj && porCnpj.length) set.fornecedor_id = porCnpj[0];
                 else {

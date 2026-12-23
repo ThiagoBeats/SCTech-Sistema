@@ -7,6 +7,8 @@
 
     const cfg = typeof require === 'function' ? require('./nfse-config-core.js') : raiz.NfseConfigCore;
     const fisc = typeof require === 'function' ? require('./fiscal-core.js') : raiz.FiscalCore;
+    const CC = typeof require === 'function' ? require('./cnpj-core.js') : raiz.CnpjCore;
+    const ibs = typeof require === 'function' ? require('./nfse-ibscbs-core.js') : raiz.NfseIbscbsCore;
 
     const VER_APLIC = 'SCTech-1.0';
     const LIMITE_DESC = 1000;
@@ -33,17 +35,8 @@
         }
         return true;
     }
-    function cnpjValido(d) {
-        if (!/^\d{14}$/.test(d) || /^(\d)\1{13}$/.test(d)) return false;
-        for (let n = 12; n <= 13; n++) {
-            const pesos = n === 12 ? [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2] : [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
-            let s = 0;
-            for (let i = 0; i < n; i++) s += Number(d[i]) * pesos[i];
-            const r = s % 11;
-            if ((r < 2 ? 0 : 11 - r) !== Number(d[n])) return false;
-        }
-        return true;
-    }
+    // CNPJ numerico ou alfanumerico (regra oficial da Receita). A NFS-e Nacional aceitar letras no TSCnpj/Id da DPS: NAO CONFIRMADO.
+    const cnpjValido = d => CC.valido(d);
 
     // ---------- valores por ambiente ----------
     // O pedido nao guarda preco por ambiente: o total dele soma o valor do tecido de cada ambiente
@@ -131,12 +124,25 @@
         const a = ajustes || {};
         const pega = (k, base) => (a[k] !== undefined && a[k] !== null ? t(a[k]) : t(base)).replace(/\s*[\r\n]+\s*/g, ' ');
         return {
-            nome: pega('nome', dn.nome), doc: soDig(a.doc !== undefined ? a.doc : dn.doc), email: pega('email', dn.email),
+            nome: pega('nome', dn.nome), doc: CC.normalizar(a.doc !== undefined ? a.doc : dn.doc), email: pega('email', dn.email),
             cep: soDig(a.cep !== undefined ? a.cep : dn.cep), rua: pega('rua', dn.rua), numero: pega('numero', dn.numero),
             complemento: pega('complemento', dn.complemento), bairro: pega('bairro', dn.bairro),
             cidade: pega('cidade', dn.cidade), uf: pega('uf', dn.uf).toUpperCase()
         };
     }
+
+    // ---------- substituicao (grupo subst da DPS) ----------
+    // Tabela oficial do cMotivo da substituicao. Nada vem preselecionado: quem escolhe e o usuario/contador.
+    const MOTIVOS_SUBSTITUICAO = [
+        { cod: '01', texto: 'Desenquadramento de NFS-e do Simples Nacional' },
+        { cod: '02', texto: 'Enquadramento de NFS-e no Simples Nacional' },
+        { cod: '03', texto: 'Inclusão Retroativa de Imunidade/Isenção para NFS-e' },
+        { cod: '04', texto: 'Exclusão Retroativa de Imunidade/Isenção para NFS-e' },
+        { cod: '05', texto: 'Rejeição de NFS-e pelo tomador ou pelo intermediário se responsável pelo recolhimento do tributo' },
+        { cod: '99', texto: 'Outros' }
+    ];
+    const MSG_CARACTERES_SUBST = 'Substituição: troque os caracteres especiais (ex.: travessão “–”, aspas curvas, emojis) por caracteres comuns.';
+    const RE_CHAVE_NFSE = /^[0-9]{9}[0-9A-Z]{14}[0-9]{22}[0-9A-Z]{4}[0-9]$/;
 
     // ---------- DPS ----------
     // montarDps({ pedido, cliente, empresa, fiscal, numero, agora, tomadorIbge, localIbge, tomador, discriminacao })
@@ -153,10 +159,11 @@
         chk.faltando.forEach(x => erros.push(x));
 
         // prestador
-        const docEmp = soDig(empresa.cnpj);
+        const docEmp = CC.normalizar(empresa.cnpj);
         let tipoInsc = '';
         if (docEmp.length === 14) { tipoInsc = '2'; if (!cnpjValido(docEmp)) erros.push('Dados da Empresa: o CNPJ não é válido.'); }
-        else if (docEmp.length === 11) { tipoInsc = '1'; if (!cpfValido(docEmp)) erros.push('Dados da Empresa: o CPF não é válido.'); }
+        else if (docEmp.length === 11 && CC.tipoDoc(docEmp) === 'cpf') { tipoInsc = '1'; if (!cpfValido(docEmp)) erros.push('Dados da Empresa: o CPF não é válido.'); }
+        else if (CC.tipoDoc(docEmp) === 'cnpj') erros.push('Dados da Empresa: o CNPJ não é válido (deve ter 14 caracteres).');
         else erros.push('Dados da Empresa: informe o CNPJ do prestador.');
 
         // valor
@@ -171,8 +178,9 @@
         // tomador
         const tom = tomadorDoPedido(pedido, o.cliente, empresa, o.tomador);
         if (!tom.nome) erros.push('Tomador: informe o nome.');
-        if (tom.doc.length === 11) { if (!cpfValido(tom.doc)) erros.push('Tomador: o CPF não é válido.'); }
+        if (tom.doc.length === 11 && CC.tipoDoc(tom.doc) === 'cpf') { if (!cpfValido(tom.doc)) erros.push('Tomador: o CPF não é válido.'); }
         else if (tom.doc.length === 14) { if (!cnpjValido(tom.doc)) erros.push('Tomador: o CNPJ não é válido.'); }
+        else if (CC.tipoDoc(tom.doc) === 'cnpj') erros.push('Tomador: o CNPJ não é válido (deve ter 14 caracteres).');
         else erros.push('Tomador: informe o CPF ou o CNPJ.');
         const tIbge = soDig(o.tomadorIbge);
         if (!/^\d{8}$/.test(tom.cep)) erros.push('Tomador: informe o CEP (8 dígitos).');
@@ -198,6 +206,22 @@
         if (!desc) erros.push('Serviço: a discriminação não pode ficar vazia.');
         if (desc.length > LIMITE_DESC) erros.push('Serviço: a discriminação passa de ' + LIMITE_DESC + ' caracteres (' + desc.length + ').');
 
+        // substituicao: valida junto com o resto (nada e presumido; o motivo e escolhido pelo usuario)
+        let subst = null;
+        if (o.substituicao) {
+            const sb = o.substituicao;
+            const chS = String(sb.chave == null ? '' : sb.chave).trim().toUpperCase();
+            const cM = String(sb.cMotivo == null ? '' : sb.cMotivo).trim();
+            const xM = String(sb.xMotivo == null ? '' : sb.xMotivo).replace(/[\t\r\n]+/g, ' ').trim();
+            if (!RE_CHAVE_NFSE.test(chS)) erros.push('Substituição: a chave da NFS-e a substituir é inválida.');
+            if (!MOTIVOS_SUBSTITUICAO.some(m => m.cod === cM)) erros.push('Substituição: escolha o motivo.');
+            else if (cM === '99' && !xM) erros.push('Substituição: com o motivo "Outros" a justificativa é obrigatória (15 a 255 caracteres).');
+            else if (/[^ -ÿ]/.test(xM)) erros.push(MSG_CARACTERES_SUBST);
+            else if (xM && (xM.length < 15 || xM.length > 255)) erros.push('Substituição: a justificativa deve ter de 15 a 255 caracteres.');
+            subst = { chave: chS, cMotivo: cM, xMotivo: xM };
+        }
+        const { dh, dia } = dataHora(o.agora);
+        const avisos = [];
         if (erros.length) return { ok: false, erros };
 
         // ajuste por municipio (codigo municipal, aliquota, retencao) pelo municipio do local da prestacao
@@ -208,18 +232,17 @@
             if (ef.length) return { ok: false, erros: ef.map(m => 'Ajuste do município ' + localIbge + ': ' + m) };
         }
         const r = cfg.regras(f);
-        const avisos = [];
         const amb = f.ambiente === 'producao' ? '1' : '2';
-        const { dh, dia } = dataHora(o.agora);
         const id = 'DPS' + ibgeEmp + tipoInsc + docEmp.padStart(14, '0') + String(serieN).padStart(5, '0') + String(numero).padStart(15, '0');
 
         const x = [];
         const el = (n, v) => '<' + n + '>' + esc(v) + '</' + n + '>';
         x.push('<?xml version="1.0" encoding="UTF-8"?>');
-        x.push('<DPS xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.01">');
+        x.push('<DPS xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.02">');
         x.push('<infDPS Id="' + id + '">');
         x.push(el('tpAmb', amb), el('dhEmi', dh), el('verAplic', VER_APLIC), el('serie', String(serieN)), el('nDPS', String(numero)),
-            el('dCompet', dia), el('tpEmit', '1'), el('cLocEmi', ibgeEmp));
+            el('dCompet', dia), el('tpEmit', '1'), el('finNFSe', '0'), el('cLocEmi', ibgeEmp));
+        if (subst) x.push('<subst>' + el('chSubstda', subst.chave) + el('cMotivo', subst.cMotivo) + (subst.xMotivo ? el('xMotivo', subst.xMotivo) : '') + '</subst>');
         // prestador
         let reg = el('opSimpNac', f.op_simples);
         if (r.regApTribSN === 'obrigatorio') reg += el('regApTribSN', f.reg_ap_trib_sn);
@@ -230,11 +253,11 @@
         x.push('<toma>' + el(tom.doc.length === 14 ? 'CNPJ' : 'CPF', tom.doc) + el('xNome', tom.nome)
             + '<end><endNac>' + el('cMun', tIbge) + el('CEP', tom.cep) + '</endNac>' + el('xLgr', tom.rua) + el('nro', tom.numero)
             + (tom.complemento ? el('xCpl', tom.complemento) : '') + el('xBairro', tom.bairro) + '</end>'
-            + (tom.email ? el('email', tom.email) : '') + '</toma>');
+            + (tom.email ? el('email', tom.email) : '') + '</toma>' + el('indDest', '0'));
         // servico
         x.push('<serv><locPrest>' + el('cLocPrestacao', localIbge) + '</locPrest><cServ>' + el('cTribNac', f.servico.c_trib_nac)
-            + (f.servico.c_trib_mun ? el('cTribMun', f.servico.c_trib_mun) : '') + el('xDescServ', desc)
-            + (f.servico.c_nbs ? el('cNBS', f.servico.c_nbs) : '') + '</cServ></serv>');
+            + (f.servico.c_trib_mun ? el('cTribMun', f.servico.c_trib_mun) : '')
+            + (f.servico.c_nbs ? el('cNBS', f.servico.c_nbs) : '') + el('xDescServ', desc) + '</cServ></serv>');   // 1.02: cNBS antes de xDescServ
         // valores e tributos
         let trib = '<tribMun>' + el('tribISSQN', '1') + el('tpRetISSQN', r.retencaoPermitida ? f.iss.tp_ret : '1');
         if (r.aliquota !== 'proibida' && f.iss.aliquota != null) trib += el('pAliq', pct2(f.iss.aliquota));
@@ -245,8 +268,18 @@
         else if (r.totTrib === 'ind0') trib += '<totTrib>' + el('indTotTrib', '0') + '</totTrib>';
         else trib += '<totTrib><pTotTrib>' + el('pTotTribFed', pct2(f.tot_trib.fed)) + el('pTotTribEst', pct2(f.tot_trib.est)) + el('pTotTribMun', pct2(f.tot_trib.mun)) + '</pTotTrib></totTrib>';
         x.push('<valores><vServPrest>' + el('vServ', dec2(total)) + '</vServPrest><trib>' + trib + '</trib></valores>');
+        // IBS/CBS (leiaute 1.02): quem decide se o grupo vai e se esta valido e o nucleo; dCompet e o mesmo dia escrito em <dCompet>
+        const ib = ibs.avaliar({ fiscal: f, dCompet: dia });
+        ib.avisos.forEach(a => avisos.push(a));
+        if (ib.erros.length) return { ok: false, erros: ib.erros.slice() };
+        if (ib.grupo) {
+            x.push('<IBSCBS>' + (ib.grupo.cIndOp ? el('cIndOp', ib.grupo.cIndOp) : '')
+                + '<valores><trib>' + el('CST', ib.grupo.cst) + el('cClassTrib', ib.grupo.cClassTrib) + '</trib></valores></IBSCBS>');
+        }
         x.push('</infDPS>', '</DPS>');
-        return { ok: true, id, xml: x.join(''), avisos, numero, serie: String(serieN), ibgeAjuste: localIbge, ambiente: f.ambiente };
+        return { ok: true, id, xml: x.join(''), avisos, numero, serie: String(serieN), ibgeAjuste: localIbge, ambiente: f.ambiente,
+            ibscbs: { vai: ib.vai, obrigatorio: ib.obrigatorio, grupo: ib.grupo },
+            ...(subst ? { substitui: { chave: subst.chave, cMotivo: subst.cMotivo, xMotivo: subst.xMotivo } } : {}) };
     }
 
     // Valores em reais (centavos, 2 casas) de PIS/COFINS e retencoes federais: as aliquotas/retencoes da config sao % do servico.
@@ -278,7 +311,7 @@
         return '<tribFed>' + g + '</tribFed>';
     }
 
-    const api = { discriminacao, montarDps, valoresFederais, dinheiro, cent, tomadorDoPedido, valorDoAmbiente, cpfValido, cnpjValido, dataHora, LIMITE_DESC, VER_APLIC };
+    const api = { discriminacao, montarDps, valoresFederais, dinheiro, cent, tomadorDoPedido, valorDoAmbiente, cpfValido, cnpjValido, dataHora, LIMITE_DESC, VER_APLIC, MOTIVOS_SUBSTITUICAO };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     if (raiz) raiz.NfseDpsCore = api;
 

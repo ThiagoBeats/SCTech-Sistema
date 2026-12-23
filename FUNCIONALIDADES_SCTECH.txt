@@ -1335,7 +1335,8 @@ Comissão de RT (Retorno Técnico para Arquiteto):
 
 Formulário de cadastro/edição:
   - CNPJ (text com máscara 00.000.000/0000-00):
-    → Busca automática na API CNPJ.ws ao preencher
+    → Aceita CNPJ com letras (alfanumérico); minúscula vira maiúscula ao digitar
+    → Busca automática na API CNPJ.ws ao preencher (só para CNPJ válido; com letras não foi confirmado)
     → Auto-preenche: razão social, nome fantasia e endereço se encontrado
   - Razão Social (text)
   - Nome Fantasia (text)
@@ -2909,7 +2910,7 @@ No celular a barra de abas rola de lado.
 Campos:
   - Razão Social (text, obrigatório para salvar)
   - Nome Fantasia (text)
-  - CNPJ (text com máscara automática: 00.000.000/0000-00)
+  - CNPJ (text com máscara automática: 00.000.000/0000-00; aceita letras no CNPJ alfanumérico)
   - Endereço Completo (text)
   - Cidade (text): vem da consulta de CNPJ; só é guardada (cidade em sc_empresa)
     e usada na saída/volta das Rotas do dia, junto do endereço, sem repetir
@@ -3032,12 +3033,12 @@ Configuração Fiscal (aba "🧾 Configuração Fiscal" de Configurar Empresa, a
     na tabela <TABELA> vigente em dd/mm/aaaa."; código vencido dá "<CAMPO> <código> deixou de valer em dd/mm/aaaa."; tabela que não
     carregou dá "Não foi possível carregar a tabela <TABELA>. Recarregue a página." O produto conferido nunca troca de código
     sozinho: só volta a ficar pendente quando o código deixa de existir ou de valer.
-  - Finalidade e meio de pagamento: a lista mostra todos os códigos oficiais (finalidade 1 a 6; tPag inclui 20 a 24 e 91), mas por
-    enquanto só a finalidade 1 e os meios já suportados são gerados. Escolher outro bloqueia cedo (na configuração, no cartão e na
-    emissão) com "Finalidade <cod> — <descrição> ainda não é gerada pelo sistema. Por enquanto use 1 — ..." e
-    "Forma de pagamento <cod> — <descrição> ainda não é gerada pelo sistema."
+  - Finalidade e meio de pagamento: a lista mostra todos os códigos oficiais (finalidade 1 a 6; tPag inclui 20 a 24 e 91). As
+    finalidades 1 a 6 são geradas (ver as partes 3a e 3c3). Todas as formas de pagamento da tabela oficial, inclusive 20 a 24 e 91,
+    são geradas desde a parte 4a (ver "Pagamento completo e cobrança (parte 4a)"); a mensagem "Forma de pagamento <cod> — ainda não
+    é gerada pelo sistema" não existe mais
   - Configurar NF-e › Tabelas fiscais: "Ver tabelas fiscais" abre a lista (vem de js/tabelas-fiscais/_metas.js, pequeno; não carrega a NCM) com as
-    21 tabelas: nome, fonte (link que abre em nova aba), ato ou versão, "Vigente em", "Gerada em" e total de códigos. Quando a NCM
+    tabelas (32 desde a parte 4a): nome, fonte (link que abre em nova aba), ato ou versão, "Vigente em", "Gerada em" e total de códigos. Quando a NCM
     ou o cClassTrib foi gerada há mais de 90 dias aparece, em vermelho, sem abrir a lista (na tela inicial da Configuração Fiscal e
     em Configurar NF-e): "Esta versão do sistema tem tabelas de
     dd/mm/aaaa. Atualize o sistema."
@@ -3149,7 +3150,7 @@ Operação da nota da NF-e (parte 3a) — janela "Emitir nota fiscal" do pedido:
     números, não por nota, e a faixa considera os números usados por todas as notas, de qualquer escopo
   - Lista de situações: cada tentativa mostra "Venda", "Devolução da NF-e nº N", "Complementar da NF-e nº N" ou "Ajuste da NF-e nº N"
   - Registro em Financeiro > Notas fiscais: guarda finalidade, tipo (tp_nf) e a chave referenciada. "A nota do pedido" é só a venda
-    (finalidade 1). O "Total das autorizadas" e a contagem de notas ao lado não incluem as devoluções; complementar e ajuste entram
+    (finalidade 1). O "Total das autorizadas" e a contagem de notas ao lado não incluem as devoluções (nem as notas de crédito/débito, a partir da 3c3); complementar e ajuste entram
   - DANFE: imprime as notas referenciadas em "Informações complementares", lendo o XML; o XML em si não ganha texto
   - Nota sem pedido (avulsa) fica fora por decisão do dono, por enquanto. Reforma tributária (3c), frete e pagamento
     (parte 4) e regras cruzadas (parte 5) ficam para as próximas partes
@@ -3177,8 +3178,7 @@ Reforma tributária por item na NF-e (parte 3c1) — grupos de estorno, transfer
     grupos o XML é idêntico ao de antes (teste de regressão)
   - NÃO existe: monofasia/CST 620 (precisa do grupo comb) e o gMono do total (IBSCBSTot/gMono); a parte 3c2a (tpRegimeIBSCBS, cMunFGIBS, cIndOp e IBS/CBS no Simples com a opção; ver
     abaixo), a parte 3c2b (ver abaixo; falta só a compra governamental, 3c2c),
-    3c3 (finNFe 5 e 6, tpNFCredito/tpNFDebito, DFeReferenciado, gPagAntecipado) e 3c4 (IS, gTribSN, vNFTot, ISUFEmit,
-    gIdentificacaoAdicional, gContranotaPR, vItem, DANFE com IBS/CBS e o resto); cálculo de qualquer um dos valores
+    a 3c3 e a 3c4 (ver abaixo; falta delas só vItem e vNFTot, parte 5); cálculo de qualquer um dos valores
 
 Reforma tributária na empresa e na operação da NF-e (parte 3c2a):
   - Configuração Fiscal da empresa (empresa.html): campo "Tipo de regime do IBS/CBS" (tpRegimeIBSCBS), com "Não informar" e as
@@ -3199,8 +3199,8 @@ Reforma tributária na empresa e na operação da NF-e (parte 3c2a):
     obrigatórios. A tentativa de envio guarda os dois campos. Nota sem os campos novos gera o mesmo XML de antes (teste de regressão)
   - Nada é calculado nem sugerido
   - NÃO existe: a tabela oficial do cIndOp (o campo é texto livre, só confere os 6 dígitos; a tabela precisa ser baixada à mão do
-    Portal da NF-e); IBS/CBS no Simples sem a opção (gTribSN, parte 3c4); monofasia; a compra governamental (3c2c),
-    3c3 e 3c4
+    Portal da NF-e); IBS/CBS no Simples sem a opção pelo regime regular (a 3c4 deixa digitar o gTribSN, mas só em item que já gera
+    o IBSCBS); monofasia; a compra governamental (3c2c)
 
 Outros grupos da reforma no item da NF-e (parte 3c2b):
   - Linha da nota (e da devolução): dentro da área "Reforma (IBS/CBS)" de cada item, um bloco recolhido "Outros grupos da reforma
@@ -3216,8 +3216,144 @@ Outros grupos da reforma no item da NF-e (parte 3c2b):
     (IBS estadual, IBS municipal e CBS) e a conferência item x total confere cada escopo; sem devolução continua 0
   - Nada é calculado, sugerido nem escolhido pelo sistema: nem os valores do IBS/CBS nem a base mudam por causa desses campos.
     Sem esses valores o XML é idêntico ao de antes (teste de regressão)
-  - NÃO existe: compra governamental (gCompraGov no ide e gTribCompraGov no item, parte 3c2c); 3c3; 3c4; monofasia; cálculo ou
+  - NÃO existe: compra governamental (gCompraGov no ide e gTribCompraGov no item, parte 3c2c); monofasia; cálculo ou
     obrigatoriedade desses grupos a partir do CST ou do cClassTrib
+
+Nota de crédito e nota de débito (parte 3c3):
+  - Na NF-e de venda autorizada aparecem as ações "Emitir nota de crédito" (finNFe 5) e "Emitir nota de débito" (finNFe 6). Funcionam
+    como a complementar e o ajuste: valor digitado por item, NFref da nota original, destinatário e itens lidos do XML da original
+  - Tipo da nota (tpNFCredito ou tpNFDebito): obrigatório, escolhido na lista oficial do XSD. Nada vem pré-escolhido
+  - Opção "Referenciar cada item ao item da nota original (DFeReferenciado)": começa desmarcada. Marcada, cada item usa a chave e o
+    nItem reais da original, com o indicador de perda (indRefPerda) opcional por item
+  - Pagamento antecipado (gPagAntecipado): lista opcional de chaves de NF-e digitadas, na nota (ide) e em cada item, em qualquer
+    finalidade. As chaves são validadas como as do NFref. O sistema não procura nem liga notas de antecipação sozinho
+  - As três tabelas oficiais novas (tipos de crédito, tipos de débito e indRefPerda) foram geradas do XSD, nada escrito à mão
+  - Nota de crédito ou de débito NÃO entra no "Total das autorizadas", nem no pedido nem no financeiro
+  - A finalidade padrão da empresa continua sem aceitar 5 e 6
+  - Tentativa de envio: guarda ref_item e pag_antecipado_item. Sem esses campos o XML é idêntico ao de antes (teste de regressão)
+  - Nada é calculado: os impostos seguem o cálculo de hoje sobre o valor digitado por item
+  - NÃO existe: nota de crédito/débito sem pedido; procurar ou ligar notas de antecipação; cálculo ou escolha de CFOP, CST ou tpNF;
+    fluxo para nota emitida pelo destinatário (débito 09 aparece na lista mas sem fluxo próprio); a parte 3c2c (compra governamental);
+    monofasia
+
+Imposto Seletivo, composição do Simples e campos novos (parte 3c4):
+  - Produto fiscal: "Imposto Seletivo (opcional)" com CST do IS e cClassTrib do IS, só dígitos (3 e 6), sem tabela, e os dois juntos
+    ou nenhum. Quem informa é o contador; nada vem preenchido
+  - Nota: cada item de produto com IS ganha um bloco recolhido "Imposto Seletivo (opcional)" com os valores digitados: base,
+    alíquota em percentual, alíquota por valor (opcional), unidade e quantidade (opcionais, juntas) e valor do IS. Valor digitado
+    em item de produto sem IS dá erro com o número do item. Nada é calculado
+  - O IS não depende da regra de IBS/CBS da empresa (sai sempre que o produto tem os códigos). O total ISTot é a soma dos valores
+    dos itens e não muda o vNF
+  - Composição do Simples (gTribSN): digitada por item, dentro de "Outros grupos da reforma (opcional)". Só vale em item que gera o
+    IBSCBS: a empresa do Simples sem a opção pelo regime regular não gera, e aí a nota pede para apagar os valores. O total do gTribSN
+    entra no IBSCBSTot
+  - Empresa (Configurar NF-e): "Inscrição Suframa do emitente" (8 ou 9 dígitos) e "identificação adicional" (CPF ou CNPJ, com o
+    dígito conferido)
+  - Nota, bloco "Operação": CIB-Obras/CNO do destinatário (12 caracteres) e identificação adicional do destinatário (CPF ou CNPJ),
+    guardados só na nota (não vão para o cadastro do cliente); e "Contranota de produtor rural", seletor opcional com o texto oficial
+    da tabela gerada do XSD (ind_op_cn). A contranota só vale em nota de entrada (tpNF 0); como a venda não aceita tpNF 0, na prática
+    só funciona em devolução, ajuste, crédito e débito
+  - Tabelas fiscais: o cartão "Ver tabelas fiscais" passa a listar 30 tabelas (nova: ind_op_cn)
+  - DANFE: quando o XML tem os grupos, os totais mostram Valor do IBS, Valor da CBS e Valor do IS. Nota do Regime Normal mostra
+    IBS/CBS mesmo com 0,00. Sem os grupos, o DANFE é idêntico ao de antes
+  - Tentativa de envio: guarda is_item e os campos novos. Sem nenhum campo novo o XML é idêntico ao de antes (teste de regressão)
+  - NÃO existe: vItem e vNFTot (parte 5, que traz a regra da NT); monofasia; compra governamental (3c2c); cálculo de qualquer valor;
+    IBS/CBS no Simples sem a opção pelo regime regular; contranota em nota de venda; tabela de CST/cClassTrib do IS; reabrir/corrigir
+    uma nota não restaura os valores do IS por item
+
+Pagamento completo e cobrança (parte 4a):
+  - Pagamento: a nota pode ter várias formas de pagamento (até 100). Cada linha tem: à vista ou a prazo, forma (tabela oficial
+    vigente, inclusive 20 a 24 e 91), valor e, como opcionais, a data do pagamento e o CNPJ e a UF de quem pagou
+  - Cartão: o grupo do cartão só aparece nas formas 03, 04, 10, 11, 12, 13, 15, 17 e 18. Tem tipo de integração, CNPJ da
+    credenciadora, bandeira (tabela oficial), número de autorização, CNPJ do recebedor e terminal. O sistema nunca pré-escolhe o tipo
+    de integração; os clientes do dono usam maquininha separada (POS), em geral tipo 2, e o usuário marca na linha. Sem TEF
+  - Troco: digitado pelo usuário (nada é calculado)
+  - Formas 90 (sem pagamento) e 91 (pagamento posterior) saem com valor 0,00. Linha única com valor vazio vale o total da nota,
+    como antes
+  - Regras da SEFAZ conferidas antes de enviar, cada mensagem com o código da rejeição: 441/442 (formas e valores), 963, 392,
+    437/961/796 (cartão), 443, 657, 904, 871, 865, 866, 869 e 965. Atenção, a 871 é nova e muda o comportamento: devolução (finalidade
+    4) e nota de ajuste (3) exigem "Sem pagamento" (90); quem usava outra forma nesses casos passa a ser bloqueado. A 865 (a soma
+    das formas menor que o total) bloqueia, embora a SEFAZ ainda a trate como implementação futura no modelo 55
+  - Cobrança: fatura (número digitado pelo usuário, valor original, desconto e valor líquido) e até 120 duplicatas (número,
+    vencimento e valor). Regras conferidas: 905, 901, 902, 852, 850, 900, 797, 853 e 851. A duplicata exige a fatura. O prazo de
+    vencimento (797) é contado da data da emissão
+  - Botão "Trazer as parcelas do Financeiro": preenche as duplicatas só quando o usuário clica, só com as parcelas em aberto (a
+    entrada já paga não é duplicata), e tudo continua editável. O número da fatura é digitado
+  - DANFE: bloco "Fatura/Duplicatas" na última folha, antes de "Dados adicionais". A paginação foi medida no Chromium
+  - Tabelas fiscais novas: bandeiras do cartão (planilha oficial de 16/03/2021) e tipo de integração. O cartão "Ver tabelas fiscais"
+    passa a listar 32 tabelas
+  - Tentativa de envio: guarda pagamento e cobranca. Nota sem nada disso gera XML e DANFE idênticos aos de antes (teste de regressão)
+  - NÃO existe: ligação automática do meio do Financeiro a uma forma de
+    pagamento; TEF; reabrir/corrigir uma nota não restaura o pagamento e a cobrança digitados, como os outros mapas; o bloco do DANFE
+    fica na última folha e não antes dos totais, como no leiaute oficial
+
+CNPJ alfanumérico em todo o sistema:
+  - Regra oficial da Receita (em vigor desde julho de 2026): o CNPJ passa a ter 14 caracteres, com letras e números nas 12 primeiras
+    posições (8 da raiz e 4 da ordem) e 2 dígitos verificadores sempre numéricos. CNPJ só de números continua valendo e funciona
+    exatamente como antes (o XML da NF-e é igual byte a byte). Nada foi migrado: o que já estava guardado, com ou sem máscara,
+    continua valendo
+  - Um só lugar faz toda a conta (js/cnpj-core.js): validar, máscara, comparar e ler chave de acesso. Todas as telas e o servidor usam
+    a mesma regra. Letra minúscula vira maiúscula ao digitar e antes de validar, guardar ou comparar. Só ponto, barra, hífen e espaço
+    são ignorados; qualquer outro caractere (acento, Ç, símbolo) deixa o CNPJ inválido com mensagem, nunca é apagado em silêncio.
+    CNPJ com todos os caracteres iguais ou com dígito verificador errado é recusado
+  - Digitação: os campos de CNPJ não abrem mais o teclado numérico no celular, aceitam letras, põem em maiúscula e mostram a máscara
+    (12.ABC.345/01DE-35). Onde o campo aceita CPF ou CNPJ, 11 números viram CPF; se os 11 caracteres tiverem alguma letra, o campo
+    trata como um CNPJ ainda sendo digitado, nunca como CPF. CPF, CEP, IE, IBGE e telefone continuam só números
+  - Onde vale: empresa (CNPJ e dados fiscais), destinatário da nota, intermediador, cartão (CNPJ da credenciadora e do recebedor),
+    CNPJ de quem pagou, eventos da NF-e (cancelamento, carta de correção) e inutilização, produtos fiscais (CNPJ do fabricante),
+    fornecedores, contas a pagar (leitura de boleto, XML e DANFE em PDF), boleto, certificado digital, NFS-e e o servidor local
+  - Certificado digital: o CNPJ do certificado é lido também com letras (só vale com o dígito verificador certo) e comparado com o da
+    nota ou da empresa sem diferenciar máscara ou minúscula. Texto só de números é lido como antes
+  - Chave de acesso com letras: aceita no app, no servidor e na leitura de DANFE em PDF. A chave lida de um PDF só vale quando está
+    impressa em grupos e, se tiver letras, o dígito verificador é conferido (regra da NT 2025.001)
+  - DANFE: imprime a chave com letras e o código de barras CODE-128 troca entre os conjuntos A e C como a NT 2025.001 manda. A chave
+    só de números gera exatamente o mesmo código de hoje
+  - Mudanças de comportamento: cancelamento, carta de correção e inutilização agora recusam CNPJ do emitente com dígito verificador
+    errado (antes só conferiam se tinha 14 números); a consulta pública de CNPJ só roda para CNPJ válido (antes rodava também com o
+    dígito errado)
+  - NÃO existe: consulta externa de dados de CNPJ com letras (a consulta pública CNPJ.ws não foi confirmada para CNPJ alfanumérico);
+    cadastro de CNPJ em clientes (clientes têm só CPF); migração de dados. Cancelamento, carta de correção e inutilização de emitente
+    com CNPJ com letras ainda são barrados pelos XSDs oficiais deste pacote (a validação local devolve "xml_invalido" e nada vai à
+    SEFAZ) até baixarmos o pacote atualizado; a autorização da NF-e não é afetada. NFS-e Nacional com letras na DPS e na chave: não
+    confirmado. Ver docs/superpowers/pendencias-gerais.md
+
+Transporte e despesas da NF-e (parte 4b):
+  - Janela "Emitir nota fiscal": bloco de transporte com modalidade do frete (0 a 4, 9 sem ocorrência de transporte), transportadora
+    (CPF ou CNPJ, inclusive CNPJ alfanumérico, nome, IE com UF, endereço e município), retenção de ICMS do transporte, veículo com
+    placa, UF e ANTT (RNTC), até 5 reboques, vagão ou balsa (exclusivo com veículo), volumes (quantidade, espécie, marca, numeração,
+    pesos líquido e bruto) e lacres. Máximos: 5 reboques, 5000 volumes e 5000 lacres por volume. Pesos com vírgula ou ponto, 3 casas
+  - Despesas: frete, seguro e outras despesas no cabeçalho, em reais. O sistema rateia o valor entre os itens (maior resto, em
+    centavos), o rateio fica visível em "Ver por item" e cada item pode ser editado à mão. Vão para vFrete/vSeg/vOutro de cada item e
+    para o total da nota. Os campos de despesas ficam escondidos em nota de devolução, complementar e de ajuste
+  - Validação com mensagem citando a rejeição oficial (542/543 documento da transportadora, 559 e 544 IE, 845, 868, 846/848, 535/536,
+    604/610, 288). O XML sai na ordem do XSD (transp completo). Há avisos (não bloqueiam) para despesas com modalidade 9 e reboque sem
+    veículo, e só aparecem quando a prévia não tem erros. A tentativa de envio guarda o frete
+  - DANFE: placa, UF e ANTT do veículo; vários volumes somados (quantidades e pesos); espécie, marca e numeração ficam em branco
+    quando diferem entre os volumes (sem regra oficial achada). DANFE de nota de terceiros também lê o transporte
+  - Nota sem transporte e sem despesas gera XML e DANFE idênticos aos de antes (teste de regressão)
+  - NÃO existe: cadastro de transportadoras; frete no pedido; restaurar transporte e rateio ao reabrir ou corrigir uma nota;
+    devolução de frete, seguro e outras despesas (a devolução não devolve nem avisa); nota complementar com frete; dígito
+    verificador da IE da transportadora por UF (só o formato); mudança nas bases de ICMS, IPI, ST, PIS/COFINS, DIFAL e IBS/CBS por
+    causa do frete (pergunta aberta ao contador). Ver docs/superpowers/pendencias-gerais.md
+
+Validação cruzada, vItem e vNFTot da NF-e (parte 5):
+  - vItem e vNFTot (valor total do item e da nota): opcionais e DESLIGADOS por padrão. O contador marca "Informar o valor total do item e da
+    nota (vItem/vNFTot)" nas configurações fiscais da empresa (trib.informar_vitem). Só saem com a opção ligada, com IBS/CBS na nota, com
+    dhEmi antes de 01/01/2027 (fórmula de 2026), sem item de importação e sem item com ICMS monofásico retido (vICMSMonoReten maior que 0).
+    A partir de 2027 não saem. Com a opção desligada, ou fora dessas condições, o XML é idêntico ao de antes
+  - Monofásico: o vNF deste sistema não inclui o vICMSMonoReten. Enquanto o contador não responder (NT 2023.001), nota com mono não leva
+    vItem e a conferência do total 610 é pulada para ela
+  - Conferência dos totais contra o XML gerado (erro interno, não do usuário): 564, 537, 601 e 610; e do vItem e do vNFTot do próprio
+    sistema: 1105 e 1094
+  - Regras novas na prévia, com mensagem citando a rejeição oficial:
+    - Nota complementar (finNFe 2): sem nenhuma NF-e/NF referenciada, 254; com mais de uma (refNFe + refNF), 255. A refNFeSig só libera a
+      254 e a 864, nunca bloqueia (NÃO CONFIRMADO)
+    - 321 (nota de ajuste/devolução sem referência) com exceção de CFOP; a CT-e referenciada libera a 321 (NÃO CONFIRMADO)
+    - 864: nota com indPres 5 (presencial fora do estabelecimento) exige NF-e ou NF referenciada
+    - 794 e 316 (a 316 confere só a refNFe contra a chave da própria nota)
+  - Nota sem IBS/CBS fica idêntica à de antes
+  - NÃO existe: fórmula de 2027; 1137 e 1004 como bloqueio; 869 com vNFTot; limites por UF; 269 e 678; 805; CFOP × finalidade;
+    CEST × NCM; cBenef por UF; cClassTrib × regime. Ver docs/superpowers/pendencias-gerais.md
 
 Exterior na NF-e (parte 3b) — exportação e destinatário estrangeiro:
   - Cadastro de clientes: "País" (tabela oficial de países) e "Documento no exterior" (idEstrangeiro, de 5 a 20 caracteres), opcionais
@@ -3269,6 +3405,26 @@ Emitir NFS-e no pedido (entrega 2; o envio à Receita vem na entrega 3):
   - Editar o pedido não apaga as tentativas de emissão (ped.nfse_tentativas: número, série, ambiente, status, erros, chave, XML da NFS-e, histórico)
   - O PDF (DANFSe) e o registro da nota em Notas fiscais do pedido vêm na entrega 4
 
+NFS-e: IBS/CBS na DPS (leiaute 1.02) — branch feat/nfse-ibscbs:
+  - A DPS agora sai no leiaute 1.02 (XSD DPS_v1.02.xsd publicado em 08/12/2026, vendorizado em servidor/schemas/nfse/1.02/).
+    O contador configura; o sistema nunca presume códigos. Configurar Empresa › Configuração Fiscal › Configurar NFS-e › IBS/CBS na nota: CST do IBS/CBS, cClassTrib
+    (tabela oficial) e cIndOp (tabela Anexo VII), com dica de texto do Anexo VIII (sem códigos sugeridos)
+  - Quando o grupo vai: obrigatório para o Lucro Presumido/Real a partir de 2026; para o Simples Nacional é OPCIONAL em 2026
+    e OBRIGATÓRIO a partir de 01/01/2027 (sem configuração, a emissão bloqueia; Ato Conjunto 4/2026 §1º). A empresa de testes do dono é Simples: sem configuração, a DPS sai sem o grupo IBS/CBS
+  - ERROS (bloqueiam a emissão, citando E0965/E0972): classificação que exige gTribRegular ou gDif (o sistema não monta esses
+    subgrupos), CST/cClassTrib incompatíveis, cIndOp ausente/proibido ou inválido
+  - AVISOS (não bloqueiam): cClassTrib que prevê cCredPres (crédito presumido; NÃO CONFIRMADO se é obrigatório), itens NÃO CONFIRMADOS
+  - O servidor valida a DPS contra o XSD 1.02 ANTES de assinar: DPS inválida recebe 400 xml_invalido com a lista de erros (erros_xsd);
+    uma DPS no leiaute 1.01 é recusada (não há schema 1.01 vendorizado)
+  - DANFSe e histórico mostram o IBS/CBS CALCULADO PELA SEFIN (lido do XML da NFS-e autorizada, grupo IBSCBS da infNFSe),
+    só quando a nota o traz; os campos são escapados
+  - O cartão "Tabelas fiscais" passa a listar 33 tabelas (entrou a cind_op)
+  - Tabela cind_op (Anexo VII): 40 linhas (28 de NFS-e e as de NF-e, com marcas ind_nfe/ind_nfse). A NFS-e usa só as de NFS-e.
+    ATENÇÃO (dono): o campo cIndOp da tela da NF-e DEIXOU de ser texto livre; agora é validado contra essa tabela
+    (código desconhecido é recusado)
+  - Fora desta entrega: campos do Simples de 2027, subgrupos cCredPres/gTribRegular/gDif, compras governamentais, imóveis/condomínio
+    (ver pendências em docs/superpowers/pendencias-gerais.md)
+
 Notas fiscais do pedido: histórico de NFS-e, DANFSe e status (entrega 4) — Pedidos › ⋮ › Notas fiscais:
   - Abre o HISTÓRICO de NFS-e do pedido (data, número, ambiente Testes/Produção, valor e selo: Autorizada / Pendente / Rejeitada /
     Não enviada / Conflito / Resolvida manualmente). "Emitir NFS-e" abre a tela de emissão. Notas anexadas à mão (antigas) continuam
@@ -3290,9 +3446,20 @@ Notas fiscais do pedido: histórico de NFS-e, DANFSe e status (entrega 4) — Pe
     ("A Receita ainda não respondeu sobre esta nota. Verifique de novo em alguns minutos.")
   - Conflito ou pendente sem XML: em Detalhes, "Resolver manualmente" (SÓ Administrador): texto do risco de duplicar a nota, motivo
     obrigatório, confirmação; registra quem/quando/por quê e libera emitir de novo com número NOVO (o antigo nunca volta)
-  - Pedido com NFS-e autorizada, pendente ou em conflito não pode ser excluído nem voltar para Orçamento (cancelamento da NFS-e
-    ainda não existe: cancele no Emissor Nacional)
+  - Pedido com NFS-e autorizada, pendente ou em conflito não pode ser excluído nem voltar para Orçamento (cancele ou substitua a
+    NFS-e pelo SCTech, ou no Emissor Nacional)
   - O servidor só aceita como autorizada uma NFS-e que traga o Id da DPS enviada dentro dela (infDPS Id)
+  - Cancelar NFS-e (SÓ Administrador): no histórico do pedido, em nota autorizada. Pede o motivo (escolhido por quem cancela, sem
+    motivo pré-selecionado) e a justificativa (15 a 255 caracteres) e a confirmação. O primeiro cancelamento é enviado direto; se a
+    resposta se perder ou ficar incerta (ou a Receita disser que já existe um evento), o sistema consulta a Receita antes de tentar
+    de novo e nunca reenvia às cegas; se a Receita já mostra a nota cancelada, só registra. Cancelada: a nota fica com o selo
+    CANCELADA no histórico e no DANFSe, e o pedido é liberado (pode ser excluído ou voltar para Orçamento). Resposta incerta fica
+    "cancelamento pendente" e "Verificar cancelamento" (liberado a quem emite notas) só LÊ a Receita e registra o que já aconteceu.
+    Rejeições (prazo do município, análise fiscal, já cancelada) mostram a mensagem da Receita com orientação. Não mexe no Financeiro
+  - Substituir NFS-e: no histórico, em nota autorizada e substituível, abre a tela de emissão ligada à nota antiga, com um dos seis
+    motivos de substituição (escolha de quem emite). A Receita cancela a antiga sozinha; quando a nova sai autorizada, a antiga fica
+    SUBSTITUÍDA (com a chave da nova) e a nova mostra "substitui a nota X". Só no mesmo ambiente (Testes/Produção). Mantém as
+    proteções da emissão normal (número novo, consulta antes de reenviar, conflito)
 
 Certificado digital (A1) (cartão na aba "Configuração Fiscal", antes do cartão de situação):
   - Anexar o arquivo .pfx/.p12 (até 1 MB) e digitar a senha; "Conferir e guardar"
@@ -3330,6 +3497,14 @@ Servidor local da NFS-e (servidor/, só módulos do Node + js/vendor/forge.min.j
   - Conferências antes de enviar: ambiente da DPS x ambiente de emissão, CNPJ do certificado x CNPJ do prestador, Id da DPS
   - O certificado do servidor da Receita é SEMPRE verificado. Se a cadeia for desconhecida (raiz ICP-Brasil), coloque o .pem em
     servidor/ca/ (veja servidor/LEIA-ME.txt); a mensagem de erro diz isso
+
+Correções da NFS-e (r1):
+  - Nota em conflito (a Receita tem uma nota com este número que não confere): consultar de novo e a Receita dizer que não tem a DPS não
+    libera mais o reenvio do mesmo número (seria recusado como duplicado). Só sai do conflito por "Resolver manualmente" ou se a consulta
+    achar a nota e ela conferir.
+  - Com "A empresa emite NF-e" ligada, se os valores do pedido não fecham com as peças, a mão de obra e o desconto (inclusive valor do
+    pedido menor que o serviço), a janela da NFS-e mostra o mesmo aviso da NF-e em "Antes de emitir" e não deixa enviar. Salve o pedido
+    de novo para corrigir.
 
 Diagnóstico da NFS-e (entrega 5a, para o teste real com a Receita):
   - Cartão "Diagnóstico da NFS-e" na aba "Configuração Fiscal": "Gerar relatório" abre o texto numa janela com Copiar, Baixar .txt
@@ -3878,7 +4053,7 @@ Toasts de Notificação:
 
 Máscara de CNPJ:
   - Aplicada automaticamente ao campo de CNPJ (fornecedores e empresa)
-  - Formato: 00.000.000/0000-00
+  - Formato: 00.000.000/0000-00 (ou 12.ABC.345/01DE-35 no CNPJ alfanumérico; letras em maiúscula, sem teclado numérico)
 
 Auto-preenchimentos inteligentes:
   - Ref. → Tecido: digitar referência no campo de texto auto-seleciona o tecido

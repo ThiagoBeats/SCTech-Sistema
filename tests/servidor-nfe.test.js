@@ -594,3 +594,80 @@ test('consultar SVC: so vai ao SVC com svc:true E chave de tpEmis 6/7; senao, au
         assert.notStrictEqual(svc, normal);
     } finally { await A.fechar(); }
 });
+
+// ---------- CNPJ alfanumerico: XML x certificado pelo CnpjCore ----------
+const { gerarPfxAlfa } = require('./pfx-alfa-ajuda.js');
+const CNPJ_ALFA = '12ABC34501DE35';
+const chaveAlfa = n => NfeWs.codigoUf('SC') + '2612' + CNPJ_ALFA + '55' + '001' + String(n).padStart(9, '0') + '1' + '12345678' + '0';
+async function certAlfa(A, opcoes) {
+    const pfx = gerarPfxAlfa(Object.assign({ senha: SENHA }, opcoes));
+    const r = await postar(A.porta, 'nfse/certificado', { pfxB64: pfx.toString('base64'), senha: SENHA });
+    assert.strictEqual(r.json.ok, true, r.texto);
+    return r.json;
+}
+test('autorizar: emitente com letras x certificado com letras -> passa a conferencia do CNPJ e chega a SEFAZ', async () => {
+    const A = await subir();
+    try {
+        const c = await certAlfa(A, { cnpj: CNPJ_ALFA });
+        assert.strictEqual(c.cnpj, CNPJ_ALFA);
+        const r = await A.api('autorizar', { uf: 'SC', ambiente: 'testes', xml: nfeXml('SC', 1, { cnpj: CNPJ_ALFA, chave: chaveAlfa(1) }) });
+        assert.strictEqual(r.status, 200, r.texto);
+        assert.notStrictEqual(r.json.erro, 'cnpj_diferente');
+        assert.strictEqual(A.F.autorizacoes, 1);
+    } finally { await A.fechar(); }
+});
+test('autorizar: CNPJ com letras no XML x certificado so numerico -> cnpj_diferente com a mensagem de sempre, nada sai', async () => {
+    const A = await subir();
+    try {
+        await A.certificado();
+        const r = await A.api('autorizar', { uf: 'SC', ambiente: 'testes', xml: nfeXml('SC', 1, { cnpj: CNPJ_ALFA, chave: chaveAlfa(1) }) });
+        assert.strictEqual(r.status, 400, r.texto);
+        assert.strictEqual(r.json.erro, 'cnpj_diferente');
+        assert.strictEqual(r.json.mensagem, 'O CNPJ do certificado digital (' + CNPJ + ') é diferente do CNPJ do emitente da NF-e (' + CNPJ_ALFA + '). A SEFAZ exige o certificado do emitente.');
+        assert.strictEqual(A.F.autorizacoes, 0);
+    } finally { await A.fechar(); }
+});
+test('autorizar: CNPJ do XML em minuscula ou com mascara nao e barrado pela conferencia do CNPJ (o XSD e que decide)', async () => {
+    const A = await subir();
+    try {
+        await certAlfa(A, { cnpj: CNPJ_ALFA });
+        for (const forma of ['12abc34501de35', '12.ABC.345/01DE-35']) {
+            const r = await A.api('autorizar', { uf: 'SC', ambiente: 'testes', xml: nfeXml('SC', 1, { cnpj: forma, chave: chaveAlfa(1) }) });
+            assert.notStrictEqual(r.json.erro, 'cnpj_diferente', forma);
+            assert.strictEqual(r.json.erro, 'xml_invalido', forma + ' ' + r.texto);   // so o XSD oficial recusa a forma
+        }
+        assert.strictEqual(A.F.autorizacoes, 0);
+    } finally { await A.fechar(); }
+});
+test('autorizar: certificado sem CNPJ nao compara (nao bloqueia)', async () => {
+    const A = await subir();
+    try {
+        const c = await certAlfa(A, { semSan: true });
+        assert.ok(!c.cnpj, 'certificado de teste sem CNPJ');
+        const r = await autorizar(A, 'SC', 1);
+        assert.strictEqual(r.status, 200, r.texto);
+        assert.notStrictEqual(r.json.erro, 'cnpj_diferente');
+    } finally { await A.fechar(); }
+});
+
+test('consultar: chave com letras so passa com o DV certo (sem rede); chave so de numeros segue como sempre', async () => {
+    const A = await subir();
+    try {
+        await A.certificado();
+        const CnpjCore = require('../js/cnpj-core.js');
+        const base43 = chaveAlfa(1).slice(0, 43);
+        const certo = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map(d => base43 + d).find(c => CnpjCore.chaveValida(c));
+        const errado = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map(d => base43 + d).find(c => !CnpjCore.chaveValida(c));
+        assert.ok(certo && errado);
+        const antes = A.vistas.length;
+        let r = await consultar(A, 'SC', errado);
+        assert.strictEqual(r.status, 400, r.texto);
+        assert.strictEqual(r.json.erro, 'chave');
+        assert.strictEqual(A.vistas.length, antes);   // nada saiu
+        r = await consultar(A, 'SC', certo);
+        assert.strictEqual(r.status, 200, r.texto);   // DV certo: segue (a SEFAZ e a falsa do teste)
+        // so numeros: nao se confere o DV aqui (como sempre)
+        r = await consultar(A, 'SC', chaveDe('SC', 1).slice(0, 43) + '0');
+        assert.notStrictEqual(r.json.erro, 'chave', r.texto);
+    } finally { await A.fechar(); }
+});

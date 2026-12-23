@@ -615,7 +615,7 @@ test('det/prod: fator, GTIN, NVE, EX TIPI, escala, cBenef', () => {
     assert.strictEqual(um({ extipi: '1' })[0].codigo, 'formato');
     assert.deepStrictEqual(um({ extipi: '01' }), []);
     assert.deepStrictEqual(um({ ind_escala: 'S' }).map(x => x.mensagem), ['CEST: informe o CEST para usar indicador de escala e CNPJ do fabricante.']);
-    assert.deepStrictEqual(um({ ind_escala: 'S', cest: '1234567', cnpj_fab: '12345678000199' }), []);
+    assert.deepStrictEqual(um({ ind_escala: 'S', cest: '1234567', cnpj_fab: '12345678000195' }), []);
     assert.deepStrictEqual(um({ cnpj_fab: '123', cest: '1234567' }).map(x => x.codigo), ['formato']);
 });
 
@@ -938,4 +938,53 @@ test('tabelasDoItem: bloco do exterior com CST pede a tabela do regime', () => {
     i.icms_exterior = Object.assign(P.blocoVazio(), { cod: '41' });
     assert.ok(P.tabelasDoItem(i, 'normal').includes('cst_icms'));
     assert.ok(P.tabelasDoItem(i, 'simples').includes('csosn'));
+});
+
+// ---------- Imposto Seletivo (NF-e 3c4): cst_is e cclasstrib_is ----------
+test('IS: normalização e pendências', () => {
+    const doIs = x => P.pendenciasDetalhe(completo(x), estadoCom(), 'simples').filter(p => p.campo === 'cst_is' || p.campo === 'cclasstrib_is');
+    const n0 = P.normalizarItem({});
+    assert.strictEqual(n0.cst_is, '');
+    assert.strictEqual(n0.cclasstrib_is, '');
+    const n1 = P.normalizarItem({ cst_is: ' 123 ', cclasstrib_is: ' 654321 ' });
+    assert.strictEqual(n1.cst_is, '123');
+    assert.strictEqual(n1.cclasstrib_is, '654321');
+    assert.deepStrictEqual(doIs({}), []);
+    assert.deepStrictEqual(doIs({ cst_is: '123' }), [{ codigo: 'conjunto_incompleto', campo: 'cclasstrib_is', mensagem: 'Imposto Seletivo: informe o CST e o cClassTrib do IS juntos' }]);
+    assert.deepStrictEqual(doIs({ cclasstrib_is: '654321' }), [{ codigo: 'conjunto_incompleto', campo: 'cst_is', mensagem: 'Imposto Seletivo: informe o CST e o cClassTrib do IS juntos' }]);
+    assert.deepStrictEqual(doIs({ cst_is: '12', cclasstrib_is: '65432' }), [
+        { codigo: 'formato', campo: 'cst_is', mensagem: 'Imposto Seletivo: o CST do IS deve ter 3 dígitos.' },
+        { codigo: 'formato', campo: 'cclasstrib_is', mensagem: 'Imposto Seletivo: o cClassTrib do IS deve ter 6 dígitos.' }]);
+    assert.deepStrictEqual(doIs({ cst_is: '123', cclasstrib_is: '654321' }), []);
+});
+
+test('IS: assinatura só muda com IS', () => {
+    const SEM_IS = 'descricao=Cortina sob medida|unidade=UN|unidade_trib=|ncm=63039200|cest=|origem=0|cfop_interno=5102|cfop_externo=6102|icms_cod=102|icms_aliq=|icms_red_bc=|cred_sn=|ipi.usa=false|ipi.cst=|ipi.enq=|ipi.aliq=|pis_cst=49|pis_aliq=1,65|cofins_cst=49|cofins_aliq=7,6|ibscbs_cst=000|cclasstrib=000001|cativ_sn=01|usa_produto=|pis.tipo=aliq|cofins.tipo=aliq';
+    const sem = completo();
+    assert.strictEqual(P.assinatura(sem), SEM_IS);
+    const com = completo({ cst_is: '123', cclasstrib_is: '654321' });
+    assert.notStrictEqual(P.assinatura(com), SEM_IS);
+    assert.ok(P.assinatura(com).includes('cst_is=123') && P.assinatura(com).includes('cclasstrib_is=654321'));
+    // produto conferido sem IS continua conferido
+    const e = estadoCom(sem);
+    const conf = P.conferir(sem, 'ana', new Date('2026-12-17T10:00:00Z'), e, 'simples');
+    assert.strictEqual(P.situacao(conf, estadoCom(conf), 'simples'), 'conferido');
+});
+
+// ---------- CNPJ alfanumerico (Receita, jul/2026) ----------
+test('CNPJ alfanumérico: cnpj_fab e ipi.cnpj_prod (normalizados e validados)', () => {
+    const um = (extra) => P.pendenciasDetalhe(Object.assign(completo(), extra), estadoCom(completo()), 'simples');
+    assert.deepStrictEqual(um({ cest: '1234567', cnpj_fab: '12ABC34501DE35' }), []);
+    assert.deepStrictEqual(um({ cest: '1234567', cnpj_fab: '1345C3A5000106' }), []);
+    const n = P.normalizarItem(Object.assign(completo(), { cnpj_fab: '12.abc.345/01de-35' }));
+    assert.strictEqual(n.cnpj_fab, '12ABC34501DE35');
+    const r = um({ cest: '1234567', cnpj_fab: '12ABC34501DE36' });
+    assert.deepStrictEqual(r.map(x => x.codigo), ['formato']);
+    assert.ok(!/dígitos/.test(r[0].mensagem), r[0].mensagem);
+    const ipi = cnpj => um({ ipi: { usa: true, cst: '50', enq: '999', tipo: 'aliq', aliq: '5', cnpj_prod: cnpj } }).filter(x => x.campo === 'ipi.cnpj_prod');
+    assert.deepStrictEqual(ipi('12ABC34501DE35'), []);
+    assert.deepStrictEqual(ipi('12.abc.345/01de-35'), []);
+    const e = ipi('12ABC34501DE36');
+    assert.strictEqual(e.length, 1);
+    assert.ok(!/dígitos/.test(e[0].mensagem), e[0].mensagem);
 });

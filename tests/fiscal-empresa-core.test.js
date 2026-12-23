@@ -107,7 +107,7 @@ test('aplicarNaEmpresa: endereco so quando vazio; fiscal criado se ha dados', ()
 });
 
 test('normalizarNfe / validarNfe', () => {
-    assert.deepStrictEqual(F.normalizarNfe({}), { modelo: '55', serie: 1, proximo_numero: 1, ambiente: 'homologacao', finalidade: '1', natureza_operacao: '', emite: false, trib: { ind_pres: '', p_cbs: '', p_ibs_uf: '', p_ibs_mun: '', tp_regime_ibscbs: '' } });
+    assert.deepStrictEqual(F.normalizarNfe({}), { modelo: '55', serie: 1, proximo_numero: 1, ambiente: 'homologacao', finalidade: '1', natureza_operacao: '', emite: false, trib: { ind_pres: '', p_cbs: '', p_ibs_uf: '', p_ibs_mun: '', tp_regime_ibscbs: '', isuf_emit: '', id_adicional: '', informar_vitem: '' } });
     assert.strictEqual(F.normalizarNfe({ emite: true }).emite, true);
     assert.strictEqual(F.normalizarNfe({ emite: 'true' }).emite, false);
     assert.deepStrictEqual(F.validarNfe(F.normalizarNfe({ natureza_operacao: 'Venda' })), []);
@@ -120,14 +120,15 @@ test('normalizarNfe / validarNfe', () => {
 });
 
 test('trib: normaliza sem valores sugeridos e validarNfe(n, regime) exige indPres e, no Regime Normal, as aliquotas do IBS/CBS', () => {
-    assert.deepStrictEqual(F.normalizarNfe({ trib: { ind_pres: ' 1 ', p_cbs: '0,9', x: 'y' } }).trib, { ind_pres: '1', p_cbs: '0,9', p_ibs_uf: '', p_ibs_mun: '', tp_regime_ibscbs: '' });
-    assert.deepStrictEqual(F.normalizarNfe({ trib: 'x' }).trib, { ind_pres: '', p_cbs: '', p_ibs_uf: '', p_ibs_mun: '', tp_regime_ibscbs: '' });
+    assert.deepStrictEqual(F.normalizarNfe({ trib: { ind_pres: ' 1 ', p_cbs: '0,9', x: 'y' } }).trib, { ind_pres: '1', p_cbs: '0,9', p_ibs_uf: '', p_ibs_mun: '', tp_regime_ibscbs: '', isuf_emit: '', id_adicional: '', informar_vitem: '' });
+    assert.deepStrictEqual(F.normalizarNfe({ trib: 'x' }).trib, { ind_pres: '', p_cbs: '', p_ibs_uf: '', p_ibs_mun: '', tp_regime_ibscbs: '', isuf_emit: '', id_adicional: '', informar_vitem: '' });
     // sem regime: so os dados da emissao (compatibilidade)
     assert.deepStrictEqual(F.validarNfe(F.normalizarNfe({ natureza_operacao: 'Venda' })), []);
     // com regime: indPres obrigatorio
     assert.ok(F.validarNfe(F.normalizarNfe({}), 'simples').some(m => /indPres/.test(m)));
     assert.ok(F.validarNfe(F.normalizarNfe({ trib: { ind_pres: '7' } }), 'simples').some(m => /indPres/.test(m)));
     assert.deepStrictEqual(F.validarNfe(F.normalizarNfe({ trib: { ind_pres: '1' } }), 'simples'), []);
+    assert.ok(F.validarNfe(F.normalizarNfe({ trib: { ind_pres: '4' } }), 'simples').some(m => /794/.test(m) && /só da NFC-e/.test(m)));
     assert.deepStrictEqual(F.validarNfe(F.normalizarNfe({ trib: { ind_pres: '1' } }), 'mei'), []);
     // Regime Normal: as tres aliquotas
     const n = F.normalizarNfe({ trib: { ind_pres: '1' } });
@@ -187,20 +188,16 @@ test('contingencia: entrar de novo depois de sair grava um dh_entrada novo', () 
     assert.deepStrictEqual(n.contingencia.historico.map(h => h.acao), ['entrada', 'saida', 'entrada']);
 });
 
-test('pendenciaFinalidade: 1 a 4 sao geradas; 5 e 6 dizem so que nao sao geradas', () => {
-    const t = require('../js/tabelas-fiscais/fin_nfe.js').itens;
-    const d = c => t.find(i => i.codigo === c).descricao;
-    assert.strictEqual(F.pendenciaFinalidade('1'), '');
+test('pendenciaFinalidade: 1 a 6 sao geradas (3c3)', () => {
     assert.strictEqual(F.pendenciaFinalidade(''), '');
-    for (const c of ['2', '3', '4']) assert.strictEqual(F.pendenciaFinalidade(c), '');
-    for (const c of ['5', '6']) assert.strictEqual(F.pendenciaFinalidade(c), 'Finalidade ' + c + ' — ' + d(c) + ' ainda não é gerada pelo sistema.');
+    for (const c of ['1', '2', '3', '4', '5', '6']) assert.strictEqual(F.pendenciaFinalidade(c), '', c);
 });
 
-test('pendenciaFinalidadeEmpresa: so a 1 passa; 2, 3 e 4 mandam escolher em cada nota', () => {
+test('pendenciaFinalidadeEmpresa: so a 1 passa; 2 a 6 mandam escolher em cada nota', () => {
     assert.strictEqual(F.pendenciaFinalidadeEmpresa('1'), '');
     assert.strictEqual(F.pendenciaFinalidadeEmpresa(''), '');
     for (const c of ['2', '3', '4']) assert.strictEqual(F.pendenciaFinalidadeEmpresa(c), 'Configuração da NF-e: a finalidade padrão da empresa só pode ser 1 – NF-e normal. Complementar, ajuste e devolução são escolhidas em cada nota.');
-    for (const c of ['5', '6']) assert.strictEqual(F.pendenciaFinalidadeEmpresa(c), F.pendenciaFinalidade(c));
+    for (const c of ['5', '6']) assert.strictEqual(F.pendenciaFinalidadeEmpresa(c), 'Configuração da NF-e: a finalidade padrão da empresa só pode ser 1 – NF-e normal. Nota de crédito e nota de débito são escolhidas em cada nota.');
     assert.ok(F.pendenciaFinalidadeEmpresa('7'));
     assert.strictEqual(F.cnpjValido('11222333000181'), true);
 });
@@ -211,7 +208,7 @@ test('normalizarNfe: tp_regime_ibscbs', () => {
     assert.strictEqual(F.normalizarNfe({ trib: { tp_regime_ibscbs: ' 1 ' } }).trib.tp_regime_ibscbs, '1');
     assert.strictEqual(F.normalizarNfe({ trib: { tp_regime_ibscbs: 5 } }).trib.tp_regime_ibscbs, '5');
     const { tp_regime_ibscbs, ...resto } = F.normalizarNfe({}).trib;
-    assert.deepStrictEqual(resto, { ind_pres: '', p_cbs: '', p_ibs_uf: '', p_ibs_mun: '' });
+    assert.deepStrictEqual(resto, { ind_pres: '', p_cbs: '', p_ibs_uf: '', p_ibs_mun: '', isuf_emit: '', id_adicional: '', informar_vitem: '' });
 });
 
 test('CRT_DO_TP_REGIME: confere com a documentação do XSD', () => {
@@ -269,4 +266,100 @@ test('validarNfe: alíquotas no Simples com a opção', () => {
     assert.strictEqual(p.length, 3);
     assert.ok(p.some(m => /CBS/.test(m)) && p.some(m => /IBS estadual/.test(m)) && p.some(m => /IBS municipal/.test(m)));
     assert.deepStrictEqual(F.validarNfe(n(''), 'simples'), []);
+});
+
+// ---------- 3c4 Task 4: ISUFEmit e identificação adicional do emitente ----------
+const CPF_OK = '52998224725', CPF_DV = '52998224726';
+const msgIdAd = 'Configuração tributária: identificação adicional do emitente: ';
+const comTrib = t => F.normalizarNfe({ trib: Object.assign({ ind_pres: '1' }, t) });
+
+test('normalizarNfe: isuf_emit e id_adicional', () => {
+    const v = F.normalizarNfe({}).trib;
+    assert.strictEqual(v.isuf_emit, ''); assert.strictEqual(v.id_adicional, '');
+    const n = F.normalizarNfe({ trib: { isuf_emit: ' 12.345.678-9 ', id_adicional: '529.982.247-25' } }).trib;
+    assert.strictEqual(n.isuf_emit, '123456789'); assert.strictEqual(n.id_adicional, CPF_OK);
+    assert.strictEqual(F.normalizarNfe({ trib: { isuf_emit: 12345678 } }).trib.isuf_emit, '12345678');
+});
+
+test('cpfValido', () => {
+    assert.strictEqual(F.cpfValido(CPF_OK), true);
+    assert.strictEqual(F.cpfValido(CPF_DV), false);
+    assert.strictEqual(F.cpfValido('11111111111'), false);
+    assert.strictEqual(F.cpfValido('1234'), false);
+});
+
+test('validarNfe: Suframa', () => {
+    const m = 'Configuração tributária: a inscrição do emitente na Suframa (ISUFEmit) deve ter 8 ou 9 dígitos.';
+    ['1234567', '1234567890'].forEach(v => assert.ok(F.validarNfe(comTrib({ isuf_emit: v }), 'simples').includes(m), v));
+    ['12345678', '123456789', ''].forEach(v => assert.ok(!F.validarNfe(comTrib({ isuf_emit: v }), 'simples').includes(m), v));
+    assert.ok(F.validarNfe(comTrib({ isuf_emit: '123' })).includes(m));
+    assert.deepStrictEqual(F.validarNfe(comTrib({})), []);
+});
+
+test('validarNfe: identificação adicional do emitente', () => {
+    const e = v => F.validarNfe(comTrib({ id_adicional: v }), 'simples');
+    assert.ok(e('123456789012').includes(msgIdAd + 'informe um CPF (11 dígitos) ou um CNPJ (14 caracteres, letras e números).'));
+    assert.ok(e(CPF_DV).includes(msgIdAd + 'o CPF não é válido.'));
+    assert.ok(e('11222333000182').includes(msgIdAd + 'o CNPJ não é válido.'));
+    assert.deepStrictEqual(e(CPF_OK), []);
+    assert.deepStrictEqual(e('11222333000181'), []);
+    assert.deepStrictEqual(e('529.982.247-25'), []);
+    assert.deepStrictEqual(e(''), []);
+    assert.deepStrictEqual(F.validarNfe(comTrib({ id_adicional: CPF_DV })).length, 1);
+    assert.ok(!/alíquota/.test(e(CPF_DV).join()));
+});
+
+test('erroIdAdicional', () => {
+    assert.strictEqual(F.erroIdAdicional('', 'X: '), '');
+    assert.strictEqual(F.erroIdAdicional(CPF_OK, 'X: '), '');
+    assert.strictEqual(F.erroIdAdicional(CPF_DV, 'X: '), 'X: o CPF não é válido.');
+});
+
+// ---------- CNPJ alfanumerico (Receita, jul/2026) ----------
+const ALFA = '12ABC34501DE35', ALFA2 = '1345C3A5000106';
+
+test('normalizarDados: CNPJ alfanumérico mantém as letras em maiúscula e tira a máscara', () => {
+    assert.strictEqual(F.normalizarDados({ cnpj: '12.abc.345/01de-35' }).cnpj, ALFA);
+    assert.strictEqual(F.normalizarDados({ cnpj: ALFA2 }).cnpj, ALFA2);
+    assert.strictEqual(F.normalizarDados({ cnpj: '11.222.333/0001-81' }).cnpj, '11222333000181');
+});
+
+test('cnpjValido: aceita alfanumérico e recusa DV errado', () => {
+    assert.strictEqual(F.cnpjValido(ALFA), true);
+    assert.strictEqual(F.cnpjValido(ALFA2), true);
+    assert.strictEqual(F.cnpjValido('12abc34501de35'), true);
+    assert.strictEqual(F.cnpjValido('12ABC34501DE36'), false);
+    assert.strictEqual(F.cnpjValido('90.024.420/0001A2'), false);
+});
+
+test('validarDados: CNPJ alfanumérico válido passa; inválido e curto têm mensagem', () => {
+    assert.deepStrictEqual(F.validarDados(dadosOk({ cnpj: '12.abc.345/01de-35' })), []);
+    assert.ok(F.validarDados(dadosOk({ cnpj: '12ABC34501DE36' })).includes('CNPJ inválido (dígitos verificadores não conferem).'));
+    assert.ok(F.validarDados(dadosOk({ cnpj: '12ABC345' })).includes('CNPJ deve ter 14 caracteres (letras e números).'));
+});
+
+test('erroIdAdicional: CPF, CNPJ alfanumérico e tamanhos errados', () => {
+    const p = 'X: ';
+    assert.strictEqual(F.erroIdAdicional('52998224725', p), '');
+    assert.strictEqual(F.erroIdAdicional(ALFA, p), '');
+    assert.strictEqual(F.erroIdAdicional('12.abc.345/01de-35', p), '');
+    assert.strictEqual(F.erroIdAdicional('', p), '');
+    assert.strictEqual(F.erroIdAdicional('12ABC34501DE36', p), p + 'o CNPJ não é válido.');
+    assert.strictEqual(F.erroIdAdicional('12ABC34501DE', p), p + 'informe um CPF (11 dígitos) ou um CNPJ (14 caracteres, letras e números).');
+    assert.strictEqual(F.erroIdAdicional('52998224726', p), p + 'o CPF não é válido.');
+});
+
+test('normalizarNfe: id_adicional alfanumérico em maiúscula, sem máscara', () => {
+    assert.strictEqual(F.normalizarNfe({ trib: { ind_pres: '1', id_adicional: '12.abc.345/01de-35' } }).trib.id_adicional, ALFA);
+    assert.strictEqual(F.normalizarNfe({ trib: { ind_pres: '1', id_adicional: '529.982.247-25' } }).trib.id_adicional, '52998224725');
+});
+
+test('normalizarNfe: informar_vitem só aceita 1 e vai e volta pelo normalizar', () => {
+    assert.strictEqual(F.normalizarNfe({}).trib.informar_vitem, '');
+    assert.strictEqual(F.normalizarNfe({ trib: { informar_vitem: ' 1 ' } }).trib.informar_vitem, '1');
+    assert.strictEqual(F.normalizarNfe({ trib: { informar_vitem: '0' } }).trib.informar_vitem, '');
+    assert.strictEqual(F.normalizarNfe({ trib: { informar_vitem: true } }).trib.informar_vitem, '');
+    const n = F.normalizarNfe({ trib: { informar_vitem: '1', ind_pres: '1' } });
+    assert.deepStrictEqual(F.normalizarNfe(JSON.parse(JSON.stringify(n))), n);
+    assert.deepStrictEqual(F.validarNfe(n, 'simples'), F.validarNfe(F.normalizarNfe({ trib: { ind_pres: '1' } }), 'simples'));
 });

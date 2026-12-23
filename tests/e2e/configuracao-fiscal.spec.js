@@ -244,12 +244,19 @@ test('NF-e: abre com os padroes, salva em sc_empresa.nfe sem tocar em fiscal', a
     await page.locator('#nfe-salvar').click();
     const e = await empresa(page);
     expect(e.nfe).toEqual({ modelo: '55', serie: 2, proximo_numero: 15, ambiente: 'producao', finalidade: '1', natureza_operacao: 'Venda de mercadoria', emite: false,
-        trib: { ind_pres: '', tp_regime_ibscbs: '', p_cbs: '', p_ibs_uf: '', p_ibs_mun: '' } });
+        trib: { ind_pres: '', tp_regime_ibscbs: '', p_cbs: '', p_ibs_uf: '', p_ibs_mun: '', isuf_emit: '', id_adicional: '', informar_vitem: '' } });
     expect(e.fiscal).toEqual(antes);
     await page.locator('#fis-voltar-nfe').click();
     await page.locator('#fis-abrir-nfe').click();
     await expect(page.locator('#nfe-serie')).toHaveValue('2');
     await expect(page.locator('#nfe-ambiente')).toHaveValue('producao');
+    await expect(page.locator('#nfe-informar-vitem')).not.toBeChecked();
+    await page.locator('#nfe-informar-vitem').check();
+    await page.locator('#nfe-salvar').click();
+    expect((await empresa(page)).nfe.trib.informar_vitem).toBe('1');
+    await page.locator('#fis-voltar-nfe').click();
+    await page.locator('#fis-abrir-nfe').click();
+    await expect(page.locator('#nfe-informar-vitem')).toBeChecked();
 });
 
 test('NF-e: finalidade diferente de 1 mostra o aviso na hora, bloqueia o salvar e o cartao fica pendente', async ({ page }) => {

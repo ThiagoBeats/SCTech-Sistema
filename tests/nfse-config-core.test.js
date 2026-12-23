@@ -285,3 +285,18 @@ test('sem a tabela uf a validacao da NFS-e reclama em vez de ficar aberta', () =
         assert.match(txt, /Não foi possível carregar a tabela UF\. Recarregue a página\./);
     } finally { require.cache[cam] = guardado; delete require.cache[cfg]; }
 });
+
+test('ibscbs: padrao, normalizacao so digitos cortada em 3/6/6 e mantido em qualquer regime', () => {
+    const vazio = { cst: '', c_class_trib: '', c_ind_op: '' };
+    assert.deepStrictEqual(N.padrao().ibscbs, vazio);
+    assert.deepStrictEqual(N.normalizar({ ibscbs: { cst: ' 0 0 0x0', c_class_trib: '000001999', c_ind_op: '02-02-01' } }).ibscbs, { cst: '000', c_class_trib: '000001', c_ind_op: '020201' });
+    assert.deepStrictEqual(N.normalizar({}).ibscbs, vazio);
+    assert.deepStrictEqual(N.normalizar(undefined).ibscbs, vazio);
+    assert.deepStrictEqual(N.normalizar({ op_simples: '3', ibscbs: { cst: '000', c_class_trib: '000001', c_ind_op: '020201' } }).ibscbs, { cst: '000', c_class_trib: '000001', c_ind_op: '020201' });
+});
+
+test('validar: IBS/CBS nao entra em faltando (depende da data da nota)', () => {
+    const f = com('1', '', '1', { municipio_ibge: '3550308', uf: 'SP', servico: { c_trib_nac: '140101', c_trib_mun: '', c_nbs: '', descricao_padrao: '' },
+        tot_trib: { p_sn: null, fed: 1, est: 1, mun: 1 }, municipio_convenio_ativo: true });
+    assert.ok(!N.validar(f, { certificado: CERT, hoje: '2026-12-01' }).faltando.some(x => /IBS/.test(x)));
+});

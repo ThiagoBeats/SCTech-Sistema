@@ -119,7 +119,7 @@ const tentativas = async page => (await lerLS(page, 'sc_ped')).find(p => p.id ==
 async function preencherDevolucao(page, qtd, extras) {
     await page.locator('#np-op-natop').fill('Devolução de venda');
     await page.locator('#np-op-indpres').selectOption('0');
-    await page.locator('#np-tpag').selectOption('17');
+    await page.locator('#np-tpag').selectOption('90');   // devolucao: forma 90 (rejeicao 871)
     await page.locator('#np-dev-qtd-0').fill(String(qtd));
     await page.locator('#np-cfop-0').fill('1202');
     if (extras && extras.ipi) await page.locator('#np-dev-ipi-0').fill(extras.ipi);
@@ -358,7 +358,7 @@ test('devolução de original com 2 itens: só o item 2; o erro de CFOP diz "Ite
     await expect(page.locator('#np-linhas tbody tr')).toHaveCount(2);
     await page.locator('#np-op-natop').fill('Devolução de venda');
     await page.locator('#np-op-indpres').selectOption('0');
-    await page.locator('#np-tpag').selectOption('17');
+    await page.locator('#np-tpag').selectOption('90');   // devolucao: forma 90 (rejeicao 871)
     await page.locator('#np-dev-qtd-1').fill('3');
     await page.locator('#np-cfop-1').fill('5202');
     await expect(page.locator('#np-erros')).toContainText('Item 2: nota de entrada pede CFOP começando com 1 ou 2.');
@@ -452,7 +452,7 @@ test('devolução: de nota de exportação', async ({ page }) => {
     await expect(page.locator('#np-cfop-0')).toHaveValue('');
     await page.locator('#np-op-natop').fill('Devolução de exportação');
     await page.locator('#np-op-indpres').selectOption('0');
-    await page.locator('#np-tpag').selectOption('17');
+    await page.locator('#np-tpag').selectOption('90');   // devolucao: forma 90 (rejeicao 871)
     await page.locator('#np-dev-qtd-0').fill('2');
     await page.locator('#np-cfop-0').fill(cfopE('7'));
     await expect(page.locator('#np-erros')).toContainText('Item 1: devolução de operação com o exterior pede CFOP começando com 3; o CFOP ' + cfopE('7') + ' não é de importação.');

@@ -90,6 +90,12 @@ test('dividir: acessorio com produto avulso vira linha propria', () => {
     assert.strictEqual(d.linhas[0].valor, 100000);
 });
 
+test('dividir: valor do pedido menor que o servico (liquido negativo) da erro e nao reparte desconto', () => {
+    const d = N.dividir({ valor: 300, maoObra: 600, desconto_valor: 0, ambientes: [amb('A', 1000)], itens: [] }, ESTADO);
+    assert.ok(d.erros.some(e => e.startsWith('Os valores do pedido não fecham')));
+    assert.ok(d.linhas.every(l => l.desconto === 0));
+});
+
 test('dividir: erros (acessorio sem peca, valores nao fecham)', () => {
     const a = N.dividir({ valor: 400, itens: [{ materialId: 'z', subtotal: 400 }] }, ESTADO);
     assert.ok(a.erros.some(e => /acessórios/.test(e)));
@@ -792,7 +798,8 @@ test('montar: ibsItem por chave vai para a linha', () => {
     assert.deepStrictEqual(r.linhas[0].ibsItem, { estorno: { vIBS: '', vCBS: '', dPerda: '' }, transf: { competApur: '', vIBS: '', vCBS: '' },
         ajuste: { competApur: '2026-12', vIBS: '1,50', vCBS: '2' }, zfm: { competApur: '', vCredPres: '' },
         devUF: { pDevTrib: '', vDevTrib: '' }, devMun: { pDevTrib: '', vDevTrib: '' }, devCBS: { pDevTrib: '', vDevTrib: '' }, redBC: { vRedBCIBS: '', vRedBCCBS: '' },
-        zfmCBS: { tpALCZFMCBS: '', nProcSuframa: '', pAliqEfetRegCBS: '', vTribRegCBS: '' }, bemUsado: { indBemMovelUsado: '' }, transicao: { indTransicao408: '' } });
+        zfmCBS: { tpALCZFMCBS: '', nProcSuframa: '', pAliqEfetRegCBS: '', vTribRegCBS: '' }, bemUsado: { indBemMovelUsado: '' }, transicao: { indTransicao408: '' },
+        tribSN: { pIBSSN: '', vIBSSN: '', pCBSSN: '', vCBSSN: '' } });
     assert.deepStrictEqual([r.linhas[0].calculo.ibscbs.ajuste.vIBS, r.linhas[0].calculo.ibscbs.ajuste.vCBS], [150, 200]);
 });
 
@@ -930,4 +937,204 @@ test('montar: bemUsado em empresa sem IBS/CBS', () => {
     assert.strictEqual(so.linhas[0].calculo.prod.indBemMovelUsado, '2');
     const dev = m3c1(sem, { ibsItem: { [ch[0]]: { bemUsado: { indBemMovelUsado: '2' }, devUF: { vDevTrib: '1' } } } });
     assert.deepStrictEqual(dev.bloqueios.filter(m => /não gera IBS\/CBS/.test(m)), [MSG_SEM_GERA(1)]);
+});
+
+// ---------- NF-e parte 3c3: refItem, pagAntecipadoItem e nota de credito/debito ----------
+const NFX3 = require('../js/nfe-xml-core.js');
+const chv3 = n => { const c43 = '35261211222333000181550010000001' + String(n).padStart(3, '0') + String(n).padStart(8, '0'); return c43 + NFX3.dv(c43); };
+const ped2 = { id: 14, valor: 900, maoObra: 0, desconto_valor: 0, ambientes: [], itens: [{ materialId: 'm1', quantidade: 10, subtotal: 500 }, { materialId: 'm1', quantidade: 10, subtotal: 400 }] };
+const ks2 = () => N.montar({ pedido: ped2, empresa: empAv, destinatario: DEST }).linhas.map(l => l.chave);
+
+test('montar: refItem e pagAntecipadoItem entram so nas linhas que os tem', () => {
+    const [k1, k2] = ks2();
+    const sem = N.montar({ pedido: ped2, empresa: empAv, destinatario: DEST });
+    const r = N.montar({ pedido: ped2, empresa: empAv, destinatario: DEST, refItem: { [k2]: { indRefPerda: ' 2 ' }, [k1]: { indRefPerda: '' }, fora: { indRefPerda: '1' } },
+        pagAntecipadoItem: { [k1]: [chv3(1), ' '], [k2]: [] } });
+    assert.deepStrictEqual(r.linhas[0].pagAntecipado, [chv3(1)]);
+    assert.ok(!('refItem' in r.linhas[0]) && !('pagAntecipado' in r.linhas[1]));
+    assert.deepStrictEqual(r.linhas[1].refItem, { indRefPerda: '2' });
+    assert.deepStrictEqual(sem.linhas.map(l => Object.keys(l).filter(c => c === 'refItem' || c === 'pagAntecipado')), [[], []]);
+    const chavesSem = Object.keys(sem.linhas[0]);
+    assert.deepStrictEqual(Object.keys(N.montar({ pedido: ped2, empresa: empAv, destinatario: DEST, refItem: {}, pagAntecipadoItem: {} }).linhas[0]), chavesSem);
+});
+
+test('montar: erro do indRefPerda e da chave do item com o numero do item', () => {
+    const [k1, k2] = ks2();
+    const v = N.montar({ pedido: ped2, empresa: empAv, destinatario: DEST, operacao: OP_VENDA(), refItem: { [k2]: { indRefPerda: '1' } } });
+    assert.ok(v.erros.includes('Item 2: o indicador do tributo a estornar (indRefPerda) s\u00f3 vale com os itens referenciados.'), v.erros.join('|'));
+    const ruim = chv3(1).slice(0, 43) + (chv3(1)[43] === '0' ? '1' : '0');
+    const p = N.montar({ pedido: ped2, empresa: empAv, destinatario: DEST, operacao: OP_VENDA(), pagAntecipadoItem: { [k1]: [ruim] } });
+    assert.ok(p.erros.includes('Item 1: pagamento antecipado: chave 1: o d\u00edgito verificador da chave est\u00e1 errado.'), p.erros.join('|'));
+    const orig = { xml_nfe: xmlItens([{ q: '10.0000', vUn: '50.0000000000', v: '500.00', d: '0.00' }, { q: '10.0000', vUn: '40.0000000000', v: '400.00', d: '0.00' }]), tentativa: { id: CH_ORIG } };
+    const dev = N.devolucao({ pedido: ped2, empresa: empAv, original: orig, tentativas: [], selecao: { [k2]: { quantidade: 3 } }, finNFe: '4' });
+    const m = N.montar({ pedido: ped2, empresa: empAv, destinatario: DEST, operacao: OP_VENDA({ finNFe: '4', tpNF: '0' }), devolucao: dev, refItem: { [k2]: { indRefPerda: '9' } } });
+    assert.ok(m.erros.includes('Item 2: o indicador do tributo a estornar (indRefPerda) s\u00f3 vale com os itens referenciados.'), m.erros.join('|'));
+    assert.ok(!m.erros.some(e => /^Item 1: .*(indRefPerda|pagamento)/.test(e)));
+    const ok = N.montar({ pedido: ped2, empresa: empAv, destinatario: DEST, operacao: OP_VENDA({ finNFe: '5', tpNF: '1', refItens: '1', origem: { chave: CH_ORIG } }), refItem: { [k1]: { indRefPerda: '4' } } });
+    assert.ok(ok.erros.includes('Item 1: o indicador do tributo a estornar (indRefPerda) deve ser 1, 2 ou 3.'), ok.erros.join('|'));
+});
+
+test('devolucao: nota de credito e de debito', () => {
+    for (const [fin, nome] of [['5', 'Nota de cr\u00e9dito'], ['6', 'Nota de d\u00e9bito']]) {
+        assert.deepStrictEqual(N.devolucao(devArg({}, { finNFe: fin })).erros, [nome + ': escolha pelo menos um item.']);
+        assert.deepStrictEqual(N.devolucao(devArg({ [chaveAv]: { quantidade: 1 } }, { finNFe: fin })).erros, ['Item 1: informe o valor (maior que zero).']);
+        assert.deepStrictEqual(N.devolucao(devArg({ [chaveAv]: { valor: 100 } }, { finNFe: fin })).erros, ['Item 1: informe a quantidade (maior que zero).']);
+        const r = N.devolucao(devArg({ [chaveAv]: { quantidade: 50, valor: 12345 } }, { finNFe: fin }));
+        const c = N.devolucao(devArg({ [chaveAv]: { quantidade: 50, valor: 12345 } }, { finNFe: '2' }));
+        assert.deepStrictEqual(r.erros, []);
+        assert.deepStrictEqual([r.linhas[0].quantidade, r.linhas[0].valor, r.linhas[0].desconto], [50, 12345, 0]);
+        assert.deepStrictEqual([r.ide, r.destinatario, r.itens, r.linhas], [c.ide, c.destinatario, c.itens, c.linhas]);
+    }
+});
+
+// ---------- NF-e parte 3c4: isItem (Imposto Seletivo) ----------
+test('montar: isItem entra só nas linhas que o têm', () => {
+    const [k1, k2] = ks2();
+    const sem = N.montar({ pedido: ped2, empresa: empAv, destinatario: DEST });
+    const r = N.montar({ pedido: ped2, empresa: empAv, destinatario: DEST, isItem: { [k2]: { vBCIS: ' 100 ', pIS: '7,5', vIS: '7,50', lixo: 'x' }, [k1]: { vBCIS: '', pIS: ' ' }, fora: { vIS: '1' } } });
+    assert.ok(!('isItem' in r.linhas[0]));
+    assert.deepStrictEqual(r.linhas[1].isItem, { vBCIS: '100', pIS: '7,5', adRemIS: '', uTrib: '', qTrib: '', vIS: '7,50' });
+    assert.deepStrictEqual(sem.linhas.map(l => 'isItem' in l), [false, false]);
+    assert.deepStrictEqual(Object.keys(N.montar({ pedido: ped2, empresa: empAv, destinatario: DEST, isItem: {} }).linhas[0]), Object.keys(sem.linhas[0]));
+    assert.deepStrictEqual(Object.keys(r).sort(), Object.keys(sem).sort());
+});
+
+test('montar: erro do IS com o número do item', () => {
+    const [k1, k2] = ks2();
+    const orig = { xml_nfe: xmlItens([{ q: '10.0000', vUn: '50.0000000000', v: '500.00', d: '0.00' }, { q: '10.0000', vUn: '40.0000000000', v: '400.00', d: '0.00' }]), tentativa: { id: CH_ORIG } };
+    const dev = N.devolucao({ pedido: ped2, empresa: empAv, original: orig, tentativas: [], selecao: { [k2]: { quantidade: 3 } }, finNFe: '4' });
+    const m = N.montar({ pedido: ped2, empresa: empAv, destinatario: DEST, operacao: OP_VENDA({ finNFe: '4', tpNF: '0' }), devolucao: dev, isItem: { [k2]: { vIS: '1' } } });
+    const msg = 'Item 2: este produto não tem Imposto Seletivo (CST e cClassTrib do IS no produto fiscal); apague os valores do Imposto Seletivo do item.';
+    assert.ok(m.erros.includes(msg), m.erros.join('|'));
+    assert.ok(!m.erros.some(e => /^Item 1: .*Imposto Seletivo/.test(e)));
+    const v = N.montar({ pedido: ped2, empresa: empAv, destinatario: DEST, isItem: { [k1]: { vBCIS: '5' } } });
+    assert.ok(v.erros.includes(msg.replace('Item 2', 'Item 1')), v.erros.join('|'));
+});
+// ---------- 3c4: gTribSN em empresa sem IBS/CBS ----------
+test('montar: gTribSN em empresa sem IBS/CBS', () => {
+    const it = () => prod3c1('000', '000001', { icms_cod: '102', icms_aliq: '' });
+    const sem = empSn('simples', it(), TRIB_3C1);
+    const ch = m3c1(sem).linhas.map(l => l.chave);
+    const r = m3c1(sem, { ibsItem: { [ch[0]]: { tribSN: { pCBSSN: '1', vCBSSN: '2' } } } });
+    assert.deepStrictEqual(r.bloqueios.filter(m => /não gera IBS\/CBS/.test(m)), [MSG_SEM_GERA(1)]);
+    const so = m3c1(sem, { ibsItem: { [ch[0]]: { bemUsado: { indBemMovelUsado: '2' } } } });
+    assert.ok(!so.bloqueios.some(m => /não gera IBS\/CBS/.test(m)), so.bloqueios.join('|'));
+});
+
+
+// ---------- CNPJ alfanumerico (Receita, jul/2026): destinatario ----------
+test('destinatário: CNPJ alfanumérico válido passa; DV errado bloqueia; CPF segue igual', () => {
+    const bl = doc => N.montar({ pedido: PEDIDO, empresa: EMPRESA, destinatario: Object.assign({}, DEST, { doc }) }).bloqueios;
+    assert.deepStrictEqual(bl('12ABC34501DE35'), []);
+    assert.deepStrictEqual(bl('12.abc.345/01de-35'), []);
+    assert.deepStrictEqual(bl('1345C3A5000106'), []);
+    assert.deepStrictEqual(bl('529.982.247-25'), []);
+    assert.deepStrictEqual(bl('11.222.333/0001-81'), []);
+    assert.ok(bl('12ABC34501DE36').includes('Destinatário: CPF/CNPJ inválido.'));
+    assert.ok(bl('12ABC34501').includes('Destinatário: CPF/CNPJ inválido.'));
+    assert.ok(bl('529.982.247-26').includes('Destinatário: CPF/CNPJ inválido.'));
+    assert.ok(bl('').includes('Destinatário: informe o CPF ou CNPJ.'));
+});
+
+// ---------- NF-e 4b: rateio de frete, seguro e outras despesas ----------
+const lin = (v, extra) => Object.assign({ valor: v, desconto: 0, quantidade: 1 }, extra);
+const frs = (ls) => ls.map(l => l.frete);
+
+test('ratearCabecalho: R$ 100,00 em 3 itens iguais', () => {
+    const r = N.ratearCabecalho([lin(100), lin(100), lin(100)], { vFrete: 10000, vSeg: 0, vOutro: 0 });
+    assert.deepStrictEqual(frs(r), [3334, 3333, 3333]);
+    assert.strictEqual(N.somarDespesas(r).vFrete, 10000);
+});
+test('ratearCabecalho: R$ 0,01 em 3 itens iguais', () => {
+    assert.deepStrictEqual(frs(N.ratearCabecalho([lin(100), lin(100), lin(100)], { vFrete: 1, vSeg: 0, vOutro: 0 })), [1, 0, 0]);
+});
+test('ratearCabecalho: pesos 100,00 e 300,00 com R$ 10,01', () => {
+    assert.deepStrictEqual(frs(N.ratearCabecalho([lin(10000), lin(30000)], { vFrete: 1001, vSeg: 0, vOutro: 0 })), [250, 751]);
+});
+test('ratearCabecalho: pesos 1,00, 2,00, 3,00 com R$ 10,00', () => {
+    const r = N.ratearCabecalho([lin(100), lin(200), lin(300)], { vFrete: 1000, vSeg: 0, vOutro: 0 });
+    assert.deepStrictEqual(frs(r), [167, 333, 500]);
+    assert.strictEqual(N.somarDespesas(r).vFrete, 1000);
+});
+test('ratearCabecalho: pesos todos zero', () => {
+    assert.deepStrictEqual(frs(N.ratearCabecalho([lin(0), lin(0), lin(0)], { vFrete: 1000, vSeg: 0, vOutro: 0 })), [334, 333, 333]);
+});
+test('ratearCabecalho: seguro e outros independentes do frete', () => {
+    const r = N.ratearCabecalho([lin(100), lin(300)], { vFrete: 0, vSeg: 1000, vOutro: 401 });
+    assert.deepStrictEqual(r.map(l => l.seguro), [250, 750]);
+    assert.deepStrictEqual(r.map(l => l.outros), [100, 301]);
+    assert.deepStrictEqual(N.somarDespesas(r), { vFrete: 0, vSeg: 1000, vOutro: 401 });
+});
+test('ratearCabecalho: zero em tudo nao cria campos; sem linhas devolve []', () => {
+    const ls = [lin(100), lin(300)];
+    const r = N.ratearCabecalho(ls, { vFrete: 0, vSeg: 0, vOutro: 0 });
+    assert.deepStrictEqual(r, ls);
+    assert.notStrictEqual(r[0], ls[0]);
+    assert.deepStrictEqual(N.ratearCabecalho([], { vFrete: 1000, vSeg: 0, vOutro: 0 }), []);
+    assert.deepStrictEqual(N.somarDespesas([]), { vFrete: 0, vSeg: 0, vOutro: 0 });
+});
+test('ratearCabecalho: cabecalho refeito descarta o frete por item anterior', () => {
+    const r = N.ratearCabecalho([lin(100, { frete: 999 }), lin(100, { frete: 1 })], { vFrete: 1000, vSeg: 0, vOutro: 0 });
+    assert.deepStrictEqual(frs(r), [500, 500]);
+});
+
+test('agrupar: nao funde linhas com frete diferente; iguais fundem e somam', () => {
+    const base1 = { produto_id: 'cortina', descricao: 'X', quantidade: 1, valor: 1000, desconto: 0 };
+    assert.strictEqual(N.agrupar([Object.assign({}, base1, { frete: 100 }), Object.assign({}, base1, { frete: 200 })]).length, 2);
+    assert.strictEqual(N.agrupar([Object.assign({}, base1, { seguro: 1 }), Object.assign({}, base1, { seguro: 2 })]).length, 2);
+    assert.strictEqual(N.agrupar([Object.assign({}, base1, { outros: 1 }), Object.assign({}, base1)]).length, 2);
+    const g = N.agrupar([Object.assign({}, base1, { frete: 100 }), Object.assign({}, base1, { frete: 100 })]);
+    assert.strictEqual(g.length, 1);
+    assert.deepStrictEqual([g[0].quantidade, g[0].valor, g[0].frete], [2, 2000, 200]);
+    const sem = N.agrupar([Object.assign({}, base1), Object.assign({}, base1)]);
+    assert.deepStrictEqual(sem, [{ produto_id: 'cortina', descricao: 'X', quantidade: 2, valor: 2000, desconto: 0 }]);
+});
+
+const empD = empresaCom('simples', base());
+const pedD = { id: 21, valor: 600, maoObra: 0, desconto_valor: 0, ambientes: [amb('Sala', 100), amb('Quarto', 200), amb('Cozinha', 300)] };
+const montD = (despesas, ped) => N.montar({ pedido: ped || pedD, empresa: empD, destinatario: DEST, despesas });
+test('montar: despesas rateadas nas linhas e no total', () => {
+    const sem = N.montar({ pedido: pedD, empresa: empD, destinatario: DEST });
+    assert.deepStrictEqual(sem.despesas, { vFrete: 0, vSeg: 0, vOutro: 0 });
+    sem.linhas.forEach(l => assert.ok(!('frete' in l)));
+    const com = montD({ vFrete: 10000, vSeg: 0, vOutro: 0 });
+    assert.strictEqual(com.totais.vFrete, 10000);
+    assert.strictEqual(com.totais.vNF, sem.totais.vNF + 10000);
+    assert.strictEqual(com.linhas.reduce((s, l) => s + l.frete, 0), 10000);
+    assert.strictEqual(com.divisao.linhas.reduce((s, l) => s + l.frete, 0), 10000);
+    assert.deepStrictEqual(com.despesas, { vFrete: 10000, vSeg: 0, vOutro: 0 });
+});
+test('montar: campo editado no item vence o rateio e o cabecalho vira a soma', () => {
+    const r = montD({ vFrete: 10000, vSeg: 0, vOutro: 0, itens: { 0: { frete: 5000 } } });
+    assert.strictEqual(r.divisao.linhas[0].frete, 5000);
+    assert.strictEqual(r.despesas.vFrete, 5000 + r.divisao.linhas[1].frete + r.divisao.linhas[2].frete);
+    assert.notStrictEqual(r.despesas.vFrete, 10000);
+    assert.strictEqual(r.totais.vFrete, r.despesas.vFrete);
+});
+test('montar: servico fica fora do rateio e pedido so de servico avisa', () => {
+    const r = montD({ vFrete: 1000, vSeg: 0, vOutro: 0 }, { id: 22, valor: 800, maoObra: 200, desconto_valor: 0, ambientes: [amb('Sala', 600)] });
+    assert.strictEqual(r.divisao.servico.bruto, 20000);
+    assert.ok(!('frete' in r.divisao.servico));
+    assert.strictEqual(r.despesas.vFrete, 1000);
+    const so = montD({ vFrete: 1000, vSeg: 0, vOutro: 0 }, { id: 23, valor: 200, maoObra: 200, desconto_valor: 0, ambientes: [] });
+    assert.deepStrictEqual(so.linhas, []);
+    assert.deepStrictEqual(so.despesas, { vFrete: 0, vSeg: 0, vOutro: 0 });
+    assert.ok(so.bloqueios.some(m => /nenhuma peça/.test(m)));
+    const zero = montD({ vFrete: 0, vSeg: 0, vOutro: 0 }, { id: 23, valor: 200, maoObra: 200, desconto_valor: 0, ambientes: [] });
+    assert.ok(!zero.bloqueios.some(m => /nenhuma peça/.test(m)));
+});
+test('montar: frete em linhas com valor zero reparte em partes iguais', () => {
+    const r = montD({ vFrete: 1000, vSeg: 0, vOutro: 0 }, { id: 24, valor: 0, maoObra: 0, desconto_valor: 0, ambientes: [amb('A', 0), amb('B', 0), amb('C', 0)] });
+    assert.deepStrictEqual(r.divisao.linhas.map(l => l.frete), [334, 333, 333]);
+});
+test('montar: sem arg.despesas o retorno nao muda e devolucao nao recebe rateio', () => {
+    const a = N.montar({ pedido: pedD, empresa: empD, destinatario: DEST });
+    const b = N.montar({ pedido: pedD, empresa: empD, destinatario: DEST, despesas: undefined });
+    assert.deepStrictEqual(b, a);
+});
+test('montar: vNF e pagamento seguem', () => {
+    const NPg = require('../js/nota-pagamento-core.js');
+    const r = montD({ vFrete: 5000, vSeg: 0, vOutro: 0 });
+    const pag = NPg.normalizar({ linhas: [{ tPag: '01' }] });
+    assert.deepStrictEqual(NPg.validarTotais(pag, { vNF: r.totais.vNF, finNFe: '1' }), []);
 });

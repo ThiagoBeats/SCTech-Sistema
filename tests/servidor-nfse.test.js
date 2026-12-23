@@ -11,6 +11,7 @@ const crypto = require('node:crypto');
 const Servidor = require('../servidor/servidor.js');
 const Sefin = require('../servidor/sefin.js');
 const { iniciarSefinFalsa } = require('./sefin-falsa.js');
+const { dpsDe } = require('./nfse-xsd-ajuda.js');
 
 // diagnostico (servidor/diagnostico.js): estes testes nunca escrevem em servidor/logs nem na janela preta
 process.env.SCTECH_LOG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'sctech-logs-'));
@@ -20,13 +21,7 @@ const SENHA = 'teste123';
 const CNPJ = '12345678000195';
 const NS = 'http://www.sped.fazenda.gov.br/nfse';
 const idDe = (n, cnpj) => 'DPS' + '4106902' + '2' + (cnpj || CNPJ) + '00001' + String(n).padStart(15, '0');
-const dpsXml = (n, o) => {
-    o = o || {};
-    const id = idDe(n, o.cnpj);
-    return '<?xml version="1.0" encoding="UTF-8"?><DPS xmlns="' + NS + '" versao="1.01"><infDPS Id="' + id + '"><tpAmb>' + (o.tpAmb || '2') + '</tpAmb>'
-        + '<dhEmi>2026-12-01T09:58:00-03:00</dhEmi><serie>1</serie><nDPS>' + n + '</nDPS><prest><CNPJ>' + (o.cnpj || CNPJ) + '</CNPJ></prest>'
-        + '<serv><xDescServ>Cortina Sala — 3,20 m × 2,60 m</xDescServ></serv><valores><vServ>3450.00</vServ></valores></infDPS></DPS>';
-};
+const dpsXml = (n, o) => dpsDe(n, o);
 
 // ---------- ambiente de teste ----------
 async function subir(opcoes) {
@@ -152,6 +147,46 @@ test('certificado: abre o A1, devolve dados sem segredos; senha errada nao e eco
         assert.strictEqual(r.status, 409);
         assert.strictEqual(r.json.erro, 'certificado_nao_carregado');
         assert.strictEqual(A.S.registros.length, 0);
+    } finally { await A.fechar(); }
+});
+
+test('emitir: DPS 1.01 (sem finNFSe e indDest) é recusada com 400 xml_invalido e nada chega à Receita', async () => {
+    const A = await subir(); try {
+        const sha = await A.certificado();
+        const r = await emitir(A, sha, 5, { xml: dpsDe(5).replace('versao="1.02"', 'versao="1.01"').replace('<finNFSe>0</finNFSe>', '') });
+        assert.strictEqual(r.status, 400); assert.strictEqual(r.json.erro, 'xml_invalido');
+        assert.strictEqual(r.json.mensagem, 'A tela do sistema está desatualizada (DPS na versão antiga 1.01). Recarregue a página com Ctrl+F5 e emita de novo. Nada foi enviado à Receita.');
+        assert.strictEqual(A.S.postsNfse(), 0, 'nada deveria ir à Receita');
+    } finally { await A.fechar(); }
+});
+test('emitir: DPS 1.02 sem finNFSe continua recusada pelo esquema oficial 1.02', async () => {
+    const A = await subir(); try {
+        const sha = await A.certificado();
+        const r = await emitir(A, sha, 5, { xml: dpsDe(5).replace('<finNFSe>0</finNFSe>', '') });
+        assert.strictEqual(r.status, 400); assert.strictEqual(r.json.erro, 'xml_invalido');
+        assert.ok(r.json.erros_xsd.length > 0); assert.match(r.json.mensagem, /esquema oficial da NFS-e 1\.02/);
+        assert.strictEqual(A.S.postsNfse(), 0);
+    } finally { await A.fechar(); }
+});
+test('emitir: nome do tomador com 301 caracteres quebra o XSD: 400 e o número não fica preso', async () => {
+    const A = await subir(); try {
+        const sha = await A.certificado();
+        const longo = dpsDe(5).replace('<xNome>Maria da Silva</xNome>', '<xNome>' + 'A'.repeat(301) + '</xNome>');
+        assert.notStrictEqual(longo, dpsDe(5), 'o xNome do tomador deveria ter sido trocado');
+        const r = await emitir(A, sha, 5, { xml: longo });
+        assert.strictEqual(r.status, 400); assert.strictEqual(r.json.erro, 'xml_invalido');
+        assert.strictEqual(A.S.postsNfse(), 0);
+        const r2 = await emitir(A, sha, 5);
+        assert.strictEqual(r2.json.resultado, 'autorizada', JSON.stringify(r2.json));
+        assert.strictEqual(A.S.postsNfse(), 1);
+    } finally { await A.fechar(); }
+});
+test('emitir: DPS 1.02 válida com IBSCBS é assinada e enviada', async () => {
+    const A = await subir(); try {
+        const sha = await A.certificado();
+        const r = await emitir(A, sha, 5, { xml: dpsDe(5, { ibscbs: true }) });
+        assert.strictEqual(r.json.resultado, 'autorizada', JSON.stringify(r.json));
+        assert.strictEqual(A.S.postsNfse(), 1);
     } finally { await A.fechar(); }
 });
 
@@ -969,4 +1004,328 @@ test('diagnostico (rodada 2): no pedido /certificado, o registrador troca a senh
         assert.match(arquivo, /"tipo":"excecao"/);
         assert.match(arquivo, /falhou ao abrir com \[\[removido\]\]/);
     } finally { Cert.abrir = orig; await A.fechar(); }
+});
+
+// ---------- CNPJ alfanumerico: DPS x certificado pelo CnpjCore ----------
+const { gerarPfxAlfa } = require('./pfx-alfa-ajuda.js');
+const CNPJ_ALFA = '12ABC34501DE35';
+// O servidor aceita o Id da DPS no formato do cliente (DPS + 8 digitos + 14 caracteres do CNPJ, com letras + 20 digitos).
+// Que a NFS-e Nacional real aceite letras no Id e NAO CONFIRMADO (pendencia): aqui so se prova que o servidor local nao barra.
+async function certAlfaNfse(A) {
+    const pfx = gerarPfxAlfa({ cnpj: CNPJ_ALFA, senha: SENHA });
+    const r = await postar(A.porta, 'certificado', { pfxB64: pfx.toString('base64'), senha: SENHA });
+    assert.strictEqual(r.json.ok, true, r.texto);
+    return r.json.sha256;
+}
+test('emitir: DPS com Id e <prest><CNPJ> com letras x certificado com letras -> passa o Id, a conferencia e a validacao da nota (autorizada)', async () => {
+    const A = await subir();
+    try {
+        const sha = await certAlfaNfse(A);
+        const id = idDe(7, CNPJ_ALFA);
+        assert.match(id, /^DPS\d{8}[0-9A-Z]{14}\d{20}$/);
+        assert.ok(id.includes(CNPJ_ALFA));
+        const r = await A.api('emitir', { sha256: sha, ambiente: 'testes', idDps: id, xml: dpsXml(7, { cnpj: CNPJ_ALFA }), pedido_id: 1 });
+        assert.strictEqual(r.status, 200, r.texto);
+        assert.strictEqual(r.json.resultado, 'autorizada', r.texto);
+        assert.strictEqual(A.S.postsNfse(), 1);
+        // minuscula e mascara no <prest> tambem nao bloqueiam a conferencia do CNPJ
+        for (const [n, forma] of [[8, '12abc34501de35'], [9, '12.ABC.345/01DE-35']]) {
+            const x2 = dpsXml(n, { cnpj: CNPJ_ALFA }).replace('<prest><CNPJ>' + CNPJ_ALFA + '</CNPJ>', '<prest><CNPJ>' + forma + '</CNPJ>');
+            const r2 = await A.api('emitir', { sha256: sha, ambiente: 'testes', idDps: idDe(n, CNPJ_ALFA), xml: x2, pedido_id: n });
+            assert.ok(!/CNPJ do certificado/.test(r2.json.mensagem || ''), forma + ' ' + r2.texto);
+        }
+    } finally { await A.fechar(); }
+});
+test('emitir: DPS com letras x certificado numerico -> mensagem de sempre; Id so numerico continua funcionando', async () => {
+    const A = await subir();
+    try {
+        const sha = await A.certificado();
+        const r = await A.api('emitir', { sha256: sha, ambiente: 'testes', idDps: idDe(9, CNPJ_ALFA), xml: dpsXml(9, { cnpj: CNPJ_ALFA }), pedido_id: 3 });
+        assert.strictEqual(r.status, 400, r.texto);
+        assert.strictEqual(r.json.erro, 'dps_invalida');
+        assert.strictEqual(r.json.mensagem, 'O CNPJ do certificado digital (' + CNPJ + ') é diferente do CNPJ da empresa na nota (' + CNPJ_ALFA + '). A Receita exige o certificado do emitente.');
+        const ok = await emitir(A, sha, 10);   // Id numerico de sempre
+        assert.strictEqual(ok.json.resultado, 'autorizada', ok.texto);
+        // Id fora do formato (letra fora do trecho do CNPJ) segue recusado
+        const ruim = await A.api('emitir', { sha256: sha, ambiente: 'testes', idDps: idDe(11).replace('DPS4106902', 'DPSA106902'), xml: dpsXml(11), pedido_id: 4 });
+        assert.strictEqual(ruim.json.erro, 'idDps');
+    } finally { await A.fechar(); }
+});
+
+// ---------- cancelamento da NFS-e (evento 101101) ----------
+const NfseCancelCore = require('../js/nfse-cancel-core.js');
+const pedReg = (chave, o) => NfseCancelCore.montarPedidoCancelamento(Object.assign({ chave, cnpj: CNPJ, ambiente: 'testes', cMotivo: '1', xMotivo: 'Valor do serviço digitado errado', agora: new Date() }, o)).xml;
+const corpoCancel = (sha, chave, o) => Object.assign({ sha256: sha, ambiente: 'testes', chave, pedido_id: '26401', xml: pedReg(chave), assinatura: 'sha1' }, o || {});
+const emitirNota = async (A, sha, n) => { const r = await emitir(A, sha, n); assert.strictEqual(r.json.resultado, 'autorizada', r.texto); return { chave: r.json.chave }; };
+const consultarEv = (A, sha, chave) => A.api('consultar-eventos', { sha256: sha, ambiente: 'testes', chave, pedido_id: '26401' });
+const eventosPost = A => A.S.registros.filter(x => x.metodo === 'POST' && /\/eventos$/.test(x.caminho));
+
+test('cancelar: assina o pedido com o A1 (Reference #PRE…), envia à Sefin falsa e devolve a NFS-e cancelada com o XML do evento', async () => {
+    const A = await subir(); try {
+        const sha = await A.certificado(); const { chave } = await emitirNota(A, sha, 1);
+        const r = await A.api('cancelar', corpoCancel(sha, chave));
+        assert.deepStrictEqual([r.status, r.json.ok, r.json.resultado], [200, true, 'cancelada'], r.texto);
+        assert.ok(r.json.xmlEvento.includes('<chNFSe>' + chave + '</chNFSe>') && r.json.dh);
+        assert.deepStrictEqual([A.S.ultimoPedReg.verificacao.ok, A.S.ultimoPedReg.certConfere, A.S.postsEvento[chave]], [true, true, 1]);
+        assert.ok(A.S.ultimoPedReg.xmlAssinado.includes('<Reference URI="#PRE' + chave + '101101">'));
+        assert.deepStrictEqual(eventosPost(A).map(x => x.clienteCN).length, 1);
+        assert.ok(eventosPost(A)[0].clienteCN);
+    } finally { await A.fechar(); }
+});
+
+test('cancelar: reenviar depois de cancelada não vai à Receita (jaCancelada) — clique duplo/duas abas', async () => {
+    const A = await subir({ fake: {} }); try {
+        const sha = await A.certificado(); const { chave } = await emitirNota(A, sha, 2);
+        const [a, b] = await Promise.all([A.api('cancelar', corpoCancel(sha, chave)), A.api('cancelar', corpoCancel(sha, chave))]);
+        const ordem = [a, b].sort((x, y) => x.status - y.status);
+        assert.deepStrictEqual([ordem[0].status, ordem[0].json.resultado], [200, 'cancelada']);
+        assert.deepStrictEqual([ordem[1].status, ordem[1].json.erro], [409, 'em_andamento']);
+        const c = await A.api('cancelar', corpoCancel(sha, chave));
+        assert.deepStrictEqual([c.status, c.json.ok, c.json.resultado, c.json.jaCancelada], [200, true, 'cancelada', true]);
+        assert.ok(c.json.xmlEvento.includes(chave));
+        assert.strictEqual(A.S.postsEvento[chave], 1);
+    } finally { await A.fechar(); }
+});
+
+test('cancelar: recusas locais não enviam nada (pedido de outro CNPJ, Id sem 101101, tpAmb diferente do ambiente, versão antiga, XSD)', async () => {
+    const A = await subir(); try {
+        const sha = await A.certificado(); const { chave } = await emitirNota(A, sha, 3);
+        const outro = await A.api('cancelar', corpoCancel(sha, chave, { xml: pedReg(chave, { cnpj: '99999999000199' }) }));
+        assert.deepStrictEqual([outro.status, outro.json.erro], [400, 'pedido_invalido']);
+        assert.ok(outro.json.mensagem.includes('CNPJ do certificado'), outro.json.mensagem);
+        const idRuim = await A.api('cancelar', corpoCancel(sha, chave, { xml: pedReg(chave).replace('101101"', '101101001"') }));
+        assert.deepStrictEqual([idRuim.status, idRuim.json.erro], [400, 'xml_invalido'], idRuim.texto);
+        assert.ok(idRuim.json.mensagem.includes('Esquema oficial'), idRuim.json.mensagem);
+        const prod = await A.api('cancelar', corpoCancel(sha, chave, { ambiente: 'producao' }));   // pedido tem tpAmb 2
+        assert.deepStrictEqual([prod.status, prod.json.erro], [400, 'pedido_invalido']);
+        assert.ok(prod.json.mensagem.includes('ambiente'));
+        const velha = await A.api('cancelar', corpoCancel(sha, chave, { xml: pedReg(chave).replace('versao="1.02"', 'versao="1.01"') }));
+        assert.deepStrictEqual([velha.status, velha.json.erro], [400, 'xml_invalido']);
+        assert.ok(velha.json.mensagem.includes('desatualizada'));
+        const semMotivo = await A.api('cancelar', corpoCancel(sha, chave, { xml: pedReg(chave).replace(/<xMotivo>[^<]*<\/xMotivo>/, '') }));
+        assert.deepStrictEqual([semMotivo.status, semMotivo.json.erro], [400, 'xml_invalido']);
+        assert.ok(semMotivo.json.mensagem.includes('Esquema oficial'));
+        const semId = await A.api('cancelar', corpoCancel(sha, chave, { pedido_id: '' }));
+        assert.deepStrictEqual([semId.status, semId.json.erro], [400, 'pedido_id']);
+        const semXml = await A.api('cancelar', corpoCancel(sha, chave, { xml: '' }));
+        assert.deepStrictEqual([semXml.status, semXml.json.erro], [400, 'xml']);
+        assert.deepStrictEqual(A.S.postsEvento, {});
+        assert.strictEqual(eventosPost(A).length, 0);
+    } finally { await A.fechar(); }
+});
+
+test('cancelar: rejeições da Receita voltam como rejeitada com código e descrição (E0822, E0827)', async () => {
+    const A = await subir(); try {
+        const sha = await A.certificado(); const { chave } = await emitirNota(A, sha, 4);
+        for (const cod of ['E0822', 'E0827']) {
+            A.S.modoEvento = cod;
+            const r = await A.api('cancelar', corpoCancel(sha, chave));
+            assert.deepStrictEqual([r.status, r.json.ok, r.json.resultado, r.json.erros[0].codigo], [200, true, 'rejeitada', cod], r.texto);
+            assert.ok(r.json.erros[0].descricao);
+        }
+        assert.strictEqual(A.S.postsEvento[chave], 2);
+        A.S.modoEvento = 'aceita';   // a rejeição liberou: o mesmo pedido ainda pode ser enviado
+        const ok2 = await A.api('cancelar', corpoCancel(sha, chave));
+        assert.deepStrictEqual([ok2.json.resultado, ok2.json.jaCancelada], ['cancelada', undefined], ok2.texto);
+        assert.strictEqual(A.S.postsEvento[chave], 3);
+    } finally { await A.fechar(); }
+});
+
+test('cancelar: queda depois de a Receita registrar = desconhecido; reenviar dá 409 consulta_pendente; consultar-eventos acha o 101101 e libera', async () => {
+    const A = await subir(); try {
+        const sha = await A.certificado(); const { chave } = await emitirNota(A, sha, 5);
+        A.S.modoEvento = 'queda-gerou';
+        const r = await A.api('cancelar', corpoCancel(sha, chave));
+        assert.deepStrictEqual([r.status, r.json.ok, r.json.resultado], [200, true, 'desconhecido'], r.texto);
+        const de = await A.api('cancelar', corpoCancel(sha, chave));
+        assert.deepStrictEqual([de.status, de.json.erro], [409, 'consulta_pendente']);
+        assert.strictEqual(A.S.postsEvento[chave], 1);
+        const c = await consultarEv(A, sha, chave);
+        assert.deepStrictEqual([c.status, c.json.ok, c.json.existe, c.json.tipo], [200, true, true, '101101'], c.texto);
+        assert.ok(c.json.xmlEvento.includes('<chNFSe>' + chave + '</chNFSe>'));
+        const ja = await A.api('cancelar', corpoCancel(sha, chave));
+        assert.deepStrictEqual([ja.json.resultado, ja.json.jaCancelada], ['cancelada', true], ja.texto);
+        assert.strictEqual(A.S.postsEvento[chave], 1);
+    } finally { await A.fechar(); }
+});
+
+test('cancelar: queda sem a Receita registrar = desconhecido; consultar-eventos devolve existe:false e o reenvio fica liberado', async () => {
+    const A = await subir(); try {
+        const sha = await A.certificado(); const { chave } = await emitirNota(A, sha, 6);
+        A.S.modoEvento = 'queda-nao-gerou';
+        assert.strictEqual((await A.api('cancelar', corpoCancel(sha, chave))).json.resultado, 'desconhecido');
+        assert.strictEqual((await A.api('cancelar', corpoCancel(sha, chave))).json.erro, 'consulta_pendente');
+        const c = await consultarEv(A, sha, chave);
+        assert.deepStrictEqual([c.status, c.json.ok, c.json.existe], [200, true, false], c.texto);
+        A.S.modoEvento = 'aceita';
+        const r = await A.api('cancelar', corpoCancel(sha, chave));
+        assert.deepStrictEqual([r.json.resultado, r.json.jaCancelada], ['cancelada', undefined], r.texto);
+        assert.strictEqual(A.S.postsEvento[chave], 2);
+    } finally { await A.fechar(); }
+});
+
+test('cancelar: resposta de sucesso sem o XML do evento = desconhecido e nada é reenviado; erro 500 também; sem XML na consulta mantém o bloqueio', async () => {
+    const A = await subir(); try {
+        const sha = await A.certificado(); const { chave } = await emitirNota(A, sha, 7);
+        A.S.modoEvento = 'sem-xml';
+        const r = await A.api('cancelar', corpoCancel(sha, chave));
+        assert.strictEqual(r.json.resultado, 'desconhecido');
+        // a falsa devolve o XML na consulta: cache e libera
+        const c = await consultarEv(A, sha, chave);
+        assert.strictEqual(c.json.existe, true);
+        assert.strictEqual((await A.api('cancelar', corpoCancel(sha, chave))).json.jaCancelada, true);
+        const { chave: c2 } = await emitirNota(A, sha, 8);
+        A.S.modoEvento = 'erro500';
+        assert.strictEqual((await A.api('cancelar', corpoCancel(sha, c2))).json.resultado, 'desconhecido');
+        assert.strictEqual((await A.api('cancelar', corpoCancel(sha, c2))).json.erro, 'consulta_pendente');
+        // lista com 101101 sem XML legível: existe true, mas o bloqueio continua
+        const resp = Sefin.interpretarConsultaEventos({ status: 200, corpo: Buffer.from(JSON.stringify({ eventos: [{ tipoEvento: '101101', nSeqEvento: 1 }] })) }, c2);
+        assert.deepStrictEqual(resp, { existe: true, tipo: '101101', xmlEvento: null, dh: '' });
+    } finally { await A.fechar(); }
+});
+
+test('cancelar: E0840 (já existe evento) é rejeitada com E0840 e consultar-eventos mostra o evento existente', async () => {
+    const A = await subir(); try {
+        const sha = await A.certificado(); const { chave } = await emitirNota(A, sha, 9);
+        // o evento ja existe na Receita (feito fora do SCTech)
+        A.S.eventos.set(chave, [{ tipo: '101101', dh: '2026-12-20T09:00:00-03:00', xml: '<evento xmlns="' + NS + '"><infEvento><nSeqEvento>1</nSeqEvento><dhProc>2026-12-20T09:00:00-03:00</dhProc><pedRegEvento><infPedReg><chNFSe>' + chave + '</chNFSe><e101101/></infPedReg></pedRegEvento></infEvento></evento>' }]);
+        const r = await A.api('cancelar', corpoCancel(sha, chave));
+        assert.deepStrictEqual([r.json.resultado, r.json.erros[0].codigo], ['rejeitada', 'E0840'], r.texto);
+        // E0840 deixa o reenvio bloqueado ate consultar os eventos (nunca reenvia por conta propria)
+        const de = await A.api('cancelar', corpoCancel(sha, chave));
+        assert.deepStrictEqual([de.status, de.json.erro], [409, 'consulta_pendente']);
+        assert.strictEqual(A.S.postsEvento[chave], 1);
+        const c = await consultarEv(A, sha, chave);
+        assert.deepStrictEqual([c.json.existe, c.json.tipo, c.json.dh], [true, '101101', '2026-12-20T09:00:00-03:00'], c.texto);
+        const c2 = await consultarEv(A, sha, chave);
+        assert.strictEqual(c2.json.existe, true);
+        const ja = await A.api('cancelar', corpoCancel(sha, chave));
+        assert.deepStrictEqual([ja.json.resultado, ja.json.jaCancelada], ['cancelada', true], ja.texto);
+        assert.strictEqual(A.S.postsEvento[chave], 1);
+    } finally { await A.fechar(); }
+});
+
+test('cancelar: chave desconhecida na Receita (404 E1831) não é rejeição de negócio: desconhecido, e a consulta de eventos libera', async () => {
+    const A = await subir(); try {
+        const sha = await A.certificado(); const chave = '4'.repeat(50);
+        const r = await A.api('cancelar', corpoCancel(sha, chave));
+        assert.deepStrictEqual([r.json.resultado, r.json.erros[0].codigo], ['desconhecido', 'E1831'], r.texto);
+        assert.strictEqual((await consultarEv(A, sha, chave)).json.existe, false);
+    } finally { await A.fechar(); }
+});
+
+test('cancelar e consultar-eventos: sem a senha do certificado = 409 certificado_nao_carregado; chave inválida = 400 chave; nada vai à Receita', async () => {
+    const A = await subir(); try {
+        const chave = '4'.repeat(50); const sha = 'a'.repeat(64);
+        const a = await A.api('cancelar', corpoCancel(sha, chave));
+        assert.deepStrictEqual([a.status, a.json.erro], [409, 'certificado_nao_carregado']);
+        const b = await consultarEv(A, sha, chave);
+        assert.deepStrictEqual([b.status, b.json.erro], [409, 'certificado_nao_carregado']);
+        const c = await A.api('cancelar', corpoCancel(sha, 'abc'));
+        assert.deepStrictEqual([c.status, c.json.erro], [400, 'chave']);
+        const d = await consultarEv(A, sha, '123');
+        assert.deepStrictEqual([d.status, d.json.erro], [400, 'chave']);
+        assert.deepStrictEqual([(await A.api('cancelar', corpoCancel(sha, chave, { ambiente: 'x' }))).json.erro, (await consultarEv(A, sha, chave, { pedido_id: '' })).json.erro], ['ambiente', 'certificado_nao_carregado']);
+        assert.strictEqual(A.S.registros.length, 0);
+    } finally { await A.fechar(); }
+});
+
+test('cancelar: o diagnóstico registra o pedido assinado e o resultado, sem senha nem arquivo do certificado', async () => {
+    const A = await subir(); try {
+        const sha = await A.certificado(); const { chave } = await emitirNota(A, sha, 10);
+        assert.strictEqual((await A.api('cancelar', corpoCancel(sha, chave))).json.resultado, 'cancelada');
+        await consultarEv(A, sha, chave);
+        const rota = await A.api('diagnostico', { limite: 500 });
+        const ev = rota.json.eventos;
+        const ped = ev.find(e => e.tipo === 'pedido_evento_assinado');
+        assert.ok(ped && ped.xml.includes('<Signature') && ped.xml.includes('<infPedReg Id="PRE' + chave + '101101"'));
+        const res = ev.find(e => e.tipo === 'cancelamento_resultado');
+        assert.deepStrictEqual([res.resultado, res.chave], ['cancelada', chave]);
+        assert.ok(ev.some(e => e.tipo === 'consulta_eventos_resultado' && e.existe === true));
+        const txt = JSON.stringify(ev);
+        const pfxB64 = pfxArq('teste-aes.pfx').toString('base64');
+        [SENHA, 'PRIVATE KEY', pfxB64.slice(0, 120)].forEach(s => assert.ok(!txt.includes(s), s.slice(0, 20)));
+    } finally { await A.fechar(); }
+});
+
+test('cancelar: exceção depois do POST (resposta perdida) deixa o envio incerto: reenviar dá 409 consulta_pendente', async () => {
+    const A = await subir(); const orig = Sefin.interpretarEvento;
+    try {
+        const sha = await A.certificado(); const { chave } = await emitirNota(A, sha, 11);
+        Sefin.interpretarEvento = () => { Sefin.interpretarEvento = orig; throw new Error('falha simulada'); };
+        const r = await A.api('cancelar', corpoCancel(sha, chave));
+        assert.strictEqual(r.status, 500);
+        assert.strictEqual(A.S.postsEvento[chave], 1);
+        const de = await A.api('cancelar', corpoCancel(sha, chave));
+        assert.deepStrictEqual([de.status, de.json.erro], [409, 'consulta_pendente']);
+        assert.strictEqual(A.S.postsEvento[chave], 1);
+        assert.strictEqual((await consultarEv(A, sha, chave)).json.existe, true);
+    } finally { Sefin.interpretarEvento = orig; await A.fechar(); }
+});
+
+test('interpretarConsultaEventos: com 101101 e 105102 na lista, o cancelamento tem prioridade', () => {
+    const chave = '4'.repeat(50);
+    const ev = (tag, dh) => '<evento xmlns="' + NS + '"><infEvento><dhProc>' + dh + '</dhProc><pedRegEvento><infPedReg><chNFSe>' + chave + '</chNFSe><' + tag + '/></infPedReg></pedRegEvento></infEvento></evento>';
+    const e = (tipo, xml) => ({ tipoEvento: tipo, eventoXmlGZipB64: zlib.gzipSync(Buffer.from(xml)).toString('base64') });
+    const corpo = ordem => ({ status: 200, corpo: Buffer.from(JSON.stringify({ eventos: ordem })) });
+    const a = e('105102', ev('e105102', 'D1')), b = e('101101', ev('e101101', 'D2'));
+    assert.deepStrictEqual([Sefin.interpretarConsultaEventos(corpo([a, b]), chave).tipo, Sefin.interpretarConsultaEventos(corpo([b, a]), chave).tipo], ['101101', '101101']);
+    assert.strictEqual(Sefin.interpretarConsultaEventos(corpo([a]), chave).tipo, '105102');
+});
+
+test('interpretarConsultaEventos: 105102 com XML e 101101 sem XML legível = 101101 sem XML (o cancelamento vence)', () => {
+    const chave = '4'.repeat(50);
+    const xml105 = '<evento xmlns="' + NS + '"><infEvento><dhProc>D1</dhProc><pedRegEvento><infPedReg><chNFSe>' + chave + '</chNFSe><e105102/></infPedReg></pedRegEvento></infEvento></evento>';
+    const a = { tipoEvento: '105102', eventoXmlGZipB64: zlib.gzipSync(Buffer.from(xml105)).toString('base64') }, b = { tipoEvento: '101101', nSeqEvento: 1 };
+    [[a, b], [b, a]].forEach(l => assert.deepStrictEqual(Sefin.interpretarConsultaEventos({ status: 200, corpo: Buffer.from(JSON.stringify({ eventos: l })) }, chave), { existe: true, tipo: '101101', xmlEvento: null, dh: '' }));
+});
+
+
+// ---------- substituicao da NFS-e (DPS com subst) ----------
+const emitirSubst = (A, sha, n, chave, extra) => A.api('emitir', Object.assign({ sha256: sha, ambiente: 'testes', idDps: idDe(n),
+    xml: dpsXml(n, { substituicao: { chave, cMotivo: '05', xMotivo: '' } }), pedido_id: 1 }, extra || {}));
+test('emitir com substituição: a Sefin falsa gera a nova NFS-e e marca a antiga (evento 105102); a DPS assinada leva o grupo subst', async () => {
+    const A = await subir(); try {
+        const sha = await A.certificado(); const { chave } = await emitirNota(A, sha, 1);
+        const r = await emitirSubst(A, sha, 2, chave);
+        assert.strictEqual(r.json.resultado, 'autorizada', r.texto);
+        assert.ok(A.S.ultimaDps.xmlAssinado.includes('<subst><chSubstda>' + chave));
+        const ev = A.S.eventos.get(chave);
+        assert.strictEqual(ev.length, 1);
+        assert.strictEqual(ev[0].tipo, '105102');
+        assert.strictEqual(ev[0].chSubstituta, r.json.chave);
+        assert.ok(r.json.xmlNfse.includes('<chSubstda>' + chave + '</chSubstda>'));
+        const lista = await consultarEv(A, sha, chave);
+        assert.ok(JSON.stringify(lista.json).length > 0 && lista.status === 200, lista.texto);
+    } finally { await A.fechar(); }
+});
+test('emitir com substituição: antiga inexistente = rejeitada E0044; antiga já cancelada = E0046; S.rejeitarSubst E0050 = rejeitada E0050 e nada é gerado', async () => {
+    const A = await subir(); try {
+        const sha = await A.certificado(); const { chave } = await emitirNota(A, sha, 1);
+        const a = await emitirSubst(A, sha, 2, '5'.repeat(50));
+        assert.deepStrictEqual([a.json.resultado, JSON.stringify(a.json)], ['rejeitada', JSON.stringify(a.json)]);
+        assert.ok(/E0044/.test(a.texto), a.texto);
+        const c = await A.api('cancelar', corpoCancel(sha, chave));
+        assert.strictEqual(c.json.resultado, 'cancelada', c.texto);
+        const b = await emitirSubst(A, sha, 3, chave);
+        assert.strictEqual(b.json.resultado, 'rejeitada', b.texto);
+        assert.ok(/E0046/.test(b.texto), b.texto);
+        const { chave: chave2 } = await emitirNota(A, sha, 4);
+        A.S.rejeitarSubst = 'E0050';
+        const d = await emitirSubst(A, sha, 5, chave2);
+        assert.strictEqual(d.json.resultado, 'rejeitada', d.texto);
+        assert.ok(/E0050/.test(d.texto), d.texto);
+        assert.ok(!A.S.notas.has(idDe(5)) && !A.S.notas.has(idDe(2)) && !A.S.notas.has(idDe(3)));
+        assert.strictEqual(A.S.eventos.get(chave2), undefined);
+    } finally { await A.fechar(); }
+});
+test('cancelar uma NFS-e já substituída: a Sefin falsa recusa com E0840 (matriz de eventos)', async () => {
+    const A = await subir(); try {
+        const sha = await A.certificado(); const { chave } = await emitirNota(A, sha, 1);
+        const s = await emitirSubst(A, sha, 2, chave);
+        assert.strictEqual(s.json.resultado, 'autorizada', s.texto);
+        const c = await A.api('cancelar', corpoCancel(sha, chave));
+        assert.ok(/E0840/.test(c.texto), c.texto);
+        assert.notStrictEqual(c.json.resultado, 'cancelada');
+    } finally { await A.fechar(); }
 });

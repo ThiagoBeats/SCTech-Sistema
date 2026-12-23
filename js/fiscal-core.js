@@ -3,6 +3,7 @@
 // e conferencia da nota contra pedido/cliente/empresa. So funcoes puras — sem DOM, sem db, sem DOMParser.
 (function (raiz) {
 
+    const CC = typeof require === 'function' ? require('./cnpj-core.js') : raiz.CnpjCore;
     const AVISO_MANUAL = 'Emita esta nota no sistema da prefeitura/SEFAZ ou do seu contador e anexe aqui o XML e o PDF.';
 
     const soDigitos = s => String(s == null ? '' : s).replace(/\D/g, '');
@@ -15,10 +16,10 @@
         return (neg ? '-' : '') + int + ',' + String(a % 100).padStart(2, '0');
     }
     function mascaraDoc(d) {
-        const s = soDigitos(d);
-        if (s.length === 11) return s.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4');
-        if (s.length === 14) return s.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, '$1.$2.$3/$4-$5');
-        return String(d || '');
+        const s = CC.normalizar(d);
+        if (/^\d{11}$/.test(s)) return s.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4');
+        if (s.length === 14) return CC.mascara(s);
+        return s;
     }
 
     // ---------- leitor de tags (ignora namespaces e prefixos) ----------
@@ -129,8 +130,16 @@
         };
         const eEmit = end(emit, 'enderNac');
         const eToma = end(toma, 'end');
-        const docDe = no => soDigitos(primeiro(txtF(no, 'CNPJ'), txtF(no, 'CPF')));
+        const docDe = no => CC.normalizar(primeiro(txtF(no, 'CNPJ'), txtF(no, 'CPF')));
         const tpAmb = txtF(dps, 'tpAmb');
+        // IBS/CBS: CST/cClassTrib/cIndOp vem da DPS (infDPS/IBSCBS); os valores vem do IBSCBS filho direto de infNFSe (calculado pela Sefin).
+        const ibsDps = dps && filho(dps, 'IBSCBS');
+        const sub = dps && filho(dps, 'subst');
+        const ibsNfse = filho(nac, 'IBSCBS');
+        const totIbs = ibsNfse && filho(ibsNfse, 'totCIBS');
+        const ibscbs = { cst: txtF(ibsDps, 'valores', 'trib', 'gIBSCBS', 'CST') || txtF(ibsDps, 'valores', 'trib', 'CST'),
+            c_class_trib: txtF(ibsDps, 'valores', 'trib', 'gIBSCBS', 'cClassTrib') || txtF(ibsDps, 'valores', 'trib', 'cClassTrib'),
+            c_ind_op: txtF(ibsDps, 'cIndOp'), v_ibs: txtF(totIbs, 'gIBS', 'vIBSTot'), v_cbs: txtF(totIbs, 'gCBS', 'vCBS'), v_tot_nf: txtF(totIbs, 'vTotNF') };
         return {
             chave: semPrefixo(nac.attrs.Id, 'NFS'), numero: txtF(nac, 'nNFSe'), n_dfse: txtF(nac, 'nDFSe'), dh_proc: txtF(nac, 'dhProc'),
             ambiente: tpAmb === '2' ? 'testes' : (tpAmb === '1' ? 'producao' : ''),
@@ -147,7 +156,9 @@
                 v_iss: txtF(vNfse, 'vISSQN'), v_total_ret: txtF(vNfse, 'vTotalRet'), v_liq: txtF(vNfse, 'vLiq')
             },
             trib: { trib_issqn: tribMun ? txtF(tribMun, 'tribISSQN') : '', tp_ret: tribMun ? txtF(tribMun, 'tpRetISSQN') : '',
-                p_tot_trib_sn: vDps ? txt(vDps, 'pTotTribSN') : '', p_tot_trib_fed: vDps ? txt(vDps, 'pTotTribFed') : '', p_tot_trib_est: vDps ? txt(vDps, 'pTotTribEst') : '', p_tot_trib_mun: vDps ? txt(vDps, 'pTotTribMun') : '' }
+                p_tot_trib_sn: vDps ? txt(vDps, 'pTotTribSN') : '', p_tot_trib_fed: vDps ? txt(vDps, 'pTotTribFed') : '', p_tot_trib_est: vDps ? txt(vDps, 'pTotTribEst') : '', p_tot_trib_mun: vDps ? txt(vDps, 'pTotTribMun') : '' },
+            ibscbs,
+            subst: { chave: txtF(sub, 'chSubstda'), c_motivo: txtF(sub, 'cMotivo'), x_motivo: txtF(sub, 'xMotivo') }
         };
     }
 
@@ -175,9 +186,9 @@
                     chave: semPrefixo(nfe.attrs.Id, 'NFe'),
                     data_emissao: dia(primeiro(txt(nfe, 'ide', 'dhEmi'), txt(nfe, 'ide', 'dEmi'))),
                     valor: num(txt(nfe, 'total', 'ICMSTot', 'vNF')),
-                    emitente_doc: soDigitos(primeiro(txt(nfe, 'emit', 'CNPJ'), txt(nfe, 'emit', 'CPF'))),
+                    emitente_doc: CC.normalizar(primeiro(txt(nfe, 'emit', 'CNPJ'), txt(nfe, 'emit', 'CPF'))),
                     emitente_nome: txt(nfe, 'emit', 'xNome'),
-                    tomador_doc: soDigitos(primeiro(txt(nfe, 'dest', 'CNPJ'), txt(nfe, 'dest', 'CPF'))),
+                    tomador_doc: CC.normalizar(primeiro(txt(nfe, 'dest', 'CNPJ'), txt(nfe, 'dest', 'CPF'))),
                     tomador_nome: txt(nfe, 'dest', 'xNome')
                 })
             };
@@ -191,8 +202,8 @@
                     chave: semPrefixo(nac.attrs.Id, 'NFS'),
                     data_emissao: dia(primeiro(txt(nac, 'dhProc'), dps && txt(dps, 'dhEmi'))),
                     valor: num(primeiro(txt(nac, 'valores', 'vLiq'), dps && txt(dps, 'vServ'))),
-                    emitente_doc: soDigitos(primeiro(txt(nac, 'emit', 'CNPJ'), txt(nac, 'emit', 'CPF'), dps && txt(dps, 'prest', 'CNPJ'), dps && txt(dps, 'prest', 'CPF'))),
-                    tomador_doc: soDigitos(primeiro(txt(nac, 'toma', 'CNPJ'), txt(nac, 'toma', 'CPF'))),
+                    emitente_doc: CC.normalizar(primeiro(txt(nac, 'emit', 'CNPJ'), txt(nac, 'emit', 'CPF'), dps && txt(dps, 'prest', 'CNPJ'), dps && txt(dps, 'prest', 'CPF'))),
+                    tomador_doc: CC.normalizar(primeiro(txt(nac, 'toma', 'CNPJ'), txt(nac, 'toma', 'CPF'))),
                     tomador_nome: txt(nac, 'toma', 'xNome'),
                     // extras da NFS-e nacional (o historico do pedido guarda a nota emitida pelo SCTech): Id da DPS, ambiente, valor do servico
                     id_dps: dps ? dps.attrs.Id || '' : '',
@@ -212,8 +223,8 @@
                     serie: txt(abr, 'IdentificacaoRps', 'Serie'),
                     data_emissao: dia(txt(abr, 'DataEmissao')),
                     valor: num(primeiro(txt(abr, 'ValoresNfse', 'ValorLiquidoNfse'), txt(abr, 'Servico', 'Valores', 'ValorServicos'))),
-                    emitente_doc: soDigitos(prest ? primeiro(txt(prest, 'Cnpj'), txt(prest, 'Cpf')) : ''),
-                    tomador_doc: soDigitos(toma ? primeiro(txt(toma, 'Cnpj'), txt(toma, 'Cpf')) : ''),
+                    emitente_doc: CC.normalizar(prest ? primeiro(txt(prest, 'Cnpj'), txt(prest, 'Cpf')) : ''),
+                    tomador_doc: CC.normalizar(toma ? primeiro(txt(toma, 'Cnpj'), txt(toma, 'Cpf')) : ''),
                     emitente_nome: txt(prest, 'RazaoSocial'),
                     tomador_nome: txt(toma, 'RazaoSocial'),
                     cancelada: !!achar(raizNo, 'NfseCancelamento')
@@ -229,7 +240,7 @@
     function temInstalacao(p) {
         return !!(p && (p.inst_agendado || p.inst_hora || p.inst_rua || p.inst_cep || p.usuario_instalacao_id || p.instalador_nome || p.inst_confirmada_em || p.data_instalado));
     }
-    const docDoCliente = c => soDigitos(c && (c.cpf || c.cnpj || c.cpf_cnpj || c.doc));
+    const docDoCliente = c => CC.normalizar(c && (c.cpf || c.cnpj || c.cpf_cnpj || c.doc));
 
     function dadosNotaDoPedido({ pedido, cliente, empresa, tipo }) {
         const p = pedido || {}, c = cliente || {};
@@ -301,11 +312,11 @@
             else if (diverge) av.push('O valor da nota (R$ ' + dinheiro(nota.valor) + ') é diferente do valor do pedido (R$ ' + dinheiro(vp) + ').');
         }
         const docCli = docDoCliente(cliente);
-        if (docCli && nota.tomador_doc && soDigitos(nota.tomador_doc) !== docCli) {
+        if (docCli && nota.tomador_doc && !CC.igual(nota.tomador_doc, docCli)) {
             av.push('O CPF/CNPJ do tomador (' + mascaraDoc(nota.tomador_doc) + ') não é o do cliente (' + mascaraDoc(docCli) + ').');
         }
-        const docEmp = soDigitos(empresa && empresa.cnpj);
-        if (docEmp && nota.emitente_doc && soDigitos(nota.emitente_doc) !== docEmp) {
+        const docEmp = CC.normalizar(empresa && empresa.cnpj);
+        if (docEmp && nota.emitente_doc && !CC.igual(nota.emitente_doc, docEmp)) {
             av.push('O emitente da nota (' + mascaraDoc(nota.emitente_doc) + ') não é a empresa (CNPJ ' + mascaraDoc(docEmp) + ').');
         }
         return av;
@@ -323,15 +334,15 @@
             if (dono) return { recusa: String(dono.id) === String(pc && pc.id) ? 'Esta nota já está anexada a este pedido de compra.' : 'Esta nota já está anexada ao pedido de compra #' + dono.id + '.', avisos: [], pcId: dono.id };
         }
         const avisos = [];
-        const doc = soDigitos(fornecedorDoc);
+        const doc = CC.normalizar(fornecedorDoc);
         if (!doc && nota.emitente_doc) avisos.push('O fornecedor deste pedido não tem CNPJ cadastrado; confira o emitente (CNPJ ' + mascaraDoc(nota.emitente_doc) + ').');
-        else if (doc && nota.emitente_doc && soDigitos(nota.emitente_doc) !== doc) avisos.push('O emitente da nota (CNPJ ' + mascaraDoc(nota.emitente_doc) + ') não é o fornecedor deste pedido.');
+        else if (doc && nota.emitente_doc && !CC.igual(nota.emitente_doc, doc)) avisos.push('O emitente da nota (CNPJ ' + mascaraDoc(nota.emitente_doc) + ') não é o fornecedor deste pedido.');
         const soma = ((pc && pc.nfes) || []).reduce((s, n) => s + (Number(n.valor) || 0), 0) + (Number(nota.valor) || 0);
         if (Math.abs(soma - (Number(total) || 0)) > 0.009) avisos.push('As notas somam R$ ' + fmt(soma) + ' (com frete e impostos) e o pedido R$ ' + fmt(total) + '.');
         return { recusa: null, avisos };
     }
 
-    const api = { lerXmlNota, lerNfseNacional, dadosNotaDoPedido, conferir, conferirNfePC, tipoPadrao, AVISO_MANUAL };
+    const api = { lerXmlNota, lerNfseNacional, dadosNotaDoPedido, conferir, conferirNfePC, tipoPadrao, mascaraDoc, AVISO_MANUAL };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     if (raiz) raiz.FiscalCore = api;
 

@@ -23,6 +23,7 @@ const sefin = require('./sefin.js');
 const nfeWs = require('./nfe-ws.js');
 const nfeXsd = require('./nfe-xsd.js');
 const NfeEventoCore = require('../js/nfe-evento-core.js');   // nucleo UMD (puro): so envolverLote, ufSemInutilizacao e MSG_SEM_INUT
+const CnpjCore = require('../js/cnpj-core.js');   // nucleo UMD (puro): confere o CNPJ do XML com o do certificado (letras, mascara e minuscula)
 
 const NS_NFE = 'http://www.portalfiscal.inf.br/nfe';
 const ID_NFE = /^NFe(\d{6}[0-9A-Z]{12}\d{26})$/;
@@ -163,7 +164,7 @@ function criarRotas(opcoes) {
         if (m[1][34] !== String(tpEmis)) return { erro: 'A chave de acesso não confere com o tipo de emissão (tpEmis) da NF-e.' };
         const emit = filho(inf, 'emit');
         const cnpj = txt(filho(emit, 'CNPJ'));
-        if (cnpj && cred.cnpj && cnpj !== cred.cnpj) {
+        if (CnpjCore.confere(cnpj, cred.cnpj) === false) {
             return { erro: 'O CNPJ do certificado digital (' + cred.cnpj + ') é diferente do CNPJ do emitente da NF-e (' + cnpj + '). A SEFAZ exige o certificado do emitente.', codigo: 'cnpj_diferente' };
         }
         return { chave: m[1], id, cnpj, tpEmis };
@@ -273,6 +274,7 @@ function criarRotas(opcoes) {
         const e = lerEntrada(c); if (e.erro) return e.erro;
         const chave = String(c.chave == null ? '' : c.chave).trim();
         if (!CHAVE.test(chave)) return erroUso(400, 'chave', 'Chave de acesso inválida (44 caracteres).');
+        if (/[A-Z]/.test(chave) && !CnpjCore.chaveValida(chave)) return erroUso(400, 'chave', 'Chave de acesso inválida (dígito verificador não confere).');   // com letras o DV e' conferido; so de numeros segue como sempre
         d.chave = chave;
         const lc = lerCredencial(c); if (lc.erro) return lc.erro;
         // A NF-e (opcional) serve para montar o nfeProc quando a SEFAZ confirma a autorizacao: ja assinada, ou sem assinar (a assinatura RSA e deterministica)
@@ -338,7 +340,7 @@ function criarRotas(opcoes) {
         const cUF = nfeWs.codigoUf(uf);
         if (campo(inf, 'cOrgao') !== cUF || chave.slice(0, 2) !== cUF) return { erro: 'A UF do evento não confere com a UF da empresa (' + uf + ').' };
         const cnpj = campo(inf, 'CNPJ');
-        if (cnpj && cred.cnpj && cnpj !== cred.cnpj) {
+        if (CnpjCore.confere(cnpj, cred.cnpj) === false) {
             return { erro: 'O CNPJ do certificado digital (' + cred.cnpj + ') é diferente do CNPJ do evento (' + cnpj + '). A SEFAZ exige o certificado do emitente.', codigo: 'cnpj_diferente' };
         }
         return { chave, tpEvento, nSeq: Number(nSeq), id, cnpj };
@@ -353,16 +355,16 @@ function criarRotas(opcoes) {
         const inf = filhoDe(raiz, 'infInut');
         if (!inf) return { erro: 'O XML da inutilização não tem <infInut>.' };
         const id = (inf.attrs.find(a => a.nome === 'Id') || {}).valor || '';
-        if (!/^ID\d{41}$/.test(id)) return { erro: 'O identificador da inutilização (Id) é inválido.' };
+        if (!/^ID\d{4}[0-9A-Z]{12}\d{25}$/.test(id)) return { erro: 'O identificador da inutilização (Id) é inválido.' };
         if (campo(inf, 'tpAmb') !== '2') return { erro: 'O ambiente da inutilização não é homologação (tpAmb 2); nada foi enviado.' };
         if (campo(inf, 'mod') !== '55') return { erro: 'O modelo da inutilização precisa ser 55.' };
         const cUF = nfeWs.codigoUf(uf);
         if (campo(inf, 'cUF') !== cUF) return { erro: 'A UF da inutilização não confere com a UF da empresa (' + uf + ').' };
         const cnpj = campo(inf, 'CNPJ');
-        if (cnpj && cred.cnpj && cnpj !== cred.cnpj) {
+        if (CnpjCore.confere(cnpj, cred.cnpj) === false) {
             return { erro: 'O CNPJ do certificado digital (' + cred.cnpj + ') é diferente do CNPJ da inutilização (' + cnpj + '). A SEFAZ exige o certificado do emitente.', codigo: 'cnpj_diferente' };
         }
-        const esperado = 'ID' + cUF + campo(inf, 'ano').padStart(2, '0') + cnpj + '55' + campo(inf, 'serie').padStart(3, '0') + campo(inf, 'nNFIni').padStart(9, '0') + campo(inf, 'nNFFin').padStart(9, '0');
+        const esperado = 'ID' + cUF + campo(inf, 'ano').padStart(2, '0') + CnpjCore.normalizar(cnpj) + '55' + campo(inf, 'serie').padStart(3, '0') + campo(inf, 'nNFIni').padStart(9, '0') + campo(inf, 'nNFFin').padStart(9, '0');
         if (id !== esperado) return { erro: 'O identificador da inutilização (Id) não confere com a UF, o ano, o CNPJ, a série e a faixa informados.' };
         return { id, cnpj, serie: Number(campo(inf, 'serie')), ini: Number(campo(inf, 'nNFIni')), fim: Number(campo(inf, 'nNFFin')) };
     }

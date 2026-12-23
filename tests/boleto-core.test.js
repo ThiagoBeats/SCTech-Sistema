@@ -531,3 +531,36 @@ test('boleto: CPF/CNPJ do pagador nunca vira o do beneficiario (rotulo antes ou 
     // o CPF do proprio beneficiario (na linha do rotulo, mesmo com o Pagador logo abaixo) continua valendo
     assert.strictEqual(B.ler('Beneficiário: MARIA APARECIDA SOUZA CPF ' + PF1 + '\nPagador: X CPF ' + PF2 + LB, Object.assign({ hoje: HOJE }, op)).beneficiario.doc, d14(PF1));
 });
+
+test('CNPJ alfanumerico: validarCNPJ (alfa e numerico) e docsEm/ler pelo digito verificador', () => {
+    assert.strictEqual(B.validarCNPJ('12.ABC.345/01DE-35'), true);
+    assert.strictEqual(B.validarCNPJ('12abc34501de35'), true);
+    assert.strictEqual(B.validarCNPJ('12.ABC.345/01DE-36'), false);
+    assert.strictEqual(B.validarCNPJ('ABCDEFGHIJKLMN'), false);
+    assert.strictEqual(B.validarCNPJ('22.334.455/0001-86'), true);
+    assert.strictEqual(B.validarCNPJ('00000000000000'), false);
+});
+
+test('CNPJ alfanumerico: emitente de DANFE em texto e achado; texto parecido sem DV certo nao vira CNPJ', () => {
+    const danfe = cnpj => ['DANFE', 'EMITENTE: LOJA ALFA LTDA', 'CNPJ ' + cnpj, 'DESTINATÁRIO / REMETENTE', 'NOME / RAZÃO SOCIAL', 'CORTINAS HORIZONTE LTDA', 'CNPJ 22.334.455/0001-86'].join('\n');
+    assert.deepStrictEqual(B.emitenteDanfe(danfe('12.ABC.345/01DE-35'), { cnpjEmpresa: EMPRESA }), { nome: 'LOJA ALFA LTDA', doc: '12ABC34501DE35' });
+    assert.strictEqual(B.emitenteDanfe(danfe('12.ABC.345/01DE-36'), { cnpjEmpresa: EMPRESA }).doc, null);
+    assert.strictEqual(B.emitenteDanfe(danfe('ABCDEFGHIJKLMN'), { cnpjEmpresa: EMPRESA }).doc, null);
+    assert.strictEqual(B.emitenteDanfe(danfe('AB.CDE.FGH/IJKL-MN'), { cnpjEmpresa: EMPRESA }).doc, null);
+});
+
+test('CNPJ alfanumerico: empresa com letras e reconhecida como empresaDoc (nunca vira beneficiario)', () => {
+    const danfe = ['DANFE', 'EMITENTE: CORTINAS ALFA LTDA', 'CNPJ 12.ABC.345/01DE-35', 'DESTINATÁRIO / REMETENTE'].join('\n');
+    assert.strictEqual(B.emitenteDanfe(danfe, { cnpjEmpresa: '12ABC34501DE35' }).doc, null);
+    assert.strictEqual(B.emitenteDanfe(danfe, { cnpjEmpresa: '12.abc.345/01de-35' }).doc, null);
+    assert.strictEqual(B.emitenteDanfe(danfe, { cnpjEmpresa: EMPRESA }).doc, '12ABC34501DE35');
+});
+
+test('CNPJ alfanumerico: beneficiario de boleto com CNPJ alfa por rotulo', () => {
+    const boleto = ['Beneficiário: LOJA ALFA LTDA - CNPJ 12.ABC.345/01DE-35', 'Vencimento 15/12/2026', 'Valor do documento 100,00', 'Pagador: CORTINAS HORIZONTE LTDA CNPJ 22.334.455/0001-86'].join('\n');
+    const r = B.ler(boleto, { cnpjEmpresa: EMPRESA, hoje: HOJE });
+    assert.strictEqual(r.beneficiario.doc, '12ABC34501DE35');
+    const ruim = B.ler(boleto.replace('01DE-35', '01DE-36'), { cnpjEmpresa: EMPRESA, hoje: HOJE });
+    assert.notStrictEqual(ruim.beneficiario.doc, '12ABC34501DE36');
+    assert.strictEqual(ruim.beneficiario.doc, null);
+});

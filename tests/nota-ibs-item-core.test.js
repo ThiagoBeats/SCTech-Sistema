@@ -18,7 +18,7 @@ test('GRUPOS e COMPET_MINIMA (confere o minInclusive de TCompetApur no XSD)', ()
 });
 
 test('normalizar: sempre objetos de texto', () => {
-    const vazio = { estorno: { vIBS: '', vCBS: '', dPerda: '' }, transf: { competApur: '', vIBS: '', vCBS: '' }, ajuste: { competApur: '', vIBS: '', vCBS: '' }, zfm: { competApur: '', vCredPres: '' }, devUF: { pDevTrib: '', vDevTrib: '' }, devMun: { pDevTrib: '', vDevTrib: '' }, devCBS: { pDevTrib: '', vDevTrib: '' }, redBC: { vRedBCIBS: '', vRedBCCBS: '' }, zfmCBS: { tpALCZFMCBS: '', nProcSuframa: '', pAliqEfetRegCBS: '', vTribRegCBS: '' }, bemUsado: { indBemMovelUsado: '' }, transicao: { indTransicao408: '' } };
+    const vazio = { estorno: { vIBS: '', vCBS: '', dPerda: '' }, transf: { competApur: '', vIBS: '', vCBS: '' }, ajuste: { competApur: '', vIBS: '', vCBS: '' }, zfm: { competApur: '', vCredPres: '' }, devUF: { pDevTrib: '', vDevTrib: '' }, devMun: { pDevTrib: '', vDevTrib: '' }, devCBS: { pDevTrib: '', vDevTrib: '' }, redBC: { vRedBCIBS: '', vRedBCCBS: '' }, zfmCBS: { tpALCZFMCBS: '', nProcSuframa: '', pAliqEfetRegCBS: '', vTribRegCBS: '' }, bemUsado: { indBemMovelUsado: '' }, transicao: { indTransicao408: '' }, tribSN: { pIBSSN: '', vIBSSN: '', pCBSSN: '', vCBSSN: '' } };
     assert.deepStrictEqual(C.normalizar(undefined), vazio);
     const n = C.normalizar({ estorno: 5, transf: [], zfm: { vCredPres: 12 } });
     const esperado = JSON.parse(JSON.stringify(vazio)); esperado.zfm.vCredPres = '12';
@@ -136,7 +136,7 @@ test('paraCalculo', () => {
 });
 
 // ---- 3c2b: grupos opcionais da reforma no item ----
-const NOVOS = ['devUF', 'devMun', 'devCBS', 'redBC', 'zfmCBS', 'bemUsado', 'transicao'];
+const NOVOS = ['devUF', 'devMun', 'devCBS', 'redBC', 'zfmCBS', 'bemUsado', 'transicao', 'tribSN'];
 const vN = (n, extra) => C.validar(n, Object.assign({ item: 2, pede: [], fonte: {}, data: DATA, geraGIBSCBS: true }, extra || {}));
 const prefixo = 'Item 2: ';
 const MSG_DIN = (nome, rot) => prefixo + nome + ': ' + rot + ' deve ser um valor em reais, sem sinal, com até 13 inteiros e 2 casas decimais.';
@@ -155,7 +155,7 @@ test('percentual: formatos inválidos', () => {
 test('normalizar: grupos novos', () => {
     assert.deepStrictEqual(C.GRUPOS, ['estorno', 'transf', 'ajuste', 'zfm']);
     assert.deepStrictEqual(C.GRUPOS_REFORMA, NOVOS);
-    const vazioNovo = { devUF: { pDevTrib: '', vDevTrib: '' }, devMun: { pDevTrib: '', vDevTrib: '' }, devCBS: { pDevTrib: '', vDevTrib: '' }, redBC: { vRedBCIBS: '', vRedBCCBS: '' }, zfmCBS: { tpALCZFMCBS: '', nProcSuframa: '', pAliqEfetRegCBS: '', vTribRegCBS: '' }, bemUsado: { indBemMovelUsado: '' }, transicao: { indTransicao408: '' } };
+    const vazioNovo = { devUF: { pDevTrib: '', vDevTrib: '' }, devMun: { pDevTrib: '', vDevTrib: '' }, devCBS: { pDevTrib: '', vDevTrib: '' }, redBC: { vRedBCIBS: '', vRedBCCBS: '' }, zfmCBS: { tpALCZFMCBS: '', nProcSuframa: '', pAliqEfetRegCBS: '', vTribRegCBS: '' }, bemUsado: { indBemMovelUsado: '' }, transicao: { indTransicao408: '' }, tribSN: { pIBSSN: '', vIBSSN: '', pCBSSN: '', vCBSSN: '' } };
     for (const x of [undefined, {}, null, 'lixo', [], { devUF: 5, redBC: [], zfmCBS: 'x' }]) {
         const n = C.normalizar(x);
         for (const g of NOVOS) assert.deepStrictEqual(n[g], vazioNovo[g], g);
@@ -282,3 +282,62 @@ test('paraCalculo: grupos novos', () => {
     assert.deepStrictEqual(r.redBC, { vRedBCIBS: 100, vRedBCCBS: 420 });
     assert.deepStrictEqual(C.paraCalculo(vazioN(), []), {});
 });
+// ---------- 3c4: composição do Simples (gTribSN) ----------
+const vS = (n, extra) => C.validar(n, Object.assign({ item: 2, pede: [], fonte: {}, data: DATA, geraGIBSCBS: true, temIbsCbs: true }, extra || {}));
+const SN = 'Item 2: a composição do Simples Nacional (gTribSN): ';
+const CBS_OK = { pCBSSN: '1,5', vCBSSN: '2' };
+
+test('normalizar: tribSN', () => {
+    const n = C.normalizar({ tribSN: { pIBSSN: ' 1,5 ', vIBSSN: 3, pCBSSN: {}, vCBSSN: '2' } });
+    assert.deepStrictEqual(n.tribSN, { pIBSSN: '1,5', vIBSSN: '3', pCBSSN: '', vCBSSN: '2' });
+    assert.strictEqual(C.vazio(n), false);
+    assert.strictEqual(C.grupoPreenchido(n, 'tribSN'), true);
+    assert.deepStrictEqual(C.GRUPOS, ['estorno', 'transf', 'ajuste', 'zfm']);
+    assert.strictEqual(C.GRUPOS_REFORMA[C.GRUPOS_REFORMA.length - 1], 'tribSN');
+    // tentativa antiga, sem o grupo
+    const antigo = { estorno: { vIBS: '', vCBS: '', dPerda: '' }, devUF: { pDevTrib: '', vDevTrib: '' } };
+    assert.strictEqual(C.vazio(C.normalizar(antigo)), true);
+    assert.deepStrictEqual(C.normalizar(antigo).tribSN, { pIBSSN: '', vIBSSN: '', pCBSSN: '', vCBSSN: '' });
+    assert.strictEqual(C.vazio(C.normalizar({ tribSN: 5 })), true);
+});
+
+test('validar: tribSN', () => {
+    assert.deepStrictEqual(vS(com('tribSN', CBS_OK)), []);
+    assert.deepStrictEqual(vS(com('tribSN', { pIBSSN: '0,1', vIBSSN: '0,5', pCBSSN: '0,9', vCBSSN: '1,5' })), []);
+    assert.deepStrictEqual(vS(com('tribSN', { pCBSSN: '0', vCBSSN: '0' })), []);   // 0 e valido
+    assert.deepStrictEqual(vS(com('tribSN', { pCBSSN: '1,5' })), [SN + 'informe o valor da CBS (vCBSSN).']);
+    assert.deepStrictEqual(vS(com('tribSN', { vCBSSN: '1,5' })), [SN + 'informe o percentual da CBS (pCBSSN).']);
+    assert.deepStrictEqual(vS(com('tribSN', { pIBSSN: '1' })), [SN + 'informe o percentual (pIBSSN) e o valor (vIBSSN) do IBS juntos, ou deixe os dois em branco.',
+        SN + 'informe o percentual da CBS (pCBSSN).', SN + 'informe o valor da CBS (vCBSSN).']);
+    assert.deepStrictEqual(vS(com('tribSN', Object.assign({ vIBSSN: '1' }, CBS_OK))), [SN + 'informe o percentual (pIBSSN) e o valor (vIBSSN) do IBS juntos, ou deixe os dois em branco.']);
+    // formatos
+    assert.deepStrictEqual(vS(com('tribSN', { pCBSSN: '1000', vCBSSN: '1' })), [SN + 'o percentual da CBS (pCBSSN) deve ser um percentual de 0 a 999,9999, com até 3 inteiros e 4 decimais (vírgula ou ponto).']);
+    assert.deepStrictEqual(vS(com('tribSN', { pCBSSN: '1', vCBSSN: '1,234' })), [SN + 'o valor da CBS (vCBSSN) deve ser um valor em reais, sem sinal, com até 13 inteiros e 2 casas decimais.']);
+    assert.deepStrictEqual(vS(com('tribSN', { pIBSSN: 'abc', vIBSSN: '-1', pCBSSN: '1', vCBSSN: '1' })), [
+        SN + 'o percentual do IBS (pIBSSN) deve ser um percentual de 0 a 999,9999, com até 3 inteiros e 4 decimais (vírgula ou ponto).',
+        SN + 'o valor do IBS (vIBSSN) deve ser um valor em reais, sem sinal, com até 13 inteiros e 2 casas decimais.']);
+    // item que não emite o IBSCBS (mesmo com geraGIBSCBS verdadeiro: o teste é outro)
+    const sem = 'Item 2: este item não gera o grupo IBSCBS do IBS/CBS; apague a composição do Simples Nacional (gTribSN).';
+    assert.deepStrictEqual(vS(com('tribSN', CBS_OK), { temIbsCbs: false }), [sem]);
+    assert.deepStrictEqual(vS(com('tribSN', CBS_OK), { temIbsCbs: undefined }), [sem]);
+    assert.deepStrictEqual(C.validar(com('tribSN', CBS_OK), { item: 3, pede: [] }), [sem.replace('Item 2', 'Item 3')]);
+    // não passa pelo teste do gIBSCBS: sem geraGIBSCBS (item 410) vale com temIbsCbs
+    assert.deepStrictEqual(vS(com('tribSN', CBS_OK), { geraGIBSCBS: false }), []);
+    assert.deepStrictEqual(vS(vazioN(), { temIbsCbs: false }), []);
+});
+
+test('temGrupoIbsCbs e temGrupoReforma com só tribSN', () => {
+    assert.strictEqual(C.temGrupoIbsCbs(com('tribSN', { pCBSSN: '1' })), true);
+    assert.strictEqual(C.temGrupoReforma(com('tribSN', { vIBSSN: '1' })), true);
+    assert.strictEqual(C.temGrupoReforma(com('bemUsado', { indBemMovelUsado: '2' })), false);
+});
+
+test('paraCalculo: tribSN', () => {
+    const n = C.normalizar({ tribSN: { pIBSSN: '7,5', vIBSSN: '12,34', pCBSSN: '0,1234', vCBSSN: '0,07' } });
+    assert.deepStrictEqual(C.paraCalculo(n, []).tribSN, { ibs: { p: 7.5, v: 1234 }, cbs: { p: 0.1234, v: 7 } });
+    const so = C.paraCalculo(C.normalizar({ tribSN: { pCBSSN: '5', vCBSSN: '0' } }), []);
+    assert.deepStrictEqual(so.tribSN, { cbs: { p: 5, v: 0 } });
+    assert.ok(!('ibs' in so.tribSN));
+    assert.ok(!('tribSN' in C.paraCalculo(vazioN(), [])));
+});
+

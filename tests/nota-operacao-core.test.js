@@ -67,7 +67,10 @@ test('validar: natureza obrigatoria e 60', () => {
 });
 
 test('validar: finalidade 5 e 6', () => {
-    tem(N.validar(venda({ finNFe: '5' }), ctx()), 'Finalidade 5 — Nota de crédito ainda não é gerada pelo sistema.');
+    // 3c3: 5 e 6 deixam de ter a pendencia "ainda nao e gerada"; sem o tipo, falta so ele
+    const e5 = N.validar(venda({ finNFe: '5' }), ctx());
+    assert.ok(!e5.some(m => /ainda n\u00e3o \u00e9 gerada/.test(m)), JSON.stringify(e5));
+    tem(e5, 'Operação: informe o tipo da nota de crédito (tpNFCredito).');
     tem(N.validar(venda({ finNFe: '7' }), ctx()), 'Operação: finalidade inválida.');
 });
 
@@ -115,7 +118,8 @@ test('validar: dhSaiEnt', () => {
 });
 
 test('validar: finalidade 2, 3 e 4 sem referencia', () => {
-    tem(N.validar(venda({ finNFe: '4', tpNF: '0' }), ctx()), 'Operação: a finalidade 4 exige pelo menos uma nota referenciada.');
+    for (const f of ['2', '4']) assert.ok(!N.validar(venda({ finNFe: f, tpNF: f === '4' ? '0' : '1' }), ctx()).includes('Operação: a finalidade ' + f + ' exige pelo menos uma nota referenciada.'));
+    for (const f of ['3', '5', '6']) tem(N.validar(venda({ finNFe: f, tpNFCredito: '04', tpNFDebito: '04' }), ctx()), 'Operação: a finalidade ' + f + ' exige pelo menos uma nota referenciada.');
     const op = N.padraoDeOrigem({}, '4', { chave: CHAVE, tentativa_id: 't', ide: { indFinal: '1' }, dest: { indIEDest: '9' } });
     op.natOp = 'Devolução'; op.indPres = '0';
     assert.deepStrictEqual(N.validar(op, ctx()), []);
@@ -236,7 +240,7 @@ test('fin-notas: _nfEhVenda e _nfContaNoTotal seguem a mesma regra do nucleo', (
     const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'js', 'fin-notas.js'), 'utf8');
     const pega = nome => new Function('return ' + /=\s*(n\s*=>[^;\n]*);/.exec(new RegExp('const ' + nome + '\\s*=\\s*(n\\s*=>[^;\\n]*);').exec(src) ? src.match(new RegExp('const ' + nome + '\\s*=\\s*(n\\s*=>[^;\\n]*);'))[0] : '')[1])();
     const venda = pega('_nfEhVenda'), conta = pega('_nfContaNoTotal');
-    const casos = [undefined, null, {}, { finalidade: '' }, { finalidade: '1' }, { finalidade: 1 }, { finalidade: '2', tp_nf: '1' }, { finalidade: '3', tp_nf: '1' }, { finalidade: '4', tp_nf: '0' }, { tp_nf: '0' }, { tp_nf: '1' }];
+    const casos = [undefined, null, {}, { finalidade: '' }, { finalidade: '1' }, { finalidade: 1 }, { finalidade: '2', tp_nf: '1' }, { finalidade: '3', tp_nf: '1' }, { finalidade: '4', tp_nf: '0' }, { tp_nf: '0' }, { tp_nf: '1' }, { finalidade: '5', tp_nf: '1' }, { finalidade: '6', tp_nf: '1' }, { finalidade: 5, tp_nf: '0' }];
     casos.forEach(c => { assert.strictEqual(venda(c), O.ehVenda(c), JSON.stringify(c)); assert.strictEqual(conta(c), O.contaNoTotal(c), JSON.stringify(c)); });
     assert.strictEqual(O.contaNoTotal({ finalidade: '4', tp_nf: '0' }), false);
     assert.strictEqual(O.contaNoTotal({ finalidade: '2', tp_nf: '1' }), true);
@@ -447,9 +451,10 @@ test('validarReforma: cMunFGIBS', () => {
     assert.deepStrictEqual(v({ cMunFGIBS: '3550308' }, { indPres: '1' }, { idDest: '2' }), [MSG_PRES, MSG_INTER]);
 });
 
-test('validarReforma: cIndOp sem tabela', () => {
+test('validarReforma: cIndOp contra a tabela oficial', () => {
     const v = c => N.validarReforma(R({ cIndOp: c }), { idDest: '1' });
-    ['', '123456', '000000'].forEach(c => assert.deepStrictEqual(v(c), []));
+    ['', '010101', '130201'].forEach(c => assert.deepStrictEqual(v(c), []));
+    assert.deepStrictEqual(v('123456'), ['Opera\u00e7\u00e3o: o cIndOp 123456 n\u00e3o existe na tabela oficial (Anexo VII); escolha um c\u00f3digo da lista com o contador.']);
     ['12345', '1234567', '12a456'].forEach(c => assert.deepStrictEqual(v(c), [MSG_6]));
 });
 
@@ -459,7 +464,7 @@ test('validarReforma: cIndOp com tabela injetada', () => {
         { codigo: '222222', descricao: 'Velho', fim: '2026-06-30' },
         { codigo: '333333', descricao: 'Vale' }] } };
     const v = c => N.validarReforma(R({ cIndOp: c }), { idDest: '1', data: '2026-12-17', tabelas });
-    assert.deepStrictEqual(v('999999'), ['Opera\u00e7\u00e3o: o cIndOp 999999 n\u00e3o existe na tabela oficial.']);
+    assert.deepStrictEqual(v('999999'), ['Opera\u00e7\u00e3o: o cIndOp 999999 n\u00e3o existe na tabela oficial (Anexo VII); escolha um c\u00f3digo da lista com o contador.']);
     assert.deepStrictEqual(v('111111'), ['Opera\u00e7\u00e3o: o cIndOp 111111 \u2014 Teste s\u00f3 vale a partir de 01/01/2027.']);
     assert.deepStrictEqual(v('222222'), ['Opera\u00e7\u00e3o: o cIndOp 222222 \u2014 Velho deixou de valer em 30/06/2026.']);
     assert.deepStrictEqual(v('333333'), []);
@@ -471,4 +476,194 @@ test('semEnderecoDest e validar sem mensagens novas', () => {
     assert.strictEqual(N.semEnderecoDest(R({})), false);
     const op = venda({ reforma: { cMunFGIBS: '123', cIndOp: 'x' } });
     assert.deepStrictEqual(N.validar(op, ctx()), N.validar(venda(), ctx()));
+});
+
+// ---------- 3c3: nota de credito e de debito ----------
+const NFX = require('../js/nfe-xml-core.js');
+const chv = (n, mod) => { const c43 = '35261211222333000181' + (mod || '55') + '001' + String(n).padStart(9, '0') + '1' + String(n).padStart(8, '0'); return c43 + NFX.dv(c43); };
+const REF = [{ tipo: 'refNFe', chave: CHAVE }];
+const ORIG = { chave: CHAVE, tentativa_id: 't1' };
+const nota = (fin, extra) => venda(Object.assign({ finNFe: fin, nfref: REF, origem: ORIG }, extra));
+
+test('normalizar: campos de 3c3', () => {
+    [undefined, {}, 'lixo', { tpNFCredito: {}, refItens: {}, pagAntecipado: 'x' }].forEach(x => {
+        const o = N.normalizar(x);
+        assert.strictEqual(o.tpNFCredito, ''); assert.strictEqual(o.tpNFDebito, '');
+        assert.strictEqual(o.refItens, ''); assert.deepStrictEqual(o.pagAntecipado, []);
+    });
+    assert.strictEqual(N.normalizar({ tpNFCredito: ' 04 ' }).tpNFCredito, '04');
+    assert.strictEqual(N.normalizar({ tpNFDebito: 9 }).tpNFDebito, '9');
+    [true, 1, '1'].forEach(v => assert.strictEqual(N.normalizar({ refItens: v }).refItens, '1', String(v)));
+    ['0', false, 'x', 0, null, 2].forEach(v => assert.strictEqual(N.normalizar({ refItens: v }).refItens, '', String(v)));
+    assert.deepStrictEqual(N.normalizar({ pagAntecipado: [' ' + CHAVE + ' ', '', '  ', 123, {}, null] }).pagAntecipado, [CHAVE, '123']);
+    assert.deepStrictEqual(N.padrao(emp('x', '0')).pagAntecipado, []);
+    assert.strictEqual(N.padrao(emp('x', '0')).tpNFCredito, '');
+});
+
+test('normalizarChaves: so as de verdade', () => {
+    assert.deepStrictEqual(N.normalizarChaves('x'), []);
+    assert.deepStrictEqual(N.normalizarChaves(null), []);
+    assert.deepStrictEqual(N.normalizarChaves([' a ', '', 5, null, {}, ' ']), ['a', '5']);
+});
+
+test('FINALIDADES_GERADAS: os seis', () => {
+    assert.deepStrictEqual(N.FINALIDADES_GERADAS, ['1', '2', '3', '4', '5', '6']);
+});
+
+test('validar: tipo da nota de credito e de debito', () => {
+    const SEM5 = 'Operação: informe o tipo da nota de crédito (tpNFCredito).';
+    const SEM6 = 'Operação: informe o tipo da nota de débito (tpNFDebito).';
+    tem(N.validar(nota('5'), ctx()), SEM5);
+    tem(N.validar(nota('6'), ctx()), SEM6);
+    assert.ok(!N.validar(nota('5', { tpNFCredito: '04' }), ctx()).some(m => /tipo/.test(m)));
+    assert.ok(!N.validar(nota('6', { tpNFDebito: '09' }), ctx()).some(m => /tipo/.test(m)));
+    tem(N.validar(nota('5', { tpNFCredito: '09' }), ctx()), 'Operação: o tipo 09 não existe na tabela oficial de crédito.');
+    tem(N.validar(nota('6', { tpNFDebito: '99' }), ctx()), 'Operação: o tipo 99 não existe na tabela oficial de débito.');
+    tem(N.validar(nota('5', { tpNFCredito: '04', tpNFDebito: '04' }), ctx()), 'Operação: o tipo da nota de débito (tpNFDebito) só vale na finalidade 6.');
+    tem(N.validar(nota('6', { tpNFDebito: '04', tpNFCredito: '04' }), ctx()), 'Operação: o tipo da nota de crédito (tpNFCredito) só vale na finalidade 5.');
+    tem(N.validar(venda({ tpNFCredito: '01' }), ctx()), 'Operação: o tipo da nota de crédito (tpNFCredito) só vale na finalidade 5.');
+    tem(N.validar(venda({ tpNFDebito: '01' }), ctx()), 'Operação: o tipo da nota de débito (tpNFDebito) só vale na finalidade 6.');
+    // vazio nunca vira 01; tabelas injetadas
+    tem(N.validar(nota('5', { tpNFCredito: '04' }), ctx({ tabelas: { tp_nf_credito: { itens: [{ codigo: '77' }] } } })), 'Operação: o tipo 04 não existe na tabela oficial de crédito.');
+    // sem NFref
+    tem(N.validar(venda({ finNFe: '5', tpNFCredito: '04' }), ctx()), 'Operação: a finalidade 5 exige pelo menos uma nota referenciada.');
+    tem(N.validar(venda({ finNFe: '6', tpNFDebito: '04' }), ctx()), 'Operação: a finalidade 6 exige pelo menos uma nota referenciada.');
+    // tpNF 0 ou 1 aceitos
+    assert.ok(!N.validar(nota('5', { tpNFCredito: '04', tpNF: '0' }), ctx()).some(m => /tpNF 0/.test(m)));
+    assert.ok(!N.validar(nota('6', { tpNFDebito: '04', tpNF: '1' }), ctx()).some(m => /tpNF/.test(m)));
+});
+
+test('validar: refItens', () => {
+    const MS = 'Operação: referenciar os itens da nota original (DFeReferenciado) só vale na nota de crédito ou de débito.';
+    const MO = 'Operação: para referenciar os itens é preciso a NF-e original; use "Emitir nota de crédito" ou "Emitir nota de débito" na NF-e de venda autorizada.';
+    tem(N.validar(venda({ refItens: '1' }), ctx()), MS);
+    assert.ok(!N.validar(venda({ refItens: '' }), ctx()).includes(MS));
+    assert.ok(!N.validar(nota('5', { tpNFCredito: '04', refItens: '1' }), ctx()).some(m => m === MS || m === MO));
+    assert.ok(!N.validar(nota('6', { tpNFDebito: '04', refItens: '1' }), ctx()).some(m => m === MS || m === MO));
+    tem(N.validar(nota('5', { tpNFCredito: '04', refItens: '1', origem: null }), ctx()), MO);
+    tem(N.validar(nota('6', { tpNFDebito: '04', refItens: '1', origem: { chave: '', tentativa_id: '' } }), ctx()), MO);
+    assert.ok(!N.validar(nota('5', { tpNFCredito: '04', origem: null }), ctx()).includes(MO));
+});
+
+test('validar: pagamento antecipado', () => {
+    const P = 'Pagamento antecipado: ';
+    const v = lista => N.validar(venda({ pagAntecipado: lista }), ctx()).filter(m => m.startsWith(P));
+    assert.deepStrictEqual(v([chv(1)]), []);
+    assert.deepStrictEqual(v(['']), []);
+    assert.deepStrictEqual(v(['  ' + chv(1) + '  ']), []);
+    assert.deepStrictEqual(v([chv(1).slice(0, 43)]), [P + 'chave 1: a chave de acesso deve ter 44 caracteres.']);
+    assert.deepStrictEqual(v(['99' + chv(1).slice(2)]), [P + 'chave 1: a UF da chave não existe.']);
+    assert.deepStrictEqual(v([chv(1).slice(0, 4) + '13' + chv(1).slice(6)]), [P + 'chave 1: o mês da chave é inválido.']);
+    const ruim = chv(1).slice(0, 43) + (chv(1)[43] === '0' ? '1' : '0');
+    assert.deepStrictEqual(v([ruim]), [P + 'chave 1: o dígito verificador da chave está errado.']);
+    assert.deepStrictEqual(v([chv(1, '65')]), [P + 'chave 1: o modelo da chave é 65; aqui vale 55.']);
+    assert.deepStrictEqual(v([chv(1), chv(1)]), [P + 'a chave 2 já foi informada acima.']);
+    assert.deepStrictEqual(v([chv(1), '', ' ' + chv(1)]), [P + 'a chave 2 já foi informada acima.']);
+    const cem = Array.from({ length: 99 }, (_, i) => chv(i + 1));
+    assert.deepStrictEqual(v(cem), []);
+    assert.deepStrictEqual(v(cem.concat([chv(100)])), [P + 'no máximo 99 chaves.']);
+    // vale tambem na nota de credito
+    assert.deepStrictEqual(N.validar(nota('5', { tpNFCredito: '04', pagAntecipado: [chv(1).slice(0, 43)] }), ctx()).filter(m => m.startsWith(P)), [P + 'chave 1: a chave de acesso deve ter 44 caracteres.']);
+});
+
+test('validarChavesPag e erroChave: textos identicos ao do NFref', () => {
+    assert.deepStrictEqual(N.validarChavesPag([chv(1), chv(1)], 'P: ', {}), ['P: a chave 2 já foi informada acima.']);
+    assert.strictEqual(N.erroChave(chv(1), { modelos: ['55'] }), '');
+    const casos = [chv(1).slice(0, 43), '99' + chv(1).slice(2), chv(1).slice(0, 4) + '13' + chv(1).slice(6), chv(1).slice(0, 43) + (chv(1)[43] === '0' ? '1' : '0'), chv(1, '65')];
+    casos.forEach(c => {
+        const viaNfref = N.validarNfref([{ tipo: 'refNFeSig', chave: c }], {})[0].replace('Nota referenciada 1: ', '');
+        assert.strictEqual(N.erroChave(c, { modelos: ['55'] }), viaNfref);
+    });
+});
+
+test('padraoDeOrigem: 5 e 6', () => {
+    const orig = { chave: CHAVE, tentativa_id: 't9', ide: { indFinal: '1' }, dest: { indIEDest: '9' } };
+    ['5', '6'].forEach(f => {
+        const o = N.padraoDeOrigem(emp('x', '0'), f, orig);
+        assert.strictEqual(o.finNFe, f); assert.strictEqual(o.tpNF, '1');
+        assert.deepStrictEqual(o.nfref, [{ tipo: 'refNFe', chave: CHAVE }]);
+        assert.deepStrictEqual(o.origem, { chave: CHAVE, tentativa_id: 't9' });
+        assert.strictEqual(o.tpNFCredito, ''); assert.strictEqual(o.tpNFDebito, ''); assert.strictEqual(o.refItens, '');
+    });
+});
+
+test('contaNoTotal: credito e debito ficam fora', () => {
+    assert.strictEqual(N.contaNoTotal({ tp_nf: '1', finalidade: '5' }), false);
+    assert.strictEqual(N.contaNoTotal({ tp_nf: '1', finalidade: 6 }), false);
+    ['1', '2', '3'].forEach(f => assert.strictEqual(N.contaNoTotal({ tp_nf: '1', finalidade: f }), true, f));
+    assert.strictEqual(N.contaNoTotal({ tp_nf: '0', finalidade: '4' }), false);
+    assert.strictEqual(N.contaNoTotal(null), true);
+    assert.strictEqual(N.ehVenda({ finalidade: '5' }), false);
+    assert.strictEqual(N.ehVenda({}), true);
+});
+
+// ---------- 3c4 Task 4: destinatário (CIB-Obras, identificação adicional) e contranota ----------
+const CPF_OK4 = '52998224725';
+const vazioDest = { cCIBObra: '', idAdicional: '' };
+
+test('normalizar: dest e cIndOpCN', () => {
+    [undefined, {}, 'lixo', { dest: 'x', cIndOpCN: {} }, { dest: [] }, { dest: { cCIBObra: {}, idAdicional: [] } }].forEach(x => {
+        const o = N.normalizar(x);
+        assert.deepStrictEqual(o.dest, vazioDest); assert.strictEqual(o.cIndOpCN, '');
+    });
+    const o = N.normalizar({ dest: { cCIBObra: ' ABC123456789 ', idAdicional: '529.982.247-25' }, cIndOpCN: ' 3 ' });
+    assert.deepStrictEqual(o.dest, { cCIBObra: 'ABC123456789', idAdicional: CPF_OK4 });
+    assert.strictEqual(o.cIndOpCN, '3');
+    assert.deepStrictEqual(N.padrao(emp('x', '0')).dest, vazioDest);
+    assert.strictEqual(N.padrao(emp('x', '0')).cIndOpCN, '');
+});
+
+const devol = extra => Object.assign(venda({ finNFe: '4', tpNF: '0', indPres: '0', nfref: [{ tipo: 'refNFe', chave: CHAVE }] }), extra);
+
+test('validar: cIndOpCN', () => {
+    ['1', '2', '3', '4', '5'].forEach(v => assert.deepStrictEqual(N.validar(devol({ cIndOpCN: v }), ctx()), [], v));
+    tem(N.validar(venda({ cIndOpCN: '3' }), ctx()), 'Operação: contranota de produtor rural só vale em nota de entrada (tipo 0)');
+    tem(N.validar(devol({ cIndOpCN: '9' }), ctx()), 'Operação: o tipo de contranota de produtor rural 9 não existe na tabela oficial.');
+    assert.deepStrictEqual(N.validar(devol(), ctx()), []);
+    // venda com tpNF 0 segue com a mensagem de hoje
+    const v0 = N.validar(venda({ tpNF: '0', cIndOpCN: '3' }), ctx());
+    tem(v0, 'Operação: nota de entrada (tpNF 0) só vale para devolução.');
+});
+
+test('validar: cCIBObra', () => {
+    const m = 'Destinatário: o código do CIB-Obras ou número do CNO (cCIBObra) deve ter exatamente 12 caracteres.';
+    const e = v => N.validar(venda({ dest: { cCIBObra: v, idAdicional: '' } }), ctx());
+    tem(e('12345678901'), m); tem(e('1234567890123'), m); tem(e(' 1234567890  '), m);
+    assert.deepStrictEqual(e('123456789012'), []);
+    assert.deepStrictEqual(e('ABC 12345678'), []);
+    assert.deepStrictEqual(e(''), []);
+});
+
+test('validar: identificação adicional do destinatário', () => {
+    const p = 'Destinatário: identificação adicional: ';
+    const e = v => N.validar(venda({ dest: { cCIBObra: '', idAdicional: v } }), ctx());
+    tem(e('123456789012'), p + 'informe um CPF (11 dígitos) ou um CNPJ (14 caracteres, letras e números).');
+    tem(e('52998224726'), p + 'o CPF não é válido.');
+    tem(e('11222333000182'), p + 'o CNPJ não é válido.');
+    assert.deepStrictEqual(e(CPF_OK4), []);
+    assert.deepStrictEqual(e('11222333000181'), []);
+    assert.deepStrictEqual(e('529.982.247-25'), []);
+});
+
+// ---------- CNPJ alfanumerico (Receita, jul/2026) ----------
+test('CNPJ alfanumérico: intermediador e idAdicional', () => {
+    const ALFA = '12ABC34501DE35', ALFA2 = '1345C3A5000106';
+    assert.strictEqual(N.normalizar({ intermed: { cnpj: '12.abc.345/01de-35', id: 'X' } }).intermed.cnpj, ALFA);
+    assert.strictEqual(N.normalizar({ dest: { idAdicional: '12.abc.345/01de-35' } }).dest.idAdicional, ALFA);
+    const im = c => venda({ indPres: '2', indIntermed: '1', intermed: { cnpj: c, id: 'LOJA-01' } });
+    assert.ok(!N.validar(im(ALFA), ctx()).includes('Intermediador: CNPJ inv\u00e1lido.'));
+    assert.ok(!N.validar(im('12.abc.345/01de-35'), ctx()).includes('Intermediador: CNPJ inv\u00e1lido.'));
+    tem(N.validar(im('12ABC34501DE36'), ctx()), 'Intermediador: CNPJ inv\u00e1lido.');
+    assert.deepStrictEqual(N.validar(venda({ dest: { cCIBObra: '', idAdicional: ALFA2 } }), ctx()).filter(e => /identifica/.test(e)), []);
+    tem(N.validar(venda({ dest: { cCIBObra: '', idAdicional: '12ABC34501DE36' } }), ctx()), 'Destinat\u00e1rio: identifica\u00e7\u00e3o adicional: o CNPJ n\u00e3o \u00e9 v\u00e1lido.');
+});
+
+test('CNPJ alfanumérico: refNF e refNFP aceitam a letra e recusam DV errado', () => {
+    const nf = { tipo: 'refNF', cUF: '35', aamm: '2612', cnpj: '12abc34501de35', mod: '01', serie: '1', nNF: '123' };
+    assert.deepStrictEqual(nref(nf), []);
+    assert.deepStrictEqual(nref(Object.assign({}, nf, { cnpj: '12.ABC.345/01DE-35' })), []);
+    assert.deepStrictEqual(nref(Object.assign({}, nf, { cnpj: '12ABC34501DE36' })), ['Nota referenciada 1: CNPJ do emitente inv\u00e1lido.']);
+    const nfp = { tipo: 'refNFP', cUF: '35', aamm: '2612', cnpj: '1345C3A5000106', ie: 'ISENTO', mod: '04', serie: '0', nNF: '5' };
+    assert.deepStrictEqual(nref(nfp), []);
+    assert.deepStrictEqual(nref(Object.assign({}, nfp, { cnpj: '1345C3A5000107' })), ['Nota referenciada 1: CNPJ do produtor inv\u00e1lido.']);
 });

@@ -21,7 +21,7 @@
     const NG = raiz.NfeGruposCore;
     // campo que mexe no conjunto de campos mostrados (codigo, estrutura, tipo, "tem IPI/ST"...): ao mudar, o formulario e remontado
     const ESTRUTURAL = /(-cod|-cst|-usa|-tipo|-mod_bc|-mod_bc_st|-grupo_especial)$/;
-    const ehEstrutural = id => id === 'pf-usa-produto' || id === 'pf-cclasstrib' || ESTRUTURAL.test(id);
+    const ehEstrutural = id => id === 'pf-usa-produto' || id === 'pf-cclasstrib' || (id !== 'pf-is-cst' && ESTRUTURAL.test(id));   // o CST do IS e texto livre: nao monta nada, so atualiza as pendencias
     // campos sem tag propria no XML: o rotulo diz a tag que o valor alimenta (calculada pelo sistema), sem se passar por ela
     const CALCULADA = ['p_mva', 'v_pauta', 'v_pauta_st', 'p_icms_proprio_st', 'p_des', 'base_des', 'formula_des', 'p_des_st', 'formula_des_st'];
     const MAX_GCRED = 4;
@@ -229,7 +229,7 @@
         }
         h += '</div><div class="form-row">' + campo('pf-ipi-c_selo', 'Código do selo de controle (cSelo, opcional)', ip.c_selo, 'maxlength="60"')
             + campo('pf-ipi-q_selo', 'Quantidade de selo de controle (qSelo, opcional)', ip.q_selo, 'inputmode="numeric" maxlength="12"')
-            + campo('pf-ipi-cnpj_prod', 'CNPJ do produtor (CNPJProd, opcional)', ip.cnpj_prod, 'inputmode="numeric" maxlength="18"') + '</div>';
+            + campo('pf-ipi-cnpj_prod', 'CNPJ do produtor (CNPJProd, opcional)', ip.cnpj_prod, 'autocapitalize="characters" oninput="mascaraMaiuscula(this)" maxlength="18"') + '</div>';
         return h;
     }
 
@@ -274,6 +274,14 @@
     function htmlZfm(valor) {
         const desc = (raiz.NfeGruposXsd && raiz.NfeGruposXsd.descricoes && raiz.NfeGruposXsd.descricoes.tpCredPresIBSZFM) || {};
         return '<div class="form-row">' + seletor('pf-ibs-zfm-tp', 'Classificação do crédito presumido (tpCredPresIBSZFM)', PC.TP_CRED_PRES_ZFM().map(c => ({ v: c, l: c + ' — ' + (desc[c] || c) })), valor, 'Escolha…') + '</div>';
+    }
+    // Imposto Seletivo (opcional): CST e cClassTrib do IS, digitados; nada vem preenchido nem sugerido
+    function htmlIs(i) {
+        const cs = t(i.cst_is), cc = t(i.cclasstrib_is);
+        return '<h4 class="pf-sec">Imposto Seletivo</h4>' + ibsDet('pf-det-is', 'Imposto Seletivo (opcional)',
+            '<div class="nf-dica">Informe só se o contador mandar. Se preencher um, precisa dos dois.</div><div class="form-row">'
+            + campo('pf-is-cst', 'CST do IS (3 dígitos)', cs, 'inputmode="numeric" autocomplete="off"')
+            + campo('pf-is-cclasstrib', 'cClassTrib do IS (6 dígitos)', cc, 'inputmode="numeric" autocomplete="off"') + '</div>', cs !== '' || cc !== '');
     }
     function htmlIbs(i) {
         const b = i.ibscbs, cp = b.cred_pres;
@@ -351,7 +359,7 @@
             + campo('pf-nve', 'NVE (até 8, separados por vírgula; ex.: AA0001)', i.nve.join(', '))
             + campo('pf-extipi', 'EX da TIPI (EXTIPI, 2 ou 3 dígitos)', i.extipi, 'inputmode="numeric" maxlength="3"')
             + seletor('pf-ind-escala', 'Escala relevante (indEscala)', IND_ESCALA, i.ind_escala, 'Não informar')
-            + campo('pf-cnpj-fab', 'CNPJ do fabricante (CNPJFab; exige CEST)', i.cnpj_fab, 'inputmode="numeric" maxlength="18"') + '</div>'
+            + campo('pf-cnpj-fab', 'CNPJ do fabricante (CNPJFab; exige CEST)', i.cnpj_fab, 'autocapitalize="characters" oninput="mascaraMaiuscula(this)" maxlength="18"') + '</div>'
             + areaTexto('pf-inf-ad-prod', 'Informações adicionais do produto (infAdProd, até 500 caracteres)', i.inf_ad_prod, 'maxlength="500"') + '</details>';
 
         h += '<h4 class="pf-sec">ICMS (operação interna)</h4>';
@@ -384,6 +392,7 @@
         h += htmlIpi(i) + htmlPisCofins('PIS', 'pis', i.pis) + htmlPisCofins('COFINS', 'cofins', i.cofins);
 
         h += htmlIbs(i);
+        h += htmlIs(i);
         return h;
     }
 
@@ -558,6 +567,7 @@
             extipi: dig('pf-extipi'), ind_escala: v('pf-ind-escala'), cnpj_fab: dig('pf-cnpj-fab'), inf_ad_prod: t(v('pf-inf-ad-prod'))
         });
         base.ibscbs = lerIbs(base);
+        base.cst_is = dig('pf-is-cst'); base.cclasstrib_is = dig('pf-is-cclasstrib');
         // o fator e o GTIN tributavel so existem quando a unidade tributavel e outra
         if (mostraFator(base)) { base.fator_trib = t(v('pf-fator-trib')); base.gtin_trib = dig('pf-gtin-trib'); } else { base.fator_trib = ''; base.gtin_trib = ''; }
         if (tab) {

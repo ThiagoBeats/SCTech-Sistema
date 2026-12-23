@@ -16,8 +16,8 @@
         inscricao_estadual: 'fis-ie', inscricao_municipal: 'fis-im', regime: 'fis-regime' };
 
     function mascaraCnpj(d) {
-        const x = String(d || '').replace(/\D/g, '');
-        return x.length === 14 ? x.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5') : String(d || '');
+        const CC = raiz.CnpjCore;
+        return CC.normalizar(d).length === 14 ? CC.mascara(d) : String(d || '');   // numerico ou com letras; fora de 14 caracteres fica como veio
     }
 
     function lerForm() {
@@ -135,7 +135,7 @@
         setv('nfe-modelo', n.modelo); setv('nfe-serie', n.serie); setv('nfe-proximo', n.proximo_numero);
         setv('nfe-ambiente', n.ambiente); setv('nfe-finalidade', n.finalidade); avisoFinalidade(); setv('nfe-natureza', n.natureza_operacao);
         const em = el('nfe-emite'); if (em) em.checked = n.emite === true;
-        setv('nfe-ind-pres', n.trib.ind_pres); opcaoTpRegime(n.trib.tp_regime_ibscbs); setv('nfe-tp-regime-ibscbs', n.trib.tp_regime_ibscbs); setv('nfe-p-cbs', n.trib.p_cbs); setv('nfe-p-ibs-uf', n.trib.p_ibs_uf); setv('nfe-p-ibs-mun', n.trib.p_ibs_mun);
+        setv('nfe-ind-pres', n.trib.ind_pres); opcaoTpRegime(n.trib.tp_regime_ibscbs); setv('nfe-tp-regime-ibscbs', n.trib.tp_regime_ibscbs); setv('nfe-p-cbs', n.trib.p_cbs); setv('nfe-p-ibs-uf', n.trib.p_ibs_uf); setv('nfe-p-ibs-mun', n.trib.p_ibs_mun); setv('nfe-isuf-emit', n.trib.isuf_emit); setv('nfe-id-adicional', n.trib.id_adicional); { const iv = el('nfe-informar-vitem'); if (iv) iv.checked = n.trib.informar_vitem === '1'; }
         atualizarBlocoTrib();
         const m = el('fis-nfe-msg'); if (m) m.innerHTML = '';
         renderInutilizacoes();
@@ -172,7 +172,7 @@
     function salvarNfe() {
         const n = FC.normalizarNfe({ serie: val('nfe-serie'), proximo_numero: val('nfe-proximo'), ambiente: val('nfe-ambiente'),
             finalidade: val('nfe-finalidade'), natureza_operacao: val('nfe-natureza'), emite: !!(el('nfe-emite') && el('nfe-emite').checked),
-            trib: { ind_pres: val('nfe-ind-pres'), tp_regime_ibscbs: val('nfe-tp-regime-ibscbs'), p_cbs: val('nfe-p-cbs'), p_ibs_uf: val('nfe-p-ibs-uf'), p_ibs_mun: val('nfe-p-ibs-mun') },
+            trib: { ind_pres: val('nfe-ind-pres'), tp_regime_ibscbs: val('nfe-tp-regime-ibscbs'), p_cbs: val('nfe-p-cbs'), p_ibs_uf: val('nfe-p-ibs-uf'), p_ibs_mun: val('nfe-p-ibs-mun'), isuf_emit: val('nfe-isuf-emit'), id_adicional: val('nfe-id-adicional'), informar_vitem: el('nfe-informar-vitem') && el('nfe-informar-vitem').checked ? '1' : '' },
             inutilizacoes: (lerEmpresa().nfe || {}).inutilizacoes,
             contingencia: (lerEmpresa().nfe || {}).contingencia });   // faixas inutilizadas e modo contingencia (SVC) nao saem do formulario: preservados
         const m = el('fis-nfe-msg');
@@ -447,14 +447,20 @@
     let _consultado = '';
     async function cnpjMudou(campo) {
         if (typeof mascaraCNPJ === 'function') mascaraCNPJ(campo);
-        const dig = campo.value.replace(/\D/g, '');
+        const dig = raiz.CnpjCore.normalizar(campo.value);
         const st = el('fis-cnpj-status');
-        if (dig.length !== 14) { _consultado = ''; if (st) st.innerHTML = ''; return; }
+        if (!raiz.CnpjCore.valido(dig)) {
+            _consultado = '';
+            if (st) st.innerHTML = dig.length === 14 ? '<span style="color:#F43927">⚠️ ' + raiz.CnpjCore.MSG_INVALIDO + '</span>' : '';
+            return;
+        }
         if (dig === _consultado) return;
         _consultado = dig;
         if (st) st.innerHTML = '<span style="color:#8F8F8F">⏳ Consultando...</span>';
+        const atual = () => raiz.CnpjCore.normalizar(campo.value) === dig;   // a resposta de um CNPJ que ja foi trocado nao vale
         try {
             const { razao_social, est } = await consultarCNPJ(dig);
+            if (!atual()) return;
             // so preenche o que estiver vazio: o que foi digitado manda
             const set = (id, v) => { if (!v) return; const c = el(id); if (c && !c.value.trim()) c.value = v; };
             const logr = [est.tipo_logradouro, est.logradouro].filter(Boolean).join(' ');
@@ -472,6 +478,7 @@
             if (typeof _enderecoBotaoCep === 'function') _enderecoBotaoCep('fis');
             if (st) { st.innerHTML = '<span style="color:var(--primary-text)">✅ Dados preenchidos!</span>'; setTimeout(() => { st.innerHTML = ''; }, 4000); }
         } catch (e) {
+            if (!atual()) return;
             _consultado = '';
             if (st) st.innerHTML = typeof _cnpjMensagemDeErro === 'function' ? _cnpjMensagemDeErro(e) : '';
         }

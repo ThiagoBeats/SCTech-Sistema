@@ -28,7 +28,7 @@ const _nfDataBr = d => /^\d{4}-\d{2}-\d{2}/.test(String(d || '')) ? String(d).sl
 const _nfDataHora = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }); };
 // "A nota do pedido" (venda): devolucao, complementar e ajuste (finalidade 2, 3, 4) tem o proprio registro e nao conta como ela. Mesma regra de NotaOperacaoCore.ehVenda.
 const _nfEhVenda = n => !n || !n.finalidade || String(n.finalidade) === '1';
-const _nfContaNoTotal = n => !n || String(n.tp_nf) !== '0';   // mesma regra de NotaOperacaoCore.contaNoTotal (devolucao nao entra no total)
+const _nfContaNoTotal = n => !n || (String(n.tp_nf) !== '0' && !['5', '6'].includes(String(n.finalidade)));   // mesma regra de NotaOperacaoCore.contaNoTotal (devolucao, credito e debito nao entram no total)
 const _nfRotuloTipo = t => t === 'nfe' ? 'NF-e' : 'NFS-e';
 // NF-e emitida pelo SCTech (js/nota-pedido.js): o cancelamento e feito na SEFAZ (NfeEnvio.cancelar), nao o "Cancelar nota" manual.
 const _nfEhNfeSctech = n => !!n && n.tipo === 'nfe' && n.origem === 'sctech_nfe';
@@ -162,7 +162,7 @@ function _nfRenderLista(pedidoId) {
         const [rot, cls] = NF_STATUS[n.status] || [n.status, 'fin-badge-gray'];
         const nr = [n.numero ? 'Nº ' + n.numero : 'Sem número', n.serie ? 'série ' + n.serie : (n.codigo_verificacao ? 'cód. ' + n.codigo_verificacao : '')].filter(Boolean).join(' / ');
         // NFS-e emitida pelo SCTech (js/nfse-emissao.js): o documento e o DANFSe gerado do XML (nao ha PDF anexado) e o cancelamento
-        // ainda nao existe aqui (a nota tem validade na Receita: cancele no Emissor Nacional).
+        // e feito em NfseHistorico (Cancelar NFS-e, js/nfse-emissao.js): aqui a nota so e listada.
         const sis = typeof NfseRetornoCore !== 'undefined' && NfseRetornoCore.ehNfseDoSistema(n);
         if (sis) return `<div class="nf-linha" data-nota="${_nfEsc(n.id)}">
             <div class="nf-linha-topo">
@@ -246,7 +246,7 @@ function emitirNotaPedido(pedidoId) {
         </div>
         <h4 class="nf-sub">Tomador</h4>
         <div class="nf-grade">
-            ${campo('nf-tom-nome', 'Nome', t.nome)}${campo('nf-tom-doc', 'CPF/CNPJ', t.doc)}
+            ${campo('nf-tom-nome', 'Nome', t.nome)}${campo('nf-tom-doc', 'CPF/CNPJ', t.doc, 'autocapitalize="characters" oninput="mascaraMaiuscula(this)"')}
             ${campo('nf-tom-rua', 'Rua', t.rua || t.endereco)}${campo('nf-tom-numero', 'Número', t.numero)}
             ${campo('nf-tom-complemento', 'Complemento', t.complemento)}${campo('nf-tom-bairro', 'Bairro', t.bairro)}
             ${campo('nf-tom-cidade', 'Cidade', t.cidade)}
@@ -306,7 +306,7 @@ function _nfDadosAtuais() {
     const v = id => (document.getElementById(id)?.value || '').trim();
     return {
         tipo: v('nf-tipo'),
-        tomador: { nome: v('nf-tom-nome'), doc: v('nf-tom-doc'), endereco: [[v('nf-tom-rua'), v('nf-tom-numero')].filter(Boolean).join(', '), v('nf-tom-complemento'), v('nf-tom-bairro')].filter(Boolean).join(' - '), rua: v('nf-tom-rua'), numero: v('nf-tom-numero'), complemento: v('nf-tom-complemento'), bairro: v('nf-tom-bairro'), cidade: v('nf-tom-cidade'), uf: v('nf-tom-uf'), cep: v('nf-tom-cep'), email: v('nf-tom-email') },
+        tomador: { nome: v('nf-tom-nome'), doc: CnpjCore.normalizar(v('nf-tom-doc')), endereco: [[v('nf-tom-rua'), v('nf-tom-numero')].filter(Boolean).join(', '), v('nf-tom-complemento'), v('nf-tom-bairro')].filter(Boolean).join(' - '), rua: v('nf-tom-rua'), numero: v('nf-tom-numero'), complemento: v('nf-tom-complemento'), bairro: v('nf-tom-bairro'), cidade: v('nf-tom-cidade'), uf: v('nf-tom-uf'), cep: v('nf-tom-cep'), email: v('nf-tom-email') },
         itens: _nfItensDoForm(), valor_total: _nfSomar(), observacoes: v('nf-obs')
     };
 }

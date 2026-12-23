@@ -5,6 +5,7 @@
 (function (raiz) {
 
     const FE = typeof require === 'function' ? require('./fiscal-empresa-core.js') : raiz.FiscalEmpresaCore;
+    const CC = typeof require === 'function' ? require('./cnpj-core.js') : raiz.CnpjCore;
     // no navegador a pagina carrega o nfe-xml-core depois deste arquivo: resolvido na hora do uso
     const nx = () => (typeof require === 'function' ? require('./nfe-xml-core.js') : raiz.NfeXmlCore);
 
@@ -12,7 +13,7 @@
 
     const t = v => (typeof v === 'string' ? v.trim() : (typeof v === 'number' ? String(v) : ''));
     const soDig = v => t(v).replace(/\D/g, '');
-    const FINALIDADES_GERADAS = ['1', '2', '3', '4'];
+    const FINALIDADES_GERADAS = ['1', '2', '3', '4', '5', '6'];
     const PRES_COM_INTERMED = ['2', '3', '4', '9'];
     const UF_EXTERIOR = 'EX', MUN_EXTERIOR = '9999999', PAIS_BRASIL = '1058', MAX_DET_EXPORT = 500;
 
@@ -25,7 +26,7 @@
         return ((tab && tab.itens) || []).map(i => i.codigo);
     }
 
-    const vazia = () => ({ finNFe: '1', tpNF: '1', natOp: '', indFinal: '1', indPres: '', indIEDest: '', dhSaiEnt: '', indIntermed: '', intermed: { cnpj: '', id: '' }, nfref: [], origem: null, exterior: { cPais: '', idEstrangeiro: '' }, exporta: { UFSaidaPais: '', xLocExporta: '', xLocDespacho: '' }, reforma: { cMunFGIBS: '', cIndOp: '' } });
+    const vazia = () => ({ finNFe: '1', tpNF: '1', natOp: '', indFinal: '1', indPres: '', indIEDest: '', dhSaiEnt: '', indIntermed: '', intermed: { cnpj: '', id: '' }, tpNFCredito: '', tpNFDebito: '', refItens: '', pagAntecipado: [], nfref: [], origem: null, exterior: { cPais: '', idEstrangeiro: '' }, exporta: { UFSaidaPais: '', xLocExporta: '', xLocDespacho: '' }, reforma: { cMunFGIBS: '', cIndOp: '' }, dest: { cCIBObra: '', idAdicional: '' }, cIndOpCN: '' });
 
     function padrao(empresa) {
         const nfe = FE.normalizarNfe(empresa && empresa.nfe);
@@ -49,6 +50,9 @@
         });
     }
 
+    // lista de chaves digitadas: so strings/numeros aparados; a linha em branco do "+ chave" nao conta
+    const normalizarChaves = lista => (Array.isArray(lista) ? lista : []).filter(v => typeof v === 'string' || typeof v === 'number').map(t).filter(v => v !== '');
+
     function normalizar(op) {
         const x = op && typeof op === 'object' ? op : {};
         const im = x.intermed && typeof x.intermed === 'object' ? x.intermed : {};
@@ -62,14 +66,19 @@
         const ex = x.exterior && typeof x.exterior === 'object' && !Array.isArray(x.exterior) ? x.exterior : {};
         const xp = x.exporta && typeof x.exporta === 'object' && !Array.isArray(x.exporta) ? x.exporta : {};
         const rf = x.reforma && typeof x.reforma === 'object' && !Array.isArray(x.reforma) ? x.reforma : {};
+        const dt = x.dest && typeof x.dest === 'object' && !Array.isArray(x.dest) ? x.dest : {};
         return {
             finNFe: t(x.finNFe), tpNF: t(x.tpNF), natOp: t(x.natOp), indFinal: t(x.indFinal), indPres: t(x.indPres),
             indIEDest: t(x.indIEDest), dhSaiEnt: t(x.dhSaiEnt), indIntermed: t(x.indIntermed),
-            intermed: { cnpj: soDig(im.cnpj), id: t(im.id) },
+            intermed: { cnpj: CC.normalizar(im.cnpj), id: t(im.id) },
+            tpNFCredito: t(x.tpNFCredito), tpNFDebito: t(x.tpNFDebito),
+            refItens: x.refItens === true || x.refItens === 1 || x.refItens === '1' ? '1' : '',
+            pagAntecipado: normalizarChaves(x.pagAntecipado),
             nfref, origem: og,
             exterior: { cPais: t(ex.cPais), idEstrangeiro: t(ex.idEstrangeiro) },
             exporta: { UFSaidaPais: t(xp.UFSaidaPais), xLocExporta: t(xp.xLocExporta), xLocDespacho: t(xp.xLocDespacho) },
-            reforma: { cMunFGIBS: t(rf.cMunFGIBS), cIndOp: t(rf.cIndOp) }
+            reforma: { cMunFGIBS: t(rf.cMunFGIBS), cIndOp: t(rf.cIndOp) },
+            dest: { cCIBObra: t(dt.cCIBObra), idAdicional: CC.normalizar(dt.idAdicional) }, cIndOpCN: t(x.cIndOpCN)
         };
     }
 
@@ -165,7 +174,33 @@
         }
 
         // referencias (so a contagem; cada referencia se valida em validarNfref)
-        if (['2', '3', '4'].includes(op.finNFe) && op.nfref.length === 0) add('Opera\u00e7\u00e3o: a finalidade ' + op.finNFe + ' exige pelo menos uma nota referenciada.');
+        if (['3', '5', '6'].includes(op.finNFe) && op.nfref.length === 0) add('Opera\u00e7\u00e3o: a finalidade ' + op.finNFe + ' exige pelo menos uma nota referenciada.');
+
+        // tipo da nota de credito (finalidade 5) e de debito (6): nunca presumido; vem da tabela oficial
+        [['5', 'tpNFCredito', 'tp_nf_credito', 'cr\u00e9dito'], ['6', 'tpNFDebito', 'tp_nf_debito', 'd\u00e9bito']].forEach(([fin, campo, tab, nome]) => {
+            const v = op[campo];
+            if (op.finNFe === fin) {
+                if (v === '') add('Opera\u00e7\u00e3o: informe o tipo da nota de ' + nome + ' (' + campo + ').');
+                else if (!codigos(tab, c).includes(v)) add('Opera\u00e7\u00e3o: o tipo ' + v + ' n\u00e3o existe na tabela oficial de ' + nome + '.');
+            } else if (v !== '') add('Opera\u00e7\u00e3o: o tipo da nota de ' + nome + ' (' + campo + ') s\u00f3 vale na finalidade ' + fin + '.');
+        });
+
+        // itens da nota original (DFeReferenciado)
+        if (op.refItens === '1') {
+            if (op.finNFe !== '5' && op.finNFe !== '6') add('Opera\u00e7\u00e3o: referenciar os itens da nota original (DFeReferenciado) s\u00f3 vale na nota de cr\u00e9dito ou de d\u00e9bito.');
+            else if (!(op.origem && op.origem.chave)) add('Opera\u00e7\u00e3o: para referenciar os itens \u00e9 preciso a NF-e original; use "Emitir nota de cr\u00e9dito" ou "Emitir nota de d\u00e9bito" na NF-e de venda autorizada.');
+        }
+
+        // pagamento antecipado (qualquer finalidade)
+        validarChavesPag(op.pagAntecipado, 'Pagamento antecipado: ', c).forEach(add);
+
+        // 3c4: contranota de produtor rural (so nota de entrada), CIB-Obras/CNO e identificacao adicional do destinatario
+        if (op.cIndOpCN !== '') {
+            if (!codigos('ind_op_cn', c).includes(op.cIndOpCN)) add('Opera\u00e7\u00e3o: o tipo de contranota de produtor rural ' + op.cIndOpCN + ' n\u00e3o existe na tabela oficial.');
+            if (op.tpNF !== '0') add('Opera\u00e7\u00e3o: contranota de produtor rural s\u00f3 vale em nota de entrada (tipo 0)');
+        }
+        if (op.dest.cCIBObra !== '' && !/^[!-\u00ff ]{12}$/.test(op.dest.cCIBObra)) add('Destinat\u00e1rio: o c\u00f3digo do CIB-Obras ou n\u00famero do CNO (cCIBObra) deve ter exatamente 12 caracteres.');
+        { const ea = FE.erroIdAdicional(op.dest.idAdicional, 'Destinat\u00e1rio: identifica\u00e7\u00e3o adicional: '); if (ea) add(ea); }
 
         return erros;
     }
@@ -201,18 +236,24 @@
         return !!(dps && dps.cpfValido(d));
     }
 
+    // motivo da chave invalida (texto do NFref) ou '' se valida; opc = { modelos, ufs }
+    function erroChave(chave, opc) {
+        const o = opc || {};
+        const c = t(chave);
+        const v = chaveValida(c, o);
+        if (v.ok) return '';
+        if (v.motivo === 'tamanho') return 'a chave de acesso deve ter 44 caracteres.';
+        if (v.motivo === 'uf') return 'a UF da chave n\u00e3o existe.';
+        if (v.motivo === 'mes') return 'o m\u00eas da chave \u00e9 inv\u00e1lido.';
+        if (v.motivo === 'dv') return 'o d\u00edgito verificador da chave est\u00e1 errado.';
+        return 'o modelo da chave \u00e9 ' + c.slice(20, 22) + '; aqui vale ' + o.modelos.join(' ou ') + '.';
+    }
+
     function erroNfref(r, ctx) {
         const tipo = r.tipo;
         if (tipo === 'refNFe' || tipo === 'refNFeSig' || tipo === 'refCTe') {
-            const modelos = MODELOS_CHAVE[tipo];
-            const v = chaveValida(r.chave, { modelos, ufs: ctx.ufs });
-            if (!v.ok) {
-                if (v.motivo === 'tamanho') return 'a chave de acesso deve ter 44 caracteres.';
-                if (v.motivo === 'uf') return 'a UF da chave n\u00e3o existe.';
-                if (v.motivo === 'mes') return 'o m\u00eas da chave \u00e9 inv\u00e1lido.';
-                if (v.motivo === 'dv') return 'o d\u00edgito verificador da chave est\u00e1 errado.';
-                return 'o modelo da chave \u00e9 ' + r.chave.slice(20, 22) + '; aqui vale ' + modelos.join(' ou ') + '.';
-            }
+            const e = erroChave(r.chave, { modelos: MODELOS_CHAVE[tipo], ufs: ctx.ufs });
+            if (e) return e;
             if (tipo === 'refNFeSig' && r.chave.slice(35, 43) !== '00000000') return 'a chave sem sigilo deve ter o c\u00f3digo num\u00e9rico 00000000.';
             return '';
         }
@@ -221,7 +262,7 @@
             if (!ibgeValido(r.cUF, ctx)) return 'informe a UF do emitente.';
             if (!/^\d{2}(0[1-9]|1[0-2])$/.test(r.aamm)) return 'informe o m\u00eas e o ano (AAMM) com m\u00eas de 01 a 12.';
             if (nfp) {
-                const cnpj = soDig(r.cnpj), cpf = soDig(r.cpf);
+                const cnpj = CC.normalizar(r.cnpj), cpf = soDig(r.cpf);
                 if ((cnpj !== '') === (cpf !== '')) return 'informe CNPJ ou CPF do produtor (um s\u00f3).';
                 if (cnpj !== '' && !FE.cnpjValido(cnpj)) return 'CNPJ do produtor inv\u00e1lido.';
                 if (cpf !== '' && !cpfValido(cpf)) return 'CPF do produtor inv\u00e1lido.';
@@ -229,7 +270,7 @@
                 if (!(ie === 'ISENTO' || DIG(ie, 2, 14))) return 'inscri\u00e7\u00e3o estadual: "ISENTO" ou de 2 a 14 d\u00edgitos.';
                 if (!['01', '04'].includes(r.mod)) return 'modelo: escolha 01 (NF avulsa) ou 04 (NF de produtor).';
             } else {
-                if (!FE.cnpjValido(soDig(r.cnpj))) return 'CNPJ do emitente inv\u00e1lido.';
+                if (!FE.cnpjValido(CC.normalizar(r.cnpj))) return 'CNPJ do emitente inv\u00e1lido.';
                 if (!['01', '02'].includes(r.mod)) return 'modelo: escolha 01 (NF 1/1A) ou 02.';
             }
             if (!/^(0|[1-9]\d{0,2})$/.test(r.serie)) return 's\u00e9rie de 0 a 999.';
@@ -243,6 +284,20 @@
             return '';
         }
         return 'escolha o tipo da nota referenciada.';
+    }
+
+    // chaves de pagamento antecipado (op.pagAntecipado ou item): lista ja normalizada; modelo 55; ctx = { ufs }
+    function validarChavesPag(lista, prefixo, ctx) {
+        const l = Array.isArray(lista) ? lista : [];
+        if (l.length > 99) return [prefixo + 'no m\u00e1ximo 99 chaves.'];
+        const erros = [], vistos = new Set();
+        l.forEach((chave, i) => {
+            const e = erroChave(chave, { modelos: ['55'], ufs: ctx && ctx.ufs });
+            if (e) erros.push(prefixo + 'chave ' + (i + 1) + ': ' + e);
+            else if (vistos.has(chave)) erros.push(prefixo + 'a chave ' + (i + 1) + ' j\u00e1 foi informada acima.');
+            vistos.add(chave);
+        });
+        return erros;
     }
 
     // lista (cada item { tipo, ...campos }) -> mensagens; ctx = { ufs }
@@ -362,7 +417,7 @@
                 const tabela = itensDe('cind_op', c);
                 if (tabela.length) {
                     const itens = tabela.filter(i => i.codigo === rf.cIndOp);
-                    if (!itens.length) erros.push(P + 'o cIndOp ' + rf.cIndOp + ' n\u00e3o existe na tabela oficial.');
+                    if (!itens.length) erros.push(P + 'o cIndOp ' + rf.cIndOp + ' n\u00e3o existe na tabela oficial (Anexo VII); escolha um c\u00f3digo da lista com o contador.');
                     else {
                         const v = vigenciaDe(itens, t(c.data) || new Date().toISOString().slice(0, 10));
                         if (v) erros.push(P + 'o cIndOp ' + rf.cIndOp + ' \u2014 ' + v.descricao + (v.futuro ? ' s\u00f3 vale a partir de ' : ' deixou de valer em ') + dataBR(v.data) + '.');
@@ -428,10 +483,10 @@
     // "a NF-e do pedido" (venda, finalidade 1): nota do registro sem finalidade (NFS-e, notas antigas) conta como venda
     const ehVenda = n => !n || !n.finalidade || String(n.finalidade) === '1';
 
-    // soma de "Total das autorizadas": devolucao (tpNF 0) sai; venda, complementar e ajuste (tpNF 1) entram
-    const contaNoTotal = n => !n || String(n.tp_nf) !== '0';
+    // soma de "Total das autorizadas": devolucao (tpNF 0), nota de credito (5) e de debito (6) saem; venda, complementar e ajuste entram
+    const contaNoTotal = n => !n || (String(n.tp_nf) !== '0' && !['5', '6'].includes(String(n.finalidade)));
 
-    const api = { UF_EXTERIOR, MUN_EXTERIOR, PAIS_BRASIL, MAX_DET_EXPORT, validarExterior, validarExporta, validarReforma, semEnderecoDest, normalizarDetExport, qExportXml, validarDetExport, contaNoTotal, ehVenda, paraCalculo, chaveValida, validarNfref, validarCfop, padrao, padraoDeOrigem, normalizar, indIEDestPermitidos, indIEDestPadrao, validar, FINALIDADES_GERADAS, PRES_COM_INTERMED };
+    const api = { UF_EXTERIOR, MUN_EXTERIOR, PAIS_BRASIL, MAX_DET_EXPORT, validarExterior, validarExporta, validarReforma, semEnderecoDest, normalizarDetExport, qExportXml, validarDetExport, contaNoTotal, ehVenda, paraCalculo, chaveValida, erroChave, validarChavesPag, normalizarChaves, validarNfref, validarCfop, padrao, padraoDeOrigem, normalizar, indIEDestPermitidos, indIEDestPadrao, validar, FINALIDADES_GERADAS, PRES_COM_INTERMED };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     raiz.NotaOperacaoCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -540,3 +540,204 @@ test('iniciar: ibs_item guarda só as chaves com dados, já normalizadas (uma va
     assert.strictEqual(t.ibs_item.cheia.ajuste.competApur, '2026-11');
     assert.deepStrictEqual(t.ibs_item.cheia, NI.normalizar({ ajuste: { competApur: '2026-11', vIBS: '100,00', vCBS: '0' } }));
 });
+
+// ---------- NF-e parte 3c3: dados por item e campos novos da operacao ----------
+const chvR = n => { const c43 = '35261211222333000181550010000001' + String(n).padStart(3, '0') + String(n).padStart(8, '0'); return c43 + require('../js/nfe-xml-core.js').dv(c43); };
+
+test('iniciar: guarda ref_item e pag_antecipado_item normalizados, so os nao vazios', () => {
+    const op = { finNFe: '5', tpNF: '1', tpNFCredito: '01', tpNFDebito: '', refItens: '1', pagAntecipado: [chvR(9)] };
+    const t = E.iniciar({}, dados(30, { operacao: op, refItem: { a: { indRefPerda: ' 2 ' }, b: { indRefPerda: ' ' }, c: 7, d: null }, pagAntecipadoItem: { a: [' ' + chvR(1) + ' ', ''], b: [], c: ['', ' '], d: 'x' } }));
+    assert.deepStrictEqual(t.ref_item, { a: { indRefPerda: '2' } });
+    assert.deepStrictEqual(t.pag_antecipado_item, { a: [chvR(1)] });
+    assert.strictEqual(t.finalidade, '5');
+    assert.deepStrictEqual([t.operacao.tpNFCredito, t.operacao.tpNFDebito, t.operacao.refItens, t.operacao.pagAntecipado], ['01', '', '1', [chvR(9)]]);
+    op.pagAntecipado.push('x');
+    assert.deepStrictEqual(t.operacao.pagAntecipado, [chvR(9)]);
+    assert.strictEqual(E.iniciar({}, dados(31, { operacao: { finNFe: '6', tpNF: '1' } })).finalidade, '6');
+});
+
+test('iniciar: sem os campos novos a tentativa fica igual', () => {
+    const t = E.iniciar({}, dados(32, { operacao: { finNFe: '1', tpNF: '1' }, refItem: {}, pagAntecipadoItem: { a: [] } }));
+    assert.ok(!('ref_item' in t) && !('pag_antecipado_item' in t));
+    const u = E.iniciar({}, dados(33, {}));
+    assert.ok(!('ref_item' in u) && !('pag_antecipado_item' in u));
+});
+
+test('iniciar: reenvio completo sem eles apaga os antigos; sem operacao mantem; com novos troca', () => {
+    const ped = {};
+    const t = E.iniciar(ped, dados(34, { operacao: { finNFe: '5', tpNF: '1' }, refItem: { a: { indRefPerda: '1' } }, pagAntecipadoItem: { a: [chvR(1)] } }));
+    assert.ok('ref_item' in t && 'pag_antecipado_item' in t);
+    t.status = 'rejeitada';
+    E.iniciar(ped, dados(34, {}));
+    assert.ok('ref_item' in t && 'pag_antecipado_item' in t);
+    t.status = 'rejeitada';
+    E.iniciar(ped, dados(34, { operacao: { finNFe: '5', tpNF: '1' }, refItem: { a: { indRefPerda: '3' } } }));
+    assert.deepStrictEqual(t.ref_item, { a: { indRefPerda: '3' } });
+    assert.ok(!('pag_antecipado_item' in t));
+    t.status = 'rejeitada';
+    E.iniciar(ped, dados(34, { operacao: { finNFe: '5', tpNF: '1' } }));
+    assert.ok(!('ref_item' in t) && !('pag_antecipado_item' in t));
+});
+
+// ---------- NF-e 3c4: is_item (Imposto Seletivo por item) ----------
+const NIS = require('../js/nota-is-item-core.js');
+
+test('iniciar: guarda is_item normalizado, só as chaves não vazias', () => {
+    const t = E.iniciar({}, dados(40, { isItem: { cheia: { vBCIS: ' 100 ', pIS: '7,5', vIS: '7,50' }, vazia: { vBCIS: ' ' }, nula: null } }));
+    assert.deepStrictEqual(Object.keys(t.is_item), ['cheia']);
+    assert.deepStrictEqual(t.is_item.cheia, NIS.normalizar({ vBCIS: '100', pIS: '7,5', vIS: '7,50' }));
+});
+
+test('iniciar: sem isItem a tentativa fica igual', () => {
+    assert.ok(!('is_item' in E.iniciar({}, dados(41, {}))));
+    assert.ok(!('is_item' in E.iniciar({}, dados(42, { isItem: {} }))));
+    assert.ok(!('is_item' in E.iniciar({}, dados(43, { isItem: { a: { vIS: '' } } }))));
+});
+
+test('iniciar: reenvio completo sem isItem apaga o antigo', () => {
+    const ped = {};
+    const t = E.iniciar(ped, dados(44, { operacao: { finNFe: '1', tpNF: '1' }, isItem: { a: { vBCIS: '1', pIS: '1', vIS: '1' } } }));
+    assert.ok('is_item' in t);
+    t.status = 'rejeitada';
+    E.iniciar(ped, dados(44, {}));   // sem operacao: mantem
+    assert.ok('is_item' in t);
+    t.status = 'rejeitada';
+    E.iniciar(ped, dados(44, { operacao: { finNFe: '1', tpNF: '1' }, isItem: { a: { vBCIS: '2', pIS: '1', vIS: '1' } } }));
+    assert.strictEqual(t.is_item.a.vBCIS, '2');
+    t.status = 'rejeitada';
+    E.iniciar(ped, dados(44, { operacao: { finNFe: '1', tpNF: '1' } }));
+    assert.ok(!('is_item' in t));
+});
+
+test('iniciar: tentativa antiga sem is_item segue normal', () => {
+    const ped = { nfe_tentativas: [{ id: String(45).padStart(44, '0'), numero: 45, serie: '1', cnf: '12345678', ambiente: 'homologacao', status: 'rejeitada', envios: 1, erros_xsd: [], historico: [] }] };
+    const t = E.iniciar(ped, dados(45, {}));
+    assert.strictEqual(t.status, 'enviando');
+    assert.ok(!('is_item' in t));
+});
+
+// ---------- NF-e 4a: pagamento (varias formas, cartao, troco) ----------
+const NP = require('../js/nota-pagamento-core.js');
+
+test('iniciar: guarda pagamento normalizado (formato antigo e novo)', () => {
+    const a = E.iniciar({}, dados(50, { pagamento: { tPag: '01', indPag: '0', xPag: 'Permuta' } }));
+    assert.deepStrictEqual(a.pagamento, NP.normalizar({ tPag: '01', indPag: '0' }));
+    assert.strictEqual(a.pagamento.linhas.length, 1);
+    const n = E.iniciar({}, dados(51, { pagamento: { vTroco: ' 1,00 ', linhas: [{ tPag: ' 03 ', vPag: ' 10,00 ', CNPJPag: '11.222.333/0001-81', UFPag: 'sp', card: { tpIntegra: '2', tBand: '06' } }, 'lixo', { tPag: '01' }] } }));
+    assert.strictEqual(n.pagamento.linhas.length, 2);
+    assert.strictEqual(n.pagamento.vTroco, '1,00');
+    assert.strictEqual(n.pagamento.linhas[0].tPag, '03');
+    assert.strictEqual(n.pagamento.linhas[0].CNPJPag, '11222333000181');
+    assert.strictEqual(n.pagamento.linhas[0].UFPag, 'SP');
+    assert.strictEqual(n.pagamento.linhas[0].card.tBand, '06');
+});
+
+test('iniciar: sem pagamento a tentativa fica igual', () => {
+    assert.ok(!('pagamento' in E.iniciar({}, dados(52, {}))));
+    assert.ok(!('pagamento' in E.iniciar({}, dados(53, { pagamento: 'x' }))));
+    assert.ok(!('pagamento' in E.iniciar({}, dados(54, { pagamento: [] }))));
+});
+
+test('iniciar: reenvio completo sem pagamento apaga o antigo; sem operacao mantem; com novo troca', () => {
+    const ped = {};
+    const op = { finNFe: '1', tpNF: '1' };
+    const t = E.iniciar(ped, dados(55, { operacao: op, pagamento: { tPag: '17' } }));
+    assert.strictEqual(t.pagamento.linhas[0].tPag, '17');
+    t.status = 'rejeitada';
+    E.iniciar(ped, dados(55, {}));   // sem operacao: mantem
+    assert.strictEqual(t.pagamento.linhas[0].tPag, '17');
+    t.status = 'rejeitada';
+    E.iniciar(ped, dados(55, { operacao: op, pagamento: { linhas: [{ tPag: '01', vPag: '5,00' }] } }));
+    assert.strictEqual(t.pagamento.linhas[0].tPag, '01');
+    t.status = 'rejeitada';
+    E.iniciar(ped, dados(55, { operacao: op }));
+    assert.ok(!('pagamento' in t));
+});
+
+test('iniciar: tentativa antiga sem pagamento segue normal', () => {
+    const ped = { nfe_tentativas: [{ id: String(56).padStart(44, '0'), numero: 56, serie: '1', cnf: '12345678', ambiente: 'homologacao', status: 'rejeitada', envios: 1, erros_xsd: [], historico: [] }] };
+    const t = E.iniciar(ped, dados(56, {}));
+    assert.strictEqual(t.status, 'enviando');
+    assert.ok(!('pagamento' in t));
+});
+
+// ---------- NF-e 4a: cobranca ----------
+const NCb = require('../js/nota-cobranca-core.js');
+const COB = { fat: { nFat: ' 9 ', vOrig: '100,00', vLiq: '100,00' }, dup: [{ nDup: '001', dVenc: '2027-01-20', vDup: '100,00' }, { nDup: '', dVenc: '', vDup: '' }] };
+
+test('iniciar: guarda cobranca normalizada', () => {
+    const t = E.iniciar({}, dados(60, { cobranca: COB }));
+    assert.deepStrictEqual(t.cobranca, NCb.normalizar(COB));
+    assert.strictEqual(t.cobranca.fat.nFat, '9');
+    assert.strictEqual(t.cobranca.dup.length, 1);
+});
+
+test('iniciar: sem cobranca a tentativa fica igual', () => {
+    [{}, { cobranca: 'x' }, { cobranca: [] }, { cobranca: {} }, { cobranca: { fat: {}, dup: [{ nDup: '' }] } }].forEach((x, i) => {
+        assert.ok(!('cobranca' in E.iniciar({}, dados(61 + i, x))), JSON.stringify(x));
+    });
+});
+
+test('iniciar: reenvio completo sem cobranca apaga a antiga', () => {
+    const ped = {};
+    const op = { finNFe: '1', tpNF: '1' };
+    const t = E.iniciar(ped, dados(70, { operacao: op, cobranca: COB }));
+    assert.strictEqual(t.cobranca.fat.nFat, '9');
+    t.status = 'rejeitada';
+    E.iniciar(ped, dados(70, {}));   // sem operacao: mantem
+    assert.strictEqual(t.cobranca.fat.nFat, '9');
+    t.status = 'rejeitada';
+    E.iniciar(ped, dados(70, { operacao: op, cobranca: { fat: { nFat: '5', vOrig: '1', vLiq: '1' } } }));
+    assert.strictEqual(t.cobranca.fat.nFat, '5');
+    t.status = 'rejeitada';
+    E.iniciar(ped, dados(70, { operacao: op }));
+    assert.ok(!('cobranca' in t));
+});
+
+// ---------- NF-e 4b: transporte na tentativa ----------
+test('iniciar: guarda o frete normalizado (CNPJ maiusculo, placa sem hifen); sem frete a tentativa nao ganha a chave', () => {
+    const t = E.iniciar({}, dados(60, { frete: { modFrete: '1', transporta: { doc: '12abc34501de35', xNome: ' Transp ' }, veiculo: { placa: 'abc-1d23', UF: 'sp' }, volumes: [{ qVol: '2', lacres: [' L1 '] }] } }));
+    assert.strictEqual(t.frete.modFrete, '1');
+    assert.strictEqual(t.frete.transporta.doc, '12ABC34501DE35');
+    assert.strictEqual(t.frete.transporta.xNome, 'Transp');
+    assert.strictEqual(t.frete.veiculo.placa, 'ABC1D23');
+    assert.deepStrictEqual(t.frete.volumes[0].lacres, ['L1']);
+    assert.ok(!('frete' in E.iniciar({}, dados(61, {}))));
+    assert.ok(!('frete' in E.iniciar({}, dados(62, { frete: 'x' }))));
+    assert.ok(!('frete' in E.iniciar({}, dados(63, { frete: [] }))));
+});
+
+test('iniciar: reenvio completo sem frete apaga o antigo; sem operacao mantem; com novo troca', () => {
+    const ped = {};
+    const op = { finNFe: '1', tpNF: '1' };
+    const t = E.iniciar(ped, dados(64, { operacao: op, frete: { modFrete: '3' } }));
+    assert.strictEqual(t.frete.modFrete, '3');
+    t.status = 'rejeitada';
+    E.iniciar(ped, dados(64, {}));
+    assert.strictEqual(t.frete.modFrete, '3');
+    t.status = 'rejeitada';
+    E.iniciar(ped, dados(64, { operacao: op, frete: { modFrete: '0' } }));
+    assert.strictEqual(t.frete.modFrete, '0');
+    t.status = 'rejeitada';
+    E.iniciar(ped, dados(64, { operacao: op }));
+    assert.ok(!('frete' in t));
+});
+
+test('reenvio de tentativa antiga (frete so com modFrete, sem transporta) monta o XML so com modFrete', async () => {
+    const { gerar, empresa, base, noXsd } = require('./nfe-xsd-ajuda.js');
+    const antiga = { id: String(65).padStart(44, '0'), numero: 65, serie: '1', cnf: '12345678', ambiente: 'homologacao', status: 'rejeitada', envios: 1, erros_xsd: [], historico: [], frete: { modFrete: '2' } };
+    const ped = { nfe_tentativas: [antiga] };
+    const t = E.iniciar(ped, dados(65, {}));   // reenvio sem dados novos de transporte: a tentativa antiga continua como estava
+    assert.deepStrictEqual(t.frete, { modFrete: '2' });
+    const r = gerar(empresa('simples', base()), { frete: t.frete }).r;
+    assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
+    assert.ok(r.xml.includes('<transp><modFrete>2</modFrete></transp>'));
+    assert.ok(!/<transporta>|<retTransp>|<veicTransp>|<vol>/.test(r.xml));
+    await noXsd(r.xml, r.chave);
+    // normalizar o que ja foi guardado devolve o mesmo (reenvio idempotente) e o XML sai igual
+    const NTc = require('../js/nota-transporte-core.js');
+    const r2 = gerar(empresa('simples', base()), { frete: NTc.normalizar({ modFrete: '2' }) }).r;
+    assert.strictEqual(r2.xml, r.xml);
+    // tentativa sem a chave frete (anterior a tudo): XML com modFrete 9
+    assert.ok(gerar(empresa('simples', base()), { frete: undefined }).r.xml.includes('<transp><modFrete>9</modFrete></transp>'));
+});
