@@ -11,6 +11,7 @@ const crypto = require('node:crypto');
 const Servidor = require('../servidor/servidor.js');
 const Sefin = require('../servidor/sefin.js');
 const { iniciarSefinFalsa } = require('./sefin-falsa.js');
+const { dpsDe } = require('./nfse-xsd-ajuda.js');
 
 // diagnostico (servidor/diagnostico.js): estes testes nunca escrevem em servidor/logs nem na janela preta
 process.env.SCTECH_LOG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'sctech-logs-'));
@@ -20,13 +21,7 @@ const SENHA = 'teste123';
 const CNPJ = '12345678000195';
 const NS = 'http://www.sped.fazenda.gov.br/nfse';
 const idDe = (n, cnpj) => 'DPS' + '4106902' + '2' + (cnpj || CNPJ) + '00001' + String(n).padStart(15, '0');
-const dpsXml = (n, o) => {
-    o = o || {};
-    const id = idDe(n, o.cnpj);
-    return '<?xml version="1.0" encoding="UTF-8"?><DPS xmlns="' + NS + '" versao="1.01"><infDPS Id="' + id + '"><tpAmb>' + (o.tpAmb || '2') + '</tpAmb>'
-        + '<dhEmi>2026-12-01T09:58:00-03:00</dhEmi><serie>1</serie><nDPS>' + n + '</nDPS><prest><CNPJ>' + (o.cnpj || CNPJ) + '</CNPJ></prest>'
-        + '<serv><xDescServ>Cortina Sala — 3,20 m × 2,60 m</xDescServ></serv><valores><vServ>3450.00</vServ></valores></infDPS></DPS>';
-};
+const dpsXml = (n, o) => dpsDe(n, o);
 
 // ---------- ambiente de teste ----------
 async function subir(opcoes) {
@@ -152,6 +147,37 @@ test('certificado: abre o A1, devolve dados sem segredos; senha errada nao e eco
         assert.strictEqual(r.status, 409);
         assert.strictEqual(r.json.erro, 'certificado_nao_carregado');
         assert.strictEqual(A.S.registros.length, 0);
+    } finally { await A.fechar(); }
+});
+
+test('emitir: DPS 1.01 (sem finNFSe e indDest) é recusada com 400 xml_invalido e nada chega à Receita', async () => {
+    const A = await subir(); try {
+        const sha = await A.certificado();
+        const r = await emitir(A, sha, 5, { xml: dpsDe(5).replace('versao="1.02"', 'versao="1.01"').replace('<finNFSe>0</finNFSe>', '') });
+        assert.strictEqual(r.status, 400); assert.strictEqual(r.json.erro, 'xml_invalido');
+        assert.ok(r.json.erros_xsd.length > 0); assert.match(r.json.mensagem, /esquema oficial da NFS-e 1\.02/);
+        assert.strictEqual(A.S.postsNfse(), 0, 'nada deveria ir à Receita');
+    } finally { await A.fechar(); }
+});
+test('emitir: nome do tomador com 301 caracteres quebra o XSD: 400 e o número não fica preso', async () => {
+    const A = await subir(); try {
+        const sha = await A.certificado();
+        const longo = dpsDe(5).replace('<xNome>Maria da Silva</xNome>', '<xNome>' + 'A'.repeat(301) + '</xNome>');
+        assert.notStrictEqual(longo, dpsDe(5), 'o xNome do tomador deveria ter sido trocado');
+        const r = await emitir(A, sha, 5, { xml: longo });
+        assert.strictEqual(r.status, 400); assert.strictEqual(r.json.erro, 'xml_invalido');
+        assert.strictEqual(A.S.postsNfse(), 0);
+        const r2 = await emitir(A, sha, 5);
+        assert.strictEqual(r2.json.resultado, 'autorizada', JSON.stringify(r2.json));
+        assert.strictEqual(A.S.postsNfse(), 1);
+    } finally { await A.fechar(); }
+});
+test('emitir: DPS 1.02 válida com IBSCBS é assinada e enviada', async () => {
+    const A = await subir(); try {
+        const sha = await A.certificado();
+        const r = await emitir(A, sha, 5, { xml: dpsDe(5, { ibscbs: true }) });
+        assert.strictEqual(r.json.resultado, 'autorizada', JSON.stringify(r.json));
+        assert.strictEqual(A.S.postsNfse(), 1);
     } finally { await A.fechar(); }
 });
 

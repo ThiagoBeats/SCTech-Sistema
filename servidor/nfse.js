@@ -10,6 +10,7 @@ const certificado = require('./certificado.js');
 const sefin = require('./sefin.js');
 const xmldsig = require('./xmldsig.js');
 const diagnostico = require('./diagnostico.js');
+const nfeXsd = require('./nfe-xsd.js');   // validador de XSD (tambem valida a DPS 1.02)
 const CnpjCore = require('../js/cnpj-core.js');   // nucleo UMD (puro): confere o CNPJ da DPS com o do certificado
 const VERSAO = require('../package.json').version;
 
@@ -17,7 +18,7 @@ const SHA = /^[0-9a-f]{64}$/;
 const ID_DPS = /^DPS\d{8}[0-9A-Z]{14}\d{20}$/;   // mesmo formato do cliente (nfse-envio-core): DPS + cMun(7) + tpInsc(1) + CNPJ(14, pode ter letras) + serie(5) + numero(15)
 const AMBIENTES = ['testes', 'producao'];
 
-const erroUso = (status, erro, mensagem) => ({ status, json: { ok: false, erro, mensagem } });
+const erroUso = (status, erro, mensagem, extra) => ({ status, json: Object.assign({ ok: false, erro, mensagem }, extra || {}) });
 const ok = json => ({ status: 200, json: Object.assign({ ok: true }, json) });
 
 const CABECALHOS_UTEIS = ['content-type', 'content-length', 'content-encoding', 'location', 'www-authenticate', 'retry-after', 'server', 'date', 'via', 'allow'];
@@ -141,6 +142,12 @@ function criarRotas(opcoes) {
         const lc = lerCredencial(c); if (lc.erro) return lc.erro;
         const motivo = conferirDps(c.xml, idDps, amb, lc.cred);
         if (motivo) return erroUso(400, 'dps_invalida', motivo);
+        // XSD oficial 1.02 antes de assinar (a assinatura nao esta na DPS crua e Signature e opcional no XSD): nada sai se nao passar
+        const vx = await nfeXsd.validar(c.xml, 'dps102');
+        if (!vx.ok) {
+            const erros = vx.erros.map(e => ({ linha: e.linha, mensagem: 'Esquema oficial da NFS-e' + (e.linha ? ' (linha ' + e.linha + ')' : '') + ': ' + e.mensagem }));
+            return erroUso(400, 'xml_invalido', 'O XML da DPS não está de acordo com o esquema oficial da NFS-e 1.02: ' + (vx.erros[0] ? vx.erros[0].mensagem : 'XML inválido.') + ' Nada foi enviado à Receita.', { erros_xsd: erros });
+        }
 
         if (donos.has(chaveMem) && donos.get(chaveMem) !== pedidoId) {
             return ok({ resultado: 'nao_enviada', codigo: 'numero_usado', mensagem: 'Número da DPS já usado por outro pedido; tente de novo' });
@@ -204,7 +211,7 @@ function criarRotas(opcoes) {
         const j = r.json || {};
         diag.registrar('emissao_resultado', { ambiente: String(c.ambiente || ''), idDps: String(c.idDps || ''), pedido_id: c.pedido_id == null ? undefined : String(c.pedido_id), ms: Date.now() - t0,
             httpStatus: d.http && d.http.status, httpErro: d.http && d.http.erro, statusLocal: r.status, resultado: j.resultado, erro: j.ok === false ? j.erro : undefined, codigo: j.codigo, motivo: j.motivo,
-            mensagem: j.mensagem, erros: j.erros, alertas: j.alertas, chave: j.chave, numero: j.numero, jaAutorizada: j.jaAutorizada });
+            mensagem: j.mensagem, erros: j.erros, alertas: j.alertas, errosXsd: j.erros_xsd, chave: j.chave, numero: j.numero, jaAutorizada: j.jaAutorizada });
         return r;
     }
 
