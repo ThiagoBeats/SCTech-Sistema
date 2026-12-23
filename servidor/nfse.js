@@ -143,6 +143,10 @@ function criarRotas(opcoes) {
         const motivo = conferirDps(c.xml, idDps, amb, lc.cred);
         if (motivo) return erroUso(400, 'dps_invalida', motivo);
         // XSD oficial 1.02 antes de assinar (a assinatura nao esta na DPS crua e Signature e opcional no XSD): nada sai se nao passar
+        const mv = /<DPS\b[^>]*?\sversao="([^"]*)"/.exec(c.xml);
+        if (mv && mv[1] !== '1.02') {
+            return erroUso(400, 'xml_invalido', 'A tela do sistema está desatualizada (DPS na versão antiga ' + mv[1] + '). Recarregue a página com Ctrl+F5 e emita de novo. Nada foi enviado à Receita.');
+        }
         const vx = await nfeXsd.validar(c.xml, 'dps102');
         if (!vx.ok) {
             const erros = vx.erros.map(e => ({ linha: e.linha, mensagem: 'Esquema oficial da NFS-e' + (e.linha ? ' (linha ' + e.linha + ')' : '') + ': ' + e.mensagem }));

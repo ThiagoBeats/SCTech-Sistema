@@ -3407,10 +3407,10 @@ Emitir NFS-e no pedido (entrega 2; o envio à Receita vem na entrega 3):
 
 NFS-e: IBS/CBS na DPS (leiaute 1.02) — branch feat/nfse-ibscbs:
   - A DPS agora sai no leiaute 1.02 (XSD DPS_v1.02.xsd publicado em 08/12/2026, vendorizado em servidor/schemas/nfse/1.02/).
-    O contador configura; o sistema nunca presume códigos. Aba "Fiscal e NFS-e" (Configurações): CST do IBS/CBS, cClassTrib
+    O contador configura; o sistema nunca presume códigos. Configurar Empresa › Configuração Fiscal › Configurar NFS-e › IBS/CBS na nota: CST do IBS/CBS, cClassTrib
     (tabela oficial) e cIndOp (tabela Anexo VII), com dica de texto do Anexo VIII (sem códigos sugeridos)
   - Quando o grupo vai: obrigatório para o Lucro Presumido/Real a partir de 2026; para o Simples Nacional é OPCIONAL em 2026
-    (obrigatório em 2027). A empresa de testes do dono é Simples: sem configuração, a DPS sai sem o grupo IBS/CBS
+    e OBRIGATÓRIO a partir de 01/01/2027 (sem configuração, a emissão bloqueia; Ato Conjunto 4/2026 §1º). A empresa de testes do dono é Simples: sem configuração, a DPS sai sem o grupo IBS/CBS
   - ERROS (bloqueiam a emissão, citando E0965/E0972): classificação que exige gTribRegular ou gDif (o sistema não monta esses
     subgrupos), CST/cClassTrib incompatíveis, cIndOp ausente/proibido ou inválido
   - AVISOS (não bloqueiam): cClassTrib que prevê cCredPres (crédito presumido; NÃO CONFIRMADO se é obrigatório), itens NÃO CONFIRMADOS

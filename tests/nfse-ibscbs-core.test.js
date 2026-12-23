@@ -9,6 +9,7 @@ const INDS = require('../js/tabelas-fiscais/cind_op.js').itens;
 const F = (op, ib, nbs) => C.normalizar({ op_simples: op, servico: { c_trib_nac: '140101', c_nbs: nbs === undefined ? '101065000' : nbs }, ibscbs: ib });
 const OK_IB = { cst: '000', c_class_trib: '000001', c_ind_op: '020201' };
 const MSG_E0855 = 'Configuração fiscal: informe o CST, a classificação tributária (cClassTrib) e, se pedido, o indicador da operação (cIndOp) do IBS/CBS — obrigatório desde 01/10/2026 (rejeição E0855). Confirme com o contador.';
+const MSG_E0855_SIMPLES = 'Configuração fiscal: o IBS/CBS passa a ser obrigatório também para o Simples Nacional a partir de 01/01/2027 (Ato Conjunto CGIBS/RFB 4/2026, §1º). Informe o CST, a classificação tributária (cClassTrib) e, se pedido, o indicador da operação (cIndOp) com o contador.';
 const MSG_SIMPLES = 'Os campos do Simples para o IBS/CBS (NT 009, item 2.4) ainda não estão no leiaute publicado; a nota pode ser recusada. Confirme com o contador.';
 
 test('avaliar: Regime Normal em 2026-10-01 sem configuração é obrigatório e bloqueia', () => {
@@ -40,6 +41,16 @@ test('avaliar: Simples em 2027-01-01 avisa os campos do Simples (NT 009 2.4) e n
     const r = I.avaliar({ fiscal: F('3', OK_IB), dCompet: '2027-01-01' });
     assert.ok(r.avisos.includes(MSG_SIMPLES)); assert.deepStrictEqual(r.erros, []); assert.strictEqual(r.vai, true);
     assert.ok(!I.avaliar({ fiscal: F('3', OK_IB), dCompet: '2026-12-31' }).avisos.includes(MSG_SIMPLES));
+});
+test('avaliar: Simples e MEI sem configuração: 2026-12-31 é opcional, 2027-01-01 é obrigatório e bloqueia (Ato Conjunto 4/2026 §1º)', () => {
+    ['3', '2'].forEach(op => {
+        const a = I.avaliar({ fiscal: F(op, {}), dCompet: '2026-12-31' });
+        assert.deepStrictEqual([a.obrigatorio, a.vai, a.erros, a.avisos], [false, false, [], []]);
+        const b = I.avaliar({ fiscal: F(op, {}), dCompet: '2027-01-01' });
+        assert.deepStrictEqual([b.obrigatorio, b.vai, b.erros], [true, false, [MSG_E0855_SIMPLES]]);
+        assert.deepStrictEqual(b.avisos, [MSG_SIMPLES]);
+    });
+    assert.match(MSG_E0855_SIMPLES, /01\/01\/2027.*contador/);
 });
 test('avaliar: competência de 2025-12-31 nunca leva o grupo (E0850)', () => {
     const r = I.avaliar({ fiscal: F('1', OK_IB), dCompet: '2025-12-31' });

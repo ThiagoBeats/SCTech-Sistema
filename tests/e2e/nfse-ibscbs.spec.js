@@ -92,7 +92,7 @@ test('Regime Normal sem IBS/CBS: a emissão bloqueia com a mensagem da E0855', a
     await abrir(page);
     await abrirEmissao(page);
     await expect(page.locator('#ne-pendencias')).toContainText('obrigatório desde 01/10/2026 (rejeição E0855)');
-    await expect(page.locator('#ne-pend-ibs-link')).toContainText('Configurar Empresa › Fiscal e NFS-e');
+    await expect(page.locator('#ne-pend-ibs-link')).toContainText('Configurar Empresa › Configuração Fiscal › Configurar NFS-e › IBS/CBS na nota');
     await expect(page.locator('#ne-valores')).toContainText('obrigatório e ainda não configurado');
     await expect(page.locator('#ne-emitir')).toBeDisabled();
     expect(S.postsNfse()).toBe(0);
@@ -132,6 +132,14 @@ async function abrirAbaFiscal(page, fiscal) {
     await page.locator('#fis-abrir-nfse').click();
     await expect(page.locator('#nf-ibs-card')).toBeVisible();
 }
+
+test('link #fiscal-nfse abre direto a Configuração Fiscal › Configurar NFS-e', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.clock.setFixedTime(HOJE);
+    await entrar(page, BASE, { sc_empresa: EMPRESA() });
+    await page.goto(BASE + '/empresa.html#fiscal-nfse');
+    await expect(page.locator('#nf-ibs-card')).toBeVisible();
+});
 
 test('aba Fiscal: CST filtra os cClassTrib, CST 400 esconde o cIndOp e salvar grava fiscal.ibscbs', async ({ page }) => {
     await abrirAbaFiscal(page);
@@ -220,7 +228,7 @@ test('Aviso (cClassTrib sem ind_nfse, E0958) aparece em #ne-avisos e o botão Em
     await abrir(page, { ibscbs: { cst: '000', c_class_trib: '000002', c_ind_op: '020201' } });
     await abrirEmissao(page);
     await expect(page.locator('#ne-avisos')).toContainText('E0958');
-    await expect(page.locator('#ne-avisos-link')).toContainText('Configurar Empresa › Fiscal e NFS-e');
+    await expect(page.locator('#ne-avisos-link')).toContainText('Configurar Empresa › Configuração Fiscal › Configurar NFS-e › IBS/CBS na nota');
     await expect(page.locator('#ne-pendencias')).toContainText('Tudo certo');
     await expect(page.locator('#ne-emitir')).toBeEnabled();
 });

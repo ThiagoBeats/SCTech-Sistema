@@ -15884,6 +15884,8 @@ function gravarMostruario(m) {
 // e os atalhos voltarem nela.
 const ABAS_EMPRESA = ['dados', 'fiscal', 'preferencias', 'layout', 'etiquetas', 'galeria'];
 function mostrarTabEmpresa(tab) {
+    let areaFiscal = null;
+    if (tab === 'fiscal-nfse') { tab = 'fiscal'; areaFiscal = 'nfse'; }   // atalho: abre direto Configurar NFS-e
     if (!ABAS_EMPRESA.includes(tab)) tab = 'dados';
     document.querySelectorAll('.emp-tab-panel').forEach(p => p.classList.toggle('active', p.id === 'tab-emp-' + tab));
     document.querySelectorAll('.emp-tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
@@ -15892,6 +15894,7 @@ function mostrarTabEmpresa(tab) {
     if (location.hash.slice(1) !== tab && (tab !== 'dados' || location.hash)) history.replaceState(null, '', '#' + tab);
     // os editores medem a largura da tela (escondidos, mediram zero), e a
     // logo pode ter mudado na aba Dados
+    if (areaFiscal && typeof mostrarAreaFiscal === 'function') mostrarAreaFiscal(areaFiscal);
     if (tab === 'layout' && typeof atualizarEditorLayouts === 'function') atualizarEditorLayouts();
     if (tab === 'etiquetas' && typeof _etqRender === 'function') _etqRender();
 }

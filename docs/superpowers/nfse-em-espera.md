@@ -2,7 +2,7 @@
 
 ## Onde paramos
 - Entregas 1 a 4 da NFS-e pelo Emissor Nacional e o diagnóstico estão na main (PRs #38, #39, #40, #41, #42).
-  - Aba **Configurar Empresa › Fiscal e NFS-e** (regras da Receita, certificado A1, teste de conexão, diagnóstico).
+  - **Configurar Empresa › Configuração Fiscal › Configurar NFS-e** (regras da Receita, certificado A1, teste de conexão, diagnóstico).
   - Tela de emissão no pedido (Ações › Notas fiscais), envio pelo servidor local (assinatura XMLDSig + TLS mútuo), proteção contra nota duplicada, histórico, DANFSe com QR Code, "Resolver manualmente".
   - Diagnóstico: registros em `servidor/logs/`, relatório na aba Fiscal, botão "Copiar detalhes para o suporte".
 - Plano completo: `docs/superpowers/plans/2026-11-30-nfse-nacional.md` (seção "Entrega 5" tem o que olhar no relatório).

@@ -11,6 +11,7 @@
     const TITULOS = { cst_ibscbs: 'CST IBS/CBS', cclasstrib: 'cClassTrib', cind_op: 'Indicador da operação (cIndOp)' };
 
     const MSG_E0855 = 'Configuração fiscal: informe o CST, a classificação tributária (cClassTrib) e, se pedido, o indicador da operação (cIndOp) do IBS/CBS — obrigatório desde 01/10/2026 (rejeição E0855). Confirme com o contador.';
+    const MSG_E0855_SIMPLES = 'Configuração fiscal: o IBS/CBS passa a ser obrigatório também para o Simples Nacional a partir de 01/01/2027 (Ato Conjunto CGIBS/RFB 4/2026, §1º). Informe o CST, a classificação tributária (cClassTrib) e, se pedido, o indicador da operação (cIndOp) com o contador.';
     const MSG_SIMPLES = 'Os campos do Simples para o IBS/CBS (NT 009, item 2.4) ainda não estão no leiaute publicado; a nota pode ser recusada. Confirme com o contador.';
     const MSG_E0850 = 'IBS/CBS não vai na nota: competência anterior a 01/01/2026 (rejeição E0850).';
 
@@ -42,18 +43,21 @@
         const ib = fiscal.ibscbs;
         const r = { vai: false, obrigatorio: false, grupo: null, erros: [], avisos: [] };
         const configurado = !!(ib.cst || ib.c_class_trib || ib.c_ind_op);
-        r.obrigatorio = fiscal.op_simples === '1' && dCompet >= DATAS.obrigatorio_normal;
+        const simples = fiscal.op_simples === '2' || fiscal.op_simples === '3';
+        r.obrigatorio = (fiscal.op_simples === '1' && dCompet >= DATAS.obrigatorio_normal) || (simples && dCompet >= DATAS.simples);
 
         if (dCompet < DATAS.inicio) {                       // E0850: nunca leva o grupo
             if (configurado) r.avisos.push(MSG_E0850);
             return r;
         }
         if (!configurado) {
-            if (r.obrigatorio) r.erros.push(MSG_E0855);
+            if (r.obrigatorio) {
+                r.erros.push(simples ? MSG_E0855_SIMPLES : MSG_E0855);
+                if (simples) r.avisos.push(MSG_SIMPLES);
+            }
             return r;
         }
 
-        const simples = fiscal.op_simples === '2' || fiscal.op_simples === '3';
         if (simples && dCompet >= DATAS.simples) r.avisos.push(MSG_SIMPLES);
 
         const faltam = Object.keys(TITULOS).filter(n => !tabela(n, o.tabelas));

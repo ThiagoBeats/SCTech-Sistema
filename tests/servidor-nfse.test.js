@@ -155,8 +155,17 @@ test('emitir: DPS 1.01 (sem finNFSe e indDest) é recusada com 400 xml_invalido 
         const sha = await A.certificado();
         const r = await emitir(A, sha, 5, { xml: dpsDe(5).replace('versao="1.02"', 'versao="1.01"').replace('<finNFSe>0</finNFSe>', '') });
         assert.strictEqual(r.status, 400); assert.strictEqual(r.json.erro, 'xml_invalido');
-        assert.ok(r.json.erros_xsd.length > 0); assert.match(r.json.mensagem, /esquema oficial da NFS-e 1\.02/);
+        assert.strictEqual(r.json.mensagem, 'A tela do sistema está desatualizada (DPS na versão antiga 1.01). Recarregue a página com Ctrl+F5 e emita de novo. Nada foi enviado à Receita.');
         assert.strictEqual(A.S.postsNfse(), 0, 'nada deveria ir à Receita');
+    } finally { await A.fechar(); }
+});
+test('emitir: DPS 1.02 sem finNFSe continua recusada pelo esquema oficial 1.02', async () => {
+    const A = await subir(); try {
+        const sha = await A.certificado();
+        const r = await emitir(A, sha, 5, { xml: dpsDe(5).replace('<finNFSe>0</finNFSe>', '') });
+        assert.strictEqual(r.status, 400); assert.strictEqual(r.json.erro, 'xml_invalido');
+        assert.ok(r.json.erros_xsd.length > 0); assert.match(r.json.mensagem, /esquema oficial da NFS-e 1\.02/);
+        assert.strictEqual(A.S.postsNfse(), 0);
     } finally { await A.fechar(); }
 });
 test('emitir: nome do tomador com 301 caracteres quebra o XSD: 400 e o número não fica preso', async () => {

@@ -138,12 +138,12 @@ const NfseEmissao = (() => {
         if (!todas.length) box.innerHTML = '<div class="ne-ok" id="ne-pend-ok">Tudo certo: a DPS está pronta para ser emitida.</div>';
         else box.innerHTML = '<ul class="ne-pend">' + todas.map(x => `<li>${esc(x.t)}</li>`).join('') + '</ul>'
             + (s.cfg.length ? '<a class="btn btn-outline btn-sm" id="ne-pend-link" href="empresa.html#fiscal">Abrir Configurações fiscais</a>' : '')
-            + (todas.some(x => /IBS\/CBS/.test(x.t)) ? '<div class="nf-dica" id="ne-pend-ibs">Os códigos do IBS/CBS são definidos pelo contador em <a href="empresa.html#fiscal" id="ne-pend-ibs-link">Configurar Empresa › Fiscal e NFS-e</a>.</div>' : '');
+            + (todas.some(x => /IBS\/CBS/.test(x.t)) ? '<div class="nf-dica" id="ne-pend-ibs">Os códigos do IBS/CBS são definidos pelo contador em <a href="empresa.html#fiscal-nfse" id="ne-pend-ibs-link">Configurar Empresa › Configuração Fiscal › Configurar NFS-e › IBS/CBS na nota</a>.</div>' : '');
         const avisos = (s.dps && s.dps.avisos) || [];
         const boxAv = document.getElementById('ne-avisos');
         if (boxAv) boxAv.innerHTML = avisos.length
             ? '<ul class="ne-pend" style="color:#e08a00">' + avisos.map(t => `<li>${esc(t)}</li>`).join('') + '</ul>'
-              + '<div class="nf-dica">IBS/CBS: ajuste em <a href="empresa.html#fiscal" id="ne-avisos-link">Configurar Empresa › Fiscal e NFS-e</a>, com o contador.</div>' : '';
+              + '<div class="nf-dica">IBS/CBS: ajuste em <a href="empresa.html#fiscal-nfse" id="ne-avisos-link">Configurar Empresa › Configuração Fiscal › Configurar NFS-e › IBS/CBS na nota</a>, com o contador.</div>' : '';
         const sem = typeof _nfPode === 'function' && !_nfPode();
         const assinaturaPend = JSON.stringify([todas.map(x => x.t), sem]);
         if (est.pendSig !== assinaturaPend) {   // so quando muda: a tela se redesenha a cada tecla
