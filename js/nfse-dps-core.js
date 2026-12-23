@@ -8,6 +8,7 @@
     const cfg = typeof require === 'function' ? require('./nfse-config-core.js') : raiz.NfseConfigCore;
     const fisc = typeof require === 'function' ? require('./fiscal-core.js') : raiz.FiscalCore;
     const CC = typeof require === 'function' ? require('./cnpj-core.js') : raiz.CnpjCore;
+    const ibs = typeof require === 'function' ? require('./nfse-ibscbs-core.js') : raiz.NfseIbscbsCore;
 
     const VER_APLIC = 'SCTech-1.0';
     const LIMITE_DESC = 1000;
@@ -192,6 +193,8 @@
         if (!desc) erros.push('Serviço: a discriminação não pode ficar vazia.');
         if (desc.length > LIMITE_DESC) erros.push('Serviço: a discriminação passa de ' + LIMITE_DESC + ' caracteres (' + desc.length + ').');
 
+        const { dh, dia } = dataHora(o.agora);
+        const avisos = [];
         if (erros.length) return { ok: false, erros };
 
         // ajuste por municipio (codigo municipal, aliquota, retencao) pelo municipio do local da prestacao
@@ -202,18 +205,16 @@
             if (ef.length) return { ok: false, erros: ef.map(m => 'Ajuste do município ' + localIbge + ': ' + m) };
         }
         const r = cfg.regras(f);
-        const avisos = [];
         const amb = f.ambiente === 'producao' ? '1' : '2';
-        const { dh, dia } = dataHora(o.agora);
         const id = 'DPS' + ibgeEmp + tipoInsc + docEmp.padStart(14, '0') + String(serieN).padStart(5, '0') + String(numero).padStart(15, '0');
 
         const x = [];
         const el = (n, v) => '<' + n + '>' + esc(v) + '</' + n + '>';
         x.push('<?xml version="1.0" encoding="UTF-8"?>');
-        x.push('<DPS xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.01">');
+        x.push('<DPS xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.02">');
         x.push('<infDPS Id="' + id + '">');
         x.push(el('tpAmb', amb), el('dhEmi', dh), el('verAplic', VER_APLIC), el('serie', String(serieN)), el('nDPS', String(numero)),
-            el('dCompet', dia), el('tpEmit', '1'), el('cLocEmi', ibgeEmp));
+            el('dCompet', dia), el('tpEmit', '1'), el('finNFSe', '0'), el('cLocEmi', ibgeEmp));
         // prestador
         let reg = el('opSimpNac', f.op_simples);
         if (r.regApTribSN === 'obrigatorio') reg += el('regApTribSN', f.reg_ap_trib_sn);
@@ -224,11 +225,11 @@
         x.push('<toma>' + el(tom.doc.length === 14 ? 'CNPJ' : 'CPF', tom.doc) + el('xNome', tom.nome)
             + '<end><endNac>' + el('cMun', tIbge) + el('CEP', tom.cep) + '</endNac>' + el('xLgr', tom.rua) + el('nro', tom.numero)
             + (tom.complemento ? el('xCpl', tom.complemento) : '') + el('xBairro', tom.bairro) + '</end>'
-            + (tom.email ? el('email', tom.email) : '') + '</toma>');
+            + (tom.email ? el('email', tom.email) : '') + '</toma>' + el('indDest', '0'));
         // servico
         x.push('<serv><locPrest>' + el('cLocPrestacao', localIbge) + '</locPrest><cServ>' + el('cTribNac', f.servico.c_trib_nac)
-            + (f.servico.c_trib_mun ? el('cTribMun', f.servico.c_trib_mun) : '') + el('xDescServ', desc)
-            + (f.servico.c_nbs ? el('cNBS', f.servico.c_nbs) : '') + '</cServ></serv>');
+            + (f.servico.c_trib_mun ? el('cTribMun', f.servico.c_trib_mun) : '')
+            + (f.servico.c_nbs ? el('cNBS', f.servico.c_nbs) : '') + el('xDescServ', desc) + '</cServ></serv>');   // 1.02: cNBS antes de xDescServ
         // valores e tributos
         let trib = '<tribMun>' + el('tribISSQN', '1') + el('tpRetISSQN', r.retencaoPermitida ? f.iss.tp_ret : '1');
         if (r.aliquota !== 'proibida' && f.iss.aliquota != null) trib += el('pAliq', pct2(f.iss.aliquota));
@@ -239,8 +240,17 @@
         else if (r.totTrib === 'ind0') trib += '<totTrib>' + el('indTotTrib', '0') + '</totTrib>';
         else trib += '<totTrib><pTotTrib>' + el('pTotTribFed', pct2(f.tot_trib.fed)) + el('pTotTribEst', pct2(f.tot_trib.est)) + el('pTotTribMun', pct2(f.tot_trib.mun)) + '</pTotTrib></totTrib>';
         x.push('<valores><vServPrest>' + el('vServ', dec2(total)) + '</vServPrest><trib>' + trib + '</trib></valores>');
+        // IBS/CBS (leiaute 1.02): quem decide se o grupo vai e se esta valido e o nucleo; dCompet e o mesmo dia escrito em <dCompet>
+        const ib = ibs.avaliar({ fiscal: f, dCompet: dia });
+        ib.avisos.forEach(a => avisos.push(a));
+        if (ib.erros.length) return { ok: false, erros: ib.erros.slice() };
+        if (ib.grupo) {
+            x.push('<IBSCBS>' + (ib.grupo.cIndOp ? el('cIndOp', ib.grupo.cIndOp) : '')
+                + '<valores><trib>' + el('CST', ib.grupo.cst) + el('cClassTrib', ib.grupo.cClassTrib) + '</trib></valores></IBSCBS>');
+        }
         x.push('</infDPS>', '</DPS>');
-        return { ok: true, id, xml: x.join(''), avisos, numero, serie: String(serieN), ibgeAjuste: localIbge, ambiente: f.ambiente };
+        return { ok: true, id, xml: x.join(''), avisos, numero, serie: String(serieN), ibgeAjuste: localIbge, ambiente: f.ambiente,
+            ibscbs: { vai: ib.vai, obrigatorio: ib.obrigatorio, grupo: ib.grupo } };
     }
 
     // Valores em reais (centavos, 2 casas) de PIS/COFINS e retencoes federais: as aliquotas/retencoes da config sao % do servico.

@@ -3,6 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const D = require('../js/nfse-dps-core.js');
 const N = require('../js/nfse-config-core.js');
+const { noXsdDps, dpsDe } = require('./nfse-xsd-ajuda.js');
 
 const AGORA = new Date('2026-12-01T13:00:00Z');   // 10:00 em Brasilia
 const EMPRESA = { razao_social: 'EMPRESA TESTE LTDA', cnpj: '12.345.678/0001-95' };
@@ -11,6 +12,11 @@ const amb = (nome, l, a, v) => ({ amb: nome, largura: l, altura: a, tecidos: [{ 
 const PEDIDO3 = { id: 26401, clienteId: 1, valor: 3450, ambientes: [amb('Sala', 3.2, 2.6, 1500), amb('Quarto', 2.5, 2.5, 1200), amb('Cozinha', 1.8, 1.4, 750)] };
 const base = extra => Object.assign(N.padrao(), { municipio_ibge: '4106902', uf: 'PR', cep: '80020310', servico: { c_trib_nac: '140101', c_trib_mun: '', c_nbs: '', descricao_padrao: '' } }, extra);
 const FISCAL_ME = () => base({ op_simples: '3', reg_ap_trib_sn: '1', tot_trib: { p_sn: 6, fed: null, est: null, mun: null } });
+// IBS/CBS de teste: valores de teste, nao recomendacao fiscal (quem escolhe os codigos e o contador).
+const OK_IB = { cst: '000', c_class_trib: '000001', c_ind_op: '020201' };
+const NBS = '101065000';
+const RN = (ib, extra) => base(Object.assign({ op_simples: '1', tot_trib: { p_sn: null, fed: 1, est: 1, mun: 1 }, ibscbs: ib, servico: { c_trib_nac: '140101', c_trib_mun: '', c_nbs: NBS, descricao_padrao: '' } }, extra || {}));
+const MSG_E0855 = 'Configuração fiscal: informe o CST, a classificação tributária (cClassTrib) e, se pedido, o indicador da operação (cIndOp) do IBS/CBS — obrigatório desde 01/10/2026 (rejeição E0855). Confirme com o contador.';
 const montar = (extra, fiscal) => D.montarDps(Object.assign({ pedido: PEDIDO3, cliente: CLIENTE, empresa: EMPRESA, fiscal: fiscal || FISCAL_ME(), agora: AGORA, tomadorIbge: '3509502' }, extra || {}));
 
 test('discriminacao: 3 ambientes, texto exato (sem nomes de estoque)', () => {
@@ -72,12 +78,12 @@ test('montarDps ME-EPP sem retencao: sem pAliq, pTotTribSN, Id de 45 caracteres,
     assert.ok(r.xml.includes('<serie>1</serie><nDPS>42</nDPS>'));
     assert.ok(!r.xml.includes('Signature'));
     assert.ok(!/<[a-z]+:[A-Za-z]/.test(r.xml.replace('<?xml', '')));   // sem prefixo de namespace
-    assert.ok(r.xml.startsWith('<?xml version="1.0" encoding="UTF-8"?><DPS xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.01">'));
+    assert.ok(r.xml.startsWith('<?xml version="1.0" encoding="UTF-8"?><DPS xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.02">'));
 });
 
 test('montarDps ordem do xs:sequence', () => {
     const x = montar().xml;
-    const ordem = ['<tpAmb>', '<dhEmi>', '<verAplic>', '<serie>', '<nDPS>', '<dCompet>', '<tpEmit>', '<cLocEmi>', '<prest>', '<toma>', '<serv>', '<valores>'];
+    const ordem = ['<tpAmb>', '<dhEmi>', '<verAplic>', '<serie>', '<nDPS>', '<dCompet>', '<tpEmit>', '<finNFSe>', '<cLocEmi>', '<prest>', '<toma>', '<indDest>', '<serv>', '<valores>'];
     let ult = -1;
     for (const e of ordem) { const i = x.indexOf(e); assert.ok(i > ult, e); ult = i; }
     assert.ok(x.indexOf('<vServPrest>') < x.indexOf('<trib>'));
@@ -102,7 +108,7 @@ test('montarDps MEI: sem regApTribSN, sem pAliq, indTotTrib 0, sem tribFed', () 
 });
 
 test('montarDps nao optante: pTotTrib fed/est/mun, sem pAliq (convenio ativo); PIS/COFINS e retencoes em valores', () => {
-    const f = base({ op_simples: '1', tot_trib: { p_sn: null, fed: 13.45, est: 0, mun: 3 } });
+    const f = base({ op_simples: '1', tot_trib: { p_sn: null, fed: 13.45, est: 0, mun: 3 }, ibscbs: OK_IB, servico: { c_trib_nac: '140101', c_trib_mun: '', c_nbs: NBS, descricao_padrao: '' } });
     f.pis_cofins = { usar: true, cst: '01', aliq_pis: 0.65, aliq_cofins: 3, ret_pis_cofins: '1', ret_ir: 1.5, ret_csll: 1, ret_cp: 11 };
     const r = montar({ pedido: { id: 1, valor: 1000, ambientes: [amb('Sala', 3, 2, 1000)] } }, f);
     assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
@@ -114,14 +120,14 @@ test('montarDps nao optante: pTotTrib fed/est/mun, sem pAliq (convenio ativo); P
 });
 
 test('montarDps nao optante: PIS/COFINS com arredondamento de 2 casas', () => {
-    const f = base({ op_simples: '1', tot_trib: { p_sn: null, fed: 1, est: 1, mun: 1 } });
+    const f = base({ op_simples: '1', tot_trib: { p_sn: null, fed: 1, est: 1, mun: 1 }, ibscbs: OK_IB, servico: { c_trib_nac: '140101', c_trib_mun: '', c_nbs: NBS, descricao_padrao: '' } });
     f.pis_cofins = { usar: true, cst: '01', aliq_pis: 0.65, aliq_cofins: 3, ret_pis_cofins: '', ret_ir: null, ret_csll: null, ret_cp: null };
     const r = montar({ pedido: { id: 1, valor: 333.33, ambientes: [amb('Sala', 3, 2, 333.33)] } }, f);
     assert.ok(r.xml.includes('<vPis>2.17</vPis><vCofins>10.00</vCofins>'), r.xml);   // 2,166645 -> 2,17 ; 9,9999 -> 10,00
 });
 
 test('montarDps nao optante sem alíquota local: ajuste por municipio so zera o que o regime proibe', () => {
-    const f = base({ op_simples: '1', tot_trib: { p_sn: null, fed: 1, est: 1, mun: 1 }, por_municipio: [{ ibge: '3509502', nome: 'Campinas', c_trib_mun: '007', aliquota: 3, tp_ret: '' }] });
+    const f = base({ op_simples: '1', tot_trib: { p_sn: null, fed: 1, est: 1, mun: 1 }, ibscbs: OK_IB, servico: { c_trib_nac: '140101', c_trib_mun: '', c_nbs: NBS, descricao_padrao: '' }, por_municipio: [{ ibge: '3509502', nome: 'Campinas', c_trib_mun: '007', aliquota: 3, tp_ret: '' }] });
     const r = montar({}, f);
     assert.ok(r.xml.includes('<cTribMun>007</cTribMun>'));
     assert.ok(!r.xml.includes('pAliq'));   // nao optante com convenio ativo: proibida
@@ -240,7 +246,7 @@ test('limites do XSD: nome, rua, numero, complemento, bairro e IM; quebras de li
 });
 
 test('PIS/COFINS em centavos inteiros: meio-centavo arredonda para cima', () => {
-    const f = base({ op_simples: '1', tot_trib: { p_sn: null, fed: 1, est: 1, mun: 1 } });
+    const f = base({ op_simples: '1', tot_trib: { p_sn: null, fed: 1, est: 1, mun: 1 }, ibscbs: OK_IB, servico: { c_trib_nac: '140101', c_trib_mun: '', c_nbs: NBS, descricao_padrao: '' } });
     f.pis_cofins = { usar: true, cst: '01', aliq_pis: 0.65, aliq_cofins: 3, ret_pis_cofins: '', ret_ir: null, ret_csll: null, ret_cp: null };
     const r = montar({ pedido: { id: 1, valor: 3450, ambientes: [amb('Sala', 3, 2, 3450)] } }, f);
     assert.ok(r.xml.includes('<vPis>22.43</vPis><vCofins>103.50</vCofins>'), r.xml);   // 22,425 -> 22,43
@@ -287,8 +293,8 @@ const sha = x => require('node:crypto').createHash('sha256').update(x).digest('h
 const CLI_CNPJ = Object.assign({}, CLIENTE, { cpf: '11.222.333/0001-81' });
 
 test('regressao: XML da DPS com prestador CNPJ numerico e tomador CPF / CNPJ numerico e identico ao de antes (sha256)', () => {
-    assert.strictEqual(sha(montar({ numero: 42 }).xml), '1a597de7a22df33fc60a719daf23faf099453852a2af5738aa417f9cecabefc9');
-    assert.strictEqual(sha(montar({ numero: 42, cliente: CLI_CNPJ }).xml), 'f76227d9907ed8b87b59d89d09db8fccfd56f832491c6ab0ff91eab0fe574a4a');
+    assert.strictEqual(sha(montar({ numero: 42 }).xml), '54932ed87ce16775febefc0b1c347af6bb321fbc7a3c8aee013bfa35a96921b1');
+    assert.strictEqual(sha(montar({ numero: 42, cliente: CLI_CNPJ }).xml), '5edc67cf9b537cca403b5c9ce0597855848f82ef8f3a8d0edd161701be2f0a68');
 });
 
 test('montarDps: prestador e tomador com CNPJ alfanumerico saem em <prest>/<toma> e o Id da DPS leva as letras', () => {
@@ -318,4 +324,60 @@ test('cnpjValido da NFS-e usa a regra oficial (alfa e numerico)', () => {
     assert.ok(D.cnpjValido('12ABC34501DE35'));
     assert.ok(!D.cnpjValido('12ABC34501DE36'));
     assert.ok(D.cnpjValido('12345678000195'));
+});
+
+// ---- IBS/CBS e leiaute 1.02 ----
+test('montarDps 1.02: finNFSe 0 depois do tpEmit e indDest 0 depois do toma', () => {
+    const x = montar().xml;
+    assert.ok(x.includes('<tpEmit>1</tpEmit><finNFSe>0</finNFSe><cLocEmi>4106902</cLocEmi>'));
+    assert.ok(x.includes('</toma><indDest>0</indDest><serv>'));
+});
+test('montarDps Simples sem configuração: sem IBSCBS', () => assert.ok(!montar().xml.includes('<IBSCBS>')));
+test('montarDps Regime Normal configurado: IBSCBS logo depois de valores', () => {
+    const r = montar({}, RN(OK_IB));
+    assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
+    assert.ok(r.xml.includes('</valores><IBSCBS><cIndOp>020201</cIndOp><valores><trib><CST>000</CST><cClassTrib>000001</cClassTrib></trib></valores></IBSCBS></infDPS></DPS>'));
+    assert.deepStrictEqual(r.ibscbs, { vai: true, obrigatorio: true, grupo: { cst: '000', cClassTrib: '000001', cIndOp: '020201' } });
+});
+test('montarDps CST 400 sem cIndOp: IBSCBS sem cIndOp', () => {
+    const r = montar({}, RN({ cst: '400', c_class_trib: '400001', c_ind_op: '' }));
+    assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
+    assert.ok(r.xml.includes('</valores><IBSCBS><valores><trib><CST>400</CST><cClassTrib>400001</cClassTrib></trib></valores></IBSCBS>'));
+});
+test('montarDps Regime Normal sem configuração em 2026-12-01 bloqueia (E0855)', () => {
+    const r = montar({}, RN({}));
+    assert.strictEqual(r.ok, false);
+    assert.ok(r.erros.includes(MSG_E0855));
+});
+test('montarDps Regime Normal em 2026-09-30 (23:30 em Brasília) sem configuração segue sem grupo', () => {
+    const r = montar({ agora: new Date('2026-10-01T02:30:00Z') }, RN({}));
+    assert.ok(r.xml === undefined || r.xml.includes('<dCompet>2026-09-30</dCompet>'));
+    assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
+    assert.ok(!r.xml.includes('<IBSCBS>'));
+});
+test('montarDps Regime Normal à 00:10 de 2026-10-01 em Brasília passa a exigir', () => {
+    const r = montar({ agora: new Date('2026-10-01T03:12:00Z') }, RN({}));
+    assert.strictEqual(r.ok, false);
+    assert.ok(r.erros.includes(MSG_E0855));
+});
+test('montarDps Simples em 2027-01-01: vai, com aviso dos campos do Simples', () => {
+    const f = FISCAL_ME(); f.ibscbs = OK_IB; f.servico.c_nbs = NBS;
+    const r = montar({ agora: new Date('2027-01-01T13:00:00Z') }, f);
+    assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
+    assert.ok(r.xml.includes('<IBSCBS>'));
+    assert.ok(r.avisos.some(a => /NT 009, item 2\.4/.test(a)));
+});
+test('montarDps sem NBS e com grupo: E0322 bloqueia', () => {
+    const r = montar({}, RN(OK_IB, { servico: { c_trib_nac: '140101', c_trib_mun: '', c_nbs: '', descricao_padrao: '' } }));
+    assert.strictEqual(r.ok, false);
+    assert.ok(r.erros.some(e => e.includes('E0322')));
+});
+test('DPS 1.02 gerada passa no XSD oficial (MEI, ME/EPP, Normal sem grupo em 2026-09, Normal com grupo)', async () => {
+    const mei = montar({}, base({ op_simples: '2' }));
+    const me = montar();
+    const sem = montar({ agora: new Date('2026-09-15T13:00:00Z') }, RN({}));
+    const com = montar({}, RN(OK_IB));
+    for (const r of [mei, me, sem, com]) { assert.strictEqual(r.ok, true, JSON.stringify(r.erros)); await noXsdDps(r.xml); }
+    await noXsdDps(dpsDe(7, { tpAmb: '1', cnpj: '11222333000181' }));
+    await noXsdDps(dpsDe(8, { ibscbs: OK_IB }));
 });
