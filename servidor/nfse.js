@@ -339,15 +339,16 @@ function criarRotas(opcoes) {
             diag.registrar('pedido_evento_assinado', { ambiente: amb.ambiente, chave, pedido_id: pedidoId, algoritmo, tamanhoXml, xml: assinado });
             const dEnvio = { idDps: chave, pedido_id: pedidoId, inicio: { algoritmo, tamanhoXml } };
             let res;
+            incertosEv.add(chaveMem);   // incerto ate haver resposta definitiva: uma excecao depois do POST nao libera o reenvio
             try { res = await pedir(lc.cred, amb, 'POST', '/nfse/' + chave + '/eventos', corpo, dEnvio); d.http = dEnvio.http; }
             catch (e) {
                 d.http = dEnvio.http;
-                if (e && e.rede && !e.enviou) return ok({ resultado: 'nao_enviada', mensagem: e.mensagem });
-                incertosEv.add(chaveMem);
+                if (e && e.rede && !e.enviou) { incertosEv.delete(chaveMem); return ok({ resultado: 'nao_enviada', mensagem: e.mensagem }); }
                 return ok({ resultado: 'desconhecido', mensagem: (e && e.mensagem) || 'Falha na comunicação com a Receita.' });
             }
             const r = sefin.interpretarEvento(res.status, res.corpo, chave);
-            if (r.resultado === 'desconhecido') incertosEv.add(chaveMem);
+            // rejeicao definitiva libera o reenvio, exceto E0840 (ja existe evento): so depois de consultar os eventos
+            if (r.resultado === 'rejeitada' && !(r.erros || []).some(e => e.codigo === 'E0840')) incertosEv.delete(chaveMem);
             if (r.resultado === 'cancelada') cancelados.set(chaveMem, { xmlEvento: r.xmlEvento, dh: r.dh });
             return ok(r);
         } finally { emAndamentoEv.delete(chaveMem); }

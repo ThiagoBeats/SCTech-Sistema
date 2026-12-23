@@ -1191,9 +1191,17 @@ test('cancelar: E0840 (já existe evento) é rejeitada com E0840 e consultar-eve
         A.S.eventos.set(chave, [{ tipo: '101101', dh: '2026-12-20T09:00:00-03:00', xml: '<evento xmlns="' + NS + '"><infEvento><nSeqEvento>1</nSeqEvento><dhProc>2026-12-20T09:00:00-03:00</dhProc><pedRegEvento><infPedReg><chNFSe>' + chave + '</chNFSe><e101101/></infPedReg></pedRegEvento></infEvento></evento>' }]);
         const r = await A.api('cancelar', corpoCancel(sha, chave));
         assert.deepStrictEqual([r.json.resultado, r.json.erros[0].codigo], ['rejeitada', 'E0840'], r.texto);
+        // E0840 deixa o reenvio bloqueado ate consultar os eventos (nunca reenvia por conta propria)
+        const de = await A.api('cancelar', corpoCancel(sha, chave));
+        assert.deepStrictEqual([de.status, de.json.erro], [409, 'consulta_pendente']);
+        assert.strictEqual(A.S.postsEvento[chave], 1);
         const c = await consultarEv(A, sha, chave);
         assert.deepStrictEqual([c.json.existe, c.json.tipo, c.json.dh], [true, '101101', '2026-12-20T09:00:00-03:00'], c.texto);
-        // E0840 sem modo especial tambem pelo modo da falsa
+        const c2 = await consultarEv(A, sha, chave);
+        assert.strictEqual(c2.json.existe, true);
+        const ja = await A.api('cancelar', corpoCancel(sha, chave));
+        assert.deepStrictEqual([ja.json.resultado, ja.json.jaCancelada], ['cancelada', true], ja.texto);
+        assert.strictEqual(A.S.postsEvento[chave], 1);
     } finally { await A.fechar(); }
 });
 
@@ -1238,4 +1246,29 @@ test('cancelar: o diagnóstico registra o pedido assinado e o resultado, sem sen
         const pfxB64 = pfxArq('teste-aes.pfx').toString('base64');
         [SENHA, 'PRIVATE KEY', pfxB64.slice(0, 120)].forEach(s => assert.ok(!txt.includes(s), s.slice(0, 20)));
     } finally { await A.fechar(); }
+});
+
+test('cancelar: exceção depois do POST (resposta perdida) deixa o envio incerto: reenviar dá 409 consulta_pendente', async () => {
+    const A = await subir(); const orig = Sefin.interpretarEvento;
+    try {
+        const sha = await A.certificado(); const { chave } = await emitirNota(A, sha, 11);
+        Sefin.interpretarEvento = () => { Sefin.interpretarEvento = orig; throw new Error('falha simulada'); };
+        const r = await A.api('cancelar', corpoCancel(sha, chave));
+        assert.strictEqual(r.status, 500);
+        assert.strictEqual(A.S.postsEvento[chave], 1);
+        const de = await A.api('cancelar', corpoCancel(sha, chave));
+        assert.deepStrictEqual([de.status, de.json.erro], [409, 'consulta_pendente']);
+        assert.strictEqual(A.S.postsEvento[chave], 1);
+        assert.strictEqual((await consultarEv(A, sha, chave)).json.existe, true);
+    } finally { Sefin.interpretarEvento = orig; await A.fechar(); }
+});
+
+test('interpretarConsultaEventos: com 101101 e 105102 na lista, o cancelamento tem prioridade', () => {
+    const chave = '4'.repeat(50);
+    const ev = (tag, dh) => '<evento xmlns="' + NS + '"><infEvento><dhProc>' + dh + '</dhProc><pedRegEvento><infPedReg><chNFSe>' + chave + '</chNFSe><' + tag + '/></infPedReg></pedRegEvento></infEvento></evento>';
+    const e = (tipo, xml) => ({ tipoEvento: tipo, eventoXmlGZipB64: zlib.gzipSync(Buffer.from(xml)).toString('base64') });
+    const corpo = ordem => ({ status: 200, corpo: Buffer.from(JSON.stringify({ eventos: ordem })) });
+    const a = e('105102', ev('e105102', 'D1')), b = e('101101', ev('e101101', 'D2'));
+    assert.deepStrictEqual([Sefin.interpretarConsultaEventos(corpo([a, b]), chave).tipo, Sefin.interpretarConsultaEventos(corpo([b, a]), chave).tipo], ['101101', '101101']);
+    assert.strictEqual(Sefin.interpretarConsultaEventos(corpo([a]), chave).tipo, '105102');
 });

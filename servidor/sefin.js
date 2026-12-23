@@ -307,15 +307,17 @@ function interpretarConsultaEventos(res, chave) {
     const entradas = [];
     varrer(json).forEach(([k, v]) => { if (Array.isArray(v) && /evento/.test(k)) v.forEach(e => { if (e && typeof e === 'object') entradas.push(e); }); });
     if (Array.isArray(json)) json.forEach(e => { if (e && typeof e === 'object') entradas.push(e); });
-    let semXml = null;
+    let semXml = null, outro = null;
     for (const e of entradas) {
         const xml = xmlDaResposta(e);
         const ev = lerXmlEvento(xml, chave);
-        if (ev) return { existe: true, tipo: ev.tipo, xmlEvento: xml, dh: ev.dh };
+        if (ev && ev.tipo === '101101') return { existe: true, tipo: ev.tipo, xmlEvento: xml, dh: ev.dh };   // o cancelamento tem prioridade
+        if (ev && !outro) outro = { existe: true, tipo: ev.tipo, xmlEvento: xml, dh: ev.dh };
         // formato da lista NAO CONFIRMADO: sem XML legivel, o tipo informado basta para nao reenviar
         const t = String(campo(e, 'tipoevento') == null ? '' : campo(e, 'tipoevento'));
         if (!xml && (t === '101101' || t === '105102') && !semXml) semXml = t;
     }
+    if (outro) return outro;
     if (semXml) return { existe: true, tipo: semXml, xmlEvento: null, dh: '' };
     return { existe: false };
 }
