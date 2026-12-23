@@ -337,7 +337,7 @@ test('Pedido com NFS-e autorizada ou pendente nao pode ser excluido nem voltar p
     await abrir(page);
     await emitirNota(page, 26401, true);
     await page.evaluate(() => { excluirPedido(26401); });
-    await expect(page.locator('#sc-modal-msg')).toHaveText('Este pedido tem a NFS-e nº 1 autorizada. Para excluir, cancele a nota no Emissor Nacional (gov.br/nfse); o cancelamento pelo SCTech ainda não existe.');
+    await expect(page.locator('#sc-modal-msg')).toHaveText('Este pedido tem a NFS-e nº 1 autorizada. Para excluir, cancele a nota em Ações › Notas fiscais › Cancelar NFS-e (ou no Emissor Nacional, gov.br/nfse).');
     await page.locator('#sc-modal-ok').click();
     expect((await lerLS(page, 'sc_ped')).map(p => p.id)).toContain(26401);
     // sem o registro em sc_nf (ex.: faltou espaco), a tentativa autorizada ainda protege o pedido
@@ -347,7 +347,7 @@ test('Pedido com NFS-e autorizada ou pendente nao pode ser excluido nem voltar p
     await page.locator('#sc-modal-ok').click();
     expect((await lerLS(page, 'sc_ped')).map(p => p.id)).toContain(26401);
     await page.evaluate(() => { voltarPedidoParaOrcamento(26401); });
-    await expect(page.locator('#sc-modal-msg')).toHaveText('Este pedido tem a NFS-e nº 1 autorizada. Para voltar para Orçamento, cancele a nota no Emissor Nacional (gov.br/nfse); o cancelamento pelo SCTech ainda não existe.');
+    await expect(page.locator('#sc-modal-msg')).toHaveText('Este pedido tem a NFS-e nº 1 autorizada. Para voltar para Orçamento, cancele a nota em Ações › Notas fiscais › Cancelar NFS-e (ou no Emissor Nacional, gov.br/nfse).');
     await page.locator('#sc-modal-ok').click();
     // pendente (sem resposta) tambem protege
     await emitirNotaPendente(page);
@@ -557,11 +557,11 @@ test('M2: resolvida manualmente grava no registro do pedido (Ver timeline) e o p
     expect((await lerLS(page, 'sc_ped')).map(x => x.id)).toContain(26401);
 });
 
-test('M3: excluir pedido com NFS-e do SCTech autorizada explica que o cancelamento e no Emissor Nacional', async ({ page }) => {
+test('M3: excluir pedido com NFS-e do SCTech autorizada explica onde cancelar (Cancelar NFS-e ou Emissor Nacional)', async ({ page }) => {
     await abrir(page);
     await emitirNota(page, 26401, true);
     await page.evaluate(() => { excluirPedido(26401); });
-    await expect(page.locator('#sc-modal-msg')).toHaveText('Este pedido tem a NFS-e nº 1 autorizada. Para excluir, cancele a nota no Emissor Nacional (gov.br/nfse); o cancelamento pelo SCTech ainda não existe.');
+    await expect(page.locator('#sc-modal-msg')).toHaveText('Este pedido tem a NFS-e nº 1 autorizada. Para excluir, cancele a nota em Ações › Notas fiscais › Cancelar NFS-e (ou no Emissor Nacional, gov.br/nfse).');
     await page.locator('#sc-modal-ok').click();
 });
 
@@ -666,6 +666,6 @@ test('R3 (menor): voltar para Orcamento com tentativa autorizada sem numero de N
     ped[0].nfse_tentativas = [tent(ID_42, 42, '1', 'autorizada', { chave: '7'.repeat(50), numero_nfse: '' })];
     await abrir(page, null, { sc_ped: ped });
     await page.evaluate(() => { voltarPedidoParaOrcamento(26401); });
-    await expect(page.locator('#sc-modal-msg')).toHaveText('Este pedido tem a NFS-e autorizada. Para voltar para Orçamento, cancele a nota no Emissor Nacional (gov.br/nfse); o cancelamento pelo SCTech ainda não existe.');
+    await expect(page.locator('#sc-modal-msg')).toHaveText('Este pedido tem a NFS-e autorizada. Para voltar para Orçamento, cancele a nota em Ações › Notas fiscais › Cancelar NFS-e (ou no Emissor Nacional, gov.br/nfse).');
     await page.locator('#sc-modal-ok').click();
 });

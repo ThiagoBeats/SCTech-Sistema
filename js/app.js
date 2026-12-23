@@ -4069,7 +4069,7 @@ async function excluirPedido(id) {
     if (!await exigirPermissao('pedidos', 'completo')) return;
     const nfseSis = (db.notas_fiscais || []).filter(n => n && n.pedido_id == id && n.tipo === 'nfse' && n.origem === 'sctech_nfse' && n.status !== 'cancelada');
     if (nfseSis.length) {
-        await showAlert('Este pedido tem a NFS-e nº ' + nfseSis.map(n => n.numero || '—').join(', ') + ' autorizada. Para excluir, cancele a nota no Emissor Nacional (gov.br/nfse); o cancelamento pelo SCTech ainda não existe.', '⚠️');
+        await showAlert('Este pedido tem a NFS-e nº ' + nfseSis.map(n => n.numero || '—').join(', ') + ' autorizada. Para excluir, cancele a nota em Ações › Notas fiscais › Cancelar NFS-e (ou no Emissor Nacional, gov.br/nfse).', '⚠️');
         return;
     }
     if ((db.notas_fiscais || []).some(n => n.pedido_id == id && n.status !== 'cancelada')) {
@@ -4901,16 +4901,17 @@ function _pedidoNfseEmAberto(id) {
     const p = (db.pedidos || []).find(x => x && x.id == id);
     const ts = p && Array.isArray(p.nfse_tentativas) ? p.nfse_tentativas : [];
     const jaRegistrada = t => (db.notas_fiscais || []).some(n => n && n.tipo === 'nfse' && n.id_dps === t.id && n.ambiente === t.ambiente);
-    return ts.find(t => t && ((t.status === 'autorizada' && !jaRegistrada(t)) || ['enviando', 'desconhecido', 'conflito'].includes(t.status))) || null;
+    const inativa = t => typeof NfseEnvioCore !== 'undefined' && NfseEnvioCore.inativa(t);   // cancelada/substituida na Receita: nao trava mais o pedido
+    return ts.find(t => t && ((t.status === 'autorizada' && !inativa(t) && !jaRegistrada(t)) || ['enviando', 'desconhecido', 'conflito'].includes(t.status))) || null;
 }
-// Mensagem de "voltar para Orcamento" com nota ativa: NFS-e do SCTech autorizada so se cancela no Emissor Nacional.
+// Mensagem de "voltar para Orcamento" com nota ativa: NFS-e do SCTech autorizada se cancela em Acoes > Notas fiscais > Cancelar NFS-e (ou no Emissor Nacional).
 function _msgNotaAtivaOrcamento(id) {
     const p = (db.pedidos || []).find(x => x && x.id == id);
     const nums = [];
     (db.notas_fiscais || []).forEach(n => { if (n && n.pedido_id == id && n.tipo === 'nfse' && n.origem === 'sctech_nfse' && n.status !== 'cancelada') nums.push(n.numero || '—'); });
     let semNumero = false;   // tentativa autorizada sem o numero da NFS-e: nunca mostra o numero da DPS como se fosse da nota
-    ((p && p.nfse_tentativas) || []).forEach(t => { if (t && t.status === 'autorizada') { if (!t.numero_nfse) semNumero = true; else if (!nums.includes(t.numero_nfse)) nums.push(t.numero_nfse); } });
-    if (nums.length || semNumero) return 'Este pedido tem a NFS-e' + (nums.length ? ' nº ' + nums.join(', ') : '') + ' autorizada. Para voltar para Orçamento, cancele a nota no Emissor Nacional (gov.br/nfse); o cancelamento pelo SCTech ainda não existe.';
+    ((p && p.nfse_tentativas) || []).forEach(t => { if (t && t.status === 'autorizada' && !(typeof NfseEnvioCore !== 'undefined' && NfseEnvioCore.inativa(t))) { if (!t.numero_nfse) semNumero = true; else if (!nums.includes(t.numero_nfse)) nums.push(t.numero_nfse); } });
+    if (nums.length || semNumero) return 'Este pedido tem a NFS-e' + (nums.length ? ' nº ' + nums.join(', ') : '') + ' autorizada. Para voltar para Orçamento, cancele a nota em Ações › Notas fiscais › Cancelar NFS-e (ou no Emissor Nacional, gov.br/nfse).';
     return 'Este pedido tem nota fiscal emitida. Cancele a nota antes de voltar para Orçamento.';
 }
 // Pedido com emissao abandonada por "Resolver manualmente" (o Id pode existir na Receita).
@@ -4925,7 +4926,9 @@ function _seloNfsePedido(p) {
     const aut = (db.notas_fiscais || []).filter(n => n && n.tipo === 'nfse' && n.origem === 'sctech_nfse' && n.pedido_id == p.id && n.status === 'autorizada');
     if (aut.length) return `<span class="fin-badge fin-badge-green selo-nfse" title="NFS-e emitida pelo SCTech">NFS-e nº ${escapeHtml(aut.map(n => n.numero).filter(Boolean).join(', ') || '—')}</span>`;
     const pend = Array.isArray(p.nfse_tentativas) && p.nfse_tentativas.some(t => t && ['enviando', 'desconhecido'].includes(t.status));
-    return pend ? `<span class="fin-badge fin-badge-blue selo-nfse" title="A Receita ainda não confirmou esta NFS-e">NFS-e pendente</span>` : '';
+    if (pend) return `<span class="fin-badge fin-badge-blue selo-nfse" title="A Receita ainda não confirmou esta NFS-e">NFS-e pendente</span>`;
+    const canc = (db.notas_fiscais || []).filter(n => n && n.tipo === 'nfse' && n.origem === 'sctech_nfse' && n.pedido_id == p.id && n.status === 'cancelada');
+    return canc.length ? `<span class="fin-badge fin-badge-red selo-nfse" title="NFS-e cancelada na Receita">NFS-e nº ${escapeHtml(canc.map(n => n.numero).filter(Boolean).join(', ') || '—')} cancelada</span>` : '';
 }
 // "Nota do pedido" (venda): devolucao, complementar, ajuste, credito e debito (finalidade 2 a 6) nao contam. Esta pagina pode nao carregar fin-notas.js nem nota-operacao-core.js: sem depender de nome de outro arquivo (mesma regra de NotaOperacaoCore.ehVenda).
 function _notaEhVendaApp(n) { return (typeof NotaOperacaoCore !== 'undefined' && NotaOperacaoCore.ehVenda) ? NotaOperacaoCore.ehVenda(n) : (!n || !n.finalidade || String(n.finalidade) === '1'); }

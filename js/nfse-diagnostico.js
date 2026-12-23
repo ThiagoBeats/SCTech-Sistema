@@ -60,8 +60,12 @@
     const motivoDecisao = acao => MOTIVOS[acao] || '';
     function resumoTentativa(t) {
         if (!t) return null;
-        return { idDps: t.id, numero: t.numero, serie: t.serie, ambiente: t.ambiente, status: t.status, envios: t.envios, incerta: t.incerta === true || undefined,
+        const r = { idDps: t.id, numero: t.numero, serie: t.serie, ambiente: t.ambiente, status: t.status, envios: t.envios, incerta: t.incerta === true || undefined,
             mensagem: t.mensagem, erros: t.erros, chave: t.chave, numeroNfse: t.numero_nfse };
+        // cancelamento: so o estado (nunca o XML do evento nem a justificativa digitada)
+        const c = t.cancelamento;
+        if (c && typeof c === 'object') r.cancelamento = { status: c.status, envios: c.envios, incerta: c.incerta === true || undefined, cMotivo: c.cMotivo, mensagem: c.mensagem, erros: c.erros };
+        return r;
     }
 
     // ---------- texto do relatorio ----------
