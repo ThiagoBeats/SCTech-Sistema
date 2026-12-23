@@ -90,6 +90,12 @@ test('dividir: acessorio com produto avulso vira linha propria', () => {
     assert.strictEqual(d.linhas[0].valor, 100000);
 });
 
+test('dividir: valor do pedido menor que o servico (liquido negativo) da erro e nao reparte desconto', () => {
+    const d = N.dividir({ valor: 300, maoObra: 600, desconto_valor: 0, ambientes: [amb('A', 1000)], itens: [] }, ESTADO);
+    assert.ok(d.erros.some(e => e.startsWith('Os valores do pedido não fecham')));
+    assert.ok(d.linhas.every(l => l.desconto === 0));
+});
+
 test('dividir: erros (acessorio sem peca, valores nao fecham)', () => {
     const a = N.dividir({ valor: 400, itens: [{ materialId: 'z', subtotal: 400 }] }, ESTADO);
     assert.ok(a.erros.some(e => /acessórios/.test(e)));

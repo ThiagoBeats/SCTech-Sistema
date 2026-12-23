@@ -153,7 +153,7 @@
             const liquido = V - servico.valor;
             const dP = B - liquido;
             produtos = { bruto: B, desconto: dP, valor: liquido };
-            if (dP < 0) erros.push(MSG_VALORES);
+            if (dP < 0 || liquido < 0) erros.push(MSG_VALORES);
             else repartir(dP, linhas.map(l => l.valor)).forEach((x, i) => { linhas[i].desconto = x; });
         } else {
             produtos = { bruto: 0, desconto: 0, valor: 0 };

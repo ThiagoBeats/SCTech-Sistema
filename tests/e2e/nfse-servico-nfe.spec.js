@@ -11,6 +11,8 @@ const amb = (nome, v) => ({ id: 1, amb: nome, largura: 3, altura: 2.5, calculado
 const PEDIDOS = () => [
     { id: 26501, clienteId: 1, clienteNome: 'Maria da Silva', status: 'Medição', valor: 3240, maoObra: 600, desconto_valor: 360, amb: 'Sala', ambientes: [amb('Sala', 3000)], itens: [] },
     { id: 26502, clienteId: 1, clienteNome: 'Maria da Silva', status: 'Medição', valor: 3000, maoObra: 0, amb: 'Sala', ambientes: [amb('Sala', 3000)], itens: [] },
+    // valor salvo (4000) nao fecha com 3000 de pecas + 600 de mao de obra
+    { id: 26503, clienteId: 1, clienteNome: 'Maria da Silva', status: 'Medição', valor: 4000, maoObra: 600, desconto_valor: 0, amb: 'Sala', ambientes: [amb('Sala', 3000)], itens: [] },
 ];
 const CLIENTES = [{ id: 1, nome: 'Maria da Silva', cpf: '123.456.789-09', rua: 'Rua A', numero: '10', bairro: 'Centro', cidade: 'Campinas', uf: 'SP', cep: '13000-000', email: 'maria@x.com' }];
 const FISCAL_OK = () => ({ ambiente: 'testes', cep: '80020310', municipio_ibge: '4106902', municipio_nome: 'Curitiba', uf: 'PR', inscricao_municipal: '123456',
@@ -70,4 +72,11 @@ test('NF-e desligada: a NFS-e sai com o total do pedido, como sempre', async ({ 
     await expect(page.locator('#ne-emitir')).toBeEnabled();
     await page.locator('#ne-ver-xml').click();
     await expect(page.locator('#ne-xml-pre')).toContainText('<vServ>3240.00</vServ>');
+});
+
+test('NF-e ligada e valores do pedido que nao fecham: a NFS-e mostra o aviso e nao deixa enviar', async ({ page }) => {
+    await abrir(page, EMPRESA({ nfe: { emite: true } }));
+    await abrirTela(page, 26503);
+    await expect(page.locator('#ne-pendencias')).toContainText('Os valores do pedido não fecham com as peças, a mão de obra e o desconto; salve o pedido de novo.');
+    await expect(page.locator('#ne-emitir')).toBeDisabled();
 });

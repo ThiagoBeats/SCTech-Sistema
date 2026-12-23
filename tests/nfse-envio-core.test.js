@@ -373,6 +373,20 @@ test('R3.2: conflito -- podeResolver libera mesmo recente; a consulta com existe
     assert.strictEqual(E.resolverManual(c, { motivo: 'motivo valido', por: 'x' }, T0 + 4).ok, true);
 });
 
+test('Correcao r1: conflito nunca vira nao_enviada por consulta existe:false/null (so resolver manual ou existe:true que confere)', () => {
+    const ped = {};
+    const c = E.iniciar(ped, dados(97, { tomador_doc: '1', v_serv: '1.00' }), T0);
+    E.aplicar(c, { resultado: 'rejeitada', erros: [] }, T0);          // conflito de uma tentativa que NAO foi incerta
+    c.status = 'conflito'; c.incerta = false; c.mensagem = E.MSG_CONFLITO;
+    for (const q of [{ existe: false }, { existe: null }, null]) {
+        const r = E.aplicarConsulta(c, q, T0 + 1e9);
+        assert.deepStrictEqual([r.mudou, r.existe, c.status, c.mensagem], [false, null, 'conflito', E.MSG_CONFLITO]);
+        assert.strictEqual(E.decidir(ped, ctx({ agora: T0 + 1e9 })).acao, 'conflito');
+    }
+    const r2 = E.aplicarConsulta(c, { existe: true, chave: '1'.repeat(50), xmlNfse: nfseXml(dados(97).id, '1', '1.00') }, T0 + 2e9);
+    assert.deepStrictEqual([r2.mudou, c.status], [true, 'autorizada']);
+});
+
 test('CNPJ alfanumerico: <toma><CNPJ> alfa e lido na conferencia (R3), em maiuscula/minuscula', () => {
     const xmlAlfa = (id, doc) => nfseXml(id, doc, '3450.00').replace('<toma><CPF>' + doc + '</CPF></toma>', '<toma><CNPJ>' + doc + '</CNPJ></toma>');
     const mk = () => { const ped = {}; const t = E.iniciar(ped, dados(11, { tomador_doc: '12ABC34501DE35', v_serv: '3450.00' }), T0); E.aplicar(t, { resultado: 'desconhecido' }, T0); return t; };

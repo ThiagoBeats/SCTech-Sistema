@@ -61,7 +61,8 @@ const NfseEmissao = (() => {
     // Com "A empresa emite NF-e" ligada, a NFS-e leva so o servico (mao de obra - sua parte do desconto); desligada: null = total do pedido.
     function servicoDe(ped, emp) {
         if (typeof NotaPedidoCore === 'undefined' || !NotaPedidoCore.emiteNfe(emp)) return null;
-        return NotaPedidoCore.dividir(ped, emp.produtos_fiscais).servico;
+        const d = NotaPedidoCore.dividir(ped, emp.produtos_fiscais);
+        return Object.assign({}, d.servico, { erros: d.erros || [] });
     }
 
     function situacao(numero) {
@@ -78,6 +79,7 @@ const NfseEmissao = (() => {
         const cfgSet = new Set(cfgV.faltando);
         let nota = dps.ok ? [] : dps.erros.filter(e => !cfgSet.has(e));
         if (servico && servico.valor === 0) nota = [MSG_SEM_SERVICO].concat(nota.filter(e => e !== 'O pedido não tem valor para emitir a nota.'));
+        if (servico && servico.erros.length) nota = nota.concat(servico.erros.filter(e => !nota.includes(e)));   // os valores nao fecham: a NF-e tambem bloqueia
         return { ped, emp, fiscal, cfg: cfgV.faltando, nota, dps, servico };
     }
 
@@ -666,7 +668,7 @@ const NfseHistorico = (() => {
         if (!_qrPromessa) {
             _qrPromessa = new Promise(ok => {
                 const s = document.createElement('script');
-                s.src = 'js/vendor/qrcode-generator.js?v=20261264a';
+                s.src = 'js/vendor/qrcode-generator.js?v=20261265a';
                 s.onload = () => ok(typeof qrcode === 'function');
                 s.onerror = () => { if (s.parentNode) s.parentNode.removeChild(s); ok(false); };
                 document.head.appendChild(s);
