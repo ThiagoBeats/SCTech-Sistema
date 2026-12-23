@@ -220,6 +220,7 @@
     }
 
     // A nota antiga foi substituida por uma nova autorizada. So nota ativa; idempotente. -> true se marcou.
+    // outro_evento (105102 achado antes por consulta) PODE virar substituida: a substituta autorizada e local e agora e conhecida. cancelada nunca.
     function marcarSubstituida(antiga, nova, agora) {
         agora = agoraDe(agora);
         if (!antiga || antiga.status !== 'autorizada' || !nova) return false;
@@ -231,6 +232,7 @@
             cMotivo: s.cMotivo || '', xMotivo: s.xMotivo || '', erros: [], mensagem: '', incerta: false,
             atualizada_em: iso(agora), criada_em: (ant && ant.criada_em) || iso(agora),
         });
+        delete c.tipo_evento; delete c.mensagem_anterior;   // vinha de outro_evento (105102): agora se conhece a substituta
         antiga.cancelamento = c;
         guardar(c, agora);
         return true;

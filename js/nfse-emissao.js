@@ -74,7 +74,8 @@ const NfseEmissao = (() => {
         const dps = NfseDpsCore.montarDps({
             pedido: ped, cliente: clienteDe(ped), empresa: emp, fiscal, agora: new Date(),
             tomadorIbge: v('ne-tom-ibge'), localIbge: localIbgeAtual(ped), tomador: tomadorDaTela(), discriminacao: v('ne-desc'),
-            numero: numero != null ? numero : undefined, valor: servico ? servico.valor : undefined
+            numero: numero != null ? numero : undefined, valor: servico ? servico.valor : undefined,
+            substituicao: est.substituir ? { chave: est.substituir, cMotivo: v('ne-subst-motivo'), xMotivo: v('ne-subst-xmotivo') } : undefined
         });
         const cfgSet = new Set(cfgV.faltando);
         let nota = dps.ok ? [] : dps.erros.filter(e => !cfgSet.has(e));
@@ -132,6 +133,8 @@ const NfseEmissao = (() => {
         const n = v('ne-desc').length;
         cont.textContent = n + ' / ' + NfseDpsCore.LIMITE_DESC;
         cont.classList.toggle('ne-estouro', n > NfseDpsCore.LIMITE_DESC);
+        const contS = document.getElementById('ne-subst-cont');
+        if (contS) { const ns = v('ne-subst-xmotivo').trim().length; contS.textContent = ns + ' / 255'; contS.classList.toggle('ne-estouro', ns > 255); }
         document.getElementById('ne-valores').innerHTML = resumoValores(s);
         const todas = s.cfg.map(t => ({ t, cfg: true })).concat(s.nota.map(t => ({ t, cfg: false })));
         const box = document.getElementById('ne-pendencias');
@@ -163,24 +166,56 @@ const NfseEmissao = (() => {
         return `<div class="form-group"><label for="${id}">${rot}</label><input type="text" id="${id}" value="${esc(val)}" ${extra || ''}></div>`;
     }
 
-    function abrir(pedidoId) {
+    // A nota a substituir ainda pode ser substituida? (autorizada, com chave, sem cancelamento/substituicao/outro evento nem cancelamento sem resposta)
+    // -> { ok:true, t } | { ok:false, erro }
+    function antigaAtiva(ped, chave) {
+        const t = NfseEnvioCore.tentativas(ped).find(x => x.status === 'autorizada' && x.chave && x.chave === chave);
+        if (!t) return { ok: false, erro: 'A NFS-e a substituir não foi encontrada neste pedido.' };
+        const c = t.cancelamento;
+        if (NfseEnvioCore.inativa(t)) return { ok: false, erro: 'A NFS-e a substituir já está cancelada ou substituída.' };
+        if (c && c.status === 'outro_evento') return { ok: false, erro: c.mensagem || 'A Receita já tem outro evento para a NFS-e a substituir. Confira no Emissor Nacional.' };
+        if (c && (c.status === 'enviando' || c.status === 'desconhecido' || (c.status === 'rejeitada' && c.incerta === true))) return { ok: false, erro: 'Há um cancelamento desta NFS-e sem resposta da Receita: use Verificar cancelamento antes de substituir.' };
+        return { ok: true, t };
+    }
+
+    function abrir(pedidoId, opcoes) {
         if (typeof _nfPodeVer === 'function' && !_nfPodeVer()) return;
+        recarregarPedidos();
         const ped = pedidoDe(pedidoId);
         if (!ped) return;
         const emp = getEmpresa();
         const f = NfseConfigCore.normalizar(emp.fiscal);
+        const chaveSubst = opcoes && opcoes.substituir ? String(opcoes.substituir) : '';
+        let antiga = null;
+        if (chaveSubst) {
+            if (!podeCancelarNota()) { showAlert(MSG_SUBST_SEM_PERMISSAO, '🚫'); return; }
+            const a = antigaAtiva(ped, chaveSubst);
+            if (!a.ok) { showAlert(a.erro + ' Nada foi enviado.', '⚠️'); return; }
+            if (a.t.ambiente !== f.ambiente) { showAlert('A NFS-e a substituir é de ' + rotAmb(a.t.ambiente) + ' e a empresa está em ' + rotAmb(f.ambiente) + '. Nada foi enviado.', '⚠️'); return; }
+            antiga = a.t;
+        }
         const tom = NfseDpsCore.tomadorDoPedido(ped, clienteDe(ped), emp, null);
-        est = { pedidoId: ped.id, ibgeLocal: '', enviando: false };
+        est = { pedidoId: ped.id, ibgeLocal: '', enviando: false, substituir: chaveSubst };
         const servico = servicoDe(ped, emp);
-        dg('emissao_abrir', { pedidoId: ped.id, ambiente: f.ambiente, valor: servico ? servico.valor / 100 : ped.valor, apenasServico: servico ? true : undefined, tentativas: NfseEnvioCore.tentativas(ped).map(tentDg) });
+        dg('emissao_abrir', { pedidoId: ped.id, ambiente: f.ambiente, valor: servico ? servico.valor / 100 : ped.valor, apenasServico: servico ? true : undefined, tentativas: NfseEnvioCore.tentativas(ped).map(tentDg), substituir: chaveSubst || undefined });
         const testes = f.ambiente !== 'producao';
         const anexadas = typeof _nfNotas === 'function' ? _nfNotas().filter(n => String(n.pedido_id) === String(ped.id)).length : 0;
         const local = f.local_prestacao === 'empresa' ? 'Sede da empresa (' + esc(f.municipio_nome || f.municipio_ibge || '—') + ')' : 'Local da instalação (município do endereço do cliente)';
-        _nfJanela(ID, `Emitir NFS-e — Pedido #${esc(formatPedidoId(ped.id))}`, `
+        const blocoSubst = antiga ? `
+            <h4 class="nf-sub">Nota substituída</h4>
+            <div id="ne-subst">
+                <div class="ne-linha"><span class="ne-k">Substitui a NFS-e nº ${esc(numNota(antiga))} (chave ${esc(antiga.chave)})</span></div>
+                <div class="form-group"><label for="ne-subst-motivo">Motivo da substituição</label>
+                    <select id="ne-subst-motivo"><option value="">Escolha o motivo</option>${NfseDpsCore.MOTIVOS_SUBSTITUICAO.map(m => `<option value="${esc(m.cod)}">${esc(m.texto)}</option>`).join('')}</select></div>
+                <div class="form-group"><label for="ne-subst-xmotivo">Justificativa (de 15 a 255 caracteres; obrigatória com o motivo "Outros") <span class="ne-cont" id="ne-subst-cont"></span></label>
+                    <textarea id="ne-subst-xmotivo" rows="3" maxlength="400"></textarea></div>
+            </div>` : '';
+        _nfJanela(ID, `${antiga ? 'Substituir' : 'Emitir'} NFS-e — Pedido #${esc(formatPedidoId(ped.id))}`, `
             <div class="ne-topo">
                 <span class="ne-selo ${testes ? 'ne-selo-testes' : 'ne-selo-prod'}" id="ne-ambiente">${testes ? 'TESTES — sem valor' : 'PRODUÇÃO'}</span>
                 ${anexadas ? `<button type="button" class="btn btn-outline btn-sm" id="ne-ver-anexadas" onclick="abrirNotasDoPedido(${esc(JSON.stringify(ped.id))}, 'pedido')">Notas já registradas neste pedido (${anexadas})</button>` : ''}
             </div>
+            ${blocoSubst}
             <h4 class="nf-sub">Prestador</h4>
             <div class="ne-prestador" id="ne-prestador">
                 <div><strong>${esc(emp.razao_social || emp.nome_fantasia || '—')}</strong></div>
@@ -223,6 +258,7 @@ const NfseEmissao = (() => {
             if (e.target.id === 'ne-tom-cep') { const ib = document.getElementById('ne-tom-ibge'); if (ib) ib.value = ''; }
             atualizar();
         });
+        o.addEventListener('change', e => { if (e.target.id === 'ne-subst-motivo') atualizar(); });
         if (typeof enderecoAnexar === 'function') enderecoAnexar('ne-tom');
         atualizar();
         mostrarSituacaoDoPedido(ped);
@@ -258,13 +294,17 @@ const NfseEmissao = (() => {
     const listaErros = erros => '<ul class="ne-pend" id="ne-erros" style="margin-top:6px">' + (erros || []).map(e =>
         `<li><strong>${esc(e.codigo || 'Erro')}</strong> — ${esc(e.descricao || '')}${e.complemento ? ' (' + esc(e.complemento) + ')' : ''}</li>`).join('') + '</ul>';
 
+    const orientSubst = t => {
+        const o = t && t.substitui ? NfseCancelCore.orientacao(t.erros, 'substituicao') : [];
+        return o.length ? '<ul class="ne-pend ne-orient" style="margin-top:6px">' + o.map(x => `<li><strong>${esc(x)}</strong></li>`).join('') + '</ul>' : '';
+    };
     function mostrarTentativa(t) {
         const n = t.numero_nfse || t.numero;
         if (t.status === 'autorizada') {
             mostrar(caixa('ok', 'NFS-e autorizada', ['Número da nota: ' + n, t.chave ? 'Chave de acesso: ' + t.chave : '', t.ambiente === 'testes' ? 'Ambiente de Testes: a nota não tem validade jurídica.' : '']
                 .filter(Boolean)));
         } else if (t.status === 'rejeitada') {
-            mostrar(caixa('erro', t.mensagem || 'A Receita recusou a nota', ['Nada foi gerado. Corrija o que foi apontado e clique em Emitir NFS-e de novo: o mesmo número (' + t.numero + ') será usado.'], listaErros(t.erros)));
+            mostrar(caixa('erro', t.mensagem || 'A Receita recusou a nota', ['Nada foi gerado. Corrija o que foi apontado e clique em Emitir NFS-e de novo: o mesmo número (' + t.numero + ') será usado.'], listaErros(t.erros) + orientSubst(t)));
         } else if (t.status === 'nao_enviada') {
             mostrar(caixa('aviso', 'A nota não foi enviada', [t.mensagem || '', 'Nada foi gerado. Resolva o problema e clique em Emitir NFS-e de novo: o mesmo número (' + t.numero + ') será usado.']));
         } else if (t.status === 'conflito') {
@@ -274,7 +314,8 @@ const NfseEmissao = (() => {
         }
     }
     function mostrarSituacaoDoPedido(ped) {
-        const lista = NfseEnvioCore.tentativas(ped);
+        // substituindo: a nota antiga (autorizada) nao e a "situacao" desta tela
+        const lista = NfseEnvioCore.tentativas(ped).filter(t => !(est && est.substituir && t.status === 'autorizada' && t.chave === est.substituir));
         if (lista.length) mostrarTentativa(lista[lista.length - 1]);
     }
 
@@ -309,6 +350,37 @@ const NfseEmissao = (() => {
     // Guarda a nota autorizada em db.notas_fiscais (sc_nf): uma por (ambiente, Id da DPS); repetir nao duplica.
     // Sem espaco no navegador o aviso aparece e a tentativa autorizada (com o XML) continua no pedido; o historico tenta de novo ao abrir.
     function registrarAutorizada(ped, t) {
+        const reg = registrarAutorizadaNota(ped, t);
+        if (t && t.status === 'autorizada') conciliarSubstituicoes(ped);   // a nota substituta autorizada marca a antiga (idempotente)
+        return reg;
+    }
+
+    // Para cada tentativa autorizada que substitui outra nota: a antiga, se ainda ativa, vira "substituida" (so nota ativa: cancelada nao
+    // vira substituida; 'outro_evento' vira, porque agora se conhece a substituta). Grava o pedido e leva para a nota guardada (sc_nf).
+    // Idempotente. -> quantas notas antigas foram marcadas
+    let conciliandoSubst = false;
+    function conciliarSubstituicoes(ped) {
+        if (!ped || conciliandoSubst) return 0;
+        conciliandoSubst = true;
+        let marcadas = 0;
+        try {
+            const lista = NfseEnvioCore.tentativas(ped);
+            lista.forEach(nova => {
+                if (nova.status !== 'autorizada' || !nova.chave || !nova.substitui || !nova.substitui.chave) return;
+                const antiga = lista.find(x => x !== nova && x.status === 'autorizada' && x.chave === nova.substitui.chave && x.ambiente === nova.ambiente);
+                if (!antiga || NfseEnvioCore.inativa(antiga)) return;
+                const copia = JSON.stringify(antiga.cancelamento === undefined ? null : antiga.cancelamento);
+                if (!NfseCancelCore.marcarSubstituida(antiga, nova, Date.now())) return;
+                if (!gravarPedido()) { const v0 = JSON.parse(copia); if (v0 === null) delete antiga.cancelamento; else antiga.cancelamento = v0; return; }
+                marcadas++;
+                dg('substituicao_marcada', { pedidoId: ped.id, antiga: tentDg(antiga), nova: tentDg(nova) });
+                sincronizarNotaCancelada(ped, antiga);
+            });
+        } finally { conciliandoSubst = false; }
+        return marcadas;
+    }
+
+    function registrarAutorizadaNota(ped, t) {
         if (!ped || !t || t.status !== 'autorizada' || typeof _nfNotas !== 'function') return null;
         if (typeof _dbRecarregarChave === 'function') _dbRecarregarChave('sc_nf');
         const notas = _nfNotas();
@@ -389,7 +461,7 @@ const NfseEmissao = (() => {
         try { empTexto = localStorage.getItem('sc_empresa'); } catch (e) { empTexto = null; }
         const emp = JSON.parse(empTexto || '{}');
         const fiscal = NfseConfigCore.normalizar(emp.fiscal);
-        const fresca = NfseEnvioCore.decidir(ped, { serie: fiscal.dps.serie, ambiente: fiscal.ambiente, agora: Date.now() });
+        const fresca = NfseEnvioCore.decidir(ped, { serie: fiscal.dps.serie, ambiente: fiscal.ambiente, agora: Date.now(), substituindo: est.substituir || undefined });
         // Reserva numero NOVO so se a releitura do pedido manda 'novo' / 'reusar' (ou 'ja_autorizada' ja confirmada): consultar, aguardar e
         // conflito nunca sao "iguais" — alguma tentativa ainda precisa ser conferida antes de gastar um numero.
         if (['consultar', 'aguardar', 'conflito'].includes(fresca.acao)) return { erro: [fresca.acao === 'consultar' ? MSG_CONSULTAR_ANTES : MSG_OUTRA_JANELA], outra: true };
@@ -410,9 +482,10 @@ const NfseEmissao = (() => {
         };
         const tomDoc = CnpjCore.normalizar((/<toma>\s*<(?:CPF|CNPJ)>([0-9A-Za-z]+)</.exec(dps.xml) || [])[1] || '');
         const vServ = (/<vServ>\s*([\d.]+)\s*<\/vServ>/.exec(dps.xml) || [])[1] || '';
-        const t = NfseEnvioCore.iniciar(ped, { id: dps.id, numero: dps.numero, serie: dps.serie, ambiente: dps.ambiente, tomador_doc: tomDoc, v_serv: vServ }, Date.now());
+        const t = NfseEnvioCore.iniciar(ped, { id: dps.id, numero: dps.numero, serie: dps.serie, ambiente: dps.ambiente, tomador_doc: tomDoc, v_serv: vServ, substitui: dps.substitui }, Date.now());
         if (!t) return { erro: ['Esta emissão já está concluída ou bloqueada neste pedido. Atualize a tela. Nada foi enviado.'], outra: true };
         t.tomador_doc = tomDoc; t.v_serv = vServ;
+        if (!dps.substitui) delete t.substitui;   // reaproveita o numero de uma tentativa que era substituicao: esta DPS nao leva subst
         if (!reusar) {
             emp.fiscal = emp.fiscal || {};
             emp.fiscal.dps = Object.assign({}, emp.fiscal.dps, { proximo_numero: numero + 1 });
@@ -452,7 +525,11 @@ const NfseEmissao = (() => {
         }
 
         // 2) o que ja existe neste pedido manda: aguardar, consultar, reusar o numero ou pedir confirmacao
-        const decidir = () => NfseEnvioCore.decidir(pedidoDe(est.pedidoId), { serie: f.dps.serie, ambiente: f.ambiente, agora: Date.now() });
+        if (est.substituir) {   // a nota a substituir pode ter mudado (outra janela, ou esta mesma ja substituida): nada e enviado
+            const a = antigaAtiva(ped0, est.substituir);
+            if (!a.ok) { mostrar(caixa('aviso', 'Não é possível substituir esta NFS-e', [a.erro, 'Nada foi enviado.'])); return { ok: false, motivo: 'antiga_inativa' }; }
+        }
+        const decidir = () => NfseEnvioCore.decidir(pedidoDe(est.pedidoId), { serie: f.dps.serie, ambiente: f.ambiente, agora: Date.now(), substituindo: est.substituir || undefined });
         // Repete decidir() depois de cada consulta: cada tentativa pendente e consultada UMA vez por clique; so segue para reservar
         // com 'novo' / 'reusar' / 'ja_autorizada' (esta ainda pede confirmacao). Qualquer outra coisa aborta com a mensagem certa.
         let decisao = null;
@@ -553,7 +630,8 @@ const NfseEmissao = (() => {
     // ---------- cancelamento da NFS-e (evento 101101 na Receita) ----------
     // t.cancelamento (NfseCancelCore) e gravado ANTES de falar com a Receita; resposta incerta ou erro E0840 = consulta antes de qualquer reenvio.
     const MSG_CANC_SEM_PERMISSAO = 'Só o Administrador, com permissão em Pedidos ou Financeiro, pode cancelar uma NFS-e.';
-    const MSG_CANC_EM_VOO = 'Já há um cancelamento desta NFS-e em andamento nesta janela. Aguarde: nada foi reenviado.';
+    const MSG_SUBST_SEM_PERMISSAO = 'Só o Administrador, com permissão em Pedidos ou Financeiro, pode substituir uma NFS-e.';
+    const MSG_CANC_EM_VOO ='Já há um cancelamento desta NFS-e em andamento nesta janela. Aguarde: nada foi reenviado.';
     const MSG_CANC_AGUARDAR = 'Há um cancelamento desta NFS-e em andamento (talvez em outra janela). Aguarde alguns minutos e clique em Verificar cancelamento: nada foi reenviado.';
     const emVooCanc = new Set();   // pedido|tentativa com cancelamento ou consulta em voo NESTA pagina (duplo clique)
     const tentDe = (pedidoId, tid) => NfseEnvioCore.tentativas(pedidoDe(pedidoId)).find(x => x.id === tid) || null;
@@ -758,7 +836,7 @@ const NfseEmissao = (() => {
     }
 
     return { abrir, emitir, enviar, alternarXml, ibgeDoCep, registrarAutorizada, verificarAgora, consultarParaResolver, pedidoDe, recarregarPedidos, gravarPedido,
-        cancelarNfse, consultarEventos, sincronizarNotaCancelada };
+        cancelarNfse, consultarEventos, sincronizarNotaCancelada, conciliarSubstituicoes };
 })();
 
 // ---------- Historico de NFS-e do pedido (Acoes > Notas fiscais) ----------
@@ -782,6 +860,7 @@ const NfseHistorico = (() => {
     const statusDe = t => (t.status === 'enviando' || t.status === 'desconhecido') ? 'pendente' : t.status;
     const ambRot = a => a === 'producao' ? 'Produção' : 'Testes';
     const pedidoDe = id => NfseEmissao.pedidoDe(id);
+    const numNota = t => t.numero_nfse || t.numero;
     const ehNota = n => n && n.tipo === 'nfse' && NfseRetornoCore.ehNfseDoSistema(n);
     let ultimoAviso = null;   // { tipo, texto } do ultimo "Verificar agora"
 
@@ -789,6 +868,7 @@ const NfseHistorico = (() => {
     function conciliar(ped) {
         NfseEmissao.recarregarPedidos();
         if (typeof _dbRecarregarChave === 'function') _dbRecarregarChave('sc_nf');
+        NfseEmissao.conciliarSubstituicoes(ped);   // substituta autorizada: a antiga e marcada antes de levar o estado para as notas
         NfseEnvioCore.tentativas(ped).forEach(t => {
             if (t.status !== 'autorizada') return;
             if (NfseEnvioCore.inativa(t)) NfseEmissao.sincronizarNotaCancelada(ped, t);   // cancelada/substituida: a nota acompanha
@@ -844,18 +924,25 @@ const NfseHistorico = (() => {
         const acoes = [];
         if ((st === 'autorizada' || st === 'cancelada' || st === 'substituida') && temXml) { acoes.push(bt('nh-ver', 'Ver', `NfseHistorico.ver(${r})`)); acoes.push(bt('nh-xml', 'Baixar XML', `NfseHistorico.baixarXml(${r})`)); }
         if ((st === 'pendente' || (st === 'rejeitada' && NfseEnvioCore.jaIncerta(t))) && pode) acoes.push(bt('nh-verificar', 'Verificar agora', `NfseHistorico.verificar(${JSON.stringify(t.id)})`));
-        if ((st === 'rejeitada' || st === 'nao_enviada') && pode) acoes.push(`<button type="button" class="btn btn-success btn-sm nh-corrigir" onclick="NfseHistorico.emitir()">Corrigir e tentar de novo</button>`);
+        if ((st === 'rejeitada' || st === 'nao_enviada') && pode) acoes.push(`<button type="button" class="btn btn-success btn-sm nh-corrigir" onclick="NfseHistorico.corrigir(${esc(JSON.stringify(t.id))})">Corrigir e tentar de novo</button>`);
         const admin = typeof ehAdministrador === 'function' && ehAdministrador();
         const pend = st === 'autorizada' && cancPendente(canc);
         if (st === 'autorizada' && tent && pode && admin && NfseCancelCore.decidirCancelamento(tent, Date.now()).acao !== 'bloqueada') acoes.push(bt('nh-cancelar', 'Cancelar NFS-e', `NfseHistorico.cancelar(${JSON.stringify(tent.id)})`));
+        if (st === 'autorizada' && tent && pode && admin && NfseCancelCore.decidirCancelamento(tent, Date.now()).acao !== 'bloqueada') acoes.push(bt('nh-substituir', 'Substituir NFS-e', `NfseHistorico.substituir(${JSON.stringify(tent.id)})`));
         if (pend && pode) acoes.push(bt('nh-verificar-canc', 'Verificar cancelamento', `NfseHistorico.verificarCancelamento(${JSON.stringify(tent.id)})`));
         acoes.push(bt('nh-detalhes', 'Detalhes', `NfseHistorico.detalhes(${r})`));
         if (t && !n && ['rejeitada', 'conflito', 'nao_enviada', 'pendente'].includes(st) && typeof NfseDiag !== 'undefined') acoes.push(bt('nh-suporte', 'Copiar detalhes para o suporte', `NfseDiag.copiarDetalhes({ pedidoId: ${JSON.stringify(pedidoId)} })`));
         const mCanc = st === 'autorizada' && canc && canc.mensagem && ['enviando', 'desconhecido', 'rejeitada', 'outro_evento'].includes(canc.status) ? canc.mensagem : '';
         const msg = mCanc ? `<div class="nh-msg nh-msg-canc" style="font-size:13px;margin-top:6px;overflow-wrap:anywhere">${esc(mCanc)}</div>` : t && (st === 'rejeitada' || st === 'conflito' || st === 'nao_enviada' || st === 'pendente') && t.mensagem
             ? `<div class="nh-msg" style="font-size:13px;margin-top:6px;overflow-wrap:anywhere">${esc(t.mensagem)}</div>` : '';
+        const orientS = t && st === 'rejeitada' && t.substitui ? NfseCancelCore.orientacao(t.erros, 'substituicao') : [];
         const erros = t && st === 'rejeitada' && (t.erros || []).length
-            ? `<ul class="nh-erros ne-pend" style="margin-top:6px">${t.erros.map(e => `<li><strong>${esc(e.codigo || 'Erro')}</strong> — ${esc(e.descricao || '')}${e.complemento ? ' (' + esc(e.complemento) + ')' : ''}</li>`).join('')}</ul>` : '';
+            ? `<ul class="nh-erros ne-pend" style="margin-top:6px">${t.erros.map(e => `<li><strong>${esc(e.codigo || 'Erro')}</strong> — ${esc(e.descricao || '')}${e.complemento ? ' (' + esc(e.complemento) + ')' : ''}</li>`).join('')}${orientS.map(o => `<li class="nh-orient">${esc(o)}</li>`).join('')}</ul>` : '';
+        // ligacao entre a nota nova e a antiga (so quem foi substituida mostra "pela NFS-e nº Y"; so quem substitui mostra "Substitui a NFS-e nº X")
+        const sub = tent && tent.substitui && tent.status === 'autorizada' ? tent.substitui : null;
+        const velha = sub ? NfseEnvioCore.tentativas(ped).find(x => x.chave === sub.chave) : null;
+        const ligacao = (sub ? `<div class="nh-subst-de" style="font-size:13px;margin-top:6px;overflow-wrap:anywhere">Substitui a NFS-e nº ${esc(velha ? numNota(velha) : '?')}</div>` : '')
+            + (st === 'substituida' && canc && canc.status === 'substituida' ? `<div class="nh-subst-por" style="font-size:13px;margin-top:6px;overflow-wrap:anywhere">Substituída pela NFS-e nº ${esc(canc.numero_nova || '?')}</div>` : '');
         const errosCanc = st === 'autorizada' && canc && canc.status === 'rejeitada' && (canc.erros || []).length
             ? `<ul class="nh-erros ne-pend" style="margin-top:6px">${lisErros(canc.erros)}${NfseCancelCore.orientacao(canc.erros, 'cancelamento').map(o => `<li class="nh-orient">${esc(o)}</li>`).join('')}</ul>` : '';
         const badgePend = pend ? ' <span class="fin-badge fin-badge-blue nh-canc-pend">Cancelamento pendente</span>' : '';
@@ -866,7 +953,7 @@ const NfseHistorico = (() => {
                 <span class="nh-amb">${esc(ambRot(amb))}</span>
                 <span class="nf-valor nh-valor">R$ ${_nfBrl(valor)}</span>
                 <span class="fin-badge ${cls} nf-selo nh-selo">${esc(rot)}</span>${badgePend}
-            </div>${msg}${erros}${errosCanc}
+            </div>${ligacao}${msg}${erros}${errosCanc}
             <div class="nf-acoes">${acoes.join('')}</div>
         </div>`;
     }
@@ -909,6 +996,28 @@ const NfseHistorico = (() => {
         const id = pedidoId;
         _nfFechar(ID);
         NfseEmissao.abrir(id);
+    }
+    // Substituir NFS-e (so Administrador): abre a emissao ligada a nota antiga; o NfseEmissao confere de novo se ela ainda pode ser substituida
+    function substituir(tid) {
+        if (!(typeof _nfPode === 'function' && _nfPode()) || !(typeof ehAdministrador === 'function' && ehAdministrador())) { showAlert('Só o Administrador pode substituir uma NFS-e.', '🚫'); return; }
+        NfseEmissao.recarregarPedidos();
+        const t = NfseEnvioCore.tentativas(pedidoDe(pedidoId)).find(x => x.id === tid);
+        if (!t || !t.chave) { showAlert('Emissão não encontrada neste pedido.', '⚠️'); return; }
+        const id = pedidoId;
+        _nfFechar(ID);
+        NfseEmissao.abrir(id, { substituir: t.chave });
+    }
+    // "Corrigir e tentar de novo": uma substituicao recusada volta para a emissao ligada a mesma nota antiga
+    function corrigir(tid) {
+        if (typeof _nfPode === 'function' && !_nfPode()) return;
+        const t = NfseEnvioCore.tentativas(pedidoDe(pedidoId)).find(x => x.id === tid);
+        if (t && t.substitui && t.substitui.chave) {
+            const id = pedidoId;
+            _nfFechar(ID);
+            NfseEmissao.abrir(id, { substituir: t.substitui.chave });
+            return;
+        }
+        emitir();
     }
     function emitirNota() {
         if (typeof _nfPode === 'function' && !_nfPode()) return;
@@ -1079,7 +1188,8 @@ const NfseHistorico = (() => {
             ${kv('DPS (série / número)', t ? t.serie + ' / ' + t.numero : n ? n.serie + ' / ' + n.numero_dps : '')}${kv('Id da DPS', n ? n.id_dps : t && t.id)}
             ${kv('Valor', 'R$ ' + _nfBrl(n ? n.valor : Number(t && t.v_serv) || 0))}${t ? kv('Envios', String(t.envios || 0)) : ''}
             ${t && t.mensagem ? kv('Mensagem', t.mensagem) : ''}${erros}${res}
-            ${canc ? `<h4 class="nf-sub">Cancelamento</h4>${kv('Situação', { enviando: 'Pendente', desconhecido: 'Pendente', rejeitada: 'Não concluído', cancelada: 'Cancelada', substituida: 'Substituída', outro_evento: 'Outro evento na Receita' }[canc.status] || canc.status)}${kv('Motivo', (NfseCancelCore.MOTIVOS_CANCELAMENTO.find(m => m.cod === canc.cMotivo) || {}).texto)}${kv('Justificativa', canc.xMotivo)}${kv('Por', canc.por)}${kv('Cancelada na Receita em', canc.dh ? _nfDataHora(canc.dh) : '')}${kv('Mensagem do cancelamento', canc.mensagem)}${kv('Envios do cancelamento', String(canc.envios || 0))}${(canc.erros || []).length ? `<ul class="ne-pend nd-erros-canc">${lisErros(canc.erros)}</ul>` : ''}` : ''}
+            ${t && t.substitui && t.status === 'autorizada' ? `<h4 class="nf-sub">Substituição</h4>${kv('Substitui a NFS-e nº', (t0 => t0 ? numNota(t0) : '')(NfseEnvioCore.tentativas(ped).find(x => x.chave === t.substitui.chave)))}${kv('Chave da NFS-e substituída', t.substitui.chave)}${kv('Motivo', (NfseDpsCore.MOTIVOS_SUBSTITUICAO.find(m => m.cod === t.substitui.cMotivo) || {}).texto)}${kv('Justificativa', t.substitui.xMotivo)}` : ''}
+            ${canc ? `<h4 class="nf-sub">${canc.status === 'substituida' ? 'Substituição' : 'Cancelamento'}</h4>${kv('Situação', { enviando: 'Pendente', desconhecido: 'Pendente', rejeitada: 'Não concluído', cancelada: 'Cancelada', substituida: 'Substituída', outro_evento: 'Outro evento na Receita' }[canc.status] || canc.status)}${canc.status === 'substituida' ? kv('Substituída pela NFS-e nº', canc.numero_nova) + kv('Chave da nota substituta', canc.substituida_por) : ''}${kv('Motivo', ((canc.status === 'substituida' ? NfseDpsCore.MOTIVOS_SUBSTITUICAO : NfseCancelCore.MOTIVOS_CANCELAMENTO).find(m => m.cod === canc.cMotivo) || {}).texto)}${kv('Justificativa', canc.xMotivo)}${kv('Por', canc.por)}${kv('Cancelada na Receita em', canc.dh ? _nfDataHora(canc.dh) : '')}${kv('Mensagem do cancelamento', canc.mensagem)}${kv('Envios do cancelamento', String(canc.envios || 0))}${(canc.erros || []).length ? `<ul class="ne-pend nd-erros-canc">${lisErros(canc.erros)}</ul>` : ''}` : ''}
             <h4 class="nf-sub">Tentativas</h4>
             ${hist.length ? '<div class="nd-hist">' + hist.map(h => `<div class="nf-evento"><div class="nf-evento-topo"><strong>${esc(_nfDataHora(h.em))}</strong> <span class="nd-st">${esc(nomeSt(h.status))}</span></div>${h.mensagem ? `<div class="nf-evento-txt">${esc(h.mensagem)}</div>` : ''}</div>`).join('') + '</div>' : '<p class="nf-vazio">Sem tentativas registradas.</p>'}
             ${podeResolver ? `<div class="nf-rodape"><button type="button" class="btn btn-outline" id="nd-resolver" onclick="NfseHistorico.resolver(${esc(JSON.stringify(t.id))})">Resolver manualmente</button></div>` : ''}`;
@@ -1150,7 +1260,7 @@ const NfseHistorico = (() => {
         atualizar();
     }
 
-    return { abrir, atualizar, emitir, emitirNota, ver, baixarXml, verificar, detalhes, resolver, confirmarResolver, cancelar, confirmarCancelar, verificarCancelamento };
+    return { abrir, atualizar, emitir, emitirNota, substituir, corrigir, ver, baixarXml, verificar, detalhes, resolver, confirmarResolver, cancelar, confirmarCancelar, verificarCancelamento };
 })();
 
 function abrirNfseDoPedido(pedidoId) { NfseHistorico.abrir(pedidoId); }

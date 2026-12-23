@@ -162,3 +162,17 @@ test('aplicarCancelamento: resposta atrasada não desfaz cancelada; cancelada co
     assert.strictEqual(t.cancelamento.status, 'cancelada');
     assert.deepStrictEqual(C.aplicarCancelamento(t, { resultado: 'cancelada', dh: 'y' }, T0 + 4), { cancelada: true });
 });
+test('marcarSubstituida: outro_evento (105102 visto na consulta) vira substituida quando a substituta local é conhecida; cancelada continua bloqueada', () => {
+    const a = aut(); C.iniciarCancelamento(a, D, T0);
+    C.aplicarCancelamento(a, { resultado: 'desconhecido', mensagem: 'queda' }, T0);
+    C.aplicarConsultaEventos(a, { existe: true, tipo: '105102' }, T0 + 1000);
+    assert.strictEqual(a.cancelamento.status, 'outro_evento');
+    const n = { chave: '9'.repeat(50), numero_nfse: '43', substitui: { chave: a.chave, cMotivo: '05', xMotivo: '' } };
+    assert.strictEqual(C.marcarSubstituida(a, n, T0 + 2000), true);
+    const c = a.cancelamento;
+    assert.deepStrictEqual([c.status, c.substituida_por, c.numero_nova, c.tipo_evento, c.mensagem_anterior, NfseEnvioCore.inativa(a)], ['substituida', n.chave, '43', undefined, undefined, true]);
+    assert.strictEqual(C.marcarSubstituida(a, n, T0 + 3000), false);
+    const canc = Object.assign(aut(), { cancelamento: { status: 'cancelada' } });
+    assert.strictEqual(C.marcarSubstituida(canc, n, T0), false);
+    assert.strictEqual(canc.cancelamento.status, 'cancelada');
+});
