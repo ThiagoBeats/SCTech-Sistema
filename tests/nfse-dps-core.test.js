@@ -395,3 +395,38 @@ test('DPS 1.02: variantes de tributos, retenção, local e município passam no 
     ];
     for (const r of casos) { assert.strictEqual(r.ok, true, JSON.stringify(r.erros)); await noXsdDps(r.xml); }
 });
+
+
+// ---------- substituicao (grupo subst) ----------
+const CH = '410690221' + '12345678000195' + '0000000000000000042612' + '00001';
+const ent = () => ({ pedido: PEDIDO3, cliente: CLIENTE, empresa: EMPRESA, fiscal: FISCAL_ME(), agora: AGORA, tomadorIbge: '3509502' });
+test('montarDps com substituição: grupo subst entre cLocEmi e prest, na ordem chSubstda, cMotivo, xMotivo', () => {
+    const r = D.montarDps(Object.assign(ent(), { substituicao: { chave: CH, cMotivo: '05', xMotivo: 'Rejeitada pelo tomador, valor corrigido' } }));
+    assert.strictEqual(r.ok, true);
+    assert.ok(r.xml.includes('<cLocEmi>4106902</cLocEmi><subst><chSubstda>' + CH + '</chSubstda><cMotivo>05</cMotivo><xMotivo>Rejeitada pelo tomador, valor corrigido</xMotivo></subst><prest>'));
+    assert.deepStrictEqual(r.substitui, { chave: CH, cMotivo: '05', xMotivo: 'Rejeitada pelo tomador, valor corrigido' });
+});
+test('montarDps sem substituição: XML idêntico ao de antes e sem r.substitui', () => {
+    const r = D.montarDps(ent()); assert.ok(!r.xml.includes('<subst>')); assert.strictEqual(r.substitui, undefined);
+});
+test('montarDps com substituição: motivo não é presumido; 99 exige xMotivo (E0078); xMotivo de 15 a 255; chave inválida', () => {
+    const e = s => D.montarDps(Object.assign(ent(), { substituicao: s })).erros;
+    assert.deepStrictEqual(e({ chave: CH, cMotivo: '', xMotivo: '' }), ['Substituição: escolha o motivo.']);
+    assert.deepStrictEqual(e({ chave: CH, cMotivo: '07', xMotivo: '' }), ['Substituição: escolha o motivo.']);
+    assert.deepStrictEqual(e({ chave: CH, cMotivo: '99', xMotivo: '' }), ['Substituição: com o motivo "Outros" a justificativa é obrigatória (15 a 255 caracteres).']);
+    assert.deepStrictEqual(e({ chave: CH, cMotivo: '01', xMotivo: 'curto' }), ['Substituição: a justificativa deve ter de 15 a 255 caracteres.']);
+    assert.deepStrictEqual(e({ chave: '1', cMotivo: '01', xMotivo: '' }), ['Substituição: a chave da NFS-e a substituir é inválida.']);
+    assert.strictEqual(D.montarDps(Object.assign(ent(), { substituicao: { chave: CH, cMotivo: '01', xMotivo: '' } })).ok, true);   // 01 a 05 sem xMotivo
+});
+test('montarDps com substituição: caracteres fora de Latin-1 na justificativa são recusados (mesma regra do XSD); quebras viram espaço', () => {
+    const e = s => D.montarDps(Object.assign(ent(), { substituicao: s }));
+    assert.deepStrictEqual(e({ chave: CH, cMotivo: '99', xMotivo: 'Valor – prazo corrigidos ok' }).erros, ['Substituição: troque os caracteres especiais (ex.: travessão “–”, aspas curvas, emojis) por caracteres comuns.']);
+    const r = e({ chave: CH, cMotivo: '99', xMotivo: 'Valor e prazo\ncorrigidos ação' });
+    assert.strictEqual(r.ok, true);
+    assert.strictEqual(r.substitui.xMotivo, 'Valor e prazo corrigidos ação');
+});
+test('MOTIVOS_SUBSTITUICAO: os 6 códigos oficiais com o texto da tabela', () => {
+    assert.deepStrictEqual(D.MOTIVOS_SUBSTITUICAO.map(m => m.cod), ['01', '02', '03', '04', '05', '99']);
+    assert.strictEqual(D.MOTIVOS_SUBSTITUICAO[0].texto, 'Desenquadramento de NFS-e do Simples Nacional');
+    assert.strictEqual(D.MOTIVOS_SUBSTITUICAO[4].texto, 'Rejeição de NFS-e pelo tomador ou pelo intermediário se responsável pelo recolhimento do tributo');
+});

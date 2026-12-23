@@ -44,6 +44,7 @@ async function iniciarSefinFalsa(opcoes) {
         modoEvento: 'aceita', filaEvento: [],
         eventos: new Map(),          // chave -> [{ tipo, xml, dh }]
         postsEvento: {},             // chave -> quantas vezes chegou um POST de evento
+        rejeitarSubst: null,         // null | 'E0050' | 'E0068' | 'E0060': recusa DPS com subst (depois de E0044/E0046)
         ultimoPedReg: null,          // { xmlAssinado, verificacao, certConfere, chave }
     };
     let sequencia = 0;
@@ -68,6 +69,16 @@ async function iniciarSefinFalsa(opcoes) {
         const nota = { chave, numero: n, xml };
         S.notas.set(idDps, nota);
         S.porChave.set(chave, nota);
+        // DPS de substituicao: a nota antiga recebe o evento 105102 (substituicao) apontando para a nova
+        const chSub = (/<chSubstda>([0-9A-Z]{50})<\/chSubstda>/.exec(dpsXml) || [])[1];
+        if (chSub) {
+            const dh = '2026-12-22T11:00:00-03:00';
+            const evXml = '<?xml version="1.0" encoding="UTF-8"?><evento xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.02"><infEvento Id="EVT' + chSub + '105102001">'
+                + '<nSeqEvento>1</nSeqEvento><dhProc>' + dh + '</dhProc><pedRegEvento><infPedReg><chNFSe>' + chSub + '</chNFSe><e105102><xDesc>Cancelamento de NFS-e por Substituicao</xDesc><chSubstituta>' + chave + '</chSubstituta></e105102></infPedReg></pedRegEvento></infEvento></evento>';
+            const lista = S.eventos.get(chSub) || [];
+            lista.push({ tipo: '105102', xml: evXml, dh, chSubstituta: chave });
+            S.eventos.set(chSub, lista);
+        }
         return nota;
     }
     const idSemPrefixo = id => (id.startsWith('DPS') ? id.slice(3) : id);
@@ -97,6 +108,14 @@ async function iniciarSefinFalsa(opcoes) {
         if (!verificacao.ok) return json(res, 400, { tipoAmbiente: 2, idDPS: idDps, erros: [{ Codigo: 'E0714', Descricao: 'Arquivo enviado com erro na assinatura.', Complemento: verificacao.motivo }] });
         if (S.notas.has(idDps)) return json(res, 400, { tipoAmbiente: 2, idDPS: idDps, erros: [{ Codigo: 'E0014', Descricao: 'DPS ja utilizada (numero repetido).' }] });
 
+        // substituicao (grupo subst): a antiga tem de existir (E0044) e nao ter evento (E0046); S.rejeitarSubst forca E0050/E0068/E0060
+        const chSub = (/<chSubstda>([0-9A-Z]{50})<\/chSubstda>/.exec(dpsXml) || [])[1];
+        if (chSub) {
+            const recusa = (cod, desc) => json(res, 400, { tipoAmbiente: 2, idDPS: idDps, erros: [{ Codigo: cod, Descricao: desc }] });
+            if (!S.porChave.has(chSub)) return recusa('E0044', 'A NFS-e a ser substituida nao foi encontrada.');
+            if ((S.eventos.get(chSub) || []).length) return recusa('E0046', 'A NFS-e a ser substituida possui evento e nao pode ser substituida.');
+            if (S.rejeitarSubst) return recusa(S.rejeitarSubst, 'Substituicao recusada (' + S.rejeitarSubst + ').');
+        }
         const modo = S.fila.length ? S.fila.shift() : S.modo;
         if (S.atrasoMs > 0) return setTimeout(() => responderModo(modo, idDps, dpsXml, req, res), S.atrasoMs);
         return responderModo(modo, idDps, dpsXml, req, res);

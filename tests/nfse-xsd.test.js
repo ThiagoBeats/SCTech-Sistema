@@ -96,3 +96,15 @@ test('pedRegEvento102: chave e CNPJ com letras montam um pedido válido no XSD',
     const r = await validar(C.montarPedidoCancelamento({ chave: chA, cnpj: '12ABC34501DE35', ambiente: 'testes', cMotivo: '1', xMotivo: 'Valor do serviço digitado errado', agora: new Date('2026-12-01T13:00:00Z') }).xml, 'pedRegEvento102');
     assert.deepStrictEqual(r.erros, []); assert.strictEqual(r.ok, true);
 });
+
+
+test('dps102: DPS com grupo subst (entre cLocEmi e prest) passa no XSD; subst depois de prest falha', async () => {
+    const { dpsDe, noXsdDps } = require('./nfse-xsd-ajuda.js');
+    const xml = dpsDe(7, { substituicao: { chave: CH, cMotivo: '99', xMotivo: 'Valor & prazo corrigidos' } });
+    assert.ok(xml.includes('<xMotivo>Valor &amp; prazo corrigidos</xMotivo></subst><prest>'));
+    await noXsdDps(xml);
+    const grupo = /<subst>.*?<\/subst>/.exec(xml)[0];
+    const torto = xml.replace(grupo, '').replace('</prest>', '</prest>' + grupo);
+    const r = await validar(torto, 'dps102');
+    assert.strictEqual(r.ok, false);
+});

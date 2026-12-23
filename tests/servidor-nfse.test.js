@@ -1279,3 +1279,53 @@ test('interpretarConsultaEventos: 105102 com XML e 101101 sem XML legível = 101
     const a = { tipoEvento: '105102', eventoXmlGZipB64: zlib.gzipSync(Buffer.from(xml105)).toString('base64') }, b = { tipoEvento: '101101', nSeqEvento: 1 };
     [[a, b], [b, a]].forEach(l => assert.deepStrictEqual(Sefin.interpretarConsultaEventos({ status: 200, corpo: Buffer.from(JSON.stringify({ eventos: l })) }, chave), { existe: true, tipo: '101101', xmlEvento: null, dh: '' }));
 });
+
+
+// ---------- substituicao da NFS-e (DPS com subst) ----------
+const emitirSubst = (A, sha, n, chave, extra) => A.api('emitir', Object.assign({ sha256: sha, ambiente: 'testes', idDps: idDe(n),
+    xml: dpsXml(n, { substituicao: { chave, cMotivo: '05', xMotivo: '' } }), pedido_id: 1 }, extra || {}));
+test('emitir com substituição: a Sefin falsa gera a nova NFS-e e marca a antiga (evento 105102); a DPS assinada leva o grupo subst', async () => {
+    const A = await subir(); try {
+        const sha = await A.certificado(); const { chave } = await emitirNota(A, sha, 1);
+        const r = await emitirSubst(A, sha, 2, chave);
+        assert.strictEqual(r.json.resultado, 'autorizada', r.texto);
+        assert.ok(A.S.ultimaDps.xmlAssinado.includes('<subst><chSubstda>' + chave));
+        const ev = A.S.eventos.get(chave);
+        assert.strictEqual(ev.length, 1);
+        assert.strictEqual(ev[0].tipo, '105102');
+        assert.strictEqual(ev[0].chSubstituta, r.json.chave);
+        assert.ok(r.json.xmlNfse.includes('<chSubstda>' + chave + '</chSubstda>'));
+        const lista = await consultarEv(A, sha, chave);
+        assert.ok(JSON.stringify(lista.json).length > 0 && lista.status === 200, lista.texto);
+    } finally { await A.fechar(); }
+});
+test('emitir com substituição: antiga inexistente = rejeitada E0044; antiga já cancelada = E0046; S.rejeitarSubst E0050 = rejeitada E0050 e nada é gerado', async () => {
+    const A = await subir(); try {
+        const sha = await A.certificado(); const { chave } = await emitirNota(A, sha, 1);
+        const a = await emitirSubst(A, sha, 2, '5'.repeat(50));
+        assert.deepStrictEqual([a.json.resultado, JSON.stringify(a.json)], ['rejeitada', JSON.stringify(a.json)]);
+        assert.ok(/E0044/.test(a.texto), a.texto);
+        const c = await A.api('cancelar', corpoCancel(sha, chave));
+        assert.strictEqual(c.json.resultado, 'cancelada', c.texto);
+        const b = await emitirSubst(A, sha, 3, chave);
+        assert.strictEqual(b.json.resultado, 'rejeitada', b.texto);
+        assert.ok(/E0046/.test(b.texto), b.texto);
+        const { chave: chave2 } = await emitirNota(A, sha, 4);
+        A.S.rejeitarSubst = 'E0050';
+        const d = await emitirSubst(A, sha, 5, chave2);
+        assert.strictEqual(d.json.resultado, 'rejeitada', d.texto);
+        assert.ok(/E0050/.test(d.texto), d.texto);
+        assert.ok(!A.S.notas.has(idDe(5)) && !A.S.notas.has(idDe(2)) && !A.S.notas.has(idDe(3)));
+        assert.strictEqual(A.S.eventos.get(chave2), undefined);
+    } finally { await A.fechar(); }
+});
+test('cancelar uma NFS-e já substituída: a Sefin falsa recusa com E0840 (matriz de eventos)', async () => {
+    const A = await subir(); try {
+        const sha = await A.certificado(); const { chave } = await emitirNota(A, sha, 1);
+        const s = await emitirSubst(A, sha, 2, chave);
+        assert.strictEqual(s.json.resultado, 'autorizada', s.texto);
+        const c = await A.api('cancelar', corpoCancel(sha, chave));
+        assert.ok(/E0840/.test(c.texto), c.texto);
+        assert.notStrictEqual(c.json.resultado, 'cancelada');
+    } finally { await A.fechar(); }
+});
