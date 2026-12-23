@@ -453,7 +453,8 @@ test('validarReforma: cMunFGIBS', () => {
 
 test('validarReforma: cIndOp sem tabela', () => {
     const v = c => N.validarReforma(R({ cIndOp: c }), { idDest: '1' });
-    ['', '123456', '000000'].forEach(c => assert.deepStrictEqual(v(c), []));
+    ['', '010101', '130201'].forEach(c => assert.deepStrictEqual(v(c), []));
+    assert.deepStrictEqual(v('123456'), ['Opera\u00e7\u00e3o: o cIndOp 123456 n\u00e3o existe na tabela oficial.']);
     ['12345', '1234567', '12a456'].forEach(c => assert.deepStrictEqual(v(c), [MSG_6]));
 });
 
