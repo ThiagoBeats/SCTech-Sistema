@@ -1272,3 +1272,10 @@ test('interpretarConsultaEventos: com 101101 e 105102 na lista, o cancelamento t
     assert.deepStrictEqual([Sefin.interpretarConsultaEventos(corpo([a, b]), chave).tipo, Sefin.interpretarConsultaEventos(corpo([b, a]), chave).tipo], ['101101', '101101']);
     assert.strictEqual(Sefin.interpretarConsultaEventos(corpo([a]), chave).tipo, '105102');
 });
+
+test('interpretarConsultaEventos: 105102 com XML e 101101 sem XML legível = 101101 sem XML (o cancelamento vence)', () => {
+    const chave = '4'.repeat(50);
+    const xml105 = '<evento xmlns="' + NS + '"><infEvento><dhProc>D1</dhProc><pedRegEvento><infPedReg><chNFSe>' + chave + '</chNFSe><e105102/></infPedReg></pedRegEvento></infEvento></evento>';
+    const a = { tipoEvento: '105102', eventoXmlGZipB64: zlib.gzipSync(Buffer.from(xml105)).toString('base64') }, b = { tipoEvento: '101101', nSeqEvento: 1 };
+    [[a, b], [b, a]].forEach(l => assert.deepStrictEqual(Sefin.interpretarConsultaEventos({ status: 200, corpo: Buffer.from(JSON.stringify({ eventos: l })) }, chave), { existe: true, tipo: '101101', xmlEvento: null, dh: '' }));
+});

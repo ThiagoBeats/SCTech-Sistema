@@ -315,8 +315,9 @@ function interpretarConsultaEventos(res, chave) {
         if (ev && !outro) outro = { existe: true, tipo: ev.tipo, xmlEvento: xml, dh: ev.dh };
         // formato da lista NAO CONFIRMADO: sem XML legivel, o tipo informado basta para nao reenviar
         const t = String(campo(e, 'tipoevento') == null ? '' : campo(e, 'tipoevento'));
-        if (!xml && (t === '101101' || t === '105102') && !semXml) semXml = t;
+        if (!ev && !xml && (t === '101101' || t === '105102') && semXml !== '101101') semXml = t;
     }
+    if (semXml === '101101') return { existe: true, tipo: '101101', xmlEvento: null, dh: '' };   // qualquer 101101 vence, com ou sem XML legivel
     if (outro) return outro;
     if (semXml) return { existe: true, tipo: semXml, xmlEvento: null, dh: '' };
     return { existe: false };
