@@ -17,6 +17,7 @@ const VERSAO = require('../package.json').version;
 const SHA = /^[0-9a-f]{64}$/;
 const ID_DPS = /^DPS\d{8}[0-9A-Z]{14}\d{20}$/;   // mesmo formato do cliente (nfse-envio-core): DPS + cMun(7) + tpInsc(1) + CNPJ(14, pode ter letras) + serie(5) + numero(15)
 const AMBIENTES = ['testes', 'producao'];
+const CHAVE_NFSE = /^[0-9]{9}[0-9A-Z]{14}[0-9]{22}[0-9A-Z]{4}[0-9]$/;   // mesma chave do cliente (nfse-cancel-core)
 
 const erroUso = (status, erro, mensagem, extra) => ({ status, json: Object.assign({ ok: false, erro, mensagem }, extra || {}) });
 const ok = json => ({ status: 200, json: Object.assign({ ok: true }, json) });
@@ -55,6 +56,10 @@ function criarRotas(opcoes) {
     const autorizadas = new Map();          // idDps -> nota que ja existe na Receita (autorizada aqui ou achada pela consulta): nunca reenvia. Todas as chaves sao 'ambiente|idDps'
     const donos = new Map();                // 'ambiente|idDps' -> pedido_id que usou essa DPS (so memoria)
     const incertos = new Set();             // idDps cujo envio terminou sem resposta: so volta a enviar depois de consultar
+    // Cancelamento (evento 101101): mesma ideia, chaves 'ambiente|chaveNFSe'
+    const cancelados = new Map();           // evento de cancelamento que ja existe na Receita (com o XML): nunca reenvia
+    const emAndamentoEv = new Set();        // cancelamento sendo enviado agora
+    const incertosEv = new Set();           // envio terminou sem resposta: so volta a enviar depois de consultar os eventos
 
     function lerAmbiente(c) {
         if (!AMBIENTES.includes(c.ambiente)) return { erro: erroUso(400, 'ambiente', 'Ambiente inválido (use testes ou producao).') };
@@ -280,6 +285,119 @@ function criarRotas(opcoes) {
         return r;
     }
 
+    // ---------- cancelamento (evento 101101) ----------
+    function conferirPedReg(xml, chave, amb, cred) {
+        let raiz;
+        try { raiz = xmldsig.analisar(xml); } catch (e) { return 'O XML do pedido de cancelamento não pôde ser lido: ' + e.message; }
+        const filho = (no, nome) => (no.filhos || []).find(f => typeof f !== 'string' && f.nome === nome);
+        const texto = no => (no && no.filhos || []).filter(f => typeof f === 'string').join('').trim();
+        const inf = filho(raiz, 'infPedReg');
+        if (raiz.nome !== 'pedRegEvento' || !inf) return 'O XML enviado não é um pedido de cancelamento de NFS-e.';
+        if (!filho(inf, 'e101101')) return 'O pedido enviado não é de cancelamento (evento 101101).';
+        if (texto(filho(inf, 'chNFSe')) !== chave) return 'A chave do pedido não confere com a chave da NFS-e a cancelar.';
+        if (texto(filho(inf, 'tpAmb')) !== (amb.ambiente === 'producao' ? '1' : '2')) return 'O ambiente do pedido não confere com o ambiente de emissão (nada foi enviado).';
+        const autor = texto(filho(inf, 'CNPJAutor')) || texto(filho(inf, 'CPFAutor'));
+        if (CnpjCore.confere(autor, cred.cnpj) === false) return 'O CNPJ do certificado digital (' + cred.cnpj + ') é diferente do CNPJ do autor do pedido (' + autor + '). A Receita exige o certificado do emitente.';
+        return '';
+    }
+
+    async function cancelarInterno(c, d) {
+        const amb = lerAmbiente(c); if (amb.erro) return amb.erro;
+        const chave = String(c.chave == null ? '' : c.chave);
+        if (!CHAVE_NFSE.test(chave)) return erroUso(400, 'chave', 'Chave de acesso da NFS-e inválida.');
+        const chaveMem = amb.ambiente + '|' + chave;
+        const pedidoId = String(c.pedido_id == null ? '' : c.pedido_id);
+        if (!pedidoId) return erroUso(400, 'pedido_id', 'Falta o pedido da nota.');
+        if (typeof c.xml !== 'string' || !c.xml) return erroUso(400, 'xml', 'Falta o XML do pedido de cancelamento.');
+        const algoritmo = c.assinatura == null || c.assinatura === '' ? 'sha1' : c.assinatura;
+        if (!xmldsig.ALGORITMOS[algoritmo]) return erroUso(400, 'assinatura', 'Algoritmo de assinatura inválido (use sha1 ou sha256).');
+        const lc = lerCredencial(c); if (lc.erro) return lc.erro;
+        const motivo = conferirPedReg(c.xml, chave, amb, lc.cred);
+        if (motivo) return erroUso(400, 'pedido_invalido', motivo);
+        const mv = /<pedRegEvento\b[^>]*?\sversao="([^"]*)"/.exec(c.xml);
+        if (mv && mv[1] !== '1.02') {
+            return erroUso(400, 'xml_invalido', 'A tela do sistema está desatualizada (pedido de cancelamento na versão antiga ' + mv[1] + '). Recarregue a página com Ctrl+F5 e tente de novo. Nada foi enviado à Receita.');
+        }
+        const vx = await nfeXsd.validar(c.xml, 'pedRegEvento102');
+        if (!vx.ok) {
+            const erros = vx.erros.map(e => ({ linha: e.linha, mensagem: 'Esquema oficial da NFS-e' + (e.linha ? ' (linha ' + e.linha + ')' : '') + ': ' + e.mensagem }));
+            return erroUso(400, 'xml_invalido', 'Esquema oficial da NFS-e 1.02: o XML do pedido de cancelamento não está de acordo. ' + (vx.erros[0] ? vx.erros[0].mensagem : 'XML inválido.') + ' Nada foi enviado à Receita.', { erros_xsd: erros });
+        }
+        const idInf = /<infPedReg\b[^>]*?\sId="([^"]*)"/.exec(c.xml);
+        if (!idInf || idInf[1] !== 'PRE' + chave + '101101') return erroUso(400, 'pedido_invalido', 'O identificador do pedido não confere com a chave da NFS-e (esperado PRE + chave + 101101).');
+
+        if (cancelados.has(chaveMem)) return ok(Object.assign({ resultado: 'cancelada', jaCancelada: true }, cancelados.get(chaveMem)));
+        if (emAndamentoEv.has(chaveMem)) return erroUso(409, 'em_andamento', 'O cancelamento desta NFS-e já está sendo enviado. Aguarde o resultado.');
+        if (incertosEv.has(chaveMem)) return erroUso(409, 'consulta_pendente', 'O envio anterior do cancelamento terminou sem resposta. Consulte os eventos na Receita antes de enviar de novo.');
+        emAndamentoEv.add(chaveMem);
+        try {
+            let assinado;
+            try { assinado = xmldsig.assinarPedRegEvento(c.xml, { chavePem: lc.cred.chavePem, certDerB64: lc.cred.certDerB64, algoritmo }); }
+            catch (e) { return erroUso(400, 'pedido_invalido', e.message); }
+            const corpo = JSON.stringify({ pedidoRegistroEventoXmlGZipB64: zlib.gzipSync(Buffer.from(assinado, 'utf8')).toString('base64') });
+            const tamanhoXml = Buffer.byteLength(assinado, 'utf8');
+            diag.registrar('pedido_evento_assinado', { ambiente: amb.ambiente, chave, pedido_id: pedidoId, algoritmo, tamanhoXml, xml: assinado });
+            const dEnvio = { idDps: chave, pedido_id: pedidoId, inicio: { algoritmo, tamanhoXml } };
+            let res;
+            incertosEv.add(chaveMem);   // incerto ate haver resposta definitiva: uma excecao depois do POST nao libera o reenvio
+            try { res = await pedir(lc.cred, amb, 'POST', '/nfse/' + chave + '/eventos', corpo, dEnvio); d.http = dEnvio.http; }
+            catch (e) {
+                d.http = dEnvio.http;
+                if (e && e.rede && !e.enviou) { incertosEv.delete(chaveMem); return ok({ resultado: 'nao_enviada', mensagem: e.mensagem }); }
+                return ok({ resultado: 'desconhecido', mensagem: (e && e.mensagem) || 'Falha na comunicação com a Receita.' });
+            }
+            const r = sefin.interpretarEvento(res.status, res.corpo, chave);
+            // rejeicao definitiva libera o reenvio, exceto E0840 (ja existe evento): so depois de consultar os eventos
+            if (r.resultado === 'rejeitada' && !(r.erros || []).some(e => e.codigo === 'E0840')) incertosEv.delete(chaveMem);
+            if (r.resultado === 'cancelada') cancelados.set(chaveMem, { xmlEvento: r.xmlEvento, dh: r.dh });
+            return ok(r);
+        } finally { emAndamentoEv.delete(chaveMem); }
+    }
+
+    async function rotaCancelar(c) {
+        const t0 = Date.now();
+        const d = { http: null };
+        const r = await cancelarInterno(c, d);
+        const j = r.json || {};
+        diag.registrar('cancelamento_resultado', { ambiente: String(c.ambiente || ''), chave: String(c.chave || ''), pedido_id: c.pedido_id == null ? undefined : String(c.pedido_id), ms: Date.now() - t0,
+            httpStatus: d.http && d.http.status, httpErro: d.http && d.http.erro, statusLocal: r.status, resultado: j.resultado, erro: j.ok === false ? j.erro : undefined, motivo: j.motivo,
+            mensagem: j.mensagem, erros: j.erros, errosXsd: j.erros_xsd, dh: j.dh, jaCancelada: j.jaCancelada });
+        return r;
+    }
+
+    // ---------- consultar eventos da NFS-e ----------
+    async function consultarEventosInterno(c, d) {
+        const amb = lerAmbiente(c); if (amb.erro) return amb.erro;
+        const chave = String(c.chave == null ? '' : c.chave);
+        if (!CHAVE_NFSE.test(chave)) return erroUso(400, 'chave', 'Chave de acesso da NFS-e inválida.');
+        const chaveMem = amb.ambiente + '|' + chave;
+        const pedidoId = String(c.pedido_id == null ? '' : c.pedido_id);
+        if (!pedidoId) return erroUso(400, 'pedido_id', 'Falta o pedido da nota.');
+        const lc = lerCredencial(c); if (lc.erro) return lc.erro;
+        if (emAndamentoEv.has(chaveMem)) return erroUso(409, 'em_andamento', 'O cancelamento desta NFS-e está sendo enviado agora. Aguarde o resultado.');
+        if (cancelados.has(chaveMem)) { const a = cancelados.get(chaveMem); return ok({ existe: true, tipo: '101101', xmlEvento: a.xmlEvento, dh: a.dh }); }
+        let res;
+        try { res = await pedir(lc.cred, amb, 'GET', '/nfse/' + chave + '/eventos', undefined, d); }
+        catch (e) { return ok({ existe: null, mensagem: e.mensagem || 'Falha na comunicação com a Receita.' }); }
+        const r = sefin.interpretarConsultaEventos(res, chave);
+        if (r.existe === false) incertosEv.delete(chaveMem);
+        else if (r.existe === true && r.xmlEvento) {
+            incertosEv.delete(chaveMem);
+            if (r.tipo === '101101') cancelados.set(chaveMem, { xmlEvento: r.xmlEvento, dh: r.dh });   // so XML lido vira cache
+        }   // existe sem XML legivel: `incertosEv` continua bloqueando o reenvio
+        return ok(r);
+    }
+
+    async function rotaConsultarEventos(c) {
+        const t0 = Date.now();
+        const d = { idDps: String(c.chave || ''), pedido_id: c.pedido_id == null ? undefined : String(c.pedido_id) };
+        const r = await consultarEventosInterno(c, d);
+        const j = r.json || {};
+        diag.registrar('consulta_eventos_resultado', { ambiente: String(c.ambiente || ''), chave: String(c.chave || ''), pedido_id: d.pedido_id, ms: Date.now() - t0, statusLocal: r.status,
+            existe: j.existe, tipoEvento: j.tipo, dh: j.dh, temXml: j.xmlEvento ? true : (j.existe ? false : undefined), erro: j.ok === false ? j.erro : undefined, mensagem: j.mensagem });
+        return r;
+    }
+
     // ---------- testar conexao ----------
     async function testarInterno(c) {
         const amb = lerAmbiente(c); if (amb.erro) return amb.erro;
@@ -344,6 +462,8 @@ function criarRotas(opcoes) {
         'certificado/esquecer': async () => { cofre.esquecer(); diag.registrar('certificado_esquecido', {}); return ok({ esquecido: true }); },
         'emitir': rotaEmitir,
         'consultar-dps': rotaConsultar,
+        'cancelar': rotaCancelar,
+        'consultar-eventos': rotaConsultarEventos,
         'testar-conexao': rotaTestar,
         'diagnostico': rotaDiagnostico,
     };

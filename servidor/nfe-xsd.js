@@ -5,7 +5,7 @@
 //   const { validar } = require('./nfe-xsd');
 //   const r = await validar(xml, 'nfe');   // 'nfe' | 'enviNFe' | 'consSitNFe' | 'consStatServ' | 'inutNFe'
 //                                          // | 'eventoCancNFe' | 'envEventoCancNFe' | 'CCe' | 'envCCe'
-//                                          // | 'dps102' | 'nfse102'  (NFS-e 1.02: DPS e NFS-e, pasta schemas/nfse/1.02)
+//                                          // | 'dps102' | 'nfse102' | 'pedRegEvento102'  (NFS-e 1.02: DPS, NFS-e e pedido de evento, pasta schemas/nfse/1.02)
 //   r = { ok: true|false, erros: [{ linha, mensagem }] }
 //
 // Cada esquema le SO a sua pasta (os pacotes de evento trazem tiposBasico_v1.03.xsd diferentes entre si).
@@ -28,6 +28,7 @@ const ESQUEMAS = {
     envCCe: { pasta: 'nfe-evento-cce', arquivo: 'envCCe_v1.00.xsd' },
     dps102: { pasta: 'nfse/1.02', arquivo: 'DPS_v1.02.xsd' },
     nfse102: { pasta: 'nfse/1.02', arquivo: 'NFSe_v1.02.xsd' },
+    pedRegEvento102: { pasta: 'nfse/1.02', arquivo: 'pedRegEvento_v1.02.xsd' },
 };
 
 const cache = {}; // pasta -> { nome: conteudo }

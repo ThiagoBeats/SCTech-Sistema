@@ -80,8 +80,14 @@
         const tarja = testes ? '<div class="danfse-tarja" style="margin:0 0 10px;padding:8px;border:3px solid #c62828;color:#c62828;text-align:center;font-weight:900;font-size:20px;letter-spacing:1px">' + esc(TARJA_TESTES) + '</div>' : '';
         const totTrib = d.trib.p_tot_trib_sn !== '' ? 'Simples Nacional: ' + pct(d.trib.p_tot_trib_sn)
             : [['Federal', d.trib.p_tot_trib_fed], ['Estadual', d.trib.p_tot_trib_est], ['Municipal', d.trib.p_tot_trib_mun]].filter(x => x[1] !== '').map(x => x[0] + ' ' + pct(x[1])).join(' · ');
+        const sit = opts.situacao && (opts.situacao.tipo === 'cancelada' || opts.situacao.tipo === 'substituida') ? opts.situacao : null;
+        const situacao = sit ? '<div class="danfse-situacao" style="margin:0 0 10px;padding:8px;border:3px solid #c62828;color:#c62828;text-align:center;font-weight:900;font-size:20px;letter-spacing:1px">'
+            + (sit.tipo === 'cancelada' ? 'NFS-e CANCELADA' : 'NFS-e SUBSTITUÍDA')
+            + (sit.tipo === 'cancelada' ? (sit.dh ? '<div style="font-size:12px;font-weight:700;letter-spacing:0">Cancelada em ' + esc(dataHora(sit.dh)) + '</div>' : '')
+                : (sit.numero_nova ? '<div style="font-size:12px;font-weight:700;letter-spacing:0">Substituída pela NFS-e nº ' + esc(sit.numero_nova) + '</div>' : ''))
+            + '</div>' : '';
         return '<div class="danfse" style="font-family:Arial,Helvetica,sans-serif;font-size:12px;color:#111;padding:16px;max-width:780px;margin:0 auto;background:#fff">'
-            + tarja
+            + tarja + situacao
             + '<table style="width:100%;border-collapse:collapse"><tr>'
             + '<td style="width:30%;vertical-align:middle">' + (logo ? '<img src="' + esc(logo) + '" alt="" style="max-height:60px;max-width:180px;object-fit:contain">' : '') + '</td>'
             + '<td style="text-align:center;vertical-align:middle"><div style="font-size:16px;font-weight:900">DANFSe v1.0</div><div style="font-size:12px">Documento Auxiliar da NFS-e</div></td>'
@@ -90,6 +96,7 @@
             + L('Número da NFS-e', d.numero) + L('Chave de acesso', d.chave)
             + L('Competência', dia(d.competencia)) + L('Emissão da NFS-e', dataHora(d.dh_proc)) + L('Emissão da DPS', dataHora(d.dh_emi))
             + L('DPS (série / número)', [d.serie, d.n_dps].filter(Boolean).join(' / '))
+            + (d.subst && d.subst.chave ? L('Substitui a NFS-e', d.subst.chave) : '')
             + L('Ambiente', testes ? 'Testes (Produção Restrita)' : 'Produção')
             + H('Prestador do serviço')
             + L('Nome / Razão social', nome) + L('CNPJ', docMasc(cnpj)) + L('Inscrição municipal', d.emit.im || '')
@@ -131,16 +138,19 @@
         const n = r.ok ? r.nota : {};
         const iso = new Date(agora).toISOString();
         const valor = n.valor_servico || n.valor || Number(t.v_serv) || 0;
-        return {
+        const cn = t.cancelamento || {};
+        const inativa = cn.status === 'cancelada' || cn.status === 'substituida';
+        const extra = inativa ? { cancelada_em: cn.dh || '', cancelamento_justificativa: cn.xMotivo || '', cancelamento_motivo: cn.cMotivo || '', substituida_por: cn.substituida_por || '' } : {};
+        return Object.assign({
             tipo: 'nfse', origem: ORIGEM, pedido_id: ped.id, cliente_id: ped.clienteId != null ? ped.clienteId : null,
             ambiente: t.ambiente, id_dps: t.id, serie: String(t.serie), numero_dps: t.numero,
-            status: 'autorizada', numero: String(n.numero || t.numero_nfse || ''), chave: String(n.chave || t.chave || ''), codigo_verificacao: null,
+            status: inativa ? 'cancelada' : 'autorizada', numero: String(n.numero || t.numero_nfse || ''), chave: String(n.chave || t.chave || ''), codigo_verificacao: null,
             data_emissao: n.data_emissao || iso.slice(0, 10), valor,
             emitente_doc: n.emitente_doc || '', emitente_nome: n.emitente_nome || '', tomador_doc: n.tomador_doc || t.tomador_doc || '', tomador_nome: n.tomador_nome || '',
             xml, xml_nome: 'nfse-' + String(n.numero || t.numero_nfse || t.numero) + '.xml', erros: [],
             tentativas: (t.historico || []).map(h => ({ em: h.em, resultado: h.status, erros: [] })),
             criado_em: iso
-        };
+        }, extra);
     }
     const ehNfseDoSistema = n => !!n && n.origem === ORIGEM;
 

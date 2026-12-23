@@ -263,8 +263,68 @@ function interpretarNfse(res) {
     return xmlDaResposta(lerJson(res.corpo));
 }
 
+// ---------- eventos (cancelamento): POST/GET /nfse/{chave}/eventos ----------
+const pareceXmlEvento = buf => /^\s*(\uFEFF)?<(\?xml|evento|pedRegEvento)/i.test(buf.toString('utf8', 0, Math.min(buf.length, 200)));
+const TIPOS_EVENTO = { e101101: '101101', e105102: '105102' };
+// Le um XML de evento: so vale se for do evento da chave pedida. -> { tipo, dh } | null
+function lerXmlEvento(xml, chave) {
+    if (!xml || xml.indexOf('<chNFSe>' + chave + '</chNFSe>') < 0) return null;
+    const tipo = Object.keys(TIPOS_EVENTO).find(k => new RegExp('<' + k + '[\\s>/]').test(xml));
+    if (!tipo) return null;
+    const m = /<dhProc>\s*([^<]+?)\s*<\/dhProc>/.exec(xml) || /<dhEvento>\s*([^<]+?)\s*<\/dhEvento>/.exec(xml);
+    return { tipo: TIPOS_EVENTO[tipo], dh: m ? m[1] : '' };
+}
+// -> { resultado:'cancelada', xmlEvento, dh } | { resultado:'rejeitada', erros, motivo? } | { resultado:'desconhecido', mensagem }
+function interpretarEvento(status, corpoBuf, chave) {
+    const json = lerJson(corpoBuf);
+    const erros = lerListaErros(json, ['erros', 'erro']);
+    const incerto = msg => ({ resultado: 'desconhecido', mensagem: msg, erros });
+    if (status === 200 || status === 201) {
+        let xml = xmlDaResposta(json);
+        if (!xml && pareceXmlEvento(corpoBuf)) xml = corpoBuf.toString('utf8').replace(/^\uFEFF/, '');
+        const ev = lerXmlEvento(xml, chave);
+        if (ev && ev.tipo === '101101') return { resultado: 'cancelada', xmlEvento: xml, dh: ev.dh };
+        return incerto('A Receita respondeu com sucesso, mas o corpo não traz o evento de cancelamento desta NFS-e.');
+    }
+    if (status === 403) {
+        return { resultado: 'rejeitada', motivo: 'certificado', erros: [{ codigo: 'HTTP' + status, descricao: 'Certificado recusado pela Receita (TLS).', complemento: 'Confira se o certificado A1 é ICP-Brasil, está válido e é o da empresa que emitiu a nota.' }] };
+    }
+    if ((status === 400 || status === 422) && erros.length) return { resultado: 'rejeitada', erros };
+    return incerto('A Receita respondeu HTTP ' + status + ' e não é possível saber se o cancelamento foi registrado.');
+}
+// res: { status, corpo }. -> { existe:true, tipo, xmlEvento, dh } | { existe:false } | { existe:null, mensagem }
+function interpretarConsultaEventos(res, chave) {
+    if (!res) return { existe: null, mensagem: 'Sem resposta da Receita.' };
+    if (res.status === 404) return { existe: false };
+    if (res.status < 200 || res.status > 299) return { existe: null, mensagem: 'A Receita respondeu ' + res.status + ' à consulta de eventos.' };
+    const corpo = res.corpo || Buffer.alloc(0);
+    if (pareceXmlEvento(corpo)) {
+        const xml = corpo.toString('utf8').replace(/^\uFEFF/, '');
+        const ev = lerXmlEvento(xml, chave);
+        return ev ? { existe: true, tipo: ev.tipo, xmlEvento: xml, dh: ev.dh } : { existe: false };
+    }
+    const json = lerJson(corpo);
+    const entradas = [];
+    varrer(json).forEach(([k, v]) => { if (Array.isArray(v) && /evento/.test(k)) v.forEach(e => { if (e && typeof e === 'object') entradas.push(e); }); });
+    if (Array.isArray(json)) json.forEach(e => { if (e && typeof e === 'object') entradas.push(e); });
+    let semXml = null, outro = null;
+    for (const e of entradas) {
+        const xml = xmlDaResposta(e);
+        const ev = lerXmlEvento(xml, chave);
+        if (ev && ev.tipo === '101101') return { existe: true, tipo: ev.tipo, xmlEvento: xml, dh: ev.dh };   // o cancelamento tem prioridade
+        if (ev && !outro) outro = { existe: true, tipo: ev.tipo, xmlEvento: xml, dh: ev.dh };
+        // formato da lista NAO CONFIRMADO: sem XML legivel, o tipo informado basta para nao reenviar
+        const t = String(campo(e, 'tipoevento') == null ? '' : campo(e, 'tipoevento'));
+        if (!ev && !xml && (t === '101101' || t === '105102') && semXml !== '101101') semXml = t;
+    }
+    if (semXml === '101101') return { existe: true, tipo: '101101', xmlEvento: null, dh: '' };   // qualquer 101101 vence, com ou sem XML legivel
+    if (outro) return outro;
+    if (semXml) return { existe: true, tipo: semXml, xmlEvento: null, dh: '' };
+    return { existe: false };
+}
+
 module.exports = {
-    configDoAmbiente, baseUrl, listaCas, requisitar, requisitarUrl, mensagemRede, lerJson, interpretarEmissao, interpretarNfse, validarNfse,
+    interpretarEvento, interpretarConsultaEventos, configDoAmbiente, baseUrl, listaCas, requisitar, requisitarUrl, mensagemRede, lerJson, interpretarEmissao, interpretarNfse, validarNfse,
     xmlDaResposta, chaveDoXml, numeroDoXml, chaveDoJson, lerListaErros, campo, pareceXml,
     CAMINHOS_TESTES, CAMINHO_TESTES_PADRAO, URL_TESTES, URL_PRODUCAO, CAMINHO_PRODUCAO,
 };

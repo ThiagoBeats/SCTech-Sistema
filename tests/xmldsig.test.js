@@ -172,3 +172,18 @@ test('assina o XML que o proprio SCTech gera (NfseDpsCore.montarDps)', () => {
         assert.ok(ass.includes('Id="' + r.id + '"'));
     }
 });
+
+test('assinarPedRegEvento: Signature no fim de pedRegEvento, Reference #PRE… e verificar() ok', () => {
+    const NfseCancelCore = require('../js/nfse-cancel-core.js');
+    const chave = '4106902212345678000195' .padEnd(50, '1');
+    const xml = NfseCancelCore.montarPedidoCancelamento({ chave, cnpj: '12345678000195', ambiente: 'testes', cMotivo: '1', xMotivo: 'Valor do serviço digitado errado', agora: new Date() }).xml;
+    const ass = X.assinarPedRegEvento(xml, { chavePem: cred.chavePem, certDerB64: cred.certDerB64, algoritmo: 'sha1' });
+    assert.deepStrictEqual(X.verificar(ass), { ok: true, algoritmo: 'sha1' });
+    const raiz = X.analisar(ass);
+    assert.strictEqual(raiz.nome, 'pedRegEvento');
+    const ultimo = raiz.filhos.filter(f => typeof f !== 'string').pop();
+    assert.strictEqual(ultimo.nome, 'Signature');
+    assert.ok(ass.includes('<Reference URI="#PRE' + chave + '101101">'));
+    assert.throws(() => X.assinarPedRegEvento(ass, { chavePem: cred.chavePem, certDerB64: cred.certDerB64 }), /ja esta assinado/);
+    assert.throws(() => X.assinarPedRegEvento(dps('<a/>'), { chavePem: cred.chavePem, certDerB64: cred.certDerB64 }), /pedRegEvento/);
+});

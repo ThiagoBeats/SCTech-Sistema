@@ -26,7 +26,7 @@ function dpsDe(n, opc) {
         tot_trib: { p_sn: 6, fed: null, est: null, mun: null }, servico: { c_trib_nac: '140101', c_trib_mun: '', c_nbs: o.ibscbs ? '101065000' : '', descricao_padrao: '' } });
     if (o.tpAmb === '1') fiscal.ambiente = 'producao';
     if (o.ibscbs) fiscal.ibscbs = o.ibscbs;
-    const r = D.montarDps({ pedido: PEDIDO3, cliente: CLIENTE, empresa: EMPRESA, fiscal, numero: n, agora: AGORA, tomadorIbge: '3509502' });
+    const r = D.montarDps({ pedido: PEDIDO3, cliente: CLIENTE, empresa: EMPRESA, fiscal, numero: n, agora: AGORA, tomadorIbge: '3509502', substituicao: o.substituicao });
     assert.strictEqual(r.ok, true, JSON.stringify(r.erros));
     if (cnpj === '12345678000195') return r.xml;
     return r.xml.replace('<CNPJ>12345678000195</CNPJ><regTrib>', '<CNPJ>' + cnpj + '</CNPJ><regTrib>').replace(r.id, r.id.replace('12345678000195', cnpj));

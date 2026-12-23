@@ -162,7 +162,7 @@ function _nfRenderLista(pedidoId) {
         const [rot, cls] = NF_STATUS[n.status] || [n.status, 'fin-badge-gray'];
         const nr = [n.numero ? 'Nº ' + n.numero : 'Sem número', n.serie ? 'série ' + n.serie : (n.codigo_verificacao ? 'cód. ' + n.codigo_verificacao : '')].filter(Boolean).join(' / ');
         // NFS-e emitida pelo SCTech (js/nfse-emissao.js): o documento e o DANFSe gerado do XML (nao ha PDF anexado) e o cancelamento
-        // ainda nao existe aqui (a nota tem validade na Receita: cancele no Emissor Nacional).
+        // e feito em NfseHistorico (Cancelar NFS-e, js/nfse-emissao.js): aqui a nota so e listada.
         const sis = typeof NfseRetornoCore !== 'undefined' && NfseRetornoCore.ehNfseDoSistema(n);
         if (sis) return `<div class="nf-linha" data-nota="${_nfEsc(n.id)}">
             <div class="nf-linha-topo">

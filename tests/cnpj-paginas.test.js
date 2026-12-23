@@ -48,7 +48,7 @@ test('as 20 paginas dos nucleos carregam js/cnpj-core.js exatamente uma vez com 
         const html = fs.readFileSync(path.join(RAIZ, nome + '.html'), 'utf8');
         const tags = html.match(/<script src="js\/cnpj-core\.js[^"]*"><\/script>/g) || [];
         assert.strictEqual(tags.length, 1, nome + '.html: tag de cnpj-core.js ' + tags.length + ' vez(es)');
-        assert.strictEqual(tags[0], '<script src="js/cnpj-core.js?v=20261266a"></script>', nome + '.html');
+        assert.strictEqual(tags[0], '<script src="js/cnpj-core.js?v=20261267a"></script>', nome + '.html');
     }
 });
 

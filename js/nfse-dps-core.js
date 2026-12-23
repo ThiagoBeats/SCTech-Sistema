@@ -131,6 +131,19 @@
         };
     }
 
+    // ---------- substituicao (grupo subst da DPS) ----------
+    // Tabela oficial do cMotivo da substituicao. Nada vem preselecionado: quem escolhe e o usuario/contador.
+    const MOTIVOS_SUBSTITUICAO = [
+        { cod: '01', texto: 'Desenquadramento de NFS-e do Simples Nacional' },
+        { cod: '02', texto: 'Enquadramento de NFS-e no Simples Nacional' },
+        { cod: '03', texto: 'Inclusão Retroativa de Imunidade/Isenção para NFS-e' },
+        { cod: '04', texto: 'Exclusão Retroativa de Imunidade/Isenção para NFS-e' },
+        { cod: '05', texto: 'Rejeição de NFS-e pelo tomador ou pelo intermediário se responsável pelo recolhimento do tributo' },
+        { cod: '99', texto: 'Outros' }
+    ];
+    const MSG_CARACTERES_SUBST = 'Substituição: troque os caracteres especiais (ex.: travessão “–”, aspas curvas, emojis) por caracteres comuns.';
+    const RE_CHAVE_NFSE = /^[0-9]{9}[0-9A-Z]{14}[0-9]{22}[0-9A-Z]{4}[0-9]$/;
+
     // ---------- DPS ----------
     // montarDps({ pedido, cliente, empresa, fiscal, numero, agora, tomadorIbge, localIbge, tomador, discriminacao })
     //  -> { ok:true, id, xml, avisos, numero, serie, ibgeAjuste } | { ok:false, erros:[texto] }
@@ -193,6 +206,20 @@
         if (!desc) erros.push('Serviço: a discriminação não pode ficar vazia.');
         if (desc.length > LIMITE_DESC) erros.push('Serviço: a discriminação passa de ' + LIMITE_DESC + ' caracteres (' + desc.length + ').');
 
+        // substituicao: valida junto com o resto (nada e presumido; o motivo e escolhido pelo usuario)
+        let subst = null;
+        if (o.substituicao) {
+            const sb = o.substituicao;
+            const chS = String(sb.chave == null ? '' : sb.chave).trim().toUpperCase();
+            const cM = String(sb.cMotivo == null ? '' : sb.cMotivo).trim();
+            const xM = String(sb.xMotivo == null ? '' : sb.xMotivo).replace(/[\t\r\n]+/g, ' ').trim();
+            if (!RE_CHAVE_NFSE.test(chS)) erros.push('Substituição: a chave da NFS-e a substituir é inválida.');
+            if (!MOTIVOS_SUBSTITUICAO.some(m => m.cod === cM)) erros.push('Substituição: escolha o motivo.');
+            else if (cM === '99' && !xM) erros.push('Substituição: com o motivo "Outros" a justificativa é obrigatória (15 a 255 caracteres).');
+            else if (/[^ -ÿ]/.test(xM)) erros.push(MSG_CARACTERES_SUBST);
+            else if (xM && (xM.length < 15 || xM.length > 255)) erros.push('Substituição: a justificativa deve ter de 15 a 255 caracteres.');
+            subst = { chave: chS, cMotivo: cM, xMotivo: xM };
+        }
         const { dh, dia } = dataHora(o.agora);
         const avisos = [];
         if (erros.length) return { ok: false, erros };
@@ -215,6 +242,7 @@
         x.push('<infDPS Id="' + id + '">');
         x.push(el('tpAmb', amb), el('dhEmi', dh), el('verAplic', VER_APLIC), el('serie', String(serieN)), el('nDPS', String(numero)),
             el('dCompet', dia), el('tpEmit', '1'), el('finNFSe', '0'), el('cLocEmi', ibgeEmp));
+        if (subst) x.push('<subst>' + el('chSubstda', subst.chave) + el('cMotivo', subst.cMotivo) + (subst.xMotivo ? el('xMotivo', subst.xMotivo) : '') + '</subst>');
         // prestador
         let reg = el('opSimpNac', f.op_simples);
         if (r.regApTribSN === 'obrigatorio') reg += el('regApTribSN', f.reg_ap_trib_sn);
@@ -250,7 +278,8 @@
         }
         x.push('</infDPS>', '</DPS>');
         return { ok: true, id, xml: x.join(''), avisos, numero, serie: String(serieN), ibgeAjuste: localIbge, ambiente: f.ambiente,
-            ibscbs: { vai: ib.vai, obrigatorio: ib.obrigatorio, grupo: ib.grupo } };
+            ibscbs: { vai: ib.vai, obrigatorio: ib.obrigatorio, grupo: ib.grupo },
+            ...(subst ? { substitui: { chave: subst.chave, cMotivo: subst.cMotivo, xMotivo: subst.xMotivo } } : {}) };
     }
 
     // Valores em reais (centavos, 2 casas) de PIS/COFINS e retencoes federais: as aliquotas/retencoes da config sao % do servico.
@@ -282,7 +311,7 @@
         return '<tribFed>' + g + '</tribFed>';
     }
 
-    const api = { discriminacao, montarDps, valoresFederais, dinheiro, cent, tomadorDoPedido, valorDoAmbiente, cpfValido, cnpjValido, dataHora, LIMITE_DESC, VER_APLIC };
+    const api = { discriminacao, montarDps, valoresFederais, dinheiro, cent, tomadorDoPedido, valorDoAmbiente, cpfValido, cnpjValido, dataHora, LIMITE_DESC, VER_APLIC, MOTIVOS_SUBSTITUICAO };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     if (raiz) raiz.NfseDpsCore = api;
 

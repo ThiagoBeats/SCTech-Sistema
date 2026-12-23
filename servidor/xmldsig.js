@@ -199,6 +199,8 @@ function assinar(xml, { chavePem, certDerB64, algoritmo, raizNome, infNome }) {
 }
 const assinarDps = (xml, opcoes) => assinar(xml, Object.assign({}, opcoes, { raizNome: 'DPS', infNome: 'infDPS' }));
 const assinarNfe = (xml, opcoes) => assinar(xml, Object.assign({}, opcoes, { raizNome: 'NFe', infNome: 'infNFe' }));
+// Pedido de registro de evento da NFS-e (cancelamento etc.): <pedRegEvento>/<infPedReg Id="PRE...">; Signature no fim de pedRegEvento.
+const assinarPedRegEvento = (xml, opcoes) => assinar(xml, Object.assign({}, opcoes, { raizNome: 'pedRegEvento', infNome: 'infPedReg' }));
 
 // Confere a assinatura de um XML assinado (usada nos testes e pelas Receita/SEFAZ falsas).
 // dentroDe (opcional): nome local de um elemento DENTRO do XML (ex.: 'NFe' dentro de <enviNFe>) que e o documento assinado;
@@ -246,4 +248,4 @@ function verificar(xmlAssinado, dentroDe) {
 
 const verificarDps = xml => verificar(xml);
 
-module.exports = { analisar, canonicalizar, assinar, assinarDps, assinarNfe, verificar, verificarDps, ALGORITMOS, NS_DSIG };
+module.exports = { analisar, canonicalizar, assinar, assinarDps, assinarNfe, assinarPedRegEvento, verificar, verificarDps, ALGORITMOS, NS_DSIG };
