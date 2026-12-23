@@ -3467,6 +3467,14 @@ Servidor local da NFS-e (servidor/, só módulos do Node + js/vendor/forge.min.j
   - O certificado do servidor da Receita é SEMPRE verificado. Se a cadeia for desconhecida (raiz ICP-Brasil), coloque o .pem em
     servidor/ca/ (veja servidor/LEIA-ME.txt); a mensagem de erro diz isso
 
+Correções da NFS-e (r1):
+  - Nota em conflito (a Receita tem uma nota com este número que não confere): consultar de novo e a Receita dizer que não tem a DPS não
+    libera mais o reenvio do mesmo número (seria recusado como duplicado). Só sai do conflito por "Resolver manualmente" ou se a consulta
+    achar a nota e ela conferir.
+  - Com "A empresa emite NF-e" ligada, se os valores do pedido não fecham com as peças, a mão de obra e o desconto (inclusive valor do
+    pedido menor que o serviço), a janela da NFS-e mostra o mesmo aviso da NF-e em "Antes de emitir" e não deixa enviar. Salve o pedido
+    de novo para corrigir.
+
 Diagnóstico da NFS-e (entrega 5a, para o teste real com a Receita):
   - Cartão "Diagnóstico da NFS-e" na aba "Configuração Fiscal": "Gerar relatório" abre o texto numa janela com Copiar, Baixar .txt
     (diagnostico-nfse-AAAA-MM-DD-HHMM.txt) e Limpar registros. O relatório tem a configuração fiscal resumida e sua validação,

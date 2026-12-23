@@ -164,6 +164,8 @@
             const idade = agora - Date.parse(t.atualizada_em || t.criada_em || 0);
             if (!(idade >= DESCONHECIDO_MIN_MS)) { t.mensagem = MSG_AINDA_NAO; return { mudou: false, existe: null, cedo: true }; }
         }
+        // Conflito so sai por 'Resolver manualmente' ou por consulta que confere: "a Receita nao tem" nao reabre o mesmo Id (seria recusado como duplicado)
+        if (t.status === 'conflito' && !c.existe) return { mudou: false, existe: null };
         t.atualizada_em = iso(agora);
         if (c.existe && !confere(t, c.xmlNfse)) {
             t.status = 'conflito';

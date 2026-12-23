@@ -19,7 +19,7 @@
    - formato do `{id}` em `/dps/{id}` (com ou sem o prefixo "DPS");
    - cadeia TLS da Receita (UNABLE_TO_GET_ISSUER_CERT_LOCALLY → raiz ICP-Brasil em `servidor/ca/`);
    - convênio do município (E0037–E0039), regime × cadastro do Simples (E0160), limites de tamanho do XSD.
-4. Pendência anotada para revisar na entrega 5: tentativa em **conflito** que não foi "incerta" e recebe `existe:false` vira "não enviada" (reenvio do mesmo Id — a Receita recusa duplicado; não gera nota dupla, mas convém bloquear).
+4. Pendência anotada para revisar na entrega 5: tentativa em **conflito** que não foi "incerta" e recebe `existe:false` vira "não enviada" (reenvio do mesmo Id — a Receita recusa duplicado; não gera nota dupla, mas convém bloquear). (Resolvido na correção r1: conflito só sai por "Resolver manualmente" ou por consulta que confere; `existe:false` não muda mais o conflito.)
 5. Depois que uma nota sair autorizada em Testes e aparecer na Consulta Pública: gravar como padrão o que funcionou e só então liberar **Produção**.
 
 ## Ideias para depois (fora da entrega 5)

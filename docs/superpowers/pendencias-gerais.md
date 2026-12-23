@@ -36,7 +36,7 @@ Pendências pequenas fora do Financeiro, para revisar quando o usuário pedir.
 - (15/12/2026) Teste e2e financeiro-pendencias-r3-fase0.spec.js:288 (estorno, exportar e importar) falha de vez em quando (falhou varias vezes em 15/12, inclusive na base da entrega 1, e passou na bateria completa da entrega 3) — nao vem das persianas; investigar (possivel dependencia de horario/data).
 
 ## NF-e parte 3 (nota a partir do pedido) — menores deixados para depois
-- Pedido com valores que não fecham (valor salvo diferente da soma das partes) e "A empresa emite NF-e" ligada: a NF-e bloqueia, mas a tela da NFS-e ainda abre com mão de obra − desconto proporcional; as duas não somam o pedido. Proteger com o mesmo erro de dividir() na NFS-e e tratar liquido < 0 em dividir().
+- Pedido com valores que não fecham (valor salvo diferente da soma das partes) e "A empresa emite NF-e" ligada: a NF-e bloqueia, mas a tela da NFS-e ainda abre com mão de obra − desconto proporcional; as duas não somam o pedido. Proteger com o mesmo erro de dividir() na NFS-e e tratar liquido < 0 em dividir(). (Resolvido: dividir() acusa liquido < 0 e a NFS-e leva os erros de dividir() na lista "Antes de emitir", bloqueando o envio.)
 - NotaPedido.abrir exige só permissão de ver (o botão exige a de emitir); abrir não grava nada (só o envio grava).
 
 ## NF-e: perguntas para o contador
