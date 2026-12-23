@@ -399,3 +399,35 @@ test('Cancelar a nota substituta libera o pedido (a antiga substituída não o t
     await page.locator('#sc-modal-cancel').click();
     expect((await lerLS(page, 'sc_ped')).map(p => p.id)).toContain(26401);
 });
+
+test('Substituição recusada seguida de "Emitir NFS-e" comum: pede a confirmação de "já tem a NFS-e" e, ao cancelar, nada é enviado', async ({ page }) => {
+    await abrir(page);
+    await prepararSubst(page, '05');
+    S.rejeitarSubst = 'E0050';
+    await page.locator('#ne-emitir').click();
+    await expect(page.locator('#ne-erros')).toContainText('E0050');
+    await page.locator('#nfse-emissao .modal-close').click();
+    await abrirHist(page);
+    await expect(linha(page, 'substituida')).toHaveCount(0);
+    expect(S.postsPorId[dpsId(43)]).toBe(1);
+    // emissao comum pelo botao do topo do historico
+    await page.locator('#nh-emitir').click();
+    await expect(page.locator('#nfse-emissao')).toBeVisible();
+    await expect(page.locator('#ne-subst')).toHaveCount(0);
+    await expect(page.locator('#ne-tom-ibge')).toHaveValue('3509502');
+    await page.locator('#ne-emitir').click();
+    await expect(page.locator('#sc-modal-msg')).toHaveText('Este pedido já tem a NFS-e nº 1. Emitir outra mesmo assim?');
+    await page.locator('#sc-modal-cancel').click();
+    await expect(page.locator('#ne-res-titulo')).toHaveText('NFS-e autorizada');   // mostra a nota que ja existe
+    expect(S.postsPorId[dpsId(43)]).toBe(1);   // nenhum POST novo
+    expect(Object.keys(S.postsPorId)).toHaveLength(2);
+    expect((await lerLS(page, 'sc_nf'))).toHaveLength(1);
+    // confirmando, a emissao comum sai SEM subst e a antiga nao e marcada
+    await page.locator('#ne-emitir').click();
+    await page.locator('#sc-modal-ok').click();
+    await expect(page.locator('#ne-res-titulo')).toHaveText('NFS-e autorizada');
+    expect(S.ultimaDps.xmlAssinado).not.toContain('<subst>');
+    const ts = (await pedido(page)).nfse_tentativas;
+    expect(ts[1].substitui).toBeUndefined();
+    expect(ts[0].cancelamento).toBeUndefined();
+});
