@@ -229,7 +229,7 @@ test('Rejeitada E0822: a linha continua Autorizada, mostra o código e a orienta
     await expect(l).toHaveCount(1);
     await expect(l.locator('.nh-selo')).toHaveText('Autorizada');
     await expect(l.locator('.nh-erros')).toContainText('E0822');
-    await expect(l.locator('.nh-erros')).toContainText('prazo de cancelamento excedido');
+    await expect(l.locator('.nh-erros')).toContainText('prazo do municipio para cancelar a NFS-e expirou');
     await expect(l.locator('.nh-erros')).toContainText(ORIENT);
     await expect(l.locator('.nh-canc-pend')).toHaveCount(0);
     expect(S.postsEvento[chave]).toBe(1);

@@ -1159,7 +1159,11 @@ const NfseHistorico = (() => {
         NfseEmissao.recarregarPedidos();
         const t0 = NfseEnvioCore.tentativas(pedidoDe(pedidoId)).find(x => x.id === tid);
         const testes = !t0 || t0.ambiente !== 'producao';
-        if (!await showConfirm(NfseCancelCore.MSG_IRREVERSIVEL + (testes ? ' ' + NOTA_TESTES : ''), '⚠️', 'Cancelar NFS-e', 'Voltar')) return;
+        const btOk = document.getElementById('nc-ok'); if (btOk) btOk.disabled = true;   // nao clicar de novo com o aviso aberto
+        if (!await showConfirm(NfseCancelCore.MSG_IRREVERSIVEL + (testes ? ' ' + NOTA_TESTES : ''), '⚠️', 'Cancelar NFS-e', 'Voltar')) {
+            const b0 = document.getElementById('nc-ok'); if (b0) b0.disabled = false;
+            return;
+        }
         if (cancelando) return;
         cancelando = true;
         const bt = document.getElementById('nc-ok'); if (bt) bt.disabled = true;

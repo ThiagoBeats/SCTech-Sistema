@@ -122,9 +122,9 @@ async function iniciarSefinFalsa(opcoes) {
     }
 
     const ERROS_EVENTO = {
-        E0822: 'A NFS-e nao pode ser cancelada: prazo de cancelamento excedido.',
-        E0823: 'A NFS-e ja esta cancelada.',
-        E0827: 'O motivo do cancelamento exige analise fiscal do municipio.',
+        E0822: 'O prazo do municipio para cancelar a NFS-e expirou.',
+        E0823: 'Valor da NFS-e acima do permitido para cancelamento sem analise.',
+        E0827: 'Tributos da NFS-e ja recolhidos: nao e possivel cancelar.',
         E0840: 'Ja existe um evento de cancelamento para esta NFS-e.',
     };
     function registrarEvento(chave, pedXml) {

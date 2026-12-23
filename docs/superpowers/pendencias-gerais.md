@@ -445,7 +445,7 @@ Dúvidas que ficaram da montagem do XML da NF-e (homologação). Nada abaixo foi
 
 ### Decisões desta entrega (branch `feat/nfse-cancelamento`)
 - Quem cancela uma NFS-e é o **Administrador**. "Verificar cancelamento" fica aberto a quem pode emitir notas, porque só LÊ a Receita e registra o que já aconteceu (uma nota pode aparecer como Cancelada para quem não é Administrador).
-- Nota com **outro evento** na Receita (`outro_evento`, por exemplo já substituída) não tem saída dentro do sistema: o cancelamento é bloqueado com "confira no Emissor Nacional" e o caso se resolve lá. O sistema nunca presume o que aconteceu.
+- Nota com **outro evento** na Receita (`outro_evento`, por exemplo já substituída): o cancelamento é bloqueado com "confira no Emissor Nacional". O estado vira "substituída" automaticamente quando a nota substituta foi emitida pelo próprio SCTech; caso contrário, o caso se resolve no Emissor Nacional. O sistema nunca presume o que aconteceu.
 - Nota marcada **substituída** não vira "cancelada" por uma resposta posterior da Receita (ficam como estão); os dois casos terminais se resolvem no Emissor Nacional.
 - A substituição só vale no **mesmo ambiente** (Testes com Testes, Produção com Produção).
 - **Cancelar NFS-e não mexe no Financeiro** (sem sincronização com contas a receber): quem cancela decide, no Financeiro, o que fazer com o lançamento.

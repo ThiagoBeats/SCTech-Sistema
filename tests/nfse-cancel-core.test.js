@@ -71,7 +71,7 @@ test('orientacao (cancelamento): E0812, E1843 e E0824; textos repetidos não se 
     const o = c => C.orientacao([{ codigo: c }], 'cancelamento');
     assert.deepStrictEqual(o('E0812'), ['O certificado digital não é da empresa que emitiu a nota. Use o certificado da empresa.']);
     assert.deepStrictEqual(o('E1843'), ['A data e a hora do computador estão adiantadas. Acerte o relógio e tente de novo.']);
-    assert.strictEqual(o('E0824').length, 1);
+    assert.deepStrictEqual(o('E0824'), ['A Receita não permite o cancelamento agora (veja a mensagem dela acima). Fale com o contador.']);
     assert.strictEqual(C.orientacao([{ codigo: 'E0822' }, { codigo: 'E0823' }], 'cancelamento').length, 1);
 });
 

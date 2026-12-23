@@ -64,7 +64,7 @@
         cancelamento: { E0822: ANALISE, E0823: ANALISE, E0827: CONTADOR, E0820: CONTADOR, E0844: CONTADOR,
             E0812: 'O certificado digital não é da empresa que emitiu a nota. Use o certificado da empresa.',
             E1843: 'A data e a hora do computador estão adiantadas. Acerte o relógio e tente de novo.',
-            E0824: 'A Receita não deixa cancelar esta nota: ela foi emitida sem tomador identificado (veja a regra do município). Fale com o contador.',
+            E0824: CONTADOR,
         },
         substituicao: {
             E0046: 'Esta NFS-e já está cancelada: não pode ser substituída.',

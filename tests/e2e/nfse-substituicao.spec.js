@@ -326,6 +326,20 @@ test('Queda depois de a Receita gerar a nota substituta: pendente; "Verificar ag
     expect((await pedido(page)).nfse_tentativas[0].cancelamento.status).toBe('substituida');
 });
 
+test('Selo do pedido: nota ativa mostra a nova; com a última nota substituída (e nenhuma ativa) mostra "substituída" em cinza', async ({ page }) => {
+    await abrir(page);
+    await substituirPelaTela(page, '05');
+    await expect(page.locator('tr', { hasText: '26401' }).locator('.selo-nfse')).toHaveText('NFS-e nº 2');
+    await page.evaluate(() => {   // so a nota antiga (substituida) fica guardada
+        const nf = JSON.parse(localStorage.getItem('sc_nf'));
+        localStorage.setItem('sc_nf', JSON.stringify(nf.filter(n => n.numero === '1')));
+    });
+    await page.reload();
+    const selo = page.locator('tr', { hasText: '26401' }).locator('.selo-nfse');
+    await expect(selo).toHaveText('NFS-e nº 1 substituída');
+    await expect(selo).toHaveClass(/fin-badge-gray/);
+});
+
 test('Recarregar a página entre a emissão autorizada e a marcação da antiga: ao abrir o histórico a antiga é marcada (idempotente)', async ({ page }) => {
     await abrir(page);
     await substituirPelaTela(page, '05');

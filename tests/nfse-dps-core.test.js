@@ -425,6 +425,13 @@ test('montarDps com substituição: caracteres fora de Latin-1 na justificativa 
     assert.strictEqual(r.ok, true);
     assert.strictEqual(r.substitui.xMotivo, 'Valor e prazo corrigidos ação');
 });
+test('montarDps com substituição: caracteres especiais são checados antes do tamanho; chave minúscula aceita; mais de 255 recusado', () => {
+    const e = s => D.montarDps(Object.assign(ent(), { substituicao: s }));
+    assert.deepStrictEqual(e({ chave: CH, cMotivo: '99', xMotivo: 'a – b' }).erros, ['Substituição: troque os caracteres especiais (ex.: travessão “–”, aspas curvas, emojis) por caracteres comuns.']);
+    assert.strictEqual(e({ chave: CH.toLowerCase(), cMotivo: '01', xMotivo: '' }).ok, true);
+    assert.deepStrictEqual(e({ chave: CH, cMotivo: '99', xMotivo: 'x'.repeat(256) }).erros, ['Substituição: a justificativa deve ter de 15 a 255 caracteres.']);
+    assert.strictEqual(e({ chave: CH, cMotivo: '99', xMotivo: 'x'.repeat(255) }).ok, true);
+});
 test('MOTIVOS_SUBSTITUICAO: os 6 códigos oficiais com o texto da tabela', () => {
     assert.deepStrictEqual(D.MOTIVOS_SUBSTITUICAO.map(m => m.cod), ['01', '02', '03', '04', '05', '99']);
     assert.strictEqual(D.MOTIVOS_SUBSTITUICAO[0].texto, 'Desenquadramento de NFS-e do Simples Nacional');

@@ -4928,6 +4928,8 @@ function _seloNfsePedido(p) {
     const pend = Array.isArray(p.nfse_tentativas) && p.nfse_tentativas.some(t => t && ['enviando', 'desconhecido'].includes(t.status));
     if (pend) return `<span class="fin-badge fin-badge-blue selo-nfse" title="A Receita ainda não confirmou esta NFS-e">NFS-e pendente</span>`;
     const canc = (db.notas_fiscais || []).filter(n => n && n.tipo === 'nfse' && n.origem === 'sctech_nfse' && n.pedido_id == p.id && n.status === 'cancelada');
+    const ult = canc[canc.length - 1];
+    if (ult && ult.substituida_por) return `<span class="fin-badge fin-badge-gray selo-nfse" title="NFS-e substituída por outra nota">NFS-e nº ${escapeHtml(ult.numero || '—')} substituída</span>`;
     return canc.length ? `<span class="fin-badge fin-badge-red selo-nfse" title="NFS-e cancelada na Receita">NFS-e nº ${escapeHtml(canc.map(n => n.numero).filter(Boolean).join(', ') || '—')} cancelada</span>` : '';
 }
 // "Nota do pedido" (venda): devolucao, complementar, ajuste, credito e debito (finalidade 2 a 6) nao contam. Esta pagina pode nao carregar fin-notas.js nem nota-operacao-core.js: sem depender de nome de outro arquivo (mesma regra de NotaOperacaoCore.ehVenda).

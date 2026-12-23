@@ -216,8 +216,8 @@
             if (!RE_CHAVE_NFSE.test(chS)) erros.push('Substituição: a chave da NFS-e a substituir é inválida.');
             if (!MOTIVOS_SUBSTITUICAO.some(m => m.cod === cM)) erros.push('Substituição: escolha o motivo.');
             else if (cM === '99' && !xM) erros.push('Substituição: com o motivo "Outros" a justificativa é obrigatória (15 a 255 caracteres).');
-            else if (xM && (xM.length < 15 || xM.length > 255)) erros.push('Substituição: a justificativa deve ter de 15 a 255 caracteres.');
             else if (/[^ -ÿ]/.test(xM)) erros.push(MSG_CARACTERES_SUBST);
+            else if (xM && (xM.length < 15 || xM.length > 255)) erros.push('Substituição: a justificativa deve ter de 15 a 255 caracteres.');
             subst = { chave: chS, cMotivo: cM, xMotivo: xM };
         }
         const { dh, dia } = dataHora(o.agora);

@@ -75,8 +75,10 @@ Passo a passo, sem precisar entender de programacao:
     mesmo (erro "xml_invalido", com a linha e o motivo) e NADA e enviado a Receita.
  8) Para testar o CANCELAMENTO (entre como Administrador): no historico do pedido,
     na nota autorizada de TESTES, clique em "Cancelar NFS-e", escolha o motivo,
-    escreva a justificativa (15 a 255 caracteres) e confirme. O sistema consulta a
-    Receita antes de enviar. Se falhar, anote a mensagem (E0822 = prazo do municipio)
+    escreva a justificativa (15 a 255 caracteres) e confirme. O primeiro
+    cancelamento e enviado direto; se a resposta se perder ou ficar incerta (ou a
+    Receita disser que ja existe um evento), o sistema consulta a Receita antes de
+    tentar de novo e nunca reenvia as cegas. Se falhar, anote a mensagem (E0822 = prazo do municipio)
     e mande o relatorio ao suporte.
  9) Para testar a SUBSTITUICAO: na nota autorizada de TESTES, clique em "Substituir
     NFS-e", escolha o motivo, confira os dados e emita. Depois confira no site

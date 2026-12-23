@@ -3450,8 +3450,9 @@ Notas fiscais do pedido: histórico de NFS-e, DANFSe e status (entrega 4) — Pe
     NFS-e pelo SCTech, ou no Emissor Nacional)
   - O servidor só aceita como autorizada uma NFS-e que traga o Id da DPS enviada dentro dela (infDPS Id)
   - Cancelar NFS-e (SÓ Administrador): no histórico do pedido, em nota autorizada. Pede o motivo (escolhido por quem cancela, sem
-    motivo pré-selecionado) e a justificativa (15 a 255 caracteres) e a confirmação. ANTES de enviar o evento o sistema consulta a
-    Receita (nunca reenvia às cegas); se a Receita já mostra a nota cancelada, só registra. Cancelada: a nota fica com o selo
+    motivo pré-selecionado) e a justificativa (15 a 255 caracteres) e a confirmação. O primeiro cancelamento é enviado direto; se a
+    resposta se perder ou ficar incerta (ou a Receita disser que já existe um evento), o sistema consulta a Receita antes de tentar
+    de novo e nunca reenvia às cegas; se a Receita já mostra a nota cancelada, só registra. Cancelada: a nota fica com o selo
     CANCELADA no histórico e no DANFSe, e o pedido é liberado (pode ser excluído ou voltar para Orçamento). Resposta incerta fica
     "cancelamento pendente" e "Verificar cancelamento" (liberado a quem emite notas) só LÊ a Receita e registra o que já aconteceu.
     Rejeições (prazo do município, análise fiscal, já cancelada) mostram a mensagem da Receita com orientação. Não mexe no Financeiro
