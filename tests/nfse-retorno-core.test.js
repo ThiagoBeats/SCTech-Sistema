@@ -144,3 +144,25 @@ test('danfseHtml: valores do IBS/CBS lidos do XML são escapados', () => {
     const h = R.danfseHtml(xmlComIbs.replace('<CST>000</CST>', '<CST>&lt;img src=x&gt;</CST>'), {}, {});
     assert.ok(!h.includes('<img src=x>') && h.includes('&lt;img src=x&gt;'));
 });
+
+test('danfseHtml: situação cancelada/substituída aparece em destaque; sem situação não aparece nada', () => {
+    const base = R.danfseHtml(nfse(), {}, {});
+    assert.ok(!base.includes('danfse-situacao'));
+    const c = R.danfseHtml(nfse(), {}, { situacao: { tipo: 'cancelada', dh: '2026-12-02T10:00:00-03:00' } });
+    assert.ok(c.includes('class="danfse-situacao"') && c.includes('NFS-e CANCELADA') && c.includes('Cancelada em 02/12/2026 10:00:00'));
+    const s = R.danfseHtml(nfse(), {}, { situacao: { tipo: 'substituida', numero_nova: '7' } });
+    assert.ok(s.includes('NFS-e SUBSTITUÍDA') && s.includes('Substituída pela NFS-e nº 7'));
+});
+test('lerNfseNacional lê infDPS/subst; DANFSe da nota substituta mostra "Substitui a NFS-e"; registroDaTentativa de nota cancelada nasce cancelada', () => {
+    const xml = nfse().replace('<prest>', '<subst><chSubstda>' + CH + '</chSubstda><cMotivo>05</cMotivo><xMotivo>Rejeitada pelo tomador</xMotivo></subst><prest>');
+    assert.deepStrictEqual(F.lerNfseNacional(xml).subst, { chave: CH, c_motivo: '05', x_motivo: 'Rejeitada pelo tomador' });
+    assert.deepStrictEqual(F.lerNfseNacional(nfse()).subst, { chave: '', c_motivo: '', x_motivo: '' });
+    const h = R.danfseHtml(xml, {}, {});
+    assert.ok(h.includes('Substitui a NFS-e') && h.includes(CH));
+    const t = { id: ID_DPS, numero: 42, serie: '1', ambiente: 'testes', status: 'autorizada', xml_nfse: nfse(), numero_nfse: '123', chave: CH, historico: [],
+        cancelamento: { status: 'cancelada', dh: '2026-12-02T10:00:00-03:00', xMotivo: 'Valor errado', cMotivo: '1' } };
+    const reg = R.registroDaTentativa({ id: 26401 }, t, Date.now());
+    assert.deepStrictEqual([reg.status, reg.cancelada_em, reg.cancelamento_justificativa, reg.cancelamento_motivo], ['cancelada', '2026-12-02T10:00:00-03:00', 'Valor errado', '1']);
+    const sub = R.registroDaTentativa({ id: 26401 }, Object.assign({}, t, { cancelamento: { status: 'substituida', substituida_por: '9'.repeat(50) } }), Date.now());
+    assert.deepStrictEqual([sub.status, sub.substituida_por], ['cancelada', '9'.repeat(50)]);
+});

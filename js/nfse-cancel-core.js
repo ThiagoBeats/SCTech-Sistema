@@ -1,11 +1,16 @@
 'use strict';
 // Nucleo do cancelamento e da substituicao da NFS-e. So funcoes puras — sem DOM, sem db, sem rede.
-// Esta parte: o pedido de registro de evento 101101 (cancelamento) e a orientacao por codigo de erro da Receita.
+// Partes: o pedido de registro de evento 101101 (cancelamento), a orientacao por codigo de erro da Receita e os estados do
+// cancelamento guardados NA tentativa (t.cancelamento), gravados ANTES de falar com a Receita.
+//   t.cancelamento = { status:'enviando'|'desconhecido'|'rejeitada'|'cancelada'|'substituida', cMotivo, xMotivo, por, por_id, envios, incerta,
+//                      erros, mensagem, dh, xml_evento, confirmada_por_consulta, substituida_por, numero_nova, criada_em, atualizada_em, historico }
+// A tentativa continua status 'autorizada' (a NFS-e foi emitida); quem diz que ela esta inativa e t.cancelamento (NfseEnvioCore.inativa).
 // Global: NfseCancelCore.
 (function (raiz) {
 
     const CC = typeof require === 'function' ? require('./cnpj-core.js') : raiz.CnpjCore;
     const DPS = typeof require === 'function' ? require('./nfse-dps-core.js') : raiz.NfseDpsCore;
+    const ENV = typeof require === 'function' ? require('./nfse-envio-core.js') : raiz.NfseEnvioCore;
 
     const MOTIVOS_CANCELAMENTO = [
         { cod: '1', texto: 'Erro na Emissão' },
@@ -79,7 +84,145 @@
         return out;
     }
 
-    const api = { MOTIVOS_CANCELAMENTO, JUST_MIN, JUST_MAX, MSG_IRREVERSIVEL, idPedido, justificativa, montarPedidoCancelamento, orientacao };
+
+    // ---------- estados do cancelamento ----------
+    const MSG_SEM_EVENTO = 'A Receita não tem o cancelamento desta nota: pode tentar de novo.';
+    const iso = ms => new Date(ms).toISOString();
+    const idadeMs = (c, agora) => agora - Date.parse(c.atualizada_em || c.criada_em || 0);
+    const cabeca = (c, ms) => ({ em: iso(ms), status: c.status, mensagem: c.mensagem || '' });
+    const guardar = (c, ms) => { c.historico = (c.historico || []).concat([cabeca(c, ms)]).slice(-20); };
+    const agoraDe = a => Number.isFinite(a) ? a : Date.now();
+
+    function podeCancelar(t) {
+        if (!t || t.status !== 'autorizada' || !t.chave) return { ok: false, erro: 'Só uma NFS-e autorizada, com chave de acesso, pode ser cancelada.' };
+        const c = t.cancelamento;
+        if (c && c.status === 'cancelada') return { ok: false, erro: 'Esta NFS-e já está cancelada.' };
+        if (c && c.status === 'substituida') return { ok: false, erro: 'Esta NFS-e já foi substituída.' };
+        if (c && (c.status === 'enviando' || c.status === 'desconhecido')) return { ok: false, erro: 'Há um cancelamento desta NFS-e sem resposta da Receita: consulte antes de tentar de novo.' };
+        return { ok: true };
+    }
+
+    // Grava (na memoria da tentativa) que vai enviar o cancelamento. -> o cancelamento, ou null (nao pode / ja ha envio em andamento).
+    function iniciarCancelamento(t, d, agora) {
+        agora = agoraDe(agora);
+        if (!podeCancelar(t).ok) return null;
+        const ant = t.cancelamento || {};
+        d = d || {};
+        t.cancelamento = {
+            status: 'enviando', cMotivo: String(d.cMotivo == null ? '' : d.cMotivo), xMotivo: justificativa(d.xMotivo),
+            por: String(d.por || ''), por_id: d.por_id != null ? d.por_id : null,
+            envios: (ant.envios || 0) + 1, incerta: ant.incerta === true, erros: [], mensagem: '',
+            criada_em: ant.criada_em || iso(agora), atualizada_em: iso(agora), historico: ant.historico || [],
+        };
+        guardar(t.cancelamento, agora);
+        return t.cancelamento;
+    }
+
+    // r: { resultado:'cancelada'|'rejeitada'|'desconhecido'|'nao_enviada', xmlEvento?, dh?, erros?, mensagem?, codigo? }
+    function aplicarCancelamento(t, r, agora) {
+        agora = agoraDe(agora);
+        const c = t.cancelamento;
+        if (!c) return { cancelada: false };
+        r = r || {};
+        const res = r.resultado;
+        const erros = Array.isArray(r.erros) ? r.erros : [];
+        c.atualizada_em = iso(agora);
+        c.erros = [];
+        c.mensagem = '';
+        if (res === 'cancelada') {
+            c.status = 'cancelada';
+            c.dh = r.dh || c.dh || '';
+            if (r.xmlEvento) c.xml_evento = r.xmlEvento;
+            c.incerta = false;
+        } else if (res === 'rejeitada' && erros.some(e => e && e.codigo === 'E0840')) {
+            c.status = 'desconhecido';   // E0840: ja existe evento para a nota — pode ser o nosso: consulta antes de qualquer reenvio
+            c.incerta = true;
+            c.erros = erros;
+            c.mensagem = 'A Receita informa que já existe um evento para esta nota. Consulte para confirmar.';
+        } else if (res === 'rejeitada') {
+            c.status = 'rejeitada';
+            c.erros = erros;
+        } else if (res === 'nao_enviada') {
+            c.status = 'rejeitada';   // nem chegou a conectar: libera reenviar
+            c.mensagem = r.mensagem || 'O cancelamento não foi enviado.';
+        } else {
+            c.status = 'desconhecido';
+            c.incerta = true;
+            c.mensagem = r.mensagem || 'Não foi possível saber se a Receita registrou o cancelamento.';
+        }
+        guardar(c, agora);
+        return { cancelada: c.status === 'cancelada' };
+    }
+
+    // -> { acao:'enviar'|'consultar'|'aguardar'|'cancelada'|'substituida'|'bloqueada', erro? }
+    function decidirCancelamento(t, agora) {
+        agora = agoraDe(agora);
+        const c = t && t.cancelamento;
+        if (!c) { const p = podeCancelar(t); return p.ok ? { acao: 'enviar' } : { acao: 'bloqueada', erro: p.erro }; }
+        if (c.status === 'cancelada') return { acao: 'cancelada' };
+        if (c.status === 'substituida') return { acao: 'substituida' };
+        if (c.status === 'enviando') {
+            const idade = idadeMs(c, agora);
+            return idade >= 0 && idade < ENV.ENVIANDO_RECENTE_MS ? { acao: 'aguardar' } : { acao: 'consultar' };
+        }
+        if (c.status === 'desconhecido') return { acao: 'consultar' };
+        if (c.status === 'rejeitada' && c.incerta) return { acao: 'consultar' };
+        const p = podeCancelar(t);
+        return p.ok ? { acao: 'enviar' } : { acao: 'bloqueada', erro: p.erro };
+    }
+
+    // c: { existe:true, tipo, xmlEvento?, dh? } | { existe:false } | { existe:null, mensagem }
+    function aplicarConsultaEventos(t, c, agora) {
+        agora = agoraDe(agora);
+        const k = t.cancelamento;
+        if (!k) return { mudou: false, existe: null };
+        if (k.status === 'cancelada' || k.status === 'substituida') return { mudou: false, existe: c && c.existe === true && c.tipo === '101101' ? true : null };
+        if (!c || c.existe === null || c.existe === undefined) return { mudou: false, existe: null };
+        const pendente = k.status === 'enviando' || k.status === 'desconhecido';
+        if (pendente) k.incerta = true;
+        if (c.existe) {
+            if (c.tipo !== '101101') {
+                k.mensagem = 'A Receita registra outro evento para esta nota (tipo ' + String(c.tipo || '?') + '), não o cancelamento. Confira no Emissor Nacional.';
+                return { mudou: false, existe: null };
+            }
+            k.status = 'cancelada';
+            k.confirmada_por_consulta = true;
+            k.dh = c.dh || k.dh || '';
+            if (c.xmlEvento) k.xml_evento = c.xmlEvento;
+            k.incerta = false; k.erros = []; k.mensagem = '';
+            k.atualizada_em = iso(agora);
+            guardar(k, agora);
+            return { mudou: true, existe: true };
+        }
+        if (!(pendente || k.incerta === true)) return { mudou: false, existe: false };
+        if (!(idadeMs(k, agora) >= ENV.DESCONHECIDO_MIN_MS)) { k.mensagem = ENV.MSG_AINDA_NAO; return { mudou: false, existe: null, cedo: true }; }
+        k.status = 'rejeitada';
+        k.incerta = false; k.erros = [];
+        k.mensagem = MSG_SEM_EVENTO;
+        k.atualizada_em = iso(agora);
+        guardar(k, agora);
+        return { mudou: true, existe: false };
+    }
+
+    // A nota antiga foi substituida por uma nova autorizada. So nota ativa; idempotente. -> true se marcou.
+    function marcarSubstituida(antiga, nova, agora) {
+        agora = agoraDe(agora);
+        if (!antiga || antiga.status !== 'autorizada' || !nova) return false;
+        const ant = antiga.cancelamento;
+        if (ant && (ant.status === 'cancelada' || ant.status === 'substituida')) return false;
+        const s = nova.substitui || {};
+        const c = Object.assign({}, ant || {}, {
+            status: 'substituida', substituida_por: nova.chave || '', numero_nova: nova.numero_nfse || '',
+            cMotivo: s.cMotivo || '', xMotivo: s.xMotivo || '', erros: [], mensagem: '', incerta: false,
+            atualizada_em: iso(agora), criada_em: (ant && ant.criada_em) || iso(agora),
+        });
+        antiga.cancelamento = c;
+        guardar(c, agora);
+        return true;
+    }
+
+    const api = { MOTIVOS_CANCELAMENTO, JUST_MIN, JUST_MAX, MSG_IRREVERSIVEL, idPedido, justificativa, montarPedidoCancelamento, orientacao,
+        podeCancelar, iniciarCancelamento, aplicarCancelamento, decidirCancelamento, aplicarConsultaEventos, marcarSubstituida };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     if (raiz) raiz.NfseCancelCore = api;
 })(typeof window !== 'undefined' ? window : null);

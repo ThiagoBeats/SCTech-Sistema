@@ -400,3 +400,19 @@ test('CNPJ alfanumerico: <toma><CNPJ> alfa e lido na conferencia (R3), em maiusc
     r = E.aplicarConsulta(t, { existe: true, chave: '1'.repeat(50), xmlNfse: xmlAlfa(dados(11).id, '12ABC34501DE99') }, T0 + 1);
     assert.strictEqual(r.conflito, true);
 });
+
+test('decidir: nota cancelada ou substituída não pede confirmação de "já autorizada"; com ctx.substituindo a nota substituída também não', () => {
+    const ped = {}; const t = E.iniciar(ped, dados(3), T0);
+    E.aplicar(t, { resultado: 'autorizada', chave: '2'.repeat(50), numero: '12', xmlNfse: '<NFSe>x</NFSe>' }, T0 + 5);
+    assert.strictEqual(E.decidir(ped, ctx()).acao, 'ja_autorizada');
+    assert.strictEqual(E.decidir(ped, ctx({ substituindo: '2'.repeat(50) })).acao, 'novo');
+    assert.strictEqual(E.decidir(ped, ctx({ substituindo: '3'.repeat(50) })).acao, 'ja_autorizada');
+    t.cancelamento = { status: 'cancelada' };
+    assert.deepStrictEqual([E.inativa(t), E.decidir(ped, ctx()).acao], [true, 'novo']);
+    t.cancelamento = { status: 'rejeitada' };
+    assert.deepStrictEqual([E.inativa(t), E.decidir(ped, ctx()).acao], [false, 'ja_autorizada']);
+});
+test('iniciar guarda t.substitui quando a emissão é uma substituição', () => {
+    const t = E.iniciar({}, Object.assign(dados(4), { substitui: { chave: '2'.repeat(50), cMotivo: '05', xMotivo: '' } }), T0);
+    assert.deepStrictEqual(t.substitui, { chave: '2'.repeat(50), cMotivo: '05', xMotivo: '' });
+});

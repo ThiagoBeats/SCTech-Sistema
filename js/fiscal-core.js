@@ -134,6 +134,7 @@
         const tpAmb = txtF(dps, 'tpAmb');
         // IBS/CBS: CST/cClassTrib/cIndOp vem da DPS (infDPS/IBSCBS); os valores vem do IBSCBS filho direto de infNFSe (calculado pela Sefin).
         const ibsDps = dps && filho(dps, 'IBSCBS');
+        const sub = dps && filho(dps, 'subst');
         const ibsNfse = filho(nac, 'IBSCBS');
         const totIbs = ibsNfse && filho(ibsNfse, 'totCIBS');
         const ibscbs = { cst: txtF(ibsDps, 'valores', 'trib', 'gIBSCBS', 'CST') || txtF(ibsDps, 'valores', 'trib', 'CST'),
@@ -156,7 +157,8 @@
             },
             trib: { trib_issqn: tribMun ? txtF(tribMun, 'tribISSQN') : '', tp_ret: tribMun ? txtF(tribMun, 'tpRetISSQN') : '',
                 p_tot_trib_sn: vDps ? txt(vDps, 'pTotTribSN') : '', p_tot_trib_fed: vDps ? txt(vDps, 'pTotTribFed') : '', p_tot_trib_est: vDps ? txt(vDps, 'pTotTribEst') : '', p_tot_trib_mun: vDps ? txt(vDps, 'pTotTribMun') : '' },
-            ibscbs
+            ibscbs,
+            subst: { chave: txtF(sub, 'chSubstda'), c_motivo: txtF(sub, 'cMotivo'), x_motivo: txtF(sub, 'xMotivo') }
         };
     }
 

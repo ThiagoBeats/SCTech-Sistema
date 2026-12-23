@@ -13,7 +13,7 @@
 //   2. 'enviando' antiga ou 'desconhecido'                         -> consultar a Receita ANTES de qualquer envio
 //   3. 'rejeitada' de um Id que ja foi incerto (qualquer serie/ambiente) -> consultar ANTES (pode ser "DPS ja existe")
 //   4. ultima tentativa 'rejeitada'/'nao_enviada' (mesma serie e ambiente) -> reusar o MESMO numero
-//   5. QUALQUER tentativa 'autorizada' no mesmo ambiente           -> ja_autorizada (so emite outra se o usuario confirmar)
+//   5. QUALQUER tentativa 'autorizada' ATIVA no mesmo ambiente      -> ja_autorizada (so emite outra se o usuario confirmar)
 //   6. senao                                                       -> novo numero (reservado antes do envio)
 // Global: NfseEnvioCore.
 (function (raiz) {
@@ -37,7 +37,13 @@
         return Array.isArray(ped && ped.nfse_tentativas) ? ped.nfse_tentativas.filter(t => t && typeof t === 'object' && t.id) : [];
     }
 
-    // ctx: { serie:'1', ambiente:'testes'|'producao', agora:ms }
+    // Nota autorizada que foi cancelada ou substituida na Receita: nao conta como "ja emitida".
+    function inativa(t) {
+        const c = t && t.cancelamento;
+        return !!c && (c.status === 'cancelada' || c.status === 'substituida');
+    }
+
+    // ctx: { substituindo:chave (opcional), serie:'1', ambiente:'testes'|'producao', agora:ms }
     function decidir(ped, ctx) {
         ctx = ctx || {};
         const agora = Number.isFinite(ctx.agora) ? ctx.agora : Date.now();
@@ -58,7 +64,7 @@
         const ultima = lista[lista.length - 1];
         if (ultima && (ultima.status === 'rejeitada' || ultima.status === 'nao_enviada')
             && String(ultima.serie) === String(ctx.serie) && ultima.ambiente === ctx.ambiente) return { acao: 'reusar', tentativa: ultima };
-        const aut = lista.filter(t => t.status === 'autorizada' && t.ambiente === ctx.ambiente);
+        const aut = lista.filter(t => t.status === 'autorizada' && t.ambiente === ctx.ambiente && !inativa(t) && !(ctx.substituindo && t.chave === ctx.substituindo));
         if (aut.length) return { acao: 'ja_autorizada', tentativa: aut[aut.length - 1] };
         return { acao: 'novo' };
     }
@@ -95,6 +101,7 @@
                 criada_em: iso(agora), atualizada_em: iso(agora), envios: 0, erros: [], mensagem: '', chave: '', numero_nfse: '', xml_nfse: '', historico: [] };
             ped.nfse_tentativas.push(t);
         }
+        if (dados.substitui) t.substitui = dados.substitui;
         if (reabre) t.incerta = true;
         t.status = 'enviando'; t.atualizada_em = iso(agora); t.envios = (t.envios || 0) + 1; t.erros = []; t.mensagem = '';
         return t;
@@ -218,7 +225,7 @@
         return { ok: true };
     }
 
-    const api = { decidir, iniciar, aplicar, aplicarConsulta, confere, jaIncerta, proximoLivre, idsUsados, podeResolver, resolverManual, MSG_AGUARDE_5, MSG_CONFLITO, MSG_AINDA_NAO, tentativas, ENVIANDO_RECENTE_MS, DESCONHECIDO_MIN_MS, FINAIS };
+    const api = { decidir, inativa, iniciar, aplicar, aplicarConsulta, confere, jaIncerta, proximoLivre, idsUsados, podeResolver, resolverManual, MSG_AGUARDE_5, MSG_CONFLITO, MSG_AINDA_NAO, tentativas, ENVIANDO_RECENTE_MS, DESCONHECIDO_MIN_MS, FINAIS };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     if (raiz) raiz.NfseEnvioCore = api;
 })(typeof window !== 'undefined' ? window : null);

@@ -74,3 +74,66 @@ test('orientacao (cancelamento): E0812, E1843 e E0824; textos repetidos não se 
     assert.strictEqual(o('E0824').length, 1);
     assert.strictEqual(C.orientacao([{ codigo: 'E0822' }, { codigo: 'E0823' }], 'cancelamento').length, 1);
 });
+
+// ---------- estados do cancelamento ----------
+const NfseEnvioCore = require('../js/nfse-envio-core.js');
+const aut = () => ({ id: 'DPS1', status: 'autorizada', ambiente: 'testes', chave: CH, numero_nfse: '1', historico: [] });
+const T0 = Date.parse('2026-12-02T10:00:00Z');
+const D = { cMotivo: '1', xMotivo: 'Valor errado no serviço', por: 'Ana', por_id: 3 };
+test('podeCancelar: só autorizada com chave; já cancelada/substituída/pendente não', () => {
+    assert.deepStrictEqual(C.podeCancelar(aut()), { ok: true });
+    assert.strictEqual(C.podeCancelar(Object.assign(aut(), { status: 'rejeitada' })).ok, false);
+    assert.strictEqual(C.podeCancelar(Object.assign(aut(), { chave: '' })).ok, false);
+    assert.strictEqual(C.podeCancelar(Object.assign(aut(), { cancelamento: { status: 'cancelada' } })).erro, 'Esta NFS-e já está cancelada.');
+    assert.strictEqual(C.podeCancelar(Object.assign(aut(), { cancelamento: { status: 'substituida' } })).erro, 'Esta NFS-e já foi substituída.');
+    assert.strictEqual(C.podeCancelar(Object.assign(aut(), { cancelamento: { status: 'desconhecido' } })).ok, false);
+});
+test('iniciarCancelamento grava "enviando" ANTES de enviar e conta os envios; segunda chamada com envio recente devolve null', () => {
+    const t = aut(); const c = C.iniciarCancelamento(t, D, T0);
+    assert.deepStrictEqual([c.status, c.cMotivo, c.xMotivo, c.por, c.envios], ['enviando', '1', 'Valor errado no serviço', 'Ana', 1]);
+    assert.strictEqual(t.cancelamento, c);
+    assert.strictEqual(C.iniciarCancelamento(t, D, T0 + 1000), null);
+    assert.strictEqual(C.decidirCancelamento(t, T0 + 1000).acao, 'aguardar');
+});
+test('decidirCancelamento: enviando antigo e desconhecido consultam antes; rejeitada reenvia; rejeitada de envio incerto consulta', () => {
+    const t = aut(); C.iniciarCancelamento(t, D, T0);
+    assert.strictEqual(C.decidirCancelamento(t, T0 + 3 * 60000).acao, 'consultar');
+    C.aplicarCancelamento(t, { resultado: 'desconhecido', mensagem: 'queda' }, T0 + 4 * 60000);
+    assert.deepStrictEqual([t.cancelamento.status, t.cancelamento.incerta, C.decidirCancelamento(t, T0 + 5 * 60000).acao], ['desconhecido', true, 'consultar']);
+    const u = aut(); C.iniciarCancelamento(u, D, T0);
+    C.aplicarCancelamento(u, { resultado: 'rejeitada', erros: [{ codigo: 'E0822', descricao: 'prazo', complemento: '' }] }, T0 + 1000);
+    assert.deepStrictEqual([u.cancelamento.status, C.decidirCancelamento(u, T0 + 2000).acao], ['rejeitada', 'enviar']);
+});
+test('aplicarCancelamento: cancelada guarda dh e XML do evento; E0840 vira consulta (não rejeição); nao_enviada libera', () => {
+    const t = aut(); C.iniciarCancelamento(t, D, T0);
+    assert.deepStrictEqual(C.aplicarCancelamento(t, { resultado: 'cancelada', dh: '2026-12-02T07:00:03-03:00', xmlEvento: '<evento/>' }, T0 + 5), { cancelada: true });
+    assert.deepStrictEqual([t.status, t.cancelamento.status, t.cancelamento.dh, t.cancelamento.xml_evento, NfseEnvioCore.inativa(t)], ['autorizada', 'cancelada', '2026-12-02T07:00:03-03:00', '<evento/>', true]);
+    const u = aut(); C.iniciarCancelamento(u, D, T0);
+    C.aplicarCancelamento(u, { resultado: 'rejeitada', erros: [{ codigo: 'E0840', descricao: 'já existe evento', complemento: '' }] }, T0 + 5);
+    assert.deepStrictEqual([u.cancelamento.status, C.decidirCancelamento(u, T0 + 6).acao], ['desconhecido', 'consultar']);
+    const v = aut(); C.iniciarCancelamento(v, D, T0);
+    C.aplicarCancelamento(v, { resultado: 'nao_enviada', mensagem: 'sem internet' }, T0 + 5);
+    assert.deepStrictEqual([v.cancelamento.status, v.cancelamento.mensagem, C.decidirCancelamento(v, T0 + 6).acao], ['rejeitada', 'sem internet', 'enviar']);
+});
+test('aplicarConsultaEventos: achou 101101 cancela; não achou só vale com 5 min; evento de outro tipo não cancela; null não muda nada', () => {
+    const t = aut(); C.iniciarCancelamento(t, D, T0);
+    C.aplicarCancelamento(t, { resultado: 'desconhecido', mensagem: 'queda' }, T0);
+    assert.deepStrictEqual(C.aplicarConsultaEventos(t, { existe: false }, T0 + 60000), { mudou: false, existe: null, cedo: true });
+    assert.strictEqual(t.cancelamento.mensagem, NfseEnvioCore.MSG_AINDA_NAO);
+    assert.deepStrictEqual(C.aplicarConsultaEventos(t, { existe: null, mensagem: 'x' }, T0 + 6 * 60000), { mudou: false, existe: null });
+    assert.deepStrictEqual(C.aplicarConsultaEventos(t, { existe: true, tipo: '105102' }, T0 + 6 * 60000), { mudou: false, existe: null });
+    assert.match(t.cancelamento.mensagem, /outro evento/);
+    assert.deepStrictEqual(C.aplicarConsultaEventos(t, { existe: false }, T0 + 6 * 60000), { mudou: true, existe: false });
+    assert.deepStrictEqual([t.cancelamento.status, C.decidirCancelamento(t, T0 + 7 * 60000).acao], ['rejeitada', 'enviar']);
+    const u = aut(); C.iniciarCancelamento(u, D, T0); C.aplicarCancelamento(u, { resultado: 'desconhecido' }, T0);
+    assert.deepStrictEqual(C.aplicarConsultaEventos(u, { existe: true, tipo: '101101', xmlEvento: '<e/>', dh: '2026-12-02T07:00:00-03:00' }, T0 + 1000), { mudou: true, existe: true });
+    assert.deepStrictEqual([u.cancelamento.status, u.cancelamento.confirmada_por_consulta], ['cancelada', true]);
+});
+test('marcarSubstituida: só nota ativa; guarda a chave da nova e é idempotente', () => {
+    const a = aut(), n = Object.assign(aut(), { chave: '9'.repeat(50), numero_nfse: '2', substitui: { chave: CH, cMotivo: '05', xMotivo: '' } });
+    assert.strictEqual(C.marcarSubstituida(a, n, T0), true);
+    assert.deepStrictEqual([a.cancelamento.status, a.cancelamento.substituida_por, a.cancelamento.numero_nova, a.cancelamento.cMotivo], ['substituida', '9'.repeat(50), '2', '05']);
+    assert.strictEqual(C.marcarSubstituida(a, n, T0 + 1), false);
+    const cancelada = Object.assign(aut(), { cancelamento: { status: 'cancelada' } });
+    assert.strictEqual(C.marcarSubstituida(cancelada, n, T0), false);
+});
