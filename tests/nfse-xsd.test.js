@@ -80,3 +80,14 @@ test('nfse102: esquema carrega (NFS-e sem conteúdo é recusada, não erro de es
     const r = await validar('<NFSe xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.02"/>', 'nfse102');
     assert.strictEqual(r.ok, false);
 });
+
+const C = require('../js/nfse-cancel-core.js');
+const CH = '410690221' + '12345678000195' + '0000000000000000042612' + '00001';
+test('pedRegEvento102: o pedido montado pelo núcleo passa no XSD oficial (sem assinatura: Signature é opcional)', async () => {
+    const r = await validar(C.montarPedidoCancelamento({ chave: CH, cnpj: '12345678000195', ambiente: 'testes', cMotivo: '9', xMotivo: 'Preço & prazo <errados> ação', agora: new Date('2026-12-01T13:00:00Z') }).xml, 'pedRegEvento102');
+    assert.deepStrictEqual(r.erros, []); assert.strictEqual(r.ok, true);
+});
+test('pedRegEvento102: Id com sufixo 001 (62 caracteres), cMotivo 3 e xMotivo curto são recusados', async () => {
+    const xml = C.montarPedidoCancelamento({ chave: CH, cnpj: '12345678000195', ambiente: 'testes', cMotivo: '1', xMotivo: 'Valor do serviço digitado errado', agora: new Date('2026-12-01T13:00:00Z') }).xml;
+    for (const ruim of [xml.replace('101101">', '101101001">'), xml.replace('<cMotivo>1<', '<cMotivo>3<'), xml.replace('Valor do serviço digitado errado', 'curto')]) assert.strictEqual((await validar(ruim, 'pedRegEvento102')).ok, false);
+});
