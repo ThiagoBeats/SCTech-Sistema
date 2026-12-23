@@ -103,6 +103,15 @@ const NfseEmissao = (() => {
             const ret = [['IRRF', fed.ret_ir], ['CSLL', fed.ret_csll], ['Contribuição previdenciária', fed.ret_cp]].filter(x => x[1] > 0);
             if (ret.length) linhas.push(['Retenções federais', ret.map(x => x[0] + ' ' + m(x[1])).join(' · ')]);
         }
+        // DPS bloqueada antes do grupo (ex.: tomador incompleto) nao traz ibscbs: avalia pelo dia local so para mostrar a linha
+        const hoje = (d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'))(new Date());
+        const ib = (s.dps && s.dps.ibscbs) || (typeof NfseIbscbsCore !== 'undefined' ? NfseIbscbsCore.avaliar({ fiscal: f, dCompet: hoje }) : null);
+        if (ib) {
+            const g = ib.grupo;
+            linhas.push(['IBS/CBS', ib.vai && g
+                ? 'CST ' + g.cst + ' · cClassTrib ' + g.cClassTrib + (g.cIndOp ? ' · cIndOp ' + g.cIndOp : '') + ' (configurado pelo contador; a Receita calcula os valores)'
+                : (ib.obrigatorio ? 'obrigatório e ainda não configurado' : 'não informado (opcional neste caso)')]);
+        }
         return linhas.map(([k, x]) => `<div class="ne-linha"><span class="ne-k">${esc(k)}</span><span class="ne-v">${esc(x)}</span></div>`).join('');
     }
 
@@ -128,7 +137,13 @@ const NfseEmissao = (() => {
         const box = document.getElementById('ne-pendencias');
         if (!todas.length) box.innerHTML = '<div class="ne-ok" id="ne-pend-ok">Tudo certo: a DPS está pronta para ser emitida.</div>';
         else box.innerHTML = '<ul class="ne-pend">' + todas.map(x => `<li>${esc(x.t)}</li>`).join('') + '</ul>'
-            + (s.cfg.length ? '<a class="btn btn-outline btn-sm" id="ne-pend-link" href="empresa.html#fiscal">Abrir Configurações fiscais</a>' : '');
+            + (s.cfg.length ? '<a class="btn btn-outline btn-sm" id="ne-pend-link" href="empresa.html#fiscal">Abrir Configurações fiscais</a>' : '')
+            + (todas.some(x => /IBS\/CBS/.test(x.t)) ? '<div class="nf-dica" id="ne-pend-ibs">Os códigos do IBS/CBS são definidos pelo contador em <a href="empresa.html#fiscal" id="ne-pend-ibs-link">Configurar Empresa › Fiscal e NFS-e</a>.</div>' : '');
+        const avisos = (s.dps && s.dps.avisos) || [];
+        const boxAv = document.getElementById('ne-avisos');
+        if (boxAv) boxAv.innerHTML = avisos.length
+            ? '<ul class="ne-pend" style="color:#e08a00">' + avisos.map(t => `<li>${esc(t)}</li>`).join('') + '</ul>'
+              + '<div class="nf-dica">IBS/CBS: ajuste em <a href="empresa.html#fiscal" id="ne-avisos-link">Configurar Empresa › Fiscal e NFS-e</a>, com o contador.</div>' : '';
         const sem = typeof _nfPode === 'function' && !_nfPode();
         const assinaturaPend = JSON.stringify([todas.map(x => x.t), sem]);
         if (est.pendSig !== assinaturaPend) {   // so quando muda: a tela se redesenha a cada tecla
@@ -194,6 +209,7 @@ const NfseEmissao = (() => {
             <div id="ne-valores"></div>
             <h4 class="nf-sub">Antes de emitir</h4>
             <div id="ne-pendencias" role="status" aria-live="polite"></div>
+            <div id="ne-avisos" role="status" aria-live="polite"></div>
             <pre class="ne-xml" id="ne-xml-pre" hidden></pre>
             <div id="ne-resultado" role="status" aria-live="polite"></div>
             <div class="nf-rodape">
