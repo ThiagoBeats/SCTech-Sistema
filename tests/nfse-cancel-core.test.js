@@ -54,3 +54,23 @@ test('orientacao (substituição): E0046, E0050, E0068 e E0059 a E0064', () => {
     const SN = ['Com o Simples Nacional/MEI, alguns campos da nota (competência, serviço, local, tomador, valor) não podem mudar na substituição. Confira com o contador.'];
     for (const c of ['E0059', 'E0060', 'E0061', 'E0062', 'E0063', 'E0064']) assert.deepStrictEqual(o(c), SN);
 });
+test('montarPedidoCancelamento: chave e CNPJ com letras são aceitos', () => {
+    const chA = '410690221' + '12ABC34501DE35' + '0000000000000000042612' + 'A1B2' + '3';
+    const r = C.montarPedidoCancelamento(base({ chave: chA, cnpj: '12.abc.345/01de-35' }));
+    assert.strictEqual(r.ok, true);
+    assert.ok(r.xml.includes('<CNPJAutor>12ABC34501DE35</CNPJAutor><chNFSe>' + chA + '</chNFSe>'));
+    assert.strictEqual(C.montarPedidoCancelamento(base({ cnpj: '12ABC34501DEAB' })).ok, false);
+});
+test('montarPedidoCancelamento: caracteres fora do conjunto do XSD dão erro amigável; tab vira espaço; acentos passam', () => {
+    const msg = 'Justificativa: troque os caracteres especiais (ex.: travessão “–”, aspas curvas, emojis) por caracteres comuns.';
+    for (const x of ['Valor – digitado errado', 'Valor “digitado” errado', 'Valor digitado 😀 errado']) assert.deepStrictEqual(C.montarPedidoCancelamento(base({ xMotivo: x })).erros, [msg]);
+    assert.ok(C.montarPedidoCancelamento(base({ xMotivo: 'Valor do\tserviço errado' })).xml.includes('<xMotivo>Valor do serviço errado</xMotivo>'));
+    assert.strictEqual(C.montarPedidoCancelamento(base({ xMotivo: 'Ação não prestada, observação ÀÉÎÕÜ ç' })).ok, true);
+});
+test('orientacao (cancelamento): E0812, E1843 e E0824; textos repetidos não se duplicam', () => {
+    const o = c => C.orientacao([{ codigo: c }], 'cancelamento');
+    assert.deepStrictEqual(o('E0812'), ['O certificado digital não é da empresa que emitiu a nota. Use o certificado da empresa.']);
+    assert.deepStrictEqual(o('E1843'), ['A data e a hora do computador estão adiantadas. Acerte o relógio e tente de novo.']);
+    assert.strictEqual(o('E0824').length, 1);
+    assert.strictEqual(C.orientacao([{ codigo: 'E0822' }, { codigo: 'E0823' }], 'cancelamento').length, 1);
+});
