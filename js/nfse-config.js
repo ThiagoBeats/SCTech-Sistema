@@ -130,12 +130,12 @@
             filtro: i => i.ind_nfse === 'S' });
         mostrar('nf-ibs-cind-box', exige !== false);
     }
-    // o CST mudou: a classificação escolhida deixa de valer e a lista é refeita; o cIndOp some quando o CST não o admite
+    // o CST mudou: a classificação escolhida deixa de valer e a lista é refeita; o cIndOp é limpo e some quando o CST não o admite
     function cstMudou() {
         const cst = val('nf-ibs-cst');
         montarClasse(cst, '');
-        if (IC && IC.exigeCIndOp(cst) === false) { if (raiz.SeletorFiscal) raiz.SeletorFiscal.limpar('nf-ibs-cind'); mostrar('nf-ibs-cind-box', false); }
-        else mostrar('nf-ibs-cind-box', true);
+        if (raiz.SeletorFiscal) raiz.SeletorFiscal.limpar('nf-ibs-cind');   // o indicador escolhido antes pode nao servir ao novo CST: o contador escolhe de novo
+        mostrar('nf-ibs-cind-box', !(IC && IC.exigeCIndOp(cst) === false));
     }
     const hojeLocal = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
     function situacaoIbs(n) {

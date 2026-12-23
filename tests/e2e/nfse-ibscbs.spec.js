@@ -30,7 +30,7 @@ const FISCAL_OK = extra => Object.assign({ ambiente: 'testes', cep: '80020310', 
     iss: { trib_issqn: '1', tp_ret: '1', aliquota: null }, local_prestacao: 'instalacao', tot_trib: { p_sn: null, fed: 1, est: 1, mun: 1 },
     dps: { serie: '1', proximo_numero: 42 }, por_municipio: [] }, extra || {});
 const CERT = { titular: 'EMPRESA TESTE LTDA', cnpj: '12345678000195', valido_ate: '2028-01-04', sha256: SHA };
-const EMPRESA = fiscal => ({ regime: (fiscal && fiscal.op_simples === '3') ? 'simples' : 'normal', razao_social: 'CORTINAS EXEMPLO LTDA', nome_fantasia: 'Cortinas Exemplo', cnpj: '12.345.678/0001-95', fiscal: FISCAL_OK(fiscal), certificado: CERT });
+const EMPRESA = fiscal => ({ regime: ({ '2': 'mei', '3': 'simples' })[fiscal && fiscal.op_simples] || 'normal', razao_social: 'CORTINAS EXEMPLO LTDA', nome_fantasia: 'Cortinas Exemplo', cnpj: '12.345.678/0001-95', fiscal: FISCAL_OK(fiscal), certificado: CERT });
 const VIACEP = { cep: '13000-000', logradouro: 'Rua A', bairro: 'Centro', localidade: 'Campinas', uf: 'SP', ibge: '3509502' };
 const ID_42 = 'DPS' + '4106902' + '2' + '12345678000195' + '00001' + '000000000000042';
 
@@ -173,4 +173,54 @@ test('aba Fiscal: Regime Normal sem IBS/CBS lista a pendência e vira Pronta ao 
     await escolherFiscal(page, 'nf-ibs-cclass', '000001');
     await escolherFiscal(page, 'nf-ibs-cind', '020201');
     await expect(page.locator('#nf-situacao-ok')).toBeVisible();
+});
+
+test('aba Fiscal: Simples (op 2) sem IBS/CBS fica Pronta, sem pendência de IBS/CBS', async ({ page }) => {
+    await abrirAbaFiscal(page, { op_simples: '2', reg_ap_trib_sn: '', tot_trib: { p_sn: null, fed: null, est: null, mun: null } });
+    await expect(page.locator('#nf-situacao-ok')).toBeVisible();
+    await expect(page.locator('#nf-situacao')).not.toContainText('IBS/CBS');
+    await expect(page.locator('#nf-ibs-situacao')).toContainText('Simples: opcional em 2026');
+});
+
+test('aba Fiscal: salvar e recarregar traz os valores de volta; trocar o CST limpa também o cIndOp', async ({ page }) => {
+    await abrirAbaFiscal(page);
+    await escolherFiscal(page, 'nf-ibs-cst', '000');
+    await escolherFiscal(page, 'nf-ibs-cclass', '000001');
+    await escolherFiscal(page, 'nf-ibs-cind', '020201');
+    await page.locator('#nf-salvar').click();
+    await page.reload();
+    await page.locator('#fis-abrir-nfse').click();
+    await expect(page.locator('#nf-ibs-cst')).toHaveValue('000');
+    await expect(page.locator('#nf-ibs-cclass')).toHaveValue('000001');
+    await expect(page.locator('#nf-ibs-cind')).toHaveValue('020201');
+    await expect(page.locator('#nf-ibs-cst-atual')).toContainText('000');
+    // outro CST que tambem pede cIndOp: o indicador anterior nao fica
+    await escolherFiscal(page, 'nf-ibs-cst', '010');
+    await expect(page.locator('#nf-ibs-cclass')).toHaveValue('');
+    await expect(page.locator('#nf-ibs-cind')).toHaveValue('');
+});
+
+test('aba Fiscal: configuração salva antes do IBS/CBS (sem a chave ibscbs) abre sem erro e com os campos vazios', async ({ page }) => {
+    const erros = [];
+    page.on('pageerror', e => erros.push(String(e)));
+    await abrirAbaFiscal(page, { ibscbs: undefined });
+    expect((await lerLS(page, 'sc_empresa')).fiscal.ibscbs).toBeUndefined();
+    for (const id of ['nf-ibs-cst', 'nf-ibs-cclass', 'nf-ibs-cind']) await expect(page.locator('#' + id)).toHaveValue('');
+    await expect(page.locator('#nf-situacao')).toBeVisible();
+    expect(erros).toEqual([]);
+});
+
+test('aba Fiscal: CST 000 com cIndOp vazio lista a mensagem da E0860', async ({ page }) => {
+    await abrirAbaFiscal(page, { ibscbs: { cst: '000', c_class_trib: '000001', c_ind_op: '' } });
+    await expect(page.locator('#nf-situacao-falta')).toBeVisible();
+    await expect(page.locator('#nf-situacao')).toContainText('E0860');
+});
+
+test('Aviso (cClassTrib sem ind_nfse, E0958) aparece em #ne-avisos e o botão Emitir continua habilitado', async ({ page }) => {
+    await abrir(page, { ibscbs: { cst: '000', c_class_trib: '000002', c_ind_op: '020201' } });
+    await abrirEmissao(page);
+    await expect(page.locator('#ne-avisos')).toContainText('E0958');
+    await expect(page.locator('#ne-avisos-link')).toContainText('Configurar Empresa › Fiscal e NFS-e');
+    await expect(page.locator('#ne-pendencias')).toContainText('Tudo certo');
+    await expect(page.locator('#ne-emitir')).toBeEnabled();
 });
