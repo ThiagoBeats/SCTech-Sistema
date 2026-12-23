@@ -36,5 +36,5 @@ Pesquisa oficial: scratchpad `recon-nfse-ibscbs.md` (resumo abaixo; fontes gov.b
 - utf8 + CRLF; cache-bust `20261265a` → `20261266a` na última tarefa.
 - Testes da NFS-e existentes que fixam `versao="1.01"` ou o XML da DPS mudam junto (a DPS muda de versão por exigência oficial); os 4 testes protegidos da NF-e não são tocados.
 
-## Pergunta ao dono (não bloqueia o desenvolvimento)
-- A empresa do teste real (do irmão) é do Simples ou do Regime Normal? Se for do Regime Normal, o teste real precisa esperar esta parte (sem o IBS/CBS a Receita recusa desde 01/10/2026).
+## Resposta do dono (22/12/2026)
+- A empresa do teste real é do **Simples**: o teste real pode seguir em paralelo (em 2026 o grupo IBS/CBS é opcional para o Simples).
