@@ -149,6 +149,8 @@ test('operação: município inválido e cIndOp inválido', async ({ page }) => 
     await expect(erros(page).locator('li', { hasText: 'cMunFGIBS' })).toHaveCount(0);
     await page.locator('#np-op-cind').fill('12345');
     await expect(erros(page)).toContainText(MSG_CIND);
+    await page.locator('#np-op-cind').fill('123456');
+    await expect(erros(page)).toContainText('o cIndOp 123456 não existe na tabela oficial (Anexo VII); escolha um código da lista com o contador.');
     await page.locator('#np-op-cind').fill('010101');
     await expect(erros(page).locator('li', { hasText: 'cIndOp' })).toHaveCount(0);
 });

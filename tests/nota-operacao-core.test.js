@@ -451,10 +451,10 @@ test('validarReforma: cMunFGIBS', () => {
     assert.deepStrictEqual(v({ cMunFGIBS: '3550308' }, { indPres: '1' }, { idDest: '2' }), [MSG_PRES, MSG_INTER]);
 });
 
-test('validarReforma: cIndOp sem tabela', () => {
+test('validarReforma: cIndOp contra a tabela oficial', () => {
     const v = c => N.validarReforma(R({ cIndOp: c }), { idDest: '1' });
     ['', '010101', '130201'].forEach(c => assert.deepStrictEqual(v(c), []));
-    assert.deepStrictEqual(v('123456'), ['Opera\u00e7\u00e3o: o cIndOp 123456 n\u00e3o existe na tabela oficial.']);
+    assert.deepStrictEqual(v('123456'), ['Opera\u00e7\u00e3o: o cIndOp 123456 n\u00e3o existe na tabela oficial (Anexo VII); escolha um c\u00f3digo da lista com o contador.']);
     ['12345', '1234567', '12a456'].forEach(c => assert.deepStrictEqual(v(c), [MSG_6]));
 });
 
