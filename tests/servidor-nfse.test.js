@@ -1051,3 +1051,191 @@ test('emitir: DPS com letras x certificado numerico -> mensagem de sempre; Id so
         assert.strictEqual(ruim.json.erro, 'idDps');
     } finally { await A.fechar(); }
 });
+
+// ---------- cancelamento da NFS-e (evento 101101) ----------
+const NfseCancelCore = require('../js/nfse-cancel-core.js');
+const pedReg = (chave, o) => NfseCancelCore.montarPedidoCancelamento(Object.assign({ chave, cnpj: CNPJ, ambiente: 'testes', cMotivo: '1', xMotivo: 'Valor do serviço digitado errado', agora: new Date() }, o)).xml;
+const corpoCancel = (sha, chave, o) => Object.assign({ sha256: sha, ambiente: 'testes', chave, pedido_id: '26401', xml: pedReg(chave), assinatura: 'sha1' }, o || {});
+const emitirNota = async (A, sha, n) => { const r = await emitir(A, sha, n); assert.strictEqual(r.json.resultado, 'autorizada', r.texto); return { chave: r.json.chave }; };
+const consultarEv = (A, sha, chave) => A.api('consultar-eventos', { sha256: sha, ambiente: 'testes', chave, pedido_id: '26401' });
+const eventosPost = A => A.S.registros.filter(x => x.metodo === 'POST' && /\/eventos$/.test(x.caminho));
+
+test('cancelar: assina o pedido com o A1 (Reference #PRE…), envia à Sefin falsa e devolve a NFS-e cancelada com o XML do evento', async () => {
+    const A = await subir(); try {
+        const sha = await A.certificado(); const { chave } = await emitirNota(A, sha, 1);
+        const r = await A.api('cancelar', corpoCancel(sha, chave));
+        assert.deepStrictEqual([r.status, r.json.ok, r.json.resultado], [200, true, 'cancelada'], r.texto);
+        assert.ok(r.json.xmlEvento.includes('<chNFSe>' + chave + '</chNFSe>') && r.json.dh);
+        assert.deepStrictEqual([A.S.ultimoPedReg.verificacao.ok, A.S.ultimoPedReg.certConfere, A.S.postsEvento[chave]], [true, true, 1]);
+        assert.ok(A.S.ultimoPedReg.xmlAssinado.includes('<Reference URI="#PRE' + chave + '101101">'));
+        assert.deepStrictEqual(eventosPost(A).map(x => x.clienteCN).length, 1);
+        assert.ok(eventosPost(A)[0].clienteCN);
+    } finally { await A.fechar(); }
+});
+
+test('cancelar: reenviar depois de cancelada não vai à Receita (jaCancelada) — clique duplo/duas abas', async () => {
+    const A = await subir({ fake: {} }); try {
+        const sha = await A.certificado(); const { chave } = await emitirNota(A, sha, 2);
+        const [a, b] = await Promise.all([A.api('cancelar', corpoCancel(sha, chave)), A.api('cancelar', corpoCancel(sha, chave))]);
+        const ordem = [a, b].sort((x, y) => x.status - y.status);
+        assert.deepStrictEqual([ordem[0].status, ordem[0].json.resultado], [200, 'cancelada']);
+        assert.deepStrictEqual([ordem[1].status, ordem[1].json.erro], [409, 'em_andamento']);
+        const c = await A.api('cancelar', corpoCancel(sha, chave));
+        assert.deepStrictEqual([c.status, c.json.ok, c.json.resultado, c.json.jaCancelada], [200, true, 'cancelada', true]);
+        assert.ok(c.json.xmlEvento.includes(chave));
+        assert.strictEqual(A.S.postsEvento[chave], 1);
+    } finally { await A.fechar(); }
+});
+
+test('cancelar: recusas locais não enviam nada (pedido de outro CNPJ, Id sem 101101, tpAmb diferente do ambiente, versão antiga, XSD)', async () => {
+    const A = await subir(); try {
+        const sha = await A.certificado(); const { chave } = await emitirNota(A, sha, 3);
+        const outro = await A.api('cancelar', corpoCancel(sha, chave, { xml: pedReg(chave, { cnpj: '99999999000199' }) }));
+        assert.deepStrictEqual([outro.status, outro.json.erro], [400, 'pedido_invalido']);
+        assert.ok(outro.json.mensagem.includes('CNPJ do certificado'), outro.json.mensagem);
+        const idRuim = await A.api('cancelar', corpoCancel(sha, chave, { xml: pedReg(chave).replace('101101"', '101101001"') }));
+        assert.deepStrictEqual([idRuim.status, idRuim.json.erro], [400, 'xml_invalido'], idRuim.texto);
+        assert.ok(idRuim.json.mensagem.includes('Esquema oficial'), idRuim.json.mensagem);
+        const prod = await A.api('cancelar', corpoCancel(sha, chave, { ambiente: 'producao' }));   // pedido tem tpAmb 2
+        assert.deepStrictEqual([prod.status, prod.json.erro], [400, 'pedido_invalido']);
+        assert.ok(prod.json.mensagem.includes('ambiente'));
+        const velha = await A.api('cancelar', corpoCancel(sha, chave, { xml: pedReg(chave).replace('versao="1.02"', 'versao="1.01"') }));
+        assert.deepStrictEqual([velha.status, velha.json.erro], [400, 'xml_invalido']);
+        assert.ok(velha.json.mensagem.includes('desatualizada'));
+        const semMotivo = await A.api('cancelar', corpoCancel(sha, chave, { xml: pedReg(chave).replace(/<xMotivo>[^<]*<\/xMotivo>/, '') }));
+        assert.deepStrictEqual([semMotivo.status, semMotivo.json.erro], [400, 'xml_invalido']);
+        assert.ok(semMotivo.json.mensagem.includes('Esquema oficial'));
+        const semId = await A.api('cancelar', corpoCancel(sha, chave, { pedido_id: '' }));
+        assert.deepStrictEqual([semId.status, semId.json.erro], [400, 'pedido_id']);
+        const semXml = await A.api('cancelar', corpoCancel(sha, chave, { xml: '' }));
+        assert.deepStrictEqual([semXml.status, semXml.json.erro], [400, 'xml']);
+        assert.deepStrictEqual(A.S.postsEvento, {});
+        assert.strictEqual(eventosPost(A).length, 0);
+    } finally { await A.fechar(); }
+});
+
+test('cancelar: rejeições da Receita voltam como rejeitada com código e descrição (E0822, E0827)', async () => {
+    const A = await subir(); try {
+        const sha = await A.certificado(); const { chave } = await emitirNota(A, sha, 4);
+        for (const cod of ['E0822', 'E0827']) {
+            A.S.modoEvento = cod;
+            const r = await A.api('cancelar', corpoCancel(sha, chave));
+            assert.deepStrictEqual([r.status, r.json.ok, r.json.resultado, r.json.erros[0].codigo], [200, true, 'rejeitada', cod], r.texto);
+            assert.ok(r.json.erros[0].descricao);
+        }
+        assert.strictEqual(A.S.postsEvento[chave], 2);
+        A.S.modoEvento = 'aceita';   // a rejeição liberou: o mesmo pedido ainda pode ser enviado
+        const ok2 = await A.api('cancelar', corpoCancel(sha, chave));
+        assert.deepStrictEqual([ok2.json.resultado, ok2.json.jaCancelada], ['cancelada', undefined], ok2.texto);
+        assert.strictEqual(A.S.postsEvento[chave], 3);
+    } finally { await A.fechar(); }
+});
+
+test('cancelar: queda depois de a Receita registrar = desconhecido; reenviar dá 409 consulta_pendente; consultar-eventos acha o 101101 e libera', async () => {
+    const A = await subir(); try {
+        const sha = await A.certificado(); const { chave } = await emitirNota(A, sha, 5);
+        A.S.modoEvento = 'queda-gerou';
+        const r = await A.api('cancelar', corpoCancel(sha, chave));
+        assert.deepStrictEqual([r.status, r.json.ok, r.json.resultado], [200, true, 'desconhecido'], r.texto);
+        const de = await A.api('cancelar', corpoCancel(sha, chave));
+        assert.deepStrictEqual([de.status, de.json.erro], [409, 'consulta_pendente']);
+        assert.strictEqual(A.S.postsEvento[chave], 1);
+        const c = await consultarEv(A, sha, chave);
+        assert.deepStrictEqual([c.status, c.json.ok, c.json.existe, c.json.tipo], [200, true, true, '101101'], c.texto);
+        assert.ok(c.json.xmlEvento.includes('<chNFSe>' + chave + '</chNFSe>'));
+        const ja = await A.api('cancelar', corpoCancel(sha, chave));
+        assert.deepStrictEqual([ja.json.resultado, ja.json.jaCancelada], ['cancelada', true], ja.texto);
+        assert.strictEqual(A.S.postsEvento[chave], 1);
+    } finally { await A.fechar(); }
+});
+
+test('cancelar: queda sem a Receita registrar = desconhecido; consultar-eventos devolve existe:false e o reenvio fica liberado', async () => {
+    const A = await subir(); try {
+        const sha = await A.certificado(); const { chave } = await emitirNota(A, sha, 6);
+        A.S.modoEvento = 'queda-nao-gerou';
+        assert.strictEqual((await A.api('cancelar', corpoCancel(sha, chave))).json.resultado, 'desconhecido');
+        assert.strictEqual((await A.api('cancelar', corpoCancel(sha, chave))).json.erro, 'consulta_pendente');
+        const c = await consultarEv(A, sha, chave);
+        assert.deepStrictEqual([c.status, c.json.ok, c.json.existe], [200, true, false], c.texto);
+        A.S.modoEvento = 'aceita';
+        const r = await A.api('cancelar', corpoCancel(sha, chave));
+        assert.deepStrictEqual([r.json.resultado, r.json.jaCancelada], ['cancelada', undefined], r.texto);
+        assert.strictEqual(A.S.postsEvento[chave], 2);
+    } finally { await A.fechar(); }
+});
+
+test('cancelar: resposta de sucesso sem o XML do evento = desconhecido e nada é reenviado; erro 500 também; sem XML na consulta mantém o bloqueio', async () => {
+    const A = await subir(); try {
+        const sha = await A.certificado(); const { chave } = await emitirNota(A, sha, 7);
+        A.S.modoEvento = 'sem-xml';
+        const r = await A.api('cancelar', corpoCancel(sha, chave));
+        assert.strictEqual(r.json.resultado, 'desconhecido');
+        // a falsa devolve o XML na consulta: cache e libera
+        const c = await consultarEv(A, sha, chave);
+        assert.strictEqual(c.json.existe, true);
+        assert.strictEqual((await A.api('cancelar', corpoCancel(sha, chave))).json.jaCancelada, true);
+        const { chave: c2 } = await emitirNota(A, sha, 8);
+        A.S.modoEvento = 'erro500';
+        assert.strictEqual((await A.api('cancelar', corpoCancel(sha, c2))).json.resultado, 'desconhecido');
+        assert.strictEqual((await A.api('cancelar', corpoCancel(sha, c2))).json.erro, 'consulta_pendente');
+        // lista com 101101 sem XML legível: existe true, mas o bloqueio continua
+        const resp = Sefin.interpretarConsultaEventos({ status: 200, corpo: Buffer.from(JSON.stringify({ eventos: [{ tipoEvento: '101101', nSeqEvento: 1 }] })) }, c2);
+        assert.deepStrictEqual(resp, { existe: true, tipo: '101101', xmlEvento: null, dh: '' });
+    } finally { await A.fechar(); }
+});
+
+test('cancelar: E0840 (já existe evento) é rejeitada com E0840 e consultar-eventos mostra o evento existente', async () => {
+    const A = await subir(); try {
+        const sha = await A.certificado(); const { chave } = await emitirNota(A, sha, 9);
+        // o evento ja existe na Receita (feito fora do SCTech)
+        A.S.eventos.set(chave, [{ tipo: '101101', dh: '2026-12-20T09:00:00-03:00', xml: '<evento xmlns="' + NS + '"><infEvento><nSeqEvento>1</nSeqEvento><dhProc>2026-12-20T09:00:00-03:00</dhProc><pedRegEvento><infPedReg><chNFSe>' + chave + '</chNFSe><e101101/></infPedReg></pedRegEvento></infEvento></evento>' }]);
+        const r = await A.api('cancelar', corpoCancel(sha, chave));
+        assert.deepStrictEqual([r.json.resultado, r.json.erros[0].codigo], ['rejeitada', 'E0840'], r.texto);
+        const c = await consultarEv(A, sha, chave);
+        assert.deepStrictEqual([c.json.existe, c.json.tipo, c.json.dh], [true, '101101', '2026-12-20T09:00:00-03:00'], c.texto);
+        // E0840 sem modo especial tambem pelo modo da falsa
+    } finally { await A.fechar(); }
+});
+
+test('cancelar: chave desconhecida na Receita (404 E1831) não é rejeição de negócio: desconhecido, e a consulta de eventos libera', async () => {
+    const A = await subir(); try {
+        const sha = await A.certificado(); const chave = '4'.repeat(50);
+        const r = await A.api('cancelar', corpoCancel(sha, chave));
+        assert.deepStrictEqual([r.json.resultado, r.json.erros[0].codigo], ['desconhecido', 'E1831'], r.texto);
+        assert.strictEqual((await consultarEv(A, sha, chave)).json.existe, false);
+    } finally { await A.fechar(); }
+});
+
+test('cancelar e consultar-eventos: sem a senha do certificado = 409 certificado_nao_carregado; chave inválida = 400 chave; nada vai à Receita', async () => {
+    const A = await subir(); try {
+        const chave = '4'.repeat(50); const sha = 'a'.repeat(64);
+        const a = await A.api('cancelar', corpoCancel(sha, chave));
+        assert.deepStrictEqual([a.status, a.json.erro], [409, 'certificado_nao_carregado']);
+        const b = await consultarEv(A, sha, chave);
+        assert.deepStrictEqual([b.status, b.json.erro], [409, 'certificado_nao_carregado']);
+        const c = await A.api('cancelar', corpoCancel(sha, 'abc'));
+        assert.deepStrictEqual([c.status, c.json.erro], [400, 'chave']);
+        const d = await consultarEv(A, sha, '123');
+        assert.deepStrictEqual([d.status, d.json.erro], [400, 'chave']);
+        assert.deepStrictEqual([(await A.api('cancelar', corpoCancel(sha, chave, { ambiente: 'x' }))).json.erro, (await consultarEv(A, sha, chave, { pedido_id: '' })).json.erro], ['ambiente', 'certificado_nao_carregado']);
+        assert.strictEqual(A.S.registros.length, 0);
+    } finally { await A.fechar(); }
+});
+
+test('cancelar: o diagnóstico registra o pedido assinado e o resultado, sem senha nem arquivo do certificado', async () => {
+    const A = await subir(); try {
+        const sha = await A.certificado(); const { chave } = await emitirNota(A, sha, 10);
+        assert.strictEqual((await A.api('cancelar', corpoCancel(sha, chave))).json.resultado, 'cancelada');
+        await consultarEv(A, sha, chave);
+        const rota = await A.api('diagnostico', { limite: 500 });
+        const ev = rota.json.eventos;
+        const ped = ev.find(e => e.tipo === 'pedido_evento_assinado');
+        assert.ok(ped && ped.xml.includes('<Signature') && ped.xml.includes('<infPedReg Id="PRE' + chave + '101101"'));
+        const res = ev.find(e => e.tipo === 'cancelamento_resultado');
+        assert.deepStrictEqual([res.resultado, res.chave], ['cancelada', chave]);
+        assert.ok(ev.some(e => e.tipo === 'consulta_eventos_resultado' && e.existe === true));
+        const txt = JSON.stringify(ev);
+        const pfxB64 = pfxArq('teste-aes.pfx').toString('base64');
+        [SENHA, 'PRIVATE KEY', pfxB64.slice(0, 120)].forEach(s => assert.ok(!txt.includes(s), s.slice(0, 20)));
+    } finally { await A.fechar(); }
+});
